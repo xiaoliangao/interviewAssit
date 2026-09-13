@@ -21,7 +21,7 @@ export function ignore(db: Db, input: { jobId: string; reason: string; score?: n
       ? input.score
       : ((
           db
-            .prepare('SELECT final_score FROM job_scores WHERE job_id=? ORDER BY created_at DESC LIMIT 1')
+            .prepare('SELECT final_score FROM job_scores WHERE job_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1')
             .get(input.jobId) as { final_score: number } | undefined
         )?.final_score ?? null);
   ignoreJob(db, input.jobId, input.reason, score);

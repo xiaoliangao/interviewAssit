@@ -72,8 +72,11 @@ const BASE_SELECT = `
             JOIN postings p3 ON p3.id = a.posting_id WHERE p3.job_id = j.id) AS appliedCount
   FROM jobs j
   JOIN companies c ON c.id = j.company_id
-  LEFT JOIN job_scores s ON s.job_id = j.id
-       AND s.profile_version = @profileVersion AND s.rubric_version = @rubricVersion
+  LEFT JOIN job_scores s ON s.id = (
+       SELECT s2.id FROM job_scores s2
+        WHERE s2.job_id = j.id
+          AND s2.profile_version = @profileVersion AND s2.rubric_version = @rubricVersion
+        ORDER BY s2.created_at DESC, s2.rowid DESC LIMIT 1)
   LEFT JOIN jobs_ignored i ON i.job_id = j.id
 `;
 
@@ -268,8 +271,11 @@ export function todaySummary(
     db
       .prepare(
         `SELECT COUNT(*) n FROM jobs j
-         JOIN job_scores s ON s.job_id = j.id
-              AND s.profile_version = @profileVersion AND s.rubric_version = @rubricVersion
+         JOIN job_scores s ON s.id = (
+                SELECT s2.id FROM job_scores s2
+                 WHERE s2.job_id = j.id
+                   AND s2.profile_version = @profileVersion AND s2.rubric_version = @rubricVersion
+                 ORDER BY s2.created_at DESC, s2.rowid DESC LIMIT 1)
          LEFT JOIN jobs_ignored i ON i.job_id = j.id
          WHERE j.first_seen_at >= @since AND s.final_score >= @threshold AND i.job_id IS NULL`,
       )
@@ -280,9 +286,9 @@ export function todaySummary(
     db
       .prepare(
         `SELECT COUNT(*) n FROM jobs j
-         LEFT JOIN job_scores s ON s.job_id = j.id
-              AND s.profile_version = @profileVersion AND s.rubric_version = @rubricVersion
-         WHERE s.id IS NULL`,
+          WHERE NOT EXISTS (
+            SELECT 1 FROM job_scores s WHERE s.job_id = j.id
+              AND s.profile_version = @profileVersion AND s.rubric_version = @rubricVersion)`,
       )
       .get(v) as any
   ).n as number;

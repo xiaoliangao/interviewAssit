@@ -89,7 +89,8 @@ export function preflight(db: Db, input: PreflightInput): Preflight {
 
   const score = db
     .prepare(
-      `SELECT id, final_score FROM job_scores WHERE job_id = ? ORDER BY created_at DESC LIMIT 1`,
+      `SELECT id, final_score FROM job_scores WHERE job_id = ?
+         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
     .get(row.job_id) as { id: string; final_score: number } | undefined;
 

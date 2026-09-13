@@ -44,8 +44,10 @@ export function rubricReview(
        FROM jobs_ignored i
        JOIN jobs j ON j.id = i.job_id
        JOIN companies c ON c.id = j.company_id
-       LEFT JOIN job_scores s ON s.job_id = j.id
-            AND s.profile_version = ? AND s.rubric_version = ?
+       LEFT JOIN job_scores s ON s.id = (
+              SELECT s2.id FROM job_scores s2 WHERE s2.job_id = j.id
+                AND s2.profile_version = ? AND s2.rubric_version = ?
+              ORDER BY s2.created_at DESC, s2.rowid DESC LIMIT 1)
        WHERE COALESCE(s.final_score, i.score_at_ignore) >= ?
        ORDER BY score DESC`,
     )
@@ -59,8 +61,10 @@ export function rubricReview(
        JOIN postings p ON p.id = a.posting_id
        JOIN jobs j ON j.id = p.job_id
        JOIN companies c ON c.id = j.company_id
-       LEFT JOIN job_scores s ON s.job_id = j.id
-            AND s.profile_version = ? AND s.rubric_version = ?
+       LEFT JOIN job_scores s ON s.id = (
+              SELECT s2.id FROM job_scores s2 WHERE s2.job_id = j.id
+                AND s2.profile_version = ? AND s2.rubric_version = ?
+              ORDER BY s2.created_at DESC, s2.rowid DESC LIMIT 1)
        WHERE s.final_score < ?
        ORDER BY s.final_score ASC`,
     )
@@ -70,8 +74,10 @@ export function rubricReview(
     .prepare(
       `SELECT i.reason AS reason, COUNT(*) AS count, AVG(COALESCE(s.final_score, i.score_at_ignore)) AS avgScore
        FROM jobs_ignored i
-       LEFT JOIN job_scores s ON s.job_id = i.job_id
-            AND s.profile_version = ? AND s.rubric_version = ?
+       LEFT JOIN job_scores s ON s.id = (
+              SELECT s2.id FROM job_scores s2 WHERE s2.job_id = i.job_id
+                AND s2.profile_version = ? AND s2.rubric_version = ?
+              ORDER BY s2.created_at DESC, s2.rowid DESC LIMIT 1)
        GROUP BY i.reason ORDER BY count DESC`,
     )
     .all(profileVersion, rubricVersion) as { reason: string; count: number; avgScore: number | null }[];
