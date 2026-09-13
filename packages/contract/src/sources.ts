@@ -67,8 +67,10 @@ export const JobSource = z.discriminatedUnion('platform', [
     site: z.enum(['boss', '51job', 'liepin', 'zhaopin']),
     keywords: z.array(z.string()).default([]),
     cities: z.array(z.string()).default([]),
-    /** 连到已开着的 Chrome 的远程调试端口，复用你自己的登录态，不存任何凭据 */
-    debug_port: z.number().int().min(1).max(65535).default(9222),
+    // 这里曾有个 debug_port（--remote-debugging-port）。删掉了：通道 B 早已改走
+    // 扩展式 CDP 桥（chrome.debugger.attach），不再需要重启 Chrome 开调试端口 ——
+    // 而新版 Chrome 在默认 profile 目录上直接禁掉了那个开关。留着它只会让人
+    // 以为还有这条路可走（DESIGN §12.3）。
     /** 列表页之间的随机停顿（毫秒）。节奏是防线的一部分，但不能替代「遇风控即停」 */
     pace_ms: z.tuple([z.number().int(), z.number().int()]).default([5000, 10000]),
     /** **默认关闭**：这条通道有平台风险，开它是一次明确的决定 */
