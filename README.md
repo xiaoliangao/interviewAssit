@@ -1,205 +1,103 @@
-# Assit-interview
+# 知履 Zhilv
 
-个人求职工作台。一条主链路：
+**让真实经历，走向下一程。**
 
-> 真实代码与经历 → 事实库 → 按 JD 定制简历 → 采集岗位并可解释打分 → 人工确认投递并冻结快照 → 邮箱追踪与日历 → 面试训练与项目深挖 → 错题回流事实库
+本地优先的个人求职工作台：整理真实经历与代码证据，按 JD 制作简历，筛选和记录投递，再把面试复盘连接到下一次准备。
 
-设计见 [`docs/DESIGN.md`](docs/DESIGN.md)，评审与修订计划见 [`docs/plan.md`](docs/plan.md)。
+> 经历与证据 → 主张复核 → 定制简历 → 人工投递与冻结快照 → 跟踪与备战 → 面试复盘与复习
 
-当前进度：**M0a + M0b + M1 已完成**（事实库 → 定制简历；项目解析 → 候选主张；岗位采集 → 可解释打分 → 桌面壳）。
+[设计文档](docs/DESIGN.md) · [最终实施计划](docs/plan.md) · [代码审查](docs/code-review.md) · [参考来源](docs/resource.md)
+
+产品名推荐“知履”；当前命令仍为 `assit`，包名仍为 `@assit/*`，数据位置保持兼容。
+
+## 当前状态
+
+2026-09-13 已有 CLI 与 Electron/React 桌面端，支持事实库、仓库分析、岗位池、评分、单模板 PDF、投递记录、邮件事件、录音／复盘、题库与复习。GitHub 选择／压缩包导入是当前工作区中的新增功能。
+
+跨模块流程仍在完善。审查确认了无依据数字可进入简历、评分失效与历史覆盖、事件乱序、事实恢复、自由回答敏感级、压缩包执行边界等问题；细节和隔离复现见 [代码审查](docs/code-review.md)。浏览器扩展、配对 HTTP、MCP、完整备战／文字模拟入口尚未实现。不要把旧 M0/M1 阶段标签当当前完成度。
 
 ## 快速开始
 
+需要 Node.js、pnpm；实际版本约束见 [package.json](package.json)。
+
 ```bash
-corepack enable                 # 首次：启用 pnpm
+corepack enable
 pnpm install
-pnpm assit init                 # 在 data/facts/ 生成事实库模板
+pnpm assit init
 ```
 
-然后用编辑器填 `data/facts/`：
-
-1. `profile.yaml` —— 登记性事实（姓名、学历、公司全称、证书）。**这些值会被原样照抄到简历和网申表单，永不经过改写模型。**
-2. `claims/*.json` —— 叙事性资产（你做过什么、做到什么程度）。措辞可改，责任等级不可改。
+编辑 `data/facts/profile.yaml` 和 `data/facts/claims/*.json`：档案保存登记事实，claim 保存经历、责任、边界、指标和证据。模型可以建议措辞，采用前需要核对原始事实。
 
 ```bash
-pnpm assit validate             # 校验：schema、必填、日期、证书有效期、状态一致性
-pnpm assit sync                 # 导入 SQLite（文件是真源，SQLite 是索引层）
+pnpm assit validate
+pnpm assit sync
 pnpm assit resume --jd jd.md --target backend
 ```
 
-产出三样东西，都在 `data/out/`：
-
-| 文件 | 用途 |
-|---|---|
-| `*.pdf` | 投出去的那份 |
-| `*.html` | 想自己改排版时用 |
-| `*.bullets.md` | **bullet ↔ 证据对照表** |
-
-> 面试前一晚看对照表，不要看简历本身。上面有每条 bullet 对应的主张 id、责任等级、
-> 边界、代码证据（PR / commit / 文件）、以及被追问时该从哪句话开口。
-
-## 命令
-
-| 命令 | 作用 |
-|---|---|
-| `assit init` | 生成事实库模板 |
-| `assit validate [--json]` | 校验事实库 |
-| `assit sync` | 文件 → SQLite |
-| `assit resume --jd <file>` | 生成定制简历。`--draft` 允许带「待确认」主张，`--rewrite` 调模型改措辞 |
-| `assit authors <path>` | 列出仓库里的 git 身份，用来填 `repos.yaml` 的 `authors` |
-| `assit scan` | 扫描仓库：结构层 + 归因层 + 求交（**不调模型**） |
-| `assit propose --repo <name>` | 解读你碰过的模块，生成候选主张 + 复核清单（调模型） |
-| `assit ingest` | 粘贴入库：零风险、覆盖一切平台（含 BOSS）。`--clipboard` 直接读剪贴板 |
-| `assit collect` | 从公开招聘接口采集（Greenhouse / Lever / Ashby / 任意 JSON-LD 页面） |
-| `assit sources` | 采集源健康度 |
-| `assit score` | 岗位池打分。`--force` 重算 |
-| `assit why <jobId>` | 展开一个岗位的完整打分证据 |
-| `assit ignore <jobId> --reason` | 忽略并记原因（会被 rubric-review 消费） |
-| `assit rubric-review` | 每周复盘：高分被忽略 / 低分被投递的岗位 |
-| `assit reparse` | 改了解析器之后回灌三态字段（之于解析器 = `score --force` 之于 rubric） |
-| `assit providers` | 探测可用模型，显示各自能处理的最高敏感级 |
-| `assit doctor` | 环境自检 |
-
-`--jd -` 可以从 stdin 读，配合 `pbpaste` 直接粘：
-
-```bash
-pbpaste | pnpm assit resume --jd - --target backend
-```
-
-## 从代码里长出简历素材
-
-手写 claim 很累，而且你会忘掉一半做过的事。`scan` + `propose` 把这一步变成「系统提议、你确认」：
-
-```bash
-assit authors ~/code/order-service     # 先看这仓库里有哪些 git 身份
-# 把你用过的邮箱填进 data/facts/repos.yaml 的 authors
-assit scan                             # 不调模型，纯算
-assit propose --repo order-service     # 调模型，受 visibility 拦截
-```
-
-三层，只有最后一层调模型：
-
-| 层 | 干什么 | 调模型 |
-|---|---|---|
-| 结构层 | 目录结构 + import 语句 → 模块划分与依赖边 | 否 |
-| 归因层 | `git log --numstat --author` → 哪些文件是你动的 | 否 |
-| **求交** | 两者交集 = **你实际碰过的架构区域** | 否 |
-| 解读层 | 这个模块干什么、技术选型为什么、面试官会问什么 | 是 |
-
-**求交那一步是关键。** 只有结构图，你会把整个项目吹成自己的；只有 git 归因，你看到一堆零散 commit，写出来是「修复了若干 bug」这种废话。交集出来的那块，正好就是账本里 `boundary` 该填的内容 —— 而且它是算出来的，不是凭印象写的：
-
-> 模块共 8 个文件、21 次提交、另有 3 位作者参与。我的部分：6 次提交、+340/-180 行，占该模块全部改动的 62%。
-
-产出两样东西：`data/facts/claims/*.json`（状态一律**待确认**，进不了最终 PDF）和一份复核清单，上面列着等你回答的追问题。**答不上来的，就不要把对应的主张写进简历** —— 这正是整套东西存在的意义。
-
-## 岗位池与可解释打分
-
-```bash
-assit ingest --clipboard --company 某某科技 --title 后端工程师 --city 杭州 --salary "40-60K·15薪"
-assit collect          # 公开接口，无需登录、无封号风险
-assit score
-assit why <jobId>      # 这个分数凭什么
-```
-
-**先有粘贴通道，才有采集器。** 粘贴零风险、零维护、覆盖一切平台 —— 意味着浏览器扩展
-做出来之前，BOSS 的岗位就能进岗位池了。后面每个采集器都只是「省掉复制粘贴」。
-
-打分三段式：**硬门槛**（不过不淘汰，只沉底 —— JD 门槛常常虚标）→ **加权 rubric**
-（未披露的维度不计入分母）→ **封顶规则**。规则写在 `data/facts/rubric/*.yaml`，
-`rubric_version` 由文件内容 hash 派生。
-
-```
-原始分 89 → 最终分 89
-  core_stack    33/40  JD 要求 6 项，命中 5 项：go、helm、kubernetes、mysql、redis；缺 java
-                JD 原文：「…推动 Kubernetes 上的标准化…」
-  experience    15/15  JD 要求 5 年，你 5 年
-  salary        13/15  40-60K·15薪 → 年包约 75.0 万；你的下限 54.0 万
-  schedule        —    未披露，不计入分母
-```
+输出在 `data/out/`，包括 HTML、PDF（依赖可用渲染器）和 bullet ↔ 证据对照表。`--draft` 生成草稿，`--rewrite` 使用配置的模型。遇到渲染失败应检查实际产物，HTML 不等于可投递 PDF。
 
 ## 桌面端
 
 ```bash
-pnpm desktop:native   # 首次：拉一份 Electron ABI 的 better-sqlite3
-pnpm desktop          # 开发模式
-pnpm desktop:build    # 构建
+pnpm desktop:native
+pnpm desktop
+pnpm desktop:build
 ```
 
-M1 落地两个面板：**今日**（只列需要你动手的事）和**岗位池**（表格 + 逐项证据抽屉 + 采集源健康度）。
-其余四个面板在侧栏里灰着并标了阶段 —— 没做就是没做，假装存在然后点进去是空页没有意义。
+Node 与 Electron 的 better-sqlite3 绑定分开保存；`desktop:native` 准备 `apps/desktop/native/` 下的 Electron 绑定，不覆盖 Node 测试使用的绑定。ABI 由当前运行时决定，不在文档写死版本号。
 
-> **原生模块要两份。** better-sqlite3 的 `.node` 按 ABI 编译，Node 和 Electron 的
-> `NODE_MODULE_VERSION` 不同（127 vs 130）。就地重编译会让 CLI 和测试当场全挂。
-> 所以仓库里保留 Node 那份，Electron 那份由 `pnpm desktop:native` 拉到
-> `apps/desktop/native/`（不进 git，平台相关），主进程通过环境变量指过去。
+桌面已有岗位生成 PDF、主张确认、投递事件、录音、复盘和复习入口。最终版本关联、更多筛选、排期／备战等剩余工作以最终计划为准。
 
-烟测不开窗口，直接把主进程真正会走的那条链路跑一遍：
+## 常用命令
 
-```bash
-node scripts/… # 或
-ASSIT_SMOKE_OUT=/tmp/s.txt electron apps/desktop/out/main/index.js --smoke
-```
+以下在仓库内使用 `pnpm assit <命令>`；参数以 `--help` 为准。
 
-单测和 CLI 全绿说明不了桌面壳能跑 —— 原生模块的 ABI 只有在 Electron 里真开一次库才验得出来。
+| 命令 | 用途 |
+|---|---|
+| `init` / `validate` / `sync` | 初始化、校验、同步事实库 |
+| `authors <path>` / `scan` | 查看 git 身份、确定性结构扫描与归因 |
+| `propose --repo <name>` | 根据本人参与模块生成待确认候选；archive 支持仍有审查记录中的缺口 |
+| `resume --jd <file>` | 从已复核事实生成针对岗位的简历 |
+| `ingest --clipboard` | 手动粘贴岗位入库 |
+| `collect` / `sources` | 公开来源采集及健康度 |
+| `score` / `why <jobId>` | 规则评分、查看证据；历史覆盖问题待修复 |
+| `ignore <jobId> --reason <原因>` / `rubric-review` | 记录忽略原因、复盘选择偏差 |
+| `reparse` | 用当前解析规则重新处理岗位 |
+| `providers` / `doctor` | 查看模型路由与环境诊断 |
 
-## 四条不会松动的规则
+仓库分析先填正确作者身份。结构扫描不调用模型；模型解读的出处存在不等于断言正确，候选仍需人核对责任和边界。没有 git 历史的包不能把未知归因当作 0% 或伪造提交。
 
-这三条在代码层强制，并且有测试证明（`pnpm test`）：
+## 数据与模型
 
-**① 简历里不能出现你在面试中讲不清的东西。**
-`verification_status` 是「待确认 / 已过期」的主张进不了最终 PDF；账本写「参与」，
-渲染层就拒绝输出「主导 / 负责 / Owner / led」；`metrics.status=待补` 的数字
-永远由你填，模型不代填。
+默认数据目录是 `data/`（已 gitignore），可通过 `ASSIT_DATA_DIR` 指定。CLI 模型也可能调用云端；只有符合载荷敏感级的 provider 才可使用。私有代码、回答、转写及其摘要应保持来源敏感级；本次审查发现的传播缺口见 R11。
 
-**② 私有代码不出这台机器。**
-`api:*` 和 `cli:*` 的敏感级上限都是 `public` —— CLI 同样把内容发到云端，
-把它当「本地」是错的。没配本地模型时，`private` / `nda` 的载荷会**硬失败**
-并提示你去装一个，而不是悄悄降级发出去。
+投递由用户在招聘网站完成，再显式记录；生成、预填或程序成功退出都不是平台送达证明。系统的目标是可追溯的辅助工作流。
 
-**③ 模型指不回具体文件的结论一律丢弃。**
-AI 读代码画架构的幻觉率很高。解读层要求每条结论的 `evidence` 都是这个模块里真实存在的
-文件路径，指不回去的直接扔掉并标「未识别」—— 和打分那边要求 evidence 必须是 JD 原文
-子串是同一套机制。简历上一句编造的技术描述，在面试第二轮就会被拆穿。
-
-**④ 岗位去重和投递去重是两件事。**
-`identity_key`（公司 + 归一化职位 + 城市）回答「这两条是不是同一个岗位」；
-`application_key`（公司 + 职能族 + 90 天窗口）回答「我最近是不是投过这家的这类岗」。
-一个 key 表达不了这两件事。
-
-## 开发
+## 开发与验证
 
 ```bash
-pnpm test          # 守门测试：渲染 / 路由 / 去重 / 脱敏 / 事实库
+pnpm test
 pnpm typecheck
+pnpm desktop:build
+pnpm exec tsx docs/review/reproduce.ts
 ```
 
-```
-packages/contract/   zod schema，三端共用的类型
-packages/core/       全部领域逻辑，零 UI 依赖
-  db/                better-sqlite3 + 编号 SQL 迁移
-  facts/             档案、主张账本、校验器、同步
-  repomap/           结构层 + 归因层 + 求交 + 解读层 + 候选主张
-  collectors/        公开接口采集 + 契约测试 + 采集源健康度
-  jobs/              三态解析、归一化、入库、去重
-  scoring/           硬门槛 / rubric / 封顶 / score_trace / rubric-review
-  models/            provider 抽象、任务路由、visibility 拦截、脱敏、缓存、用量
-  resume/            主张选择、诚实性闸门、HTML/PDF 渲染、对照表
-  dedup/             公司归并、岗位身份键、投递冷却
-apps/cli/            assit 命令
-apps/desktop/        Electron 壳（主进程直接 import core，无 sidecar）
-  src/main/          窗口、IPC、烟测
-  src/preload/       白名单式能力暴露
-  src/renderer/      React：今日 / 岗位池
-tests/               守门测试
-data/                SQLite + artifacts + facts（全部 gitignore）
+审查基线：633 测试通过，类型检查和桌面构建通过，实际 Electron 空库与 PDF 烟测通过。最后一条是缺陷复现脚本，`observed: true` 表示问题仍存在；它使用临时合成数据，不调用真实模型或招聘服务。
+
+```text
+packages/contract/   Zod 契约
+packages/core/       facts、repomap、jobs、collectors、scoring、resume、apply、mail、
+                     audio、interview、drill、models、db、usecases
+apps/cli/            CLI
+apps/desktop/        Electron 主进程、preload、React 面板
+vendor/              实际采用的数据与许可登记
+scripts/             运行与构建辅助
+tests/              功能与守门测试
+docs/               设计、唯一计划、审查、历史归档
 ```
 
 ## 备份
 
-`data/facts/` 是整个项目里**唯一不可重建的数据**。建议把它做成独立的私有 git 仓库：
+**facts 不是唯一不可重建的数据。** 还要保留 SQLite 中的投递、题目、会话、回答和复习记录，以及 artifacts 中的历史 PDF/JD、配置与必要附件。仅把 `data/facts` 放进私有 git 不能完成全量备份。
 
-```bash
-cd data/facts && git init && git add -A && git commit -m "初始事实库"
-```
-
-主仓库的 `.gitignore` 已经排除了整个 `data/`，两个 git 不会打架。
+一致性备份、恢复校验和跨文件／DB 恢复协议列为最终计划 S0.1。在该功能完成前，备份时退出所有使用同一数据目录的 CLI／桌面进程，再完整复制数据目录；恢复到独立目录核验。模型／邮箱凭据存放在系统凭据后端，数据备份不等于凭据备份。

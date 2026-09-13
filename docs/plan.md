@@ -1,357 +1,301 @@
-# Assit-interview 设计评审与优化计划
+# 知履 Zhilv · 最终实施计划
 
-评审对象：`docs/DESIGN.md`（2026-09-12 版）。
-评审立场：设计整体方向正确，尤其是「证据链」「三态字段」「登记事实与叙事资产分表」「visibility 下沉到路由层」四个判断，不需要动。下面的优化集中在**砍范围、堵漏洞、补缺件**三类，目标是让 M0+M1 更早产出第一份真正投出去的简历。
+更新：2026-09-13。基线：`578881e54ea09d4bcdc1e1adfac492bd490165e2`，包含本轮开始时已有的 GitHub／压缩包导入工作区改动。**这是剩余工作计划，不是完成声明。**
 
----
+本文件合并原 plan 与 plan-v2，是唯一维护的执行清单。[DESIGN](DESIGN.md) 维护产品与架构决策，[代码审查](code-review.md) 保存定位与复现。原文完整保存在 [v1](archive/plan-v1-2026-09-13.md)、[v2](archive/plan-v2-2026-09-13.md)、[旧 DESIGN](archive/DESIGN-2026-09-13-before-review.md)。参考仓库分析已并入 DESIGN §1.13，resource.md 只保留来源索引。
 
-## 0 一页纸结论
+产品名推荐 **知履（Zhilv）**：知自己的真实经历，也知下一步如何走。文案：**让真实经历，走向下一程。** 当前仅统一文档品牌；`assit`、`@assit/*`、应用 ID、环境变量、数据目录不在本次重命名范围。正式改名另做数据兼容与升级验收。
 
-| # | 问题 | 改法 | 影响阶段 |
-|---|---|---|---|
-| 1 | 三种语言四个代码库，单人项目扛不住 | 全 TS：Electron 桌面壳 + 一个 `core` 包承载全部领域逻辑，CLI / 桌面 / 扩展都调它；UI 延后到 M1 | M0–M2 |
-| 2 | M0 第一周就做「档案录入 UI」，成本高收益低 | M0 用 YAML/JSON 文件 + 校验器 + CLI，UI 到 M1 再做 | M0 |
-| 3 | `cli:*` provider 被当成可处理私有代码的选项，但 CLI 照样把数据发云端 | `cli:*` 的 `max_visibility` 与其背后 API 相同；只有 `local:*` 可到 `nda` | M0 |
-| 4 | archify 是靠模型的技能，不是确定性解析器；与「私有代码不出本机」冲突 | 模块图用确定性工具（import graph / tree-sitter），archify 只做解读与可视化 | M0b |
-| 5 | `identity_key` 含薪资分桶，跨平台薪资写法不同会漏合 | key 去掉薪资，薪资不一致只做标记 | M1 |
-| 6 | 国内求职时 Greenhouse/Lever 覆盖率低，「零风险通道」价值被高估 | M1 先做通用「粘贴入库」通道 + Moka/北森，Greenhouse/Lever 后置 | M1 |
-| 7 | JD 副本只在投递时冻结，之前的 JD 变更历史丢失 | JD 每次变更即写 artifacts，`postings` 只存 hash | M1 |
-| 8 | 模型调用无缓存，JD 抽取会重复烧钱 | 加 `model_cache`，按 `(task, prompt_sha256, model)` 命中 | M0 |
-| 9 | 「答不上来就降级 claim」没有历史表，降级不可追溯、不可撤销 | 加 `claim_events`，所有状态变更走事件 | M0 |
-| 10 | 简历 bullet↔claim 对照表只存 JSON 数组，查不了「我在 A 家说过什么」 | 加 `resume_bullets` 表 | M0 |
-| 11 | 默认排序 `分数 × 置信度` 违背「未知不惩罚」 | 按分数排，coverage 做筛选和标记，不做乘数 | M1 |
-| 12 | 提示注入防线只有原则，没有机制 | 结构化输出 + `evidence` 必须是 JD 原文子串校验 | M1 |
-| 13 | 忽略原因被记录但没人消费 | 每周复盘：高分被忽略 / 低分被投递的岗位 → 调 rubric | M1 |
-| 14 | 邮箱分类写死「规则 + 单次模型调用」，扩展性差 | M3 保留；core 暴露 MCP server，由 agent 用工具读脱敏邮件并提议事件，人工确认后入库 | M3 |
-| 15 | TechSpar 是 Bun+Electron monorepo，Docker 自托管成本可能超过收益 | 试用限时 3 天能起就用，起不来直接自建最小版；TTS 从 MVP 删掉 | M4 |
-| 16 | 没有备份、没有测试策略、没有 rubric 版本管理 | 事实库文本文件进私有 git；三类守门测试；rubric 为文件，version = hash | 全程 |
+## 1 当前判断与交付边界
 
----
+最短主线是：**审阅真实经历 → 生成可信最终 PDF → 人工完成投递并记录原件 → 用当时版本备战 → 复盘回流**。扩展、多平台和内置 agent 都是这条主线的增强，不是开始使用桌面工作台的前置条件。
 
-## 1 范围与技术栈
+现有代码有完整领域划分和相当多可用功能，不能按旧文档从零重做；但跨模块可信性有明确缺口。优先修复事实编造、隐私传播、评分版本、事件乱序和恢复，再增加入口。
 
-### 1.1 全 TS，一个 core 包，三个壳
+### 1.1 已验证的基线
 
-原设计：Python 后端 + TS 采集器 + TS 扩展 + React 前端。改为单语言 TypeScript，pnpm workspace monorepo：
-
-```
-Assit-interview/
-├── packages/
-│   ├── core/                 全部领域逻辑，零 UI 依赖，Node 可直接跑
-│   │   ├── db/               better-sqlite3 + 编号 SQL 迁移
-│   │   ├── facts/            档案、claim 账本、校验器（移植 ASu 的 validate_claim_ledger）
-│   │   ├── repomap/          import 图 + git 归因 + 求交 + 解读
-│   │   ├── collectors/       每平台一个模块 + 契约测试
-│   │   ├── scoring/          gate / rubric / caps / score_trace
-│   │   ├── resume/           claim 选择、改写、HTML 模板渲染、PDF 导出
-│   │   ├── applications/     快照、去重、事件、.ics
-│   │   ├── interview/        项目深挖出题、转写调度、SM-2
-│   │   └── models/           provider 抽象、路由、visibility 拦截、redact、cache、usage
-│   └── contract/             posting.schema.json、claim schema，生成 TS 类型供三端共用
-├── apps/
-│   ├── cli/                  `assit` 命令，M0 的唯一入口，薄封装 core
-│   ├── desktop/              Electron + Vite + React，主进程直接 import core，六面板
-│   ├── extension/            WXT + Vue3（抄 boss-helper 骨架），通过 localhost 调 desktop 主进程
-│   └── mcp/                  MCP server，把 core 的能力（邮件、投递、事实库）以工具暴露给 agent
-├── vendor/                   ASu 模板、THIRD_PARTY_NOTICES.md
-└── data/                     SQLite + artifacts + facts/（后者是私有 git）
-```
-
-几条原则：
-- **core 不知道自己跑在哪。** 它不 import Electron，不起 HTTP 服务。CLI 直接调用；桌面主进程直接调用；扩展需要的接口由桌面主进程起一个 `127.0.0.1` 的小 HTTP 层转发。这样 M0 没有桌面壳也能全功能跑，桌面壳只是 UI。
-- **M0 只做 `apps/cli`。** Electron 壳到 M1 随岗位池 UI 一起立起来。
-- **Electron 而不是 Tauri。** Tauri 的壳是 Rust，把 Node 后端塞进 sidecar 会多一层进程与 IPC；Electron 主进程就是 Node，core 直接跑在里面，SQLite、git、子进程都在同一个运行时。代价是包体大一些，对本地单用户工具无所谓。TechSpar 也是 Electron 全栈，说明这条路走得通。
-
-### 1.1.1 Python 生态的替代品
-
-设计里选 Python 的理由是采集、AI 编排、git 分析、PDF 解析生态。逐项对应：
-
-| 需求 | TS 方案 | 备注 |
+| 领域 | 已存在 | 不能据此声称完成 |
 |---|---|---|
-| SQLite | `better-sqlite3` | 同步 API，WAL，事务简单；Electron 需 rebuild |
-| HTTP / 重试 / 限速 | `undici` + 自写 retry/backoff + `p-limit` | 采集器 `_shared` |
-| JSON-LD 抽取 | `cheerio` 读 `<script type="application/ld+json">` | 比 Python `extruct` 还直接 |
-| git 归因 | 直接 `spawn git log --numstat --author`，解析 stdout | 不用 `simple-git`，输出解析更可控 |
-| import 图 | TS/JS 用 `madge` 或 `dependency-cruiser`；Go 用 `go list -json`；Python 仓库用 `tree-sitter` WASM 抽 import | M0b 结构层 |
-| PDF 简历 | Playwright chromium `page.pdf()`；ASu 的 `export-resume-pdf.mjs` 本身就是 Node 脚本，直接用 | Electron 内可用自带 chromium 的 `printToPDF` |
-| PDF / DOCX 读取 | `pdf-parse`、`mammoth` | M5 面经导入 |
-| 模型调用 | `@anthropic-ai/sdk`、`openai`、Ollama HTTP；CLI provider 用 `execa` | 结构化输出用 zod schema + `zod-to-json-schema` |
-| 转写 | `whisper.cpp` 二进制作为 sidecar，`execa` 调用；或 `@fugood/whisper.node` | 不用 JS 实现，性能差太多 |
-| 凭据 | Electron `safeStorage`（macOS 落 Keychain）；CLI 阶段用 `@napi-rs/keyring` | 不用已停维护的 `keytar` |
-| IMAP | `imapflow` | M3 可选 |
-| 日历 | `ics` 生成 + macOS `open file.ics`；或 `osascript` 直接写 Calendar | 后者可免手动导入 |
-| Mac 通知 | Electron `Notification` | 今日面板的提醒 |
+| 工程 | 35 文件／633 测试、typecheck、desktop build 全部通过；Electron 空库 smoke 与真实 printToPDF smoke 通过 | 未完成打包分发／整条用户流程验收 |
+| 事实与仓库 | 档案、claims、同步、事件、桌面确认／措辞／撤销；git 结构扫描与候选；GitHub／archive 新入口 | archive 无归因导致候选为零；多字段复核、恢复、桌面 scan/propose 待补 |
+| 简历 | 选择、守门、改写、对照表、单模板；岗位抽屉生成 PDF | 数字与引用支持校验不完整；最终模式、文案 revision 和投递关联不充分 |
+| 岗位 | 粘贴、Greenhouse/Lever/Ashby/JSON-LD、雇主注册表、BOSS/51job 捕获、规则解析、评分、原因复盘 | CDP 详情、新平台、筛选分页、输入失效和历史分数有缺口 |
+| 投递 | 内容寻址 artifacts、去重、管线、手工事件、邮件提议、确认／驳回、ICS 基础 | 状态乱序、驳回重放、版本冻结与排期关联有缺口 |
+| 训练 | probe、会话、逐答分析、个人面经、录音／本地转写、题库／SM-2／练习／学习路线 | 文字模拟与深挖完整 UI、录音→会话、错题回流、敏感级与准备度语义待补 |
+| 模型 | CLI/API/local 路由、Secrets 脱敏、配置与钥匙串、缓存／用量 | 自由回答敏感级缺失；缓存键不完整；运行时失败降级不等于可用性选择 |
+| 外壳 | CLI、Electron、部分 usecases | extension、HTTP 配对、MCP、内置动作助手尚未实现 |
 
-没有一项需要退回 Python。唯一要留意的是 `better-sqlite3` 和 whisper 的原生模块在 Electron 里要用 `electron-rebuild`，第一次搭环境预留半天。
-### 1.2 M0 不做 UI
+旧 W0 的四个缺陷已关闭：默认脱敏、普通主张持久写入、mail `--apply`、技术栈 all/anyOf/nice。剩余恢复问题 R08 是更深一层的缺陷，不重新把 W0 全部记为未做。
 
-原设计 M0a 一周内含「档案录入 UI」。一个人录入自己的档案，编辑器比表单快，而且文件可 diff、可 git 版本化、模型可以提议改动让你 review。
+### 1.2 审查问题与优先级
 
-改法：
-```
-data/facts/                 # 私有 git 仓库，单独 .gitignore 于主仓库之外
-├── profile.yaml            # profile_fields + profile_records + preference_defaults
-├── claims/claim-proj-003.json
-├── rubric/v1.yaml
-└── repos.yaml              # 手选的 3–5 个仓库路径与 visibility
-```
-- `assit validate` 用 zod 重写 ASu 的 `validate_claim_ledger.py`（逻辑照搬，约 150 行）加本项目扩展（`code_evidence`、`visibility`、证书 `expires_at`）。
-- `assit sync` 把文件导入 SQLite（文件是真源，SQLite 是索引与关联层）。
-- UI 到 M1 随岗位池一起做；档案与 claim 的 UI 到 M2 之后按需要再说。
+P1 为重要正确性／隐私／可用性缺陷，P2 为范围较小的问题；没有依据把所有事项称为 P0。详细触发条件与定位见代码审查。
 
-### 1.3 面板分阶段落地
-
-六面板设计保留，但落地顺序：
-
-| 阶段 | 面板 |
-|---|---|
-| M1 | 岗位池（含采集源健康度）、今日（只有「新增高分岗位」一张卡） |
-| M2 | 投递管线 |
-| M4 | 面试训练 |
-| M5 | 题库 & 复习、今日补全 |
-| 按需 | 事实库 & 简历（在此之前用文件 + CLI） |
-
----
-
-## 2 数据模型修订
-
-### 2.1 岗位去重 `identity_key` 去掉薪资
-
-BOSS 写 `25-40K·15薪`，51job 写 `2.5-4万/月`，猎聘写年薪。分桶后仍可能落到不同桶，导致同一岗位漏合，而漏合是设计自己认定的体验杀手。
-
-```python
-identity_key = sha256("|".join([company.canonical_name, normalize_title(title), city]))
-```
-薪资不一致时在 `jobs.attrs.salary_conflict` 标记，UI 显示两个 posting 的薪资。
-
-### 2.2 JD 变更历史进 artifacts
-
-`postings.jd_text` 重采即覆盖。改为：
-- 每次采集，JD 内容写 `artifacts/<sha256>/jd.md`，`postings.jd_sha256` 指向最新。
-- 新表 `posting_jd_history(posting_id, jd_sha256, seen_at)`。
-- `applications.jd_sha256` 直接引用，不再需要投递时单独复制。
-
-副作用：能看到「这个岗位两周内改了 3 次 JD」，本身是个信号。
-
-### 2.3 新增四张表
-
-```sql
--- claim 状态变更事件，降级/升级/确认全部走这里，可追溯可撤销
-CREATE TABLE claim_events (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  claim_id TEXT NOT NULL REFERENCES claims(id),
-  field TEXT NOT NULL,                 -- verification_status | responsibility_level | risk_notes
-  old_value TEXT, new_value TEXT,
-  source TEXT NOT NULL,                -- manual | mock_interview | real_interview | expiry_job
-  evidence_ref TEXT,                   -- interview session id / question id
-  occurred_at TEXT DEFAULT (datetime('now'))
-);
-
--- 简历每条 bullet 的落点，回答「我在 A 家简历里怎么写的这条 claim」
-CREATE TABLE resume_bullets (
-  id TEXT PRIMARY KEY,
-  resume_version_id TEXT NOT NULL REFERENCES resume_versions(id),
-  claim_id TEXT NOT NULL REFERENCES claims(id),
-  section TEXT NOT NULL,
-  text TEXT NOT NULL,
-  sort_order INTEGER
-);
-
--- 模型输出缓存
-CREATE TABLE model_cache (
-  task TEXT NOT NULL, prompt_sha256 TEXT NOT NULL, model TEXT NOT NULL,
-  response TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')),
-  PRIMARY KEY (task, prompt_sha256, model)
-);
-
--- 公司别名，替代 companies.aliases JSON 数组
-CREATE TABLE company_aliases (
-  alias TEXT PRIMARY KEY,
-  company_id TEXT NOT NULL REFERENCES companies(id),
-  confirmed_by_user INTEGER DEFAULT 0
-);
-```
-
-### 2.4 小修
-
-- `applications.confirmed_by_user` 「恒为 1」改成 `CHECK (confirmed_by_user = 1)`，让约束在 schema 层生效。
-- 连接初始化必须 `PRAGMA foreign_keys = ON`，SQLite 默认不开。
-- `resume_versions.claim_ids` 保留但改为派生字段，真源是 `resume_bullets`。
-- `rubric_version` = rubric 文件内容的 sha256 前 8 位，不手写版本号。
-
----
-
-## 3 模型路由与隐私
-
-### 3.1 `cli:*` 不是本地
-
-设计 10.2 把 `cli:*` 列为私有代码解析的可选项。`claude` / `codex` / `gemini` CLI 全部把内容发到各自云端，隐私边界与 `api:*` 完全相同。
-
-改法：`model_providers.max_visibility` 按 provider 实际去向设：
-
-| provider | max_visibility |
-|---|---|
-| `api:*` / `cli:*` | `public`（用户在设置里明确开启后可提到 `private`，且需自己确认雇佣合同允许） |
-| `local:*` | `nda` |
-
-结果：没配本地模型时，`code_analysis` 对 `private` 仓库会硬失败并提示。这是正确行为。
-
-### 3.2 脱敏是一个有测试的函数，不是一句话
-
-设计多处写「只发脱敏摘要」，但没有定义脱敏产出什么。定义 `redact(payload, level) -> RedactedPayload`：
-
-| level | 保留 | 去除 |
+| ID | 问题 | 处理位置 |
 |---|---|---|
-| `signatures` | 函数/类签名、模块路径、控制流骨架、注释里的设计说明 | 函数体、字符串常量、配置值、URL、密钥形态的 token |
-| `summary` | 本地模型生成的自然语言摘要 | 任何代码 |
+| R01 P1 | 改写新增无依据 80% 仍能进入最终 PDF | S0.3 |
+| R02 P1 | JD 更新后分数缓存不失效 | S0.4 |
+| R03 P1 | 重算覆盖已投递历史分数 | S0.4 |
+| R04 P1 | 后确认旧面试事件使 Offer 倒退 | S0.5 |
+| R05 P2 | 驳回的邮件提议普通重放又出现 | S0.5 |
+| R06 P2 | 平台／硬缺口过滤在分页后漏结果 | S0.6 |
+| R07 P1 | 无 git 的压缩包不能进入候选生成 | S1.1 |
+| R08 P1 | DB 回滚不能撤销已写 facts 文件 | S0.1 |
+| R09 P1 | 展开预算解压完成后才检查 | S0.2 |
+| R10 P1 | 同步 clone/gh/archive/git 阻塞主进程 | S0.2 |
+| R11 P1 | 无 claim 的回答默认 public，公开导出包含自由回答 | S0.3 |
 
-`model_usage` 加 `redaction_level` 列。每个 level 配一组测试：输入含 `AKIA…` / 内网 IP / 数据库连接串的样例，断言输出不含。
+R01–R08、R11 使用隔离合成数据复现；R09–R10 为源码确认，未运行大包攻击或真实录音压力测试。复现命令：`pnpm exec tsx docs/review/reproduce.ts`；输出 true 表示缺陷存在。
 
-### 3.3 缓存
+## 2 已定架构与数据约束
 
-所有 `complete()` 调用先查 `model_cache`。JD 抽取按 `jd_sha256` 天然命中，重跑打分不会重复付费。
+### 2.1 一个 core，按能力增加外壳
 
----
+保留全 TS、pnpm、Zod、SQLite、Electron/React。CLI 与 IPC 直接消费 core；HTTP、扩展和 MCP 后续复用相同用例。只把跨模块编排收进 usecases，不机械地给纯函数加包装层。输入在外壳边界和关键业务命令做 schema 校验，权限在持有能力的边界验证。
 
-## 4 项目解析（M0b）重构
+长操作通过受控 worker／子进程执行，先具备 taskId、进度、取消、超时和错误分类。只有需要跨重启的操作增加持久任务状态；不要先造通用 agent 调度器。主进程保留短事务和事件分发；后台不能用同步调用伪装 async。
 
-### 4.1 archify 的角色
+### 2.2 真实性、准备度和披露范围分开
 
-archify 是 Claude Code 技能，架构解析由模型完成。它不是确定性的，也不能保证私有代码不出本机。设计 5.4 说「解析在本地跑」在这个前提下不成立。（此判断基于设计文档对 archify 的描述；实施前确认其实际运行方式。）
+- `verification_status`：事实是否被人核验、是否需要按政策重新核验。
+- `responsibility_level`：历史参与程度，只有人依据证据修订。
+- `readiness`：现在能否讲清该主张，真实／模拟面试自评驱动，供复习与采用提醒。
+- `visibility`：允许向哪里披露，组合输入取所有来源最高敏感级。
 
-改法，分两层：
+答不上来更新 readiness 和错题，不自动抹掉真实经历；答得好也不会自动确认事实。最终简历必须通过事实／披露闸门，准备不足另行显式提示，由用户决定采用。旧自动降级事件保留；没有证据不能批量反推原责任等级，给用户复核清单。
 
-| 层 | 工具 | 输出 | 是否调模型 |
-|---|---|---|---|
-| 结构层 | TS/JS 用 `madge` / `dependency-cruiser`，Go 用 `go list -json`，其他语言用 tree-sitter WASM 抽 import；统一在 core 里以子进程或 WASM 调用 | `repo_modules.path`、依赖边、文件→模块归属 | 否 |
-| 归因层 | `git log --numstat --author` | `my_commits` / `my_share` / `touched_by_me` | 否 |
-| 解读层 | archify 或本项目 prompt，走路由表 | `repo_modules.role` / `tech` / `evidence_refs`、候选 claim、候选追问题 | 是，受 visibility 拦截 |
+session、turn、录音转写、资料、标题、检索结果、模型建议都有来源级别。新自由文本默认 private；摘要／截短／不关联 claim 不会使其公开。公开材料是单独审阅过的派生版本，不修改原件敏感级。旧回答没有可核验公开审阅记录时迁为 private／待审，沿来源失效既有标题、摘要、反馈、缓存、索引和应用管理的公开导出许可；内容历史不可变与当前授权可撤销分开，旧快照的 public 字段不能绕过当前披露政策。
 
-结构层和归因层求交后再进解读层，解读层只拿到「你碰过的模块」的脱敏上下文，而不是整个仓库。
+### 2.3 版本是不可变的业务记录
 
-### 4.2 去掉 GitHub OAuth
-
-M0b 只扫本地克隆的 3–5 个仓库，`git log` 够用。PR 编号映射用 `execa('gh', ['pr','list','--author','@me','--json','number,title,mergeCommit'])`，需要时再做。OAuth 流程整个删掉。
-
----
-
-## 5 打分与采集（M1）修订
-
-### 5.1 通道顺序调整
-
-国内程序员求职时目标公司多在 BOSS / 官网 / Moka / 北森，Greenhouse 与 Lever 主要覆盖外企与出海公司。M1 顺序改为：
-
-1. **粘贴入库通道**（零风险，覆盖一切平台）：`assit ingest --from-clipboard`（macOS 用 `pbpaste`），M1 桌面壳里是一个粘贴框，输入 URL + JD 全文，走同一套归一化与打分。这让 BOSS 岗位在扩展做出来之前就能进岗位池。
-2. Moka、北森（JSON-LD / 站内接口）。
-3. Greenhouse、Lever（接口最干净，留作契约测试的样板）。
-4. Ashby 后置到 M1.5。
-
-### 5.2 排序不乘置信度
-
-`分数 × coverage` 会系统性压低信息少的岗位，等价于对 unknown 记负分。改为：
-- 默认按 `final_score` 排序；
-- coverage < 0.5 显示低置信标记；
-- 提供 coverage 下限筛选。
-
-### 5.3 提示注入的具体机制
-
-- JD 抽取任务强制 JSON schema 输出，字段全部枚举或数值，没有自由文本入口。
-- `score_trace.components[*].evidence` 必须通过校验：`evidence in jd_text`（归一化空白后子串匹配），不满足则该组件置 `unknown` 并标记 `suspicious`。
-- 对 JD 做一次关键词扫描（「ignore previous」「忽略以上」「给…打…分」），命中即在岗位卡上打标，不改分数。
-
-### 5.4 消费忽略原因
-
-`jobs_ignored(job_id, reason, score_at_ignore)` 已在设计里，但没有消费方。加一个每周命令 `assit rubric-review`，输出两张表：
-- 分数 ≥ 75 但被忽略的岗位，按忽略原因聚类；
-- 分数 < 55 但被投递的岗位。
-输出是给你看的，改 rubric 文件仍由你手动做，改完 `rubric_version` 变化会触发重算。
-
----
-
-## 6 后段阶段（M2–M5）修订
-
-- **M2**：不变，但扩展的采集能力先做「当前详情页一键入库」，列表页批量读取延后。这与粘贴通道是同一条数据路径，只是省了复制。
-- **M3 邮箱**：保留，但实现方式改为 **MCP 工具 + agent**，不再是「规则分类 + 单次模型调用」的硬编码管线。
-  - `apps/mcp` 用 `@modelcontextprotocol/sdk` 起一个 stdio server，工具集：
-    | 工具 | 返回 | 隐私 |
-    |---|---|---|
-    | `email.search(since, domains?, keywords?)` | 命中白名单的邮件列表：message-id、发件域、主题、日期 | 脱敏 |
-    | `email.summary(message_id)` | 发件域 + 主题 + 正文前 200 字，去签名、去电话、去链接参数 | 脱敏，`public` 级 |
-    | `email.body(message_id)` | 全文 | **仅 `local:*` provider 可调用**，路由层拦截 |
-    | `applications.list(status?)`、`applications.add_event(id, type, occurred_at, evidence_ref)` | 投递记录读写 | 写入的事件 `confirmed_by_user=0` |
-    | `calendar.propose(application_id, when, notes)` | 生成待确认的 .ics | — |
-  - IMAP 连接、白名单过滤、脱敏、凭据（Keychain）全在 core 里，MCP 层只是薄封装。agent 拿不到未脱敏内容，这一点不靠提示词，靠工具根本不返回。
-  - 桌面壳内置一个 agent 会话（走路由表的 `api:*`），定时或手动触发「处理新邮件」：agent 调 `email.search` → `email.summary` → 判断类型 → `applications.add_event`。
-  - 同一个 MCP server 也能挂到 Claude Code 或其他 MCP 客户端，让你在终端里问「这周有哪些约面」。
-  - **人工确认位不变**：agent 写入的事件在投递管线里标「待确认」，确认后才改状态、才写日历。
-  - 手动事件录入 `assit event add …` 仍然做，是 MCP 不可用时的兜底。
-- **M4 面试**：
-  - TechSpar 试用限时 3 天。3 天内 `docker compose up` 起不来或 API 对不上就放弃，不再试。
-  - 项目深挖自建部分不变，是全项目最独特的功能。
-  - TTS 从 MVP 删掉，文字问答先跑通。语音是体验加分项，不是闭环的一部分。
-  - 录音转写用 faster-whisper 本地，不变。
-- **M5**：不变。SM-2 与 FTS5 的判断都对。
-
----
-
-## 7 工程基础（全程）
-
-### 7.1 备份
-
-`data/facts/` 是私有 git 仓库（推到私有远端）。`data/*.sqlite` 与 `artifacts/` 每日 `sqlite3 .backup` + rsync 到一个你信任的位置。事实库是这个项目唯一不可重建的数据。
-
-### 7.2 三类守门测试，M0 就写
-
-测试框架用 `vitest`，core 的测试不依赖 Electron，CI 上纯 Node 跑。
-
-设计 13.7 的诚实性防线声称「在代码层强制」，必须有测试证明：
-
-| 测试 | 断言 |
+| 对象 | 必须冻结／参与指纹的内容 |
 |---|---|
-| 渲染守门 | 含 `待确认` / `已过期` claim 的 PDF 渲染抛错；`metrics.status=待补` 渲染为占位符；`responsibility_level=参与` 的 bullet 不含「主导/负责/Owner/led」 |
-| 路由守门 | `private` 载荷在只有 `api:*` 时抛 `PrivacyBlocked`；降级链跳过不合格 provider |
-| 去重守门 | 同岗位不同平台合并；同公司不同 role_family 放行；90 天内同 key 告警 |
+| 评分 revision | 选定 posting/JD hash、解析器、有效属性、公司信号、rubric 内容、参与评分的 profile 内容、算法版本 |
+| claim revision | source_fact、责任、边界、指标状态、证据版本、核验信息；readiness 另存事件 |
+| 简历 revision | claim revisions、登记档案快照、实际采用文案、模式、模板／渲染版本、HTML/PDF/对照表 hash、审阅记录 |
+| 投递快照 | 具体 posting、当时 JD、评分 revision、实际 PDF、实际话术／表单、用户确认及回执来源 |
+| 备战包 revision | application 快照、claim revisions、岗位缺口、选定题目／资料版本与引用 |
 
-### 7.3 rubric 与 prompt 版本化
+content hash 证明字节一致，不证明内容真实；claim ID 存在不等于引用的当前内容就是历史版本。评分默认绑定具体 posting revision；如展示 job 汇总分，必须保存合成输入规则和来源集合，不能把最后采集的一份 JD 与另一份 attrs 混用。重算新增行，禁止覆盖被投递引用的 score。迁移仅冻结当前可见旧值并标“历史来源不完整”，不能伪造已被覆盖的数据。
 
-`data/facts/rubric/*.yaml` 与 `apps/api/prompts/*.md` 进 git，`rubric_version` / `prompt_version` 由内容 hash 派生，写进 `score_trace` 和 `model_usage`。这样任何一个分数都能还原到当时的规则与提示词。
+草稿／校验失败／已审阅最终版／渲染失败应是持久状态。HTML 回退不能冒充 PDF；文件扩展名、MIME、hash 与实际产物一致。生成物使用稳定 ID 或 hash 路径，不能因同名生成覆盖历史。
 
----
+### 2.4 事件、提议和排期
 
-## 8 修订后路线图
+管线状态由已确认事件按 `occurred_at`＋稳定序号归约，`recorded_at` 用于审计。邮件消息类型、面试安排与管线阶段分别建模，支持撤回、取消、重新开启等明确语义，不能用阶段最大值处理乱序。
 
-| 阶段 | 内容 | 周 | 验收 |
+提议保存 pending/accepted/rejected、幂等键和决策时间，普通重试不复活已驳回项。排期保存时区、起止时间、轮次、来源、稳定 ICS UID／SEQUENCE；邮件缺时间或有歧义先确认。本地排期为真源，ICS 是导出物，今日不以系统日历回读为前提。
+
+任务执行成功、页面观察成功、用户报告已发送、平台回执证明送达分别记录。外部结果不明标 `unknown`，先核对证据，不自动重发、不仅凭 unknown 退还预算。不把预填成功当成已投递。
+
+### 2.5 恢复与备份
+
+facts 是可编辑事实真源，但**不是唯一不可重建数据**。SQLite 中投递、事件、人工题目、答案、复习记录和会话也必须备份；artifacts 保存历史原件。制定单写者／版本冲突规则、持久 journal、同目录临时文件＋原子替换、幂等恢复；逐个说明 DB commit、文件 rename、崩溃、重试的结果。
+
+**唯一提交决议在 DB 事务提交时产生。** CLI、桌面和 worker 共用跨进程写入权与 expected revision/hash。先把新内容及引用 artifact 持久落盘，登记 prepared intent（op_id、before/after、授权）；再由业务用例拥有的一个 DB 事务同时写业务版本／唯一事件和 committed operation 决议；之后发布 facts 文件、刷盘并标 completed，再返回成功。禁止在调用者任意嵌套事务里直接写 facts。
+
+提交前失败可取消并清理 prepared；提交后不再宣称回滚，只能幂等补全或显示待修复。恢复时文件等于 before 就发布 after，等于 after 则补齐完成标记，两者都不等则保留冲突并停止覆盖。未完成期间拒绝相关聚合的混合版本读取和最终发布；启动先恢复再 sync。多文件修改绑定 generation/manifest，全部发布后才切换可读 generation。
+
+文件及目录需 fsync；持久操作数据库明确使用 `synchronous=FULL` 并记录运行配置。WAL＋NORMAL 不能作为断电后已提交事务一定保留的保证，见 [SQLite synchronous 文档](https://www.sqlite.org/pragma.html#pragma_synchronous)。进程 kill 的恢复测试与断电持久性不是同一验证；后者按目标平台和存储条件单独记录，不借前者宣称绝对保证。
+
+备份先进入一致性屏障／维护窗口，完成恢复并暂停业务写入，记录 operation 水位与 generation，用 SQLite backup API 生成 DB 快照，复制同代 facts、被快照引用的 artifacts 和配置，复制期间 pin 引用防止 GC，写 manifest 与 hash，最后原子发布备份目录。备份失败不可覆盖上一份有效备份；目标目录不能递归包含自身。钥匙串凭据另行重新授权。已到保留期删除的录音不因旧备份恢复而悄悄复活，应记录恢复选择／保留政策。恢复还要旋转安全 epoch、失效全部旧扩展会话和操作授权，配对保守重新确认，恢复的定时任务默认停用、待用户重新启用；访问预算缺可信历史时进入冷却／人工复核，不按旧备份获得新的可用额度。音频删除策略覆盖备份保留期与恢复时再清理；当前目录删掉不等于所有旧备份已删除。
+
+## 3 分阶段剩余工作
+
+顺序：`S0 → S1 → S2 → S3` 完成桌面主线；`S1 → S4` 可在核心验收后按用户需求插入；S5 与实验不阻塞主线。每阶段只有验收通过才算关闭；已有功能主要补连线与缺陷，不重建模块。
+
+### S0 · 正确性、隐私与可恢复性（预计 10–16 人日）
+
+| 任务 | 实施 | 验收 |
+|---|---|---|
+| S0.1 恢复与备份 | R08；多字段事实命令、版本冲突、journal、原子文件写入、启动恢复；一致性备份与恢复命令 | 在 DB 提交／文件替换前后注入失败，重启后收敛；恢复后旧 token／批准无效；恢复到空目录后事实、投递、题库、复习、会话、artifact hash 与备份一致 |
+| S0.2 异步导入 | R09/R10；clone/gh/git/archive 受控子任务；解压前校验条目、流式预算、取消、隔离目录 | 慢操作时窗口与短 IPC 可响应；取消清理自身临时数据；低额度夹具在超限前停止，拒绝路径越界／链接／特殊文件、重复条目、大小写／Unicode 路径碰撞；不执行导入项目脚本或递归展开嵌套包 |
+| S0.3 事实与隐私闸门 | R01/R11；结构化文案引用，数字／单位／对象／期间／基线／方向核对，禁止跨 claim 借指标；确定性派生指标记录公式和输入；PDF/BOSS/表单共用闸门；持久 draft/final 与审阅 hash；自由回答与派生内容分级 | 无证据百分比／中文数值／规模不能入最终 PDF；合法技术版本不误杀；提取实际 PDF 文字并检查版面，不能只验魔数；无 claim 或 public claim 下的 private 回答不走云端、不进入公开导出；用旧 schema 合成副本验证历史内容升级后同样被拦截 |
+| S0.4 不可变评分与简历基础 | R02/R03；输入指纹、追加评分 revision、历史关联与实际文案冻结；迁移完整度标记 | JD／rubric／有效 profile／公司信号变化后新分数有效；旧投递分数和 PDF 字节不变；旧数据缺失可见 |
+| S0.5 事件归约 | R04/R05；统一事件投影、持久提议决策、幂等确认／驳回；幂等业务命令 | offer 后补确认较早 interview 状态仍正确；重复邮件／重复确认仅一次；取消／重新开启／同时间事件有确定结果 |
+| S0.6 查询与边界 | R06；筛选在分页前、计数同条件、稳定排序；today 日期先过滤；IPC schema、路径／artifact 能力约束 | boss limit1 与全集过滤结果一致；hard gate 与普通 gap 可区分；拒绝任意本地路径、错误 job/resume 关联与越界参数 |
+
+出口：9 个已复现场景改为预期行为测试通过，R09/R10 有对应低成本行为夹具；恢复演练通过；现有 test/typecheck/build 和真实 Electron smoke 不回退。备份依据 [SQLite Online Backup API](https://www.sqlite.org/backup.html) 获取 DB 一致性快照，外部文件的版本一致性另由本项目协议保证。
+
+### S1 · 可信桌面投递流程（预计 8–13 人日）
+
+| 任务 | 实施 | 验收 |
+|---|---|---|
+| S1.1 事实复核工作台 | 复用 Claims；新增边界、事实／指标／责任修订与审计，expectedRevision；仓库 scan/propose UI；archive 结构证据＋用户选模块 | 无 git 的源码包可产生待确认候选，归因 unavailable；不伪造作者／commit／0%；未补必要边界不能入最终版 |
+| S1.2 简历采用与版本 | 岗位生成 → 逐条差异／证据 → 采用 → 最终 PDF → 用此版本记录；版本列表、原件／对照表、两版差异 | 记录投递携带同一 PDF hash、claim revisions 和实际文案；修改事实使待发旧草稿显示失效，但历史投递不变 |
+| S1.3 投递管线 | 候选表、待投队列、稳定状态投影、时间线与快照查看；拖动转明确事件；漏斗按渠道／版本／职能 | 从候选到 offer 每一步可回看；记录批准主体、目标、采用材料 hash、时间与一次操作 ID，CHECK confirmed=1 本身不算授权证据；用户报告与平台回执区分；重复岗位／90 天同公司职能告警按原规则保留 |
+| S1.4 岗位与今日 | 排序／城市／薪资／外包／大小周／学历／技术筛选、未知显性、候选、忽略枚举＋备注；今日入口与周复盘 | 最终分排序不乘 coverage；现有 unknown 封顶作为显式 rubric 规则保留并显示原因，不冒充能力零分；今日每条跳到可执行动作；按原因查看高分忽略／低分投递，不自动修改 rubric |
+| S1.5 BOSS 在线文案 | 个人优势、经历、项目三组已审阅字段，字符预算与事实来源，逐字段复制 | 长度限制以当前页面夹具确认并注明版本；关键词只建议已证实能力，不为补 JD 词编经历 |
+| S1.6 模型配置收口 | 删除无调用方 jd_extract；完整缓存键（provider/endpoint identity/model/任务与 prompt/schema/参数/载荷）；隐私不放宽的错误分类与 fallback | 两个同名模型／CLI 不串缓存；超时／限流可按政策回退，隐私阻断与鉴权错误明确；loopback 只是地址约束，还须配置明确的本地推理服务身份，不能把云代理当本地；cost 缺单价显示未知，USD/CNY 分开 |
+| S1.7 最小安装包 | 从 S5.7 前移 macOS 首个打包运行与升级数据读取验证，不重复计工作量 | 安装产物使用空目录完成生成→冻结→重启读取→备份恢复；无系统 Chrome 能出 PDF，保留产物与日志 |
+
+出口：从实际安装产物在临时数据完成“确认事实→指定 JD→审阅最终 PDF→模拟人工投递记录→查看冻结快照→重启→恢复”。冻结验收要求引用闭包完整：断网且当前 JD/claim 已修改后，旧档案、证据版本、评分输入、实际文案和 PDF 仍可读取，只有 hash 没有内容不算通过。最小版本选择／打开原件留在 S1，丰富对比不阻塞。再由用户在愿意时进行真实自用验证；不把要求用户投固定数量简历当工程验收条件，不由 agent 自动提交网申。
+
+### S2 · 跟踪、排期与版本化备战（预计 5–8 人日）
+
+| 任务 | 实施 | 验收 |
+|---|---|---|
+| S2.1 邮箱确认闭环 | 只读 IMAP 配置／凭据、账号级游标和提议去重、规则分类优先、未匹配／多匹配人工选择；低置信模型兜底 | 合成约面／拒信／转发／重复／多岗位夹具均不擅自更新；扫描失败可重试；正文不出现在普通日志 |
+| S2.2 排期＋ICS | 独立排期模型与 confirmed proposal 联动；时区、轮次、改期、取消、UID/SEQUENCE；今日入口 | 同一邮件重放不重复排期；改期更新同一 UID；缺年份／时区或模糊日期先人工确认；日历描述不带私密内容 |
+| S2.3 备战包 | 从 application 冻结的 JD、实际简历、claim revisions、评分 gap、题库和用户选择资料生成 revision | 之后改 JD／claim 不改变旧备战包；显示缺失旧版本，允许明确生成新版；每条建议有来源；“当时材料”与“当前准备度／事实更正”分栏，避免历史值冒充当前状态 |
+| S2.4 提醒与复盘 | 今日排期、超 14 天未回复、待确认提议、复习与周日 rubricReview；配置明确动作和时间 | 日期边界与本地时区正确；已有进展不仍提醒“无回复”；提醒不会自行联系 HR |
+
+原始邮件默认本地。`email_classify` 仅作为规则后的提议器，载荷继承邮件敏感级；可用本地模型则本地，否则退回手工确认，不为可用性放宽隐私。MCP／内置 agent 不作为邮件闭环依赖。
+
+### S3 · 面试、复盘与复习闭环（预计 7–12 人日）
+
+| 任务 | 实施 | 验收 |
+|---|---|---|
+| S3.1 readiness 与追问 UI | 独立准备度／事件；旧降级事件复核；claim 深挖展示证据与边界；撤销追加补偿事件 | real failed 降准备度、不自动改责任；solid 不自动确认事实；私有 diff／摘要只走本地；归因缺失可见 |
+| S3.2 文字模拟 | 从备战包、题库、错题和 claim 选题→逐题作答→模型建议→人自评→结束复盘 | 全流程可在 UI 完成，断开模型仍可手写；题目和答案记录版本／来源；失败可续，不重复写 turn |
+| S3.3 录音到会话 | 复用现有录音；结束后本地转写按钮、引擎指引、recording↔session↔application、角色标记 | 按实际 Electron/OS 版本验证系统音与混音；用户确认时间戳不冒充其他参与者同意证明；权限失败、设备切换、取消、异常退出可处理；录音分片不因后台导入丢失；不在真实面试实时给答案 |
+| S3.4 逐答分析与面经 | 原话／模型建议分块、修改留版本、受审阅公开副本；错误回答一键转题 | 原话不会被模型重写覆盖；source_type 区分 real/mock，claim 和隐私继承；同 turn 幂等入库 |
+| S3.5 面经与题库入口 | 粘贴拆题先勾选；我的答法编辑；URL 单页导入和可选用户 URL 清单增量；来源／可信度、去标识化预览 | 实际来源为空不得伪装真题；登录墙即停；重复 URL/题目可合并；提纲只提示缺口，不生成伪来源题 |
+| S3.6 复习调度 | 复用同一 reviews/SM-2；真实错题权重、近期岗位技术栈；专项提前练习规则保留 | 提前答对不推迟到期、提前答错收紧间隔；同一天重试不重复计入；模拟／真实来源不混淆 |
+
+出口：用合成面试完成“备战包→一轮回答→自评→错题→次日队列→准备度提醒”，同时验证公开导出不含私密源。TTS 和 speaker 增强可后加。
+
+### S4 · 采集与浏览器扩展（基础包预计 10–17 人日，新站点另估）
+
+按独立适配器逐个验收，不把四个平台一起上线作为首个价值门槛。首站优先 BOSS，后续 51job、猎聘、智联；站点当前结构以用户授权会话中的新夹具为准。猎聘、智联、Moka、北森、大易各先做 0.5–1.5 人日的接口／夹具调查，再独立估实现；失败则显示不支持并保留粘贴入口。基础包估算不能视作上述所有未知适配器均已报价。
+
+| 任务 | 实施 | 验收 |
+|---|---|---|
+| S4.1 CDP 详情与平台 | 复用 BrowserBridge，列表/详情匹配、posting 合并；猎聘/智联适配；按站点 AccessGuard | 每站 list/detail fixture 契约通过；JD 未取得显示明确缺失；结构变化、登录／验证码／风控立即停，状态可恢复；不编造 coverage 达标 |
+| S4.2 公开 ATS 扩展 | Moka/北森/大易逐站契约；官网 JSON-LD fallback；雇主 registry 候选差异审阅 | 每类有正常／空／字段变化样本；健康度可观测；过期 token 和重定向失败明确，未经审阅不启用全部新来源 |
+| S4.3 本地桥与配对 | localhost HTTP 能力白名单、一次性配对、独立会话 token、撤销、请求限额；见下方协议 | 恶意普通网页、伪造 Origin/ID、无凭据、过期／撤销 token 均无数据；重启／升级与断线状态可理解 |
+| S4.4 扩展首站 | WXT＋React，显式读取当前页、一键入库、已有/已投/分数角标、最小侧面板 | 多挂牌正确关联，不把“见过”当“投过”；无授权不遍历标签页或上传 cookie；桌面不在时显示离线 |
+| S4.5 三类字段 | 登记事实预览、叙事建议逐字段采用、决策字段留空；必要最小数据、表单快照 | DOM fixture 验证仅授权字段变化；联动／动态字段变更重新审阅；用户选定 PDF 通过一次 artifact 授权上传，核验页面文件名/大小/预览；无 submit/send 能力；不会顺便点击下一步或勾承诺 |
+| S4.6 人工投递记录 | 用户完成网页提交后显式记录；记录观察到的回执与置信级，绑定已采用版本 | 不凭预填／生成成功标 sent；未知结果只引导核对，不自动重试外部动作；扩展和桌面记录幂等 |
+
+**配对协议必须作为独立安全契约：**仅监听字面量 loopback，校验 Host/Origin，但二者只是附加约束，不能代替秘密凭据。用户在桌面开启短时配对窗口（初值 120 秒）；短码单次使用、最多 5 次尝试且全局限速，桌面显示并确认具体 extension ID。成功换取高熵、按能力／安装实例绑定的凭据；服务端只保存验证所需安全表示，客户端使用扩展受保护存储，不发给 content script。短会话 token 与持久配对凭据区分，明确过期、轮换、撤销、跨重启策略。
+
+扩展只获得必要的岗位和已审阅填表字段能力；不提供通用 SQL、任意文件路径、批量 PDF、全量事实库或模型 key 下载。简历上传使用用户选定的 artifact 一次授权，绑定 hash、当前 tab／字段和短有效期，传输完成即失效；普通查询接口不能读取 PDF 原件。网页消息需要来源、标签页与一次操作上下文验证，不能只检查 `chrome-extension://` 前缀或 ID 长度。敏感字段可在用户选择当前表单时按字段授权，不能因为“public API”设计把合理网申字段全部删掉，也不能整个 profile 无条件返回。
+
+S4.3 先用最多 1 人日验证服务端身份与安装方案，计入该阶段预算。优先评估注册 Native Messaging host 作为扩展到桌面的身份绑定入口；若继续 HTTP，须有成熟的服务端身份绑定机制，不把长期秘密发给最先占据默认端口的程序，不自造六码密钥交换。没有通过假服务／端口冲突夹具时不放行配对。Native Messaging 的注册路径与允许扩展见 [Chrome 官方文档](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)。
+
+授权还需绑定 target origin、tab/frame/document generation、form fingerprint、plan/value hashes、事实/简历 revisions、有效期和一次 nonce。换页、换值、换主张使授权失效。填写本身会把数据交给网页，网页可能自动保存，因此预览和披露授权必须在填写前。content script 的“已同意”消息不能自己构成批准；按 [Chrome 消息安全说明](https://developer.chrome.com/docs/extensions/develop/concepts/messaging) 验证 sender，并把批准动作放在可信扩展页或桌面。普通网页不能得到通用 click/eval 能力。同一 extension ID 的不同浏览器 profile 是不同安装实例，可分别吊销。
+
+平台预算按读写风险区分；本项目默认不具有自动投递能力。沿用停止／冷却规则，不破解风控。吞吐或覆盖率是观察指标，不能为达到数值自动增加采集。
+
+### S5 · 增强、接口与分发（预计 6–11 人日）
+
+| 任务 | 内容与依赖 | 验收 |
+|---|---|---|
+| S5.1 图谱与增量 | persist edges、模块贡献计量与未知、依赖图、自包含 HTML；内容/commit 指纹与失效 | 无模型结构图可复现；无 git 不画伪归因；增量结果与全量一致；导出按敏感级选择 |
+| S5.2 模板与 BOSS 打磨 | 核查 ASu 当前模板与许可后选少量适配或自建，目标至少三种；复用同一事实闸门 | 同数据无缺字／溢出，中文分页与长链接视觉检查；替换模板不改变事实；记录实际采用文件与许可 |
+| S5.3 题库看板 | 连续天数、tag 正确率、积压与复习间隔统计 | 区分描述统计和预测；无模型时不把“遗忘曲线”画成个人记忆能力实测 |
+| S5.4 生命周期 | facts expire、按字段政策核验、用量 UI、doctor 安装诊断、备份 UI | 固定历史事实不按同一期限过期；动态指标/证书按政策处理；钥匙串不可用不退明文；恢复指引可执行 |
+| S5.5 MCP | 只读查询先行，再加入与桌面同等确认的提议工具，复用用例 | 相同输入跨 CLI/IPC/MCP 结果一致；默认不可发送、提交、执行任意 shell；私密工具按会话能力限定 |
+| S5.6 内置动作助手 | 在具体面板提供有限 JSON 动作循环；严格 schema、步数/预算/超时与幂等，错误停止 | 邮件助手只提议事件；模型文本不能扩大工具集；外部结果 unknown 不自动重发；不依赖隐藏自主后台 |
+| S5.7 分发与命名 | 应用显示名迁移、包/数据兼容策略、目标平台打包、升级迁移与回滚说明 | S1 已前移最小 macOS 安装包验证，这里完成正式升级／兼容／分发；其他平台按原生绑定/钥匙串/录音实际验证再声明支持 |
+
+### 限时实验（不计入主线承诺）
+
+| 实验 | 上限／启动条件 | 继续标准与停止条件 |
+|---|---|---|
+| E1 通勤 | 1–2 人日；岗位地址质量足够且用户需要 | 高德等 API key 入钥匙串，地址来源/时间/方式/缓存明确；未知不能算 0 分。精确家庭位置外发需用户明确选择；质量不足保留手工值 |
+| E2 本地资料检索 | 2–3 人日；S2 备战包与 S3 来源/隐私模型稳定 | worker 解析 PDF/DOCX/TXT，hash 去重、引用定位；先验证中文分词与关键词检索，在实际查询集记录命中/错误引用/拒答/延迟。FTS5 默认分词未必适合中文；只有基线不足再评估向量混合检索，不按文档数量拍阈值；片段按当前岗位允许资料集过滤，只显示实际纳入上下文且支持回答的引用 |
+| E3 TechSpar／语音 | 最多 3 人日；S3 文字流程通过 | 只评本地 ASR、匿名角色分段、模拟 TTS 的有效性与集成成本；无明显收益停止。HTTP/容器不是自动许可豁免；不引入真实面试实时答案提示或默认声纹库 |
+
+## 4 完整需求覆盖表
+
+状态为代码审查时点；“部分”表示有 core 或入口，尚未按最终标准闭环。以下需求没有因延期而删除。
+
+| 需求 | DESIGN | 当前状态 | 承接任务 |
 |---|---|---|---|
-| **M0a** | pnpm monorepo + `core` + `cli`；schema + 事实库文件格式 + `validate` / `sync` + provider 抽象（1 API + 1 local，`cli:*` 视同 API）+ `model_cache` + `redact()` + 简历生成 CLI + `resume_bullets` + 三类守门测试 | 1 | 粘一份 JD，命令行产出 PDF + bullet↔claim 表；私有 claim 在无本地模型时硬失败 |
-| **M0b** | 结构层（import 图）+ 归因层（git log）+ 求交 + 解读层（受路由拦截）+ draft claim + `claim_events` | 1–1.5 | 一个真实仓库产出候选 claim，半数可直接进简历，每条指回模块与 commit |
-| **M1** | 粘贴通道 → Moka/北森 → Greenhouse/Lever；归一化、去重（无薪资 key）、`posting_jd_history`、三态解析、三段式打分、evidence 子串校验、`rubric-review`；**立起 Electron 壳**，岗位池 + 采集源健康度两个面板 | 2–3 | 200 岗位落库，分数可解释，`unknown_dims` 清单可见；高分被忽略的岗位能聚出原因 |
-| **自用一周** | 真投 10 份简历 | 1 | 用 M0+M1 完成投递，记录痛点 |
-| **M2** | 扩展：详情页一键入库 → 岗位角标 → 表单填写（三类字段、绝不提交）→ 投递确认 + 快照 → `application_key` 冷却；投递管线 UI | 3 | 投完能还原当时 PDF / JD / 表单 |
-| **M3** | IMAP 只读 + 白名单 + 脱敏（core）；`apps/mcp` 工具集；桌面内置 agent 会话处理新邮件；事件待确认位；`.ics` / `osascript` 写日历 | 1–2 | agent 从一封约面邮件提议出事件与日程，你确认一次即入库入日历；`email.body` 在无本地模型时被拦截 |
-| **M4** | TechSpar 3 天试用门槛；项目深挖自建；答不上来 → `claim_events` 降级；文字问答；本地转写 | 2 | 对一条 claim 追问到 commit 级别；答砸后账本状态变化可追溯 |
-| **M5** | 题库、面经粘贴拆题、两层解答、错题本、SM-2、看板 | 2 | 每日队列可用 |
+| Q01 登记档案、经历、证书、非技术用户 | §5.2/5.7 | 已有，核验策略待补 | S1.1、S5.4 |
+| Q02 主张证据、边界、责任、事实修订 | §5.3 | 部分 | S0.1/0.3、S1.1 |
+| Q03 GitHub、本地 git、压缩包 | §5.4/5.5 | 部分，新 archive 断链 | S0.2、S1.1 |
+| Q04 结构图、归因、导出、增量 | §5.4 | 扫描已有，图与增量未闭合 | S5.1 |
+| Q05 JD 定制、审阅、可信最终 PDF | §5.6/13.7 | 部分，R01 | S0.3/0.4、S1.2 |
+| Q06 多模板、简历版本与对照 | §5.6/2.2 | 单模板/对照已有 | S1.2、S5.2 |
+| Q07 BOSS 在线简历 | §5.6 | 未实现 | S1.5 |
+| Q08 粘贴、公开 ATS、registry | §4.0/4.1 | 基础已有 | S4.2 |
+| Q09 BOSS/51job/猎聘/智联详情 | §4.2/4.3 | 前两站捕获已有 | S4.1 |
+| Q10 可解释评分、未知/na/0、任选 | §6 | 已有，版本/分页缺陷 | S0.4/0.6 |
+| Q11 筛选、候选、忽略、周复盘、通勤 | §2.2/11.6 | 部分 | S1.4、S2.4、E1 |
+| Q12 岗位／投递两种去重、冻结快照 | §7.1/11.3 | 部分，评分历史可变 | S0.4/0.5、S1.3 |
+| Q13 事件时间线、管线、漏斗 | §2.2/7 | 部分，乱序/驳回缺陷 | S0.5、S1.3 |
+| Q14 邮箱配置、提议与歧义确认 | §7.3 | CLI/部分 UI 已有 | S2.1 |
+| Q15 排期、ICS、今日与备战 | §7.4/8 | 基础函数已有 | S2.2–2.4 |
+| Q16 配对、本地 HTTP、扩展角标 | §7.2/12.2 | 未实现 | S4.3/4.4 |
+| Q17 三类网申字段、表单存档 | §7.2 | 设计存在 | S4.5/4.6 |
+| Q18 claim 深挖、文字模拟 | §8.1/8.2 | core 部分，UI 缺 | S3.1/3.2 |
+| Q19 录音、转写、会话关联 | §8.5 | 录音/转写基础已有 | S0.2、S3.3 |
+| Q20 逐答分析、个人面经、公开副本 | §8.6 | 已有，R11 | S0.3、S3.4 |
+| Q21 面经 URL/手动录入、出处/可信度 | §8.4 | 手录基础已有 | S3.5 |
+| Q22 错题回流、SM-2、专项、学习路线 | §9 | 大部分 core/UI 已有 | S3.4–3.6 |
+| Q23 准备度反向边、撤销与过期 | §2.3/8.2/13.7 | 当前自动改事实，待修订 | S3.1、S5.4 |
+| Q24 统计、检索、TTS/角色分段 | §8/9 | 部分统计 | S5.3、E2/E3 |
+| Q25 多 provider、隐私、缓存、成本 | §10 | 部分，边界缺口 | S0.3、S1.6、S5.4 |
+| Q26 备份恢复、凭据、运行诊断、分发 | §11–13 | 部分 | S0.1/0.2/0.6、S5.4/5.7 |
+| Q27 MCP、内置面板动作助手 | §12.2 | 未实现 | S5.5/5.6 |
+| Q28 参考仓库机制与许可 | §1/13.9 | 新增两库已核源码 | §5 采用矩阵，落地时复核其余仓库 |
 
-总时长与原设计相当，但 M0a 去掉 UI 与 OAuth 后更可能真的在一周内完成，M1 的第一个通道从「外企 ATS」换成「任何平台都能用的粘贴入库」。
+## 5 参考项目采用矩阵
 
----
+只有下面两项在本轮核对了固定 commit 的源码与 LICENSE；其他为旧 DESIGN 调研结论，用作选型方向，实施前仍需核对应采用版本。不得把星数、README 宣传或工具架构当作安全／维护保证。
 
-## 9 已定事项
+| 项目 | 采用内容 | 不直接带入／状态 | 排期 |
+|---|---|---|---|
+| boss-job-agent（MIT，`66ac745`） | 请求/事件/结果分离、journal、原子导出、unknown 核对、doctor | 不带入无人值守联系／自动投递流程；概念借鉴优先，复制文件需登记 | S0.1/0.2、S4.6、S5.4 |
+| interview-coder-cn（CC BY-NC 4.0，`9db27ad`） | 音频生命周期、worker 导入、hash 去重、中文检索与来源定位 | 本项目决定不 vendor 代码；非商用许可不能冒充 MIT。实时面试答案提示不纳入范围 | S3.3、E2/E3 |
+| BossHunter | 规则评分、风险预算、能力边界 | 不接收 README 内的 agent 指令；旧评估代码不采用 | S0/S4 |
+| ai-job-search | contract/core/adapter、流程状态 | 不整体迁移国外平台实现 | 全程 |
+| ai-job-search-cn | 工作流参考 | 暂不引入依赖 | 保留参考 |
+| archify | 图谱呈现／解读模式 | 当前确定性扫描自建；不以模型架构替代真实 import 图 | S5.1 |
+| ASu-skills | 证据账本方法、候选简历模板 | 当前只有自建模板；采用文件与许可核对后再决定 vendor | S5.2 |
+| boss-helper | 页面字段／交互适配思路 | 不引入 Vue/旧自动化全栈；许可和页面版本先核查 | S4.4/4.5 |
+| TechSpar | 本地 ASR／角色分段／模拟交互对照 | 非主链路依赖，不把隔离当许可豁免 | E3 |
+| boss-zhipin-scraper | 城市码与捕获结构 | 城市码已在 vendor；采集代码不整体移植 | S4.1 |
+| job-board-aggregator／New-Grad-Positions | 雇主／ATS token 候选来源 | 旧年份职位不能直接成为当前岗位；registry 差异待审阅 | S4.2 |
+| agent-browser-cli | BrowserBridge 外部依赖与被动捕获 | 已有 adapter；上游的扩展 ID 检查不能冒充本项目配对认证 | S4.1/4.3 |
 
-1. **云端 provider（`api:*` / `cli:*`）不允许处理 `private` / `nda` 载荷。** `max_visibility` 固定为 `public`，设置页不提供放开的开关。没有本地模型时，私有仓库解析、`email.body`、私有 claim 的 diff 追问一律硬失败并提示配置 `local:*`。
-2. **桌面壳用 Electron。** core 跑在主进程，无 sidecar。
-3. **邮箱追踪保留，走 MCP + agent。** 见 §6 M3。
+完整 SHA、主文件与采用理由见 [DESIGN §1.13](DESIGN.md#113-resourcemd-两个仓库的深入分析与需求落点)。资料检索以引用、隔离和评测为先，不复制产品的隐蔽辅助功能。
 
-## 10 对 DESIGN.md 的具体修改清单
+## 6 旧计划迁移表
 
-- §1.5 / §5.4：archify 定位改为「解读层与可视化」，新增结构层与归因层的确定性工具说明。
-- §4.1：通道顺序改为 粘贴入库 → Moka/北森 → Greenhouse/Lever。
-- §5.5：删除 GitHub OAuth，改为本地 git + 可选 `gh`。
-- §6.1：删除 `分数 × 置信度` 排序，改为分数排序 + coverage 标记。
-- §6.3 / §13.8：补 evidence 子串校验与注入关键词扫描。
-- §8.3：TTS 移出 MVP。
-- §10.1 / §10.3：`cli:*` 与 `api:*` 的 `max_visibility` 固定为 `public`，不可放开。
-- §7.3：邮箱分类改为 MCP 工具 + agent，补工具表与 `email.body` 的路由拦截。
-- §11.2：新增 `claim_events` `resume_bullets` `model_cache` `company_aliases` `posting_jd_history`；`identity_key` 去薪资；`confirmed_by_user` 改 CHECK；注明 `PRAGMA foreign_keys`。
-- §12：整体改为 TS pnpm monorepo（`packages/core` + `apps/{cli,desktop,extension,mcp}`），Electron 桌面壳替代 FastAPI + 浏览器前端；补 Python 生态替代表；新增 `data/facts/` 私有 git。
-- §14：按本文 §8 替换路线图，M0a 去 UI，M1 前加「自用一周」。
-- 新增 §7.5 备份、§12.1 守门测试。
+| 原计划项 | 处理 |
+|---|---|
+| v1 TS/core/CLI/Electron，确定性扫描，gh，三态，双去重 | 保留，已形成当前代码基础；剩余按 S0/S1 收口 |
+| v1 JD 版本、评分版本、facts 备份、缓存 | 改为完整输入指纹、不可变 revision 和全业务数据恢复；S0.1/0.4、S1.6 |
+| v1 排序不乘置信度、注入边界、忽略反馈 | 写回 DESIGN；S1.4，输出支持性校验 S0.3 |
+| v1 延后模板／扩展／TechSpar 的边界 | 模板仍是明确 S5.2；扩展恢复为 S4；TechSpar 变 E3 非阻塞实验 |
+| W0 四项 | 当前已完成，不再重复估时；R08/R11 等是本轮新增问题 |
+| A0 usecases | 部分完成；按业务一致性继续，不用壳内文本搜索充当验收 |
+| A1 主张台 | 已有入口；S1.1 补边界／事实修订／archive；取消永久只读责任限制，修订须审计 |
+| A2 简历入口 | 已有；S0.3/0.4 与 S1.2 补最终态和版本串联 |
+| A3 模板、A4 BOSS | S5.2、S1.5 |
+| A5 详情、A6 两站 | S4.1 |
+| A7 HTTP、A8 扩展、A9 表单 | S4.3–4.5，补强配对与能力边界 |
+| A10 记录/手工事件 | 手工已存在；S0.5 修语义，S4.6 补扩展记录 |
+| A11 管线、A12 岗位 | S1.3/1.4；通勤 E1 |
+| B1 邮件、B4 备战 | S2；排期模型补齐，MCP 不是依赖 |
+| B2 MCP、B3 内置 agent | S5.5/5.6，需求保留但延后 |
+| C1 复盘、C2 模拟 | S3.1–3.4；准备度与事实拆分 |
+| C3 TechSpar | E3 ≤3 人日，移除真实面试实时 Copilot 目标，与 DESIGN 的录音边界保持一致 |
+| C4 面经、C5 错题 | S3.4–3.6 |
+| D1 图谱、D2 版本 | S5.1、S1.2 |
+| D3 今日、D4 统计 | S1.4/S2.4、S5.3 |
+| D5 过期/备份 | 备份提前 S0.1；按事实类型过期 S5.4 |
+| D6 查询/IPC/版本/成本 | 查询与 IPC 提前 S0.6，缓存/成本 S1.6 |
+| D7 文档与测试 | 每个阶段随交付同步，最后 S5.7 做分发验收 |
+
+## 7 估算、执行与验收记录
+
+| 范围 | 剩余专注开发工作量 |
+|---|---|
+| S0–S1：可信桌面投递 | 18–29 人日 |
+| S0–S3：桌面求职与复盘主线 | 30–49 人日 |
+| S4：已知路径基础包与扩展 | 10–17 人日；新站点调查和实现另估 |
+| S5：增强与分发 | 6–11 人日 |
+| S0–S5 基础范围 | **46–77 人日**，另加新站点调查／实现；不含 E1–E3 合计最多 8 人日的实验预算 |
+
+以上是单名熟悉仓库的开发者的规划范围，不是承诺日期，尚未逐项施工验证。含全部未知站点的总范围目前不能给出可靠封顶值，待逐站调查后更新。集成／迁移复杂度、真实站点夹具、操作系统权限与第三方维护会改变估算；S0 出口后重估 S1，S1 自用反馈后决定 S2/S3/S4 的顺序。旧 79 人日基于已过时完成度，不能直接沿用，也不把使用模型数量换算成固定加速比例。
+
+每个任务关闭需记录：代码变更／迁移、对应需求 ID、正常与失败场景、实际检查结果、仍有的限制。每个 R 项保留“复现 fixture→修复提交→回归结果”；来源 real/mock/drill 从 turn 到 question/review 全程不丢，重复回流不能重复改 SM-2。测试集中验证不变量与跨模块链路；不为只改文案写镜像测试，不用测试数增长或 grep 没有某函数证明产品可靠。
+
+第一批可开工任务：S0.1 恢复设计与故障夹具、S0.3 事实／隐私契约、S0.4 不可变版本迁移；随后 S0.2/0.5/0.6。迁移编号以实施时最新 migrations 分配，禁止提前占用旧计划的 `0009`。每次迁移前有效备份；旧数据缺失记录清楚。
+
+本轮文档与代码审查的验证记录见 [code-review.md](code-review.md)。Pro 的独立评审与采纳记录见 [review/pro-review.md](review/pro-review.md)；最终计划以本地源码复现和产品边界约束审稿意见。
