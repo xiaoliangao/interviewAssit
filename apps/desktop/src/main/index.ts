@@ -208,12 +208,28 @@ function createWindow(): BrowserWindow {
           ['applyPipeline', () => window.assit.applyPipeline()],
           ['recList', () => window.assit.recList()],
           ['guardList', () => window.assit.guardList()],
+          ['ivSessions', () => window.assit.ivSessions()],
         ];
         for (const [name, fn] of probes) {
           try { await fn(); out.ipc[name] = 'ok'; }
           catch (e) { out.ipc[name] = String(e && e.message || e); }
         }
         out.ipcBad = Object.entries(out.ipc).filter(([, v]) => v !== 'ok').map(([k, v]) => k + ': ' + v);
+
+        // 复盘是整个系统唯一的闭环，以前只有命令行能走。
+        go('复盘');
+        await sleep(1200);
+        out.review = [...document.querySelectorAll('main h1, main .sub, main .empty')]
+          .map(h => h.innerText).join(' ⏐ ').slice(0, 400);
+        const rec = [...document.querySelectorAll('main button')].find(b => b.textContent.trim() === '记一场面试');
+        rec && rec.click();
+        await sleep(400);
+        out.reviewDrawer = document.querySelector('.drawer h2')?.innerText ?? '';
+        // 类型必须能选真实/模拟 —— 它不是标签，它改变后果
+        out.reviewKinds = [...document.querySelectorAll('.drawer select option')].map(o => o.innerText).join('/');
+        document.querySelector('.drawer-backdrop')?.click();
+        await sleep(250);
+        sniff();
 
         out.leaks = [...leaks];
         return JSON.stringify(out);
@@ -237,6 +253,8 @@ function createWindow(): BrowserWindow {
               `ui-check 练习：八股 ${r.practiceConcept} 块 / 算法 ${r.practiceAlgo} 块 ` +
                 `· 两份提纲不同=${r.practiceTabsDiffer} · 加题抽屉「${String(r.practiceDrawer)}」`,
             );
+            log(`ui-check 复盘：${String(r.review)}`);
+            log(`ui-check 复盘抽屉「${String(r.reviewDrawer)}」类型 ${String(r.reviewKinds)}`);
             log(`ui-check IPC 只读通道：${(r.ipcBad as unknown as string[]).join(' ⏐ ') || '全部正常'}`);
             log(`ui-check 面试录音（main 尾部）：\n${String(r.interview)}`);
             log(
@@ -251,6 +269,8 @@ function createWindow(): BrowserWindow {
               Number(r.practiceConcept) > 5 &&
               Number(r.practiceAlgo) > 5 &&
               Boolean(r.practiceTabsDiffer) &&
+              String(r.reviewDrawer) === '记一场面试' &&
+              String(r.reviewKinds).includes('真实面试') &&
               String(r.practiceDrawer).startsWith('加一道题 · ') &&
               (r.ipcBad as unknown as string[]).length === 0 &&
               (r.leaks as unknown as string[]).length === 0 &&

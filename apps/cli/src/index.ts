@@ -35,8 +35,10 @@ import {
   generateResume,
   fetchRecent,
   funnel,
+  analyzeSession,
   blessFirstRun,
   guardStatus,
+  saveWriteup,
   revokeFirstRun,
   ignoreJob,
   ingestPosting,
@@ -1308,6 +1310,43 @@ program
         console.log(C.dim(`    ${f.reason}`));
       }
       console.log(C.dim('  下一份简历不会再那样写了。要撤销就编辑 claims/ 里的文件再 assit sync。'));
+    } finally {
+      db.close();
+    }
+  });
+
+program
+  .command('writeup <sessionId>')
+  .description('把一场面试写成你自己的面经（逐答分析 + 成稿）')
+  .option('--analyze', '先跑逐答分析（要调模型，按每轮主张的敏感级路由）')
+  .option('--redo', '重新分析已经分析过的轮次')
+  .option('--public', '额外生成一份可公开版本：非 public 的内容整轮挡掉')
+  .action(async (sessionId: string, o: { analyze?: boolean; redo?: boolean; public?: boolean }) => {
+    const db = openDb();
+    try {
+      if (o.analyze) {
+        const r = await analyzeSession(db, sessionId, { redo: o.redo });
+        console.log(`${C.green('分析完成')} ${r.analyzed.length} 轮`);
+        // 跳过的要说出来。「怎么少了两道」必须有答案。
+        for (const s2 of r.skipped) console.log(C.dim(`  跳过 ${s2.turnId}：${s2.reason}`));
+      }
+
+      const full = saveWriteup(db, sessionId);
+      console.log(`${C.green('已写出')} ${C.dim(full.file)}`);
+      console.log(C.dim(`  ${full.included} 轮`));
+      if (full.maxVisibility !== 'public') {
+        console.log(
+          C.yellow(`  ⚠️ 里面有 ${full.maxVisibility} 级内容，不要直接发到牛客/脉脉。`),
+        );
+      }
+
+      if (o.public) {
+        const pub = saveWriteup(db, sessionId, { publicOnly: true });
+        console.log(`${C.green('可公开版本')} ${C.dim(pub.file)}`);
+        console.log(
+          C.dim(`  保留 ${pub.included} 轮，挡下 ${pub.excluded} 轮。发出去之前自己再看一遍 —— 哪些算敏感，最终只有你知道。`),
+        );
+      }
     } finally {
       db.close();
     }

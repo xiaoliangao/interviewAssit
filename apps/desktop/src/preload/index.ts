@@ -54,6 +54,20 @@ const api = {
     invoke<{ dueInDays: number; nextReviewAt: string }>('drill:grade', id, grade),
   drillClaims: () => invoke<ClaimDrillStat[]>('drill:claims'),
 
+  // 面试复盘
+  ivSessions: () => invoke<SessionRow[]>('iv:sessions'),
+  ivStart: (input: { kind: string; label: string; jobId?: string | null; recordingId?: string | null }) =>
+    invoke<string>('iv:start', input),
+  ivTurns: (sessionId: string) => invoke<TurnRow[]>('iv:turns', sessionId),
+  ivAddTurn: (input: { sessionId: string; question: string; claimId?: string | null }) =>
+    invoke<string>('iv:add-turn', input),
+  ivAnswer: (input: { turnId: string; answer: string; verdict: string }) =>
+    invoke<ReverseEdgeEffect[]>('iv:answer', input),
+  ivAnalyze: (sessionId: string, redo: boolean) =>
+    invoke<{ analyzed: string[]; skipped: { turnId: string; reason: string }[] }>('iv:analyze', sessionId, redo),
+  ivWriteup: (sessionId: string, publicOnly: boolean) =>
+    invoke<SavedWriteup>('iv:writeup', sessionId, publicOnly),
+
   // 平台闸门
   guardList: () => invoke<GuardRow[]>('guard:list'),
   guardBless: (platform: string, note: string) =>
@@ -453,6 +467,51 @@ export interface SettingsView {
   keychain: 'macos-security' | 'libsecret' | 'none';
   /** 只用来给「在访达中显示」这个按钮用，不往界面上印 */
   dbPath: string;
+}
+
+export interface SessionRow {
+  id: string;
+  kind: 'mock' | 'real' | 'drill';
+  label: string;
+  jobId: string | null;
+  recordingId: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  turns: number;
+  answered: number;
+  failed: number;
+  claimChanges: number;
+}
+
+export interface TurnRow {
+  id: string;
+  seq: number;
+  question: string;
+  questionBasis: string | null;
+  answer: string | null;
+  verdict: 'solid' | 'shaky' | 'failed' | 'skipped' | null;
+  modelFeedback: string | null;
+  claimId: string | null;
+  claimFact: string | null;
+  claimBoundary: string | null;
+  claimLevel: string | null;
+  visibility: 'public' | 'private' | 'nda';
+}
+
+export interface ReverseEdgeEffect {
+  claimId: string;
+  field: string;
+  from: string;
+  to: string;
+  reason: string;
+}
+
+export interface SavedWriteup {
+  file: string;
+  markdown: string;
+  included: number;
+  excluded: number;
+  maxVisibility: 'public' | 'private' | 'nda';
 }
 
 export interface GuardRow {

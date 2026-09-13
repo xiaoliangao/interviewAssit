@@ -4,19 +4,23 @@ import { Apply } from './panels/Apply.js';
 import { Drill } from './panels/Drill.js';
 import { Facts } from './panels/Facts.js';
 import { Practice } from './panels/Practice.js';
+import { Review } from './panels/Review.js';
 import { Settings } from './panels/Settings.js';
 import { Interview } from './panels/Interview.js';
 import { JobPool } from './panels/JobPool.js';
 import { Today } from './panels/Today.js';
 
-type PanelId = 'today' | 'jobs' | 'apply' | 'facts' | 'practice' | 'interview' | 'drill' | 'settings';
+type PanelId =
+  | 'today' | 'jobs' | 'apply' | 'facts'
+  | 'practice' | 'drill' | 'interview' | 'review'
+  | 'settings';
 
 /**
  * 侧栏分两段，不是把七八个平级项排成一列。
  *
  * 分段的依据是**你在哪个阶段用它**，不是功能相似度：
  *   投递 —— 找岗位、记投递、备好简历。目标是「今天投出去几份」。
- *   面试 —— 平时练、每天复习、面试当天录音。目标是「下一场别栽在同一个地方」。
+ *   面试 —— 平时练、每天复习、当天录音、面完复盘。目标是「下一场别栽在同一个地方」。
  * 「今日」不属于任何一段，它是每天的入口。
  *
  * 设置钉在最底下，和上面隔开：它一天点不到一次，但必须随时找得到。
@@ -74,6 +78,7 @@ export function App(): JSX.Element {
             一个你忘了它在录的录音器是个事故 —— DESIGN §13.3。
           */}
           {item('interview', '面试录音', recording ? <span className="rec-dot" title="正在录制" /> : null)}
+          {item('review', '复盘')}
         </nav>
 
         <div className="sidebar-foot">
@@ -137,6 +142,7 @@ export function App(): JSX.Element {
         {panel === 'interview' && <Interview onRecordingChange={setRecording} />}
         {panel === 'facts' && <Facts key={`f${reloadKey}`} onChanged={refreshAll} />}
         {panel === 'practice' && <Practice key={`p${reloadKey}`} />}
+        {panel === 'review' && <Review key={`r${reloadKey}`} />}
         {panel === 'drill' && <Drill key={`d${reloadKey}`} />}
         {panel === 'settings' && <Settings ctx={ctx} />}
       </main>

@@ -46,6 +46,8 @@ import {
   setRecordingKeep,
   sourceHealth,
   syncFacts,
+  addTurn,
+  analyzeSession,
   attemptHistory,
   blessFirstRun,
   clearLock,
@@ -53,6 +55,11 @@ import {
   guardStatus,
   keyHint,
   listModels,
+  listSessions,
+  recordAnswer,
+  saveWriteup,
+  sessionTurns,
+  startSession,
   practiceBoard,
   practiceQueue,
   probeProvider,
@@ -489,6 +496,30 @@ export function registerIpc(): void {
       return [];
     }
   }
+
+  // ── 面试复盘（DESIGN §8.6）────────────────────────────────────────────
+  // 面完当天你记得最清楚，一周后就只剩「那场不太行」。
+  // 这一套以前只有命令行 —— 而它恰好是整个系统唯一的闭环，
+  // 一个只能在终端里走的闭环，对着应用用的人等于不存在。
+  handle('iv:sessions', () => listSessions(getDb()));
+  handle('iv:start', (input: { kind: string; label: string; jobId?: string | null; recordingId?: string | null }) => {
+    if (!input.label?.trim()) throw new Error('给这场面试起个名字，如「某某科技 · 后端一面」');
+    return startSession(getDb(), { ...input, kind: input.kind as never, label: input.label.trim() });
+  });
+  handle('iv:turns', (sessionId: string) => sessionTurns(getDb(), sessionId));
+  handle('iv:add-turn', (input: { sessionId: string; question: string; claimId?: string | null }) => {
+    if (!input.question?.trim()) throw new Error('题目不能为空');
+    return addTurn(getDb(), { ...input, question: input.question.trim() });
+  });
+  handle('iv:answer', (input: { turnId: string; answer: string; verdict: string }) =>
+    recordAnswer(getDb(), { ...input, verdict: input.verdict as never }),
+  );
+  handle('iv:analyze', (sessionId: string, redo: boolean) =>
+    analyzeSession(getDb(), sessionId, { redo }),
+  );
+  handle('iv:writeup', (sessionId: string, publicOnly: boolean) =>
+    saveWriteup(getDb(), sessionId, { publicOnly }),
+  );
 
   // ── 平台闸门 ──────────────────────────────────────────────────────────
   // 首轮闸门是需要人动手的事，所以它必须出现在「今日」里，

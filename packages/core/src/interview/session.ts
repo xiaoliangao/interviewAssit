@@ -209,6 +209,42 @@ export function sessionSummary(db: Db, sessionId: string): SessionSummary {
   };
 }
 
+export interface SessionRow {
+  id: string;
+  kind: SessionKind;
+  label: string;
+  jobId: string | null;
+  recordingId: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  turns: number;
+  answered: number;
+  failed: number;
+  /** 这一场引发的账本改动数 —— 一场面试真正的产出 */
+  claimChanges: number;
+}
+
+/** 面试会话列表。最近的在前 —— 你要复盘的永远是刚面完那场。 */
+export function listSessions(db: Db, limit = 50): SessionRow[] {
+  const rows = db
+    .prepare(
+      `SELECT s.*,
+              (SELECT COUNT(*) FROM interview_turns t WHERE t.session_id = s.id) turns,
+              (SELECT COUNT(*) FROM interview_turns t WHERE t.session_id = s.id AND t.verdict IS NOT NULL) answered,
+              (SELECT COUNT(*) FROM interview_turns t WHERE t.session_id = s.id AND t.verdict = 'failed') failed,
+              (SELECT COUNT(*) FROM claim_events e JOIN interview_turns t2 ON t2.id = e.evidence_ref
+                WHERE t2.session_id = s.id AND e.field IN ('responsibility_level','verification_status')) changes
+         FROM interview_sessions s
+        ORDER BY s.started_at DESC LIMIT ?`,
+    )
+    .all(limit) as any[];
+  return rows.map((r) => ({
+    id: r.id, kind: r.kind, label: r.label, jobId: r.job_id, recordingId: r.recording_id,
+    startedAt: r.started_at, endedAt: r.ended_at,
+    turns: r.turns, answered: r.answered, failed: r.failed, claimChanges: r.changes,
+  }));
+}
+
 export interface ClaimDrillStat {
   claimId: string;
   fact: string;
