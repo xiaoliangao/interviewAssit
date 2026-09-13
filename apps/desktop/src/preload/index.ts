@@ -95,6 +95,8 @@ const api = {
   providerTest: (p: ProviderView) => invoke<ConnectionTest>('providers:test', p),
   providerModels: (p: ProviderView) => invoke<{ models: string[]; note: string }>('providers:models', p),
   factsEnsure: (which: string[]) => invoke<{ created: number }>('facts:ensure', which),
+  // 深浅主题。窗口边框和原生滚动条归 Chromium 管，不告诉它的话深色界面配一圈白边。
+  setTheme: (choice: 'system' | 'light' | 'dark') => invoke<boolean>('app:theme', choice),
   // 生成简历。PDF 由主进程用 Electron 自带的 Chromium 出，不依赖系统 Chrome。
   resumeGenerate: (input: {
     jobId?: string; jdText?: string; targetRole?: string;

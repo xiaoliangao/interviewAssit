@@ -1,4 +1,4 @@
-import { dialog, ipcMain, shell } from 'electron';
+import { dialog, ipcMain, nativeTheme, shell } from 'electron';
 import { printToPdf } from './pdf.js';
 import {
   DEFAULT_PROVIDERS,
@@ -149,6 +149,13 @@ export function registerIpc(): void {
   } catch (e) {
     console.error('[rec] 启动清理失败：', (e as Error).message);
   }
+
+  // 主题。渲染层负责自己的配色，这里只管窗口边框 / 原生滚动条 / 右键菜单 ——
+  // 它们归 Chromium 管，不设的话深色界面会配一圈白边。
+  handle('app:theme', (choice: string) => {
+    nativeTheme.themeSource = choice === 'light' || choice === 'dark' ? choice : 'system';
+    return true;
+  });
 
   handle('app:context', () => {
     const facts = validateFacts();

@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BrowserWindow, app, shell } from 'electron';
+import { BrowserWindow, app, nativeTheme, shell } from 'electron';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -72,7 +72,8 @@ function createWindow(): BrowserWindow {
     minHeight: 600,
     show: false,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    backgroundColor: '#f7f8fa',
+    // 窗口底色跟着系统走，否则深色模式下开窗那一瞬间是一整块白
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#14171c' : '#f4f5f7',
     webPreferences: {
       preload: path.join(here, '../preload/index.mjs'),
       // 渲染进程不碰 Node，所有能力经 preload 白名单暴露。
@@ -82,6 +83,12 @@ function createWindow(): BrowserWindow {
       sandbox: false,
     },
   });
+
+  const paint = (): void => {
+    win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#14171c' : '#f4f5f7');
+  };
+  nativeTheme.on('updated', paint);
+  win.on('closed', () => nativeTheme.removeListener('updated', paint));
 
   // 渲染层出问题时最难查的是「窗口没出来，日志里什么也没有」。
   // 把加载生命周期和渲染进程的报错都引到主进程日志里。
@@ -97,6 +104,15 @@ function createWindow(): BrowserWindow {
   });
   win.webContents.on('did-finish-load', () => {
     log('did-finish-load');
+    if (process.argv.includes('--shot')) {
+      const dark = process.argv.includes('--dark');
+      void win.webContents
+        .executeJavaScript(
+          `(() => { document.documentElement.setAttribute('data-theme', ${JSON.stringify(dark ? 'dark' : 'light')}); return true; })()`,
+        )
+        .then(() => shots(win, dark));
+      return;
+    }
     // --ui-check：把渲染后的正文读回来再退出。
     // 「没有报错」不等于「渲染出了内容」—— 一个空的 React 树同样安安静静。
     if (process.argv.includes('--ui-check')) {
@@ -408,6 +424,36 @@ async function smoke(): Promise<void> {
   } catch (e) {
     report(`SMOKE FAIL\n${out.map((l) => `  ${l}`).join('\n')}\n  ${(e as Error).stack}`, 1);
   }
+}
+
+/**
+ * `--shot [浅|深]`：把每个面板截一张图存到 out/shots/。
+ *
+ * 视觉这件事读 CSS 是看不出来的 —— 对比度够不够、一屏挤不挤、
+ * 哪块文字在深色下糊了，只有看图才知道。截图当验收物，和 --ui-check
+ * 读正文是两件互补的事：一个验「有没有」，一个验「好不好看清」。
+ */
+async function shots(win: BrowserWindow, dark: boolean): Promise<void> {
+  const fsp = await import('node:fs');
+  const pathp = await import('node:path');
+  const dir = pathp.join(process.env.ASSIT_DATA_DIR ?? '.', 'out', 'shots');
+  fsp.mkdirSync(dir, { recursive: true });
+  const panels = ['今日', '岗位池', '事实库', '练习', '题库', '复盘', '设置'];
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  await wait(1500);
+  for (const name of panels) {
+    await win.webContents.executeJavaScript(
+      `(() => { const b = [...document.querySelectorAll('.nav-item')]
+          .find(x => x.textContent.includes(${JSON.stringify(name)}));
+        b && b.click(); return true; })()`,
+    );
+    await wait(900);
+    const img = await win.webContents.capturePage();
+    const file = pathp.join(dir, `${dark ? 'dark' : 'light'}-${name}.png`);
+    fsp.writeFileSync(file, img.toPNG());
+    console.log(`[shot] ${file}`);
+  }
+  app.exit(0);
 }
 
 /**

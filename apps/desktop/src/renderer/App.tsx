@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AppContext } from '../preload/index.js';
+import { ThemeSwitch } from './Theme.js';
 import { Apply } from './panels/Apply.js';
 import { Drill } from './panels/Drill.js';
 import { Facts } from './panels/Facts.js';
@@ -104,6 +105,8 @@ export function App(): JSX.Element {
           >
             <span>⚙　设置</span>
           </button>
+
+          <ThemeSwitch />
         </div>
       </aside>
 
