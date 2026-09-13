@@ -7,6 +7,7 @@ import type { QuestionKind } from './syllabus.js';
 export * from './sm2.js';
 export * from './syllabus.js';
 export * from './practice.js';
+export * from './tracks.js';
 
 /**
  * 题库与复习（DESIGN §9）。
@@ -23,7 +24,7 @@ export type Credibility = 'verified' | 'secondhand' | 'unverified';
 export interface AddQuestionInput {
   content: string;
   topic?: string;
-  /** concept = 八股，algorithm = 算法。默认八股 —— 手动录入的绝大多数是它 */
+  /** concept = 八股，algorithm = 算法，coding = 代码练习。默认八股 —— 手动录入的绝大多数是它 */
   kind?: QuestionKind;
   /** 算法题的难度。八股题留空，它没有公认的难度标尺 */
   difficulty?: 'easy' | 'medium' | 'hard' | null;

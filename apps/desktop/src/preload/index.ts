@@ -75,7 +75,7 @@ const api = {
   guardUnlock: (platform: string) => invoke<boolean>('guard:unlock', platform),
 
   // 专项练习（八股 / 算法）
-  practiceBoard: (kind: 'concept' | 'algorithm') => invoke<PracticeBoard>('practice:board', kind),
+  practiceBoard: (kind: QuestionKind) => invoke<PracticeBoard>('practice:board', kind),
   practiceQueue: (q: PracticeQuery) => invoke<PracticeItem[]>('practice:queue', q),
   practiceAttempt: (input: { questionId: string; grade: number; seconds?: number | null; note?: string }) =>
     invoke<AttemptResult>('practice:attempt', input),
@@ -105,13 +105,19 @@ const api = {
     invoke<{ full_name: string }>('repos:set', fullName, patch),
   reposRemove: (fullName: string) => invoke<boolean>('repos:remove', fullName),
   pickDir: (opts?: { title?: string }) => invoke<string | null>('dialog:pick-dir', opts ?? {}),
+  // 技术学习路线
+  tracksBoard: () => invoke<TrackView[]>('tracks:board'),
+  tracksAddExercise: (trackId: string, stageId: string, exerciseId: string) =>
+    invoke<{ id: string; created: boolean }>('tracks:add-exercise', trackId, stageId, exerciseId),
+  tracksAddPoint: (trackId: string, stageId: string, index: number) =>
+    invoke<{ id: string; created: boolean }>('tracks:add-point', trackId, stageId, index),
   pasteJob: (input: { jdText: string; url?: string; company?: string; title?: string; city?: string; salaryRaw?: string }) =>
     invoke<{ outcome: string; jobId: string; postingId: string }>('jobs:paste', input),
   pickFile: (opts?: { title?: string; extensions?: string[] }) =>
     invoke<string | null>('dialog:pick-file', opts ?? {}),
   drillAdd: (input: {
     content: string; topic?: string; sourceType: string; sourceRef: string;
-    kind?: 'concept' | 'algorithm'; difficulty?: 'easy' | 'medium' | 'hard' | null; url?: string | null;
+    kind?: QuestionKind; difficulty?: 'easy' | 'medium' | 'hard' | null; url?: string | null;
   }) => invoke<{ id: string; created: boolean; upgraded: boolean }>('drill:add', input),
 
   openExternal: (url: string) => invoke<boolean>('shell:open', url),
@@ -419,6 +425,47 @@ export interface FactsView {
   stackCatalog: { label: string; items: string[] }[];
 }
 
+export interface ReadingRef {
+  site: string;
+  title: string;
+  url: string;
+}
+
+export interface TrackExercise {
+  id: string;
+  task: string;
+  /** 做完之后该能答上来的追问。**这才是练习的目的** */
+  checks: string[];
+  difficulty: 'easy' | 'medium' | 'hard';
+}
+
+export interface TrackStageView {
+  stageId: string;
+  title: string;
+  topic: string;
+  points: number;
+  pointList: string[];
+  reading: ReadingRef[];
+  exercises: number;
+  exerciseList: TrackExercise[];
+  inLibrary: number;
+  coding: number;
+  due: number;
+  weak: number;
+  addedExercises: string[];
+}
+
+export interface TrackView {
+  id: string;
+  label: string;
+  note: string;
+  /** 是不是你在求职意向里勾过的技术栈 */
+  mine: boolean;
+  inLibrary: number;
+  due: number;
+  stages: TrackStageView[];
+}
+
 export interface RepoStatus {
   full_name: string;
   local_path: string;
@@ -568,8 +615,11 @@ export interface TopicCoverage {
   lastPracticedAt: string | null;
 }
 
+/** concept = 八股，algorithm = 算法，coding = 学习路线里的代码练习 */
+export type QuestionKind = 'concept' | 'algorithm' | 'coding';
+
 export interface PracticeBoard {
-  kind: 'concept' | 'algorithm';
+  kind: QuestionKind;
   topics: TopicCoverage[];
   offSyllabus: TopicCoverage[];
   total: number;
@@ -578,7 +628,7 @@ export interface PracticeBoard {
 }
 
 export interface PracticeQuery {
-  kind: 'concept' | 'algorithm';
+  kind: QuestionKind;
   topic?: string | null;
   difficulty?: string | null;
   weakOnly?: boolean;

@@ -13,7 +13,15 @@
  * 它会过时，所以它是一份能直接改的清单，不是写死在代码逻辑里的判断。
  */
 
-export type QuestionKind = 'concept' | 'algorithm';
+/**
+ * `coding` 是第三类：**代码练习**，来自技术学习路线（`tracks.ts`）。
+ *
+ * 它和 `algorithm` 不是一回事：算法题是「给定输入求输出」，
+ * 代码练习是「写出一个能跑的东西，然后能答上追问」——
+ * 一个考的是解题，一个考的是工程判断。混成一类的后果是
+ * 练习队列里「实现 LRU」和「实现一把分布式锁」按同一个难度尺排序。
+ */
+export type QuestionKind = 'concept' | 'algorithm' | 'coding';
 
 export interface SyllabusTopic {
   /** 同时是 questions.topic 的取值 —— 提纲和题库靠这个字符串对上 */

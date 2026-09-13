@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Command } from 'commander';
 import {
+  addExerciseToLibrary,
+  addPointToLibrary,
+  trackBoard,
   extraTech as ucExtraTech,
   rubricOrNull,
   ucApply,
@@ -467,6 +470,83 @@ program
     console.log('');
     console.log(C.dim('  把你用过的都填进 repos.yaml 的 authors —— 人在不同时期用不同 git 邮箱是常态，'));
     console.log(C.dim('  只填一个会让归因少算一半。'));
+  });
+
+/**
+ * `assit track` —— 技术学习路线。
+ *
+ * 只有指针和我自己写的练习题面，**第三方站点的内容一个字都不进这个仓库**。
+ */
+const track = program.command('track').description('技术学习路线（Go / Java / Python / MySQL / Redis）');
+
+track
+  .command('list')
+  .description('列出路线与进度')
+  .action(() => {
+    const db = openDb();
+    try {
+      for (const t of trackBoard(db, ucExtraTech())) {
+        const mine = t.mine ? C.green(' ✓ 你的技术栈') : '';
+        console.log(`${C.bold(t.id.padEnd(8))}${t.label}${mine}`);
+        console.log(C.dim(`  ${t.note}`));
+        console.log(C.dim(`  ${t.stages.length} 段 · 题库 ${t.inLibrary} 题 · 今天到期 ${t.due}`));
+      }
+      console.log('');
+      console.log(C.dim('  assit track show <id> 看某一条'));
+    } finally {
+      db.close();
+    }
+  });
+
+track
+  .command('show')
+  .description('展开一条路线：要点、推荐阅读、代码练习')
+  .argument('<id>', 'go / java / python / mysql / redis')
+  .action((id: string) => {
+    const db = openDb();
+    try {
+      const t = trackBoard(db, ucExtraTech()).find((x) => x.id === id);
+      if (!t) throw new Error(`没有这条路线：${id}`);
+      console.log(C.bold(t.label) + C.dim(`  ${t.note}`));
+      for (const [i, s] of t.stages.entries()) {
+        console.log('');
+        const state = s.inLibrary === 0 ? C.dim('题库里还没有') : `题库 ${s.inLibrary} 题 · 到期 ${s.due}`;
+        console.log(`${C.bold(`${i + 1}. ${s.title}`)}  ${state}`);
+        for (const [pi, p] of s.pointList.entries()) {
+          console.log(C.dim(`   · ${p}`) + C.dim(`  [p${pi}]`));
+        }
+        for (const r of s.reading) console.log(C.dim(`   📖 ${r.site} · ${r.title}  ${r.url}`));
+        for (const ex of s.exerciseList) {
+          const added = s.addedExercises.includes(ex.id) ? C.green(' 已在题库') : '';
+          console.log(`   ${C.bold('练习')} [${ex.id}] ${ex.task}${added}`);
+          for (const c of ex.checks) console.log(C.dim(`        追问：${c}`));
+        }
+      }
+      console.log('');
+      console.log(C.dim(`  加进题库：assit track add ${id} <段号> --exercise <id>  或  --point <n>`));
+    } finally {
+      db.close();
+    }
+  });
+
+track
+  .command('add')
+  .description('把一条练习或一个要点加进题库')
+  .argument('<trackId>')
+  .argument('<stageId>', '段 id，如 go-concurrency')
+  .option('--exercise <id>', '练习 id')
+  .option('--point <n>', '要点序号（从 0 开始）')
+  .action((trackId: string, stageId: string, opts) => {
+    const db = openDb();
+    try {
+      const r = opts.exercise
+        ? addExerciseToLibrary(db, trackId, stageId, opts.exercise)
+        : addPointToLibrary(db, trackId, stageId, Number(opts.point ?? 0));
+      console.log(r.created ? C.green('✓ 已加进题库') : C.dim('这道已经在库里了'));
+      console.log(C.dim('  来源写着 track:… —— 它是我出的练习，不是面经真题，复习权重不一样。'));
+    } finally {
+      db.close();
+    }
   });
 
 program

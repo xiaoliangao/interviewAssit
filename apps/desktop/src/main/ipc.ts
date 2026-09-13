@@ -7,6 +7,9 @@ import {
   ucJobs,
   versions as ucVersions,
   TECH_CATALOG,
+  addExerciseToLibrary,
+  addPointToLibrary,
+  trackBoard,
   addLocalRepo,
   cloneRepo,
   removeRepo,
@@ -27,6 +30,7 @@ import {
   gradeQuestion,
   jobDetail,
   rubricInfo as ucRubricInfo,
+  extraTech as ucExtraTech,
   targetRoles as ucTargetRoles,
   listRecordings,
   liveRecordings,
@@ -500,6 +504,18 @@ export function registerIpc(): void {
   // 职能族从 rubric 的 target_roles 来：你投后端，就先看后端那几块，
   // 而不是把前端工程化也摊在你面前。读不到就不过滤 —— 少了个排序，不是坏了。
   const myRoles = (): string[] => ucTargetRoles();
+
+  // ── 技术学习路线（DESIGN §9.6）─────────────────────────────────────────
+  //
+  // 路线里只有指针和我自己写的练习题面，**没有任何第三方站点的内容**：
+  // JavaGuide / 卡码笔记 / 廖雪峰都是有版权的，抄进来既违规又会立刻过时。
+  handle('tracks:board', () => trackBoard(getDb(), ucExtraTech()));
+  handle('tracks:add-exercise', (trackId: string, stageId: string, exerciseId: string) =>
+    addExerciseToLibrary(getDb(), trackId, stageId, exerciseId),
+  );
+  handle('tracks:add-point', (trackId: string, stageId: string, index: number) =>
+    addPointToLibrary(getDb(), trackId, stageId, index),
+  );
 
   // ── 面试复盘（DESIGN §8.6）────────────────────────────────────────────
   // 面完当天你记得最清楚，一周后就只剩「那场不太行」。

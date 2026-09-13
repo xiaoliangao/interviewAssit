@@ -184,6 +184,18 @@ function createWindow(): BrowserWindow {
         out.practiceAlgoFirst = document.querySelector('.topic')?.innerText.slice(0, 80) ?? '';
         // 八股和算法必须是两份不同的提纲，不是同一份换个标题
         out.practiceTabsDiffer = out.practiceFirst !== out.practiceAlgoFirst;
+        // 学习路线：五条路线、每段有要点 / 链接 / 代码练习
+        const trackTab = [...document.querySelectorAll('main button')].find(b => b.textContent.trim().startsWith('学习路线'));
+        trackTab && trackTab.click();
+        await sleep(1200);
+        out.trackCards = document.querySelectorAll('main .card h2').length;
+        out.trackText = main().slice(0, 300);
+        out.trackLinks = [...document.querySelectorAll('main a')].length;
+        out.trackExercises = document.querySelectorAll('main .reccard').length;
+        const conceptTab = [...document.querySelectorAll('main button')].find(b => b.textContent.trim() === '八股');
+        conceptTab && conceptTab.click();
+        await sleep(900);
+
         const addBtn = [...document.querySelectorAll('.topic button')].find(b => b.textContent.trim() === '加题');
         addBtn && addBtn.click();
         await sleep(400);
@@ -271,6 +283,10 @@ function createWindow(): BrowserWindow {
               `ui-check 练习：八股 ${r.practiceConcept} 块 / 算法 ${r.practiceAlgo} 块 ` +
                 `· 两份提纲不同=${r.practiceTabsDiffer} · 加题抽屉「${String(r.practiceDrawer)}」`,
             );
+            log(
+              `ui-check 学习路线：${r.trackCards} 段 · ${r.trackLinks} 条外链 · ` +
+                `${r.trackExercises} 条代码练习`,
+            );
             log(`ui-check 复盘：${String(r.review)}`);
             log(`ui-check 复盘抽屉「${String(r.reviewDrawer)}」类型 ${String(r.reviewKinds)}`);
             log(`ui-check IPC 只读通道：${(r.ipcBad as unknown as string[]).join(' ⏐ ') || '全部正常'}`);
@@ -289,6 +305,9 @@ function createWindow(): BrowserWindow {
               Number(r.companies) > 0 &&
               Number(r.practiceConcept) > 5 &&
               Number(r.practiceAlgo) > 5 &&
+              Number(r.trackCards) > 2 &&
+              Number(r.trackExercises) > 0 &&
+              Number(r.trackLinks) > 2 &&
               Boolean(r.practiceTabsDiffer) &&
               String(r.reviewDrawer) === '记一场面试' &&
               String(r.reviewKinds).includes('真实面试') &&

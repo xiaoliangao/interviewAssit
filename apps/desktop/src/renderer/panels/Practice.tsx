@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AttemptResult, PracticeBoard, PracticeItem, TopicCoverage } from '../../preload/index.js';
+import type {
+  AttemptResult, PracticeBoard, PracticeItem, QuestionKind, TopicCoverage, TrackView,
+} from '../../preload/index.js';
+import { Tracks } from './Tracks.js';
 
 /**
  * 专项练习：八股与算法（DESIGN §9.4）。
@@ -15,7 +18,9 @@ import type { AttemptResult, PracticeBoard, PracticeItem, TopicCoverage } from '
  * 「今天到期 0 题」没有信息量，「MySQL 这 9 个考点你一道题都没有」有。
  */
 
-const GRADES: Record<'concept' | 'algorithm', { g: number; label: string; hint: string }[]> = {
+type Kind = QuestionKind;
+
+const GRADES: Record<Kind, { g: number; label: string; hint: string }[]> = {
   concept: [
     { g: 5, label: '讲得清楚', hint: '能讲出取舍，不只是背下来' },
     { g: 4, label: '答上来了', hint: '' },
@@ -30,6 +35,15 @@ const GRADES: Record<'concept' | 'algorithm', { g: number; label: string; hint: 
     { g: 2, label: '看了提示才写出来', hint: '重复次数归零' },
     { g: 0, label: '直接看题解', hint: '重复次数归零，且难度画像下调' },
   ],
+  // 代码练习的口径不是「写没写出来」，是**写完之后追问答不答得上** ——
+  // 面试问的从来不是你写没写过，是你为什么这么写。
+  coding: [
+    { g: 5, label: '写出来了，追问也答得上', hint: '这才算这一段过了' },
+    { g: 4, label: '写出来了，追问磕磕绊绊', hint: '' },
+    { g: 3, label: '写出来了，但查了不少资料', hint: '' },
+    { g: 2, label: '照着资料才写出来', hint: '重复次数归零' },
+    { g: 0, label: '没写出来', hint: '重复次数归零' },
+  ],
 };
 
 const DIFF: Record<string, { label: string; cls: string }> = {
@@ -43,7 +57,9 @@ function mmss(sec: number): string {
 }
 
 export function Practice(): JSX.Element {
-  const [kind, setKind] = useState<'concept' | 'algorithm'>('concept');
+  const [kind, setKind] = useState<Kind>('concept');
+  const [view, setView] = useState<'outline' | 'tracks'>('outline');
+  const [tracks, setTracks] = useState<TrackView[] | null>(null);
   const [board, setBoard] = useState<PracticeBoard | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,6 +81,11 @@ export function Practice(): JSX.Element {
   }, [kind]);
   useEffect(load, [load]);
 
+  const loadTracks = useCallback(() => {
+    window.assit.tracksBoard().then(setTracks).catch((e: Error) => setError(e.message));
+  }, []);
+  useEffect(() => { if (view === 'tracks') loadTracks(); }, [view, loadTracks]);
+
   // 计时只对算法题开。八股题想久一点不等于答得差，
   // 给它挂个秒表只会制造一种「快=好」的错觉。
   const startTimer = useCallback(() => {
@@ -81,10 +102,11 @@ export function Practice(): JSX.Element {
 
   useEffect(() => stopTimer, [stopTimer]);
 
-  const start = (topic: string | null, label: string, weakOnly = false): void => {
+  const start = (topic: string | null, label: string, weakOnly = false, as?: Kind): void => {
     setError(null);
+    if (as && as !== kind) setKind(as);
     window.assit
-      .practiceQueue({ kind, topic, weakOnly, limit: 40 })
+      .practiceQueue({ kind: as ?? kind, topic, weakOnly, limit: 40 })
       .then((q) => {
         setQueue(q);
         setQueueLabel(label);
@@ -237,10 +259,13 @@ export function Practice(): JSX.Element {
   // ── 大纲与覆盖 ──
   const tabs = (
     <div className="row" style={{ marginBottom: 14 }}>
-      <button className={kind === 'concept' ? 'primary' : ''} onClick={() => setKind('concept')}>八股</button>
-      <button className={kind === 'algorithm' ? 'primary' : ''} onClick={() => setKind('algorithm')}>算法</button>
+      <button className={view === 'outline' && kind === 'concept' ? 'primary' : ''}
+        onClick={() => { setView('outline'); setKind('concept'); }}>八股</button>
+      <button className={view === 'outline' && kind === 'algorithm' ? 'primary' : ''}
+        onClick={() => { setView('outline'); setKind('algorithm'); }}>算法</button>
+      <button className={view === 'tracks' ? 'primary' : ''} onClick={() => setView('tracks')}>学习路线</button>
       <div className="spacer" />
-      {board && board.total > 0 && (
+      {view === 'outline' && board && board.total > 0 && (
         <>
           <button onClick={() => start(null, kind === 'concept' ? '八股 · 全部' : '算法 · 全部')}>练全部</button>
           <button onClick={() => start(null, '只练错过的', true)}>只练错过的</button>
@@ -292,7 +317,14 @@ export function Practice(): JSX.Element {
       {tabs}
       {error && <p className="err">{error}</p>}
 
-      {!board ? (
+      {view === 'tracks' ? (
+        <Tracks
+          tracks={tracks}
+          onChanged={() => { loadTracks(); load(); }}
+          onPractice={(topic, label) => start(topic, label, false, 'coding')}
+          onError={setError}
+        />
+      ) : !board ? (
         <p className="spin">读取中…</p>
       ) : (
         <>
