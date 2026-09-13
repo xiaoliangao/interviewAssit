@@ -9,7 +9,7 @@ import { newId, sha256 } from '../util/hash.js';
 import { ensureDir, paths } from '../util/paths.js';
 import { assertRenderable, type BulletDraft, type RenderMode, type Violation } from './guard.js';
 import { checkLevelOverreach } from './guard.js';
-import { htmlToPdf, renderHtml } from './render.js';
+import { htmlToPdf, renderHtml, type PdfRenderer } from './render.js';
 import { baselineBullet, droppedMetrics, selectClaims, type ScoredClaim } from './select.js';
 
 export interface GenerateOptions {
@@ -22,6 +22,11 @@ export interface GenerateOptions {
   rewrite?: boolean;
   outDir?: string;
   model?: CompleteOptions;
+  /**
+   * 怎么出 PDF。不传就拉系统 Chrome（CLI 的路子）。
+   * 桌面端传 `printToPDF` 的实现 —— 打包后的 .app 不该依赖用户装没装 Chrome。
+   */
+  pdf?: PdfRenderer;
   now?: Date;
 }
 
@@ -195,7 +200,7 @@ export async function generateResume(
   fs.writeFileSync(htmlPath, html, 'utf8');
 
   const pdfPath = path.join(outDir, `${label}.pdf`);
-  const pdf = await htmlToPdf(html, pdfPath);
+  const pdf = await (opts.pdf ?? htmlToPdf)(html, pdfPath);
 
   let resumeSha256: string | undefined;
   if (pdf.ok) {

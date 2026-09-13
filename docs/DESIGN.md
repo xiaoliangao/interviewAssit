@@ -1062,9 +1062,14 @@ git 归因    ──▶ 你的 commit / PR / 改动文件 / 占比     ← 「�
 - 档案字段直接注入，**不经过模型**
 
 **渲染成 PDF 走 `webContents.printToPDF`，不是调系统 Chrome。**
-今天 `resume/render.ts` 是拼 `/Applications/Google Chrome.app/...` 这条路径 ——
+原来 `resume/render.ts` 只有一条路：拼 `/Applications/Google Chrome.app/...`。
 在开发机上能用，**打包给一台没装 Chrome 的机器就出不了 PDF**，而这是主链路的最后一步。
-桌面端改用 `printToPDF`（模板不用动），CLI 保留系统 Chrome 作为无桌面壳时的回退。
+
+做法是把「怎么出 PDF」变成一个参数（`GenerateOptions.pdf`），**不做全局注册** ——
+全局注册是隐藏状态，测试之间会互相串。CLI 不传，走系统 Chrome；桌面端传
+`apps/desktop/src/main/pdf.ts` 里的 `printToPdf`，用 Electron 自带的那个 Chromium
+（模板不用动）。验收靠 `electron . --pdf-check`：它只跑渲染这一环、不需要事实库，
+检查落盘文件的魔数确实是 `%PDF-`。
 
 **两套产物，不是一套：**
 

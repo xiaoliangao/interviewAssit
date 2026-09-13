@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { JobDetail, Preflight } from '../../preload/index.js';
+import type { JobDetail, Preflight, ResumeResult } from '../../preload/index.js';
 
 const DIM_LABEL: Record<string, string> = {
   core_stack: '技术栈',
@@ -26,6 +26,13 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
   const [greeting, setGreeting] = useState('');
   const [override, setOverride] = useState(false);
   const [applied, setApplied] = useState<string | null>(null);
+
+  // 生成简历（plan-v2 A2）。以前这一步只有命令行能走 ——
+  // 而它是整条主链路的最后一步。
+  const [genOpen, setGenOpen] = useState(false);
+  const [gen, setGen] = useState<ResumeResult | null>(null);
+  const [genBusy, setGenBusy] = useState(false);
+  const [genOpts, setGenOpts] = useState({ mode: 'final' as 'draft' | 'final', rewrite: false, targetRole: '' });
 
   useEffect(() => {
     window.assit.jobDetail(props.jobId).then(setD).catch((e: Error) => setError(e.message));
@@ -77,7 +84,114 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                 </button>
               )}
               {d.applied && <span className="tag good">已投</span>}
+              <button style={{ marginLeft: 6 }} onClick={() => setGenOpen((v) => !v)}>
+                按这份 JD 生成简历
+              </button>
             </p>
+
+            {genOpen && (
+              <div className="card">
+                <h2>生成简历</h2>
+                <p className="faint" style={{ marginTop: 0 }}>
+                  按这份 JD 从主张账本里选料、排序、渲染。用的是<b>存档的那份 JD</b> ——
+                  岗位会改 JD，而你要投的是你看到的这个岗位。
+                </p>
+                <div className="row" style={{ flexWrap: 'wrap' }}>
+                  <select value={genOpts.mode}
+                    onChange={(e) => setGenOpts({ ...genOpts, mode: e.target.value as 'draft' | 'final' })}>
+                    <option value="final">最终稿（只用已确认的主张）</option>
+                    <option value="draft">草稿（待确认的也进，带【待补】占位）</option>
+                  </select>
+                  <input style={{ width: 140 }} placeholder="目标职能（可空）"
+                    value={genOpts.targetRole}
+                    onChange={(e) => setGenOpts({ ...genOpts, targetRole: e.target.value })} />
+                  <label className="chk">
+                    <input type="checkbox" checked={genOpts.rewrite}
+                      onChange={(e) => setGenOpts({ ...genOpts, rewrite: e.target.checked })} />
+                    调模型改措辞
+                  </label>
+                  <button className="primary" disabled={genBusy}
+                    onClick={() => {
+                      setGenBusy(true); setError(null); setGen(null);
+                      void window.assit
+                        .resumeGenerate({
+                          jobId: props.jobId,
+                          mode: genOpts.mode,
+                          rewrite: genOpts.rewrite,
+                          targetRole: genOpts.targetRole || undefined,
+                        })
+                        .then(setGen)
+                        .catch((e: Error) => setError(e.message))
+                        .finally(() => setGenBusy(false));
+                    }}>
+                    {genBusy ? '生成中…' : '生成'}
+                  </button>
+                </div>
+                <p className="faint" style={{ marginBottom: 0 }}>
+                  改措辞<b>只动措辞</b>：账本写「参与」，简历里不会出现「主导」——
+                  越级的那条会被打回原表述，而不是整批失败或者放行。
+                </p>
+
+                {gen && (
+                  <div style={{ marginTop: 12 }}>
+                    <div className="row">
+                      <b>{gen.bullets.length} 条要点</b>
+                      {gen.pdfPath ? (
+                        <button className="primary" onClick={() => void window.assit.resumeOpen(gen.pdfPath!)}>
+                          打开 PDF
+                        </button>
+                      ) : (
+                        <span className="tag bad">PDF 没出来</span>
+                      )}
+                      <button onClick={() => void window.assit.resumeOpen(gen.htmlPath)}>打开 HTML</button>
+                      <button onClick={() => void window.assit.resumeOpen(gen.mappingPath)}>
+                        bullet ↔ 证据对照表
+                      </button>
+                      {gen.pdfPath && !d.applied && d.postingId && (
+                        <button onClick={() => {
+                          // 不再让人去文件夹里翻：就用刚生成的这一份
+                          setResumePath(gen.pdfPath!);
+                          setApplying(true);
+                          window.assit.applyPreflight(d.postingId!).then(setPre)
+                            .catch((e: Error) => setError(e.message));
+                        }}>用这份记一次投递</button>
+                      )}
+                    </div>
+                    {gen.pdfError && <p className="err">{gen.pdfError}</p>}
+                    <table style={{ marginTop: 8 }}>
+                      <thead><tr><th>段</th><th>要点</th><th>来自</th></tr></thead>
+                      <tbody>
+                        {gen.bullets.map((b) => (
+                          <tr key={b.claimId} style={{ cursor: 'default' }}>
+                            <td className="muted">{b.section}</td>
+                            <td>{b.text}{b.rewritten && <span className="tag"> 已改写</span>}</td>
+                            <td className="faint mono">{b.claimId}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {gen.rewriteSkipped.length > 0 && (
+                      <p className="faint">
+                        {gen.rewriteSkipped.length} 条改写被打回：
+                        {gen.rewriteSkipped.map((x) => x.reason).join('；')}
+                      </p>
+                    )}
+                    {gen.droppedMetrics.length > 0 && (
+                      <p className="faint">
+                        最终稿里略过了还没核实的数字：
+                        {gen.droppedMetrics.map((x) => x.names.join('、')).join('；')} ——
+                        要它们出现在简历上，先去主张里把「待补」改掉。
+                      </p>
+                    )}
+                    {gen.violations.length > 0 && (
+                      <div className="card warn">
+                        {gen.violations.map((v, i) => <div key={i}>{v.message}</div>)}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {applying && (
               <div className="card">

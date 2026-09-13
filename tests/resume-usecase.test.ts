@@ -1,0 +1,97 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { openDb, ucIngest, ucResume, type Db } from '@assit/core';
+import { seedClaimFile, seedProfileFile } from './helpers.js';
+
+let dir: string;
+let db: Db;
+
+/** 假的 PDF 渲染器：证明这一环是可替换的，而且测试里不会去拉系统 Chrome。 */
+const calls: { html: string; out: string }[] = [];
+const fakePdf = async (html: string, out: string): Promise<{ ok: boolean; pdfPath: string }> => {
+  calls.push({ html, out });
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, '%PDF-1.4 fake');
+  return { ok: true, pdfPath: out };
+};
+
+const JD =
+  '岗位职责：负责订单与库存扣减链路的设计与实现。\n' +
+  '任职要求：熟练掌握 Go，熟悉 MySQL、Redis，有高并发经验。base 杭州。';
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assit-res-'));
+  process.env.ASSIT_DATA_DIR = dir;
+  db = openDb();
+  seedProfileFile(dir);
+  seedClaimFile(db, dir, { id: 'claim-inv-001' });
+  calls.length = 0;
+});
+afterEach(() => {
+  db.close();
+  delete process.env.ASSIT_DATA_DIR;
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function seedJob(): string {
+  return ucIngest.pasteJob(db, {
+    jdText: JD, company: '某某科技', title: '后端工程师', city: '杭州',
+  }).jobId;
+}
+
+describe('按岗位生成简历', () => {
+  it('用的是**存档的那份 JD**，不是现去线上取', async () => {
+    const jobId = seedJob();
+    const r = await ucResume.generateForJob(db, { jobId, mode: 'draft', pdf: fakePdf });
+    expect(r.company).toBe('某某科技');
+    expect(r.bullets.length).toBeGreaterThan(0);
+    // 岗位会改 JD，而你要投的是你看到的这个岗位 —— 所以 jd_sha256 要记在这一版上
+    expect(r.jdSha256).toHaveLength(64);
+  });
+
+  it('PDF 渲染器是传进去的，**不会去找系统 Chrome**', async () => {
+    const jobId = seedJob();
+    const r = await ucResume.generateForJob(db, { jobId, mode: 'draft', pdf: fakePdf });
+    expect(calls).toHaveLength(1);
+    expect(r.pdfPath).toBe(calls[0]!.out);
+    expect(fs.readFileSync(r.pdfPath!, 'utf8')).toContain('%PDF');
+    // 打包后的 .app 不该依赖用户装没装浏览器：这一环必须能换
+    expect(calls[0]!.html).toContain('<div class="page">');
+  });
+
+  it('对照表和 HTML 都落盘了 —— 每条 bullet 要能指回一条主张', async () => {
+    const jobId = seedJob();
+    const r = await ucResume.generateForJob(db, { jobId, mode: 'draft', pdf: fakePdf });
+    expect(fs.existsSync(r.htmlPath)).toBe(true);
+    const mapping = fs.readFileSync(r.mappingPath, 'utf8');
+    expect(mapping).toContain('claim-inv-001');
+    expect(r.bullets[0]!.claimId).toBe('claim-inv-001');
+  });
+
+  it('落了一版 resume_versions，bullets 也写进去了', async () => {
+    const jobId = seedJob();
+    const r = await ucResume.generateForJob(db, { jobId, mode: 'draft', pdf: fakePdf });
+    const v = ucResume.listVersions(db);
+    expect(v[0]!.id).toBe(r.resumeVersionId);
+    expect(v[0]!.bullets).toBe(r.bullets.length);
+  });
+
+  it('岗位没有 JD 存档时报 NoArchivedJd，并说清楚为什么要紧', async () => {
+    const jobId = seedJob();
+    db.prepare('UPDATE postings SET jd_sha256 = NULL WHERE job_id = ?').run(jobId);
+    await expect(ucResume.generateForJob(db, { jobId, pdf: fakePdf }))
+      .rejects.toThrow(ucResume.NoArchivedJd);
+  });
+
+  it('既没给岗位也没给 JD 就拒绝 —— 简历是按 JD 选主张的', async () => {
+    await expect(ucResume.generateForJob(db, { pdf: fakePdf })).rejects.toThrow(/要么给一个岗位/);
+  });
+
+  it('直接贴 JD 也能生成，不必先入库', async () => {
+    const r = await ucResume.generateForJob(db, { jdText: JD, mode: 'draft', pdf: fakePdf });
+    expect(r.jobId).toBeNull();
+    expect(r.bullets.length).toBeGreaterThan(0);
+  });
+});

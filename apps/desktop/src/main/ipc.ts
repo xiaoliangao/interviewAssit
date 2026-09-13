@@ -1,8 +1,10 @@
 import { dialog, ipcMain, shell } from 'electron';
+import { printToPdf } from './pdf.js';
 import {
   DEFAULT_PROVIDERS,
   ucApply,
   ucClaims,
+  ucResume,
   ucGuard,
   ucIngest,
   ucJobs,
@@ -302,6 +304,22 @@ export function registerIpc(): void {
   // 同步是「文件 → SQLite」。档案不合法时 loadFactsOrThrow 会拒绝，
   // 错误信息直接回到界面上 —— 那正是你要修的东西。
   handle('facts:sync', () => syncFacts(getDb(), loadFactsOrThrow()));
+
+  // ── 生成简历（DESIGN §5.6 / plan-v2 A2）────────────────────────────────
+  //
+  // PDF 走 Electron 自带的 Chromium（printToPDF），**不拉系统 Chrome**：
+  // 打包成 .app 发给一台没装 Chrome 的机器，拼路径那条路就断了，
+  // 而这是整条主链路的最后一步。
+  handle('resume:generate', (input: {
+    jobId?: string; jdText?: string; targetRole?: string;
+    mode?: 'draft' | 'final'; rewrite?: boolean; max?: number;
+  }) => ucResume.generateForJob(getDb(), { ...input, pdf: printToPdf }));
+  handle('resume:versions', () => ucResume.listVersions(getDb()));
+  handle('resume:open', async (file: string) => {
+    const err = await shell.openPath(file);
+    if (err) throw new Error(err);
+    return true;
+  });
 
   // ── 主张确认工作台（plan-v2 A1）────────────────────────────────────────
   //

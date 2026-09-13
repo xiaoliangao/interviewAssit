@@ -191,6 +191,23 @@ export interface PdfResult {
   reason?: string;
 }
 
+/**
+ * 怎么把 HTML 变成 PDF。
+ *
+ * 有两种实现，**取决于谁在跑**：
+ *
+ *   - CLI：拉一个系统 Chrome（下面的 `htmlToPdf`）
+ *   - 桌面端：`webContents.printToPDF`，见 `apps/desktop/src/main/pdf.ts`
+ *
+ * 为什么必须能换：打包成 .app 发给一台没装 Chrome 的机器，
+ * 拼 `/Applications/Google Chrome.app/...` 这条路就断了 ——
+ * 而那是主链路的最后一步。Electron 自己**就带着一个 Chromium**，
+ * 桌面端再去找系统 Chrome 是白白多一个会缺的依赖。
+ *
+ * 做成参数而不是全局注册：全局注册是隐藏状态，测试里会互相串。
+ */
+export type PdfRenderer = (html: string, outPdf: string) => Promise<PdfResult>;
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** PDF 写完之后大小就不再变了。连续两次采样一致即认为落盘完成。 */

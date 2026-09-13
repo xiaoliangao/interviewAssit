@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Command } from 'commander';
 import {
+  ucResume,
   addExerciseToLibrary,
   addPointToLibrary,
   trackBoard,
@@ -47,7 +48,6 @@ import {
   ensureDir,
   explainModule,
   findChrome,
-  generateResume,
   fetchRecent,
   funnel,
   APPLICATION_EVENT_TYPES,
@@ -278,31 +278,33 @@ program
 program
   .command('resume')
   .description('按 JD 生成定制简历（PDF + bullet↔证据对照表）')
-  .requiredOption('--jd <file>', 'JD 文件路径，用 - 表示从 stdin 读')
+  .option('--jd <file>', 'JD 文件路径，用 - 表示从 stdin 读')
+  .option('--job <id>', '用这个岗位的 JD 存档（和 --jd 二选一）')
   .option('--target <role>', '目标岗位标签，用于 allowed_uses 过滤与文件命名')
   .option('--label <name>', '这一版的名字')
   .option('--draft', '草稿模式：允许「待确认」主张进来，并标出 claim id', false)
   .option('--rewrite', '调模型改写措辞（受责任等级与占位符校验约束）', false)
   .option('--max <n>', '最多选几条主张', '8')
-  .option('--out <dir>', '输出目录')
   .action(async (opts) => {
-    const jdText =
-      opts.jd === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(opts.jd), 'utf8');
-    if (!jdText.trim()) throw new Error('JD 是空的');
+    if (!opts.jd && !opts.job) throw new Error('要么 --jd <文件>，要么 --job <岗位 id>');
+    const jdText = opts.jd
+      ? (opts.jd === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(opts.jd), 'utf8'))
+      : '';
+    if (opts.jd && !jdText.trim()) throw new Error('JD 是空的');
 
-    const facts = loadFactsOrThrow();
     const db = openDb();
     try {
-      const r = await generateResume(db, facts, {
-        jdText,
+      // --job 走存档的那份 JD：岗位会改 JD，而你要投的是你看到的这个岗位
+      const r = await ucResume.generateForJob(db, {
+        jobId: opts.job,
+        jdText: jdText || undefined,
         targetRole: opts.target,
         label: opts.label,
         mode: opts.draft ? 'draft' : 'final',
         rewrite: Boolean(opts.rewrite),
         max: Number(opts.max),
-        outDir: opts.out ? path.resolve(opts.out) : undefined,
-        model: { db },
       });
+      if (r.company) console.log(C.dim(`按存档 JD 生成：${r.company} · ${r.title}`));
 
       console.log(C.bold(`选中 ${r.bullets.length} 条主张`));
       r.bullets.forEach((b, i) => {

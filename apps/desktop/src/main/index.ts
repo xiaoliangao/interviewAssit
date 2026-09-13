@@ -410,7 +410,31 @@ async function smoke(): Promise<void> {
   }
 }
 
+/**
+ * `--pdf-check`：证明**不装 Chrome 也能出 PDF**。
+ *
+ * 这是 plan-v2 A2 的验收条件，而它没法靠 --ui-check 顺带验到：
+ * 那条路要先有一份填好的事实库。这里直接把渲染这一环单拎出来跑 ——
+ * 用 Electron 自带的 Chromium 打印一页，检查落盘的确实是个 PDF。
+ */
+async function pdfCheck(): Promise<void> {
+  const { printToPdf } = await import('./pdf.js');
+  const os2 = await import('node:os');
+  const fsp = await import('node:fs');
+  const pathp = await import('node:path');
+  const out = pathp.join(fsp.mkdtempSync(pathp.join(os2.tmpdir(), 'assit-pdfcheck-')), 'x.pdf');
+  const r = await printToPdf('<h1>简历渲染自检</h1><p>不依赖系统 Chrome。</p>', out);
+  const head = r.ok && fsp.existsSync(out) ? fsp.readFileSync(out).subarray(0, 5).toString('latin1') : '';
+  const bytes = r.ok && fsp.existsSync(out) ? fsp.statSync(out).size : 0;
+  console.log(`[pdf-check] ok=${r.ok} 魔数=${head} 字节=${bytes} ${r.reason ?? ''}`);
+  app.exit(r.ok && head === '%PDF-' && bytes > 500 ? 0 : 1);
+}
+
 void app.whenReady().then(() => {
+  if (process.argv.includes('--pdf-check')) {
+    void pdfCheck();
+    return;
+  }
   if (process.argv.includes('--smoke')) {
     void smoke();
     return;

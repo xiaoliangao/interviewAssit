@@ -95,6 +95,13 @@ const api = {
   providerTest: (p: ProviderView) => invoke<ConnectionTest>('providers:test', p),
   providerModels: (p: ProviderView) => invoke<{ models: string[]; note: string }>('providers:models', p),
   factsEnsure: (which: string[]) => invoke<{ created: number }>('facts:ensure', which),
+  // 生成简历。PDF 由主进程用 Electron 自带的 Chromium 出，不依赖系统 Chrome。
+  resumeGenerate: (input: {
+    jobId?: string; jdText?: string; targetRole?: string;
+    mode?: 'draft' | 'final'; rewrite?: boolean; max?: number;
+  }) => invoke<ResumeResult>('resume:generate', input),
+  resumeVersions: () => invoke<ResumeVersionRow[]>('resume:versions'),
+  resumeOpen: (file: string) => invoke<boolean>('resume:open', file),
   // 主张确认工作台。**没有改责任等级的通道** —— 那条边只能由面试结果走。
   claimsList: () => invoke<ClaimRow[]>('claims:list'),
   claimsStats: () => invoke<ClaimStats>('claims:stats'),
@@ -431,6 +438,41 @@ export interface FactsView {
   findings: Finding[];
   /** 可勾选的技术栈清单。和 JD 解析用的是同一份词表 */
   stackCatalog: { label: string; items: string[] }[];
+}
+
+export interface ResumeBullet {
+  claimId: string;
+  section: string;
+  text: string;
+  score: number;
+  matched: string[];
+  rewritten: boolean;
+}
+
+export interface ResumeResult {
+  resumeVersionId: string;
+  bullets: ResumeBullet[];
+  violations: { kind: string; claimId?: string; message: string; detail?: string }[];
+  htmlPath: string;
+  pdfPath?: string;
+  mappingPath: string;
+  jdSha256: string;
+  resumeSha256?: string;
+  pdfError?: string;
+  rewriteSkipped: { claimId: string; reason: string }[];
+  droppedMetrics: { claimId: string; names: string[] }[];
+  jobId: string | null;
+  company: string | null;
+  title: string | null;
+}
+
+export interface ResumeVersionRow {
+  id: string;
+  label: string;
+  targetRole: string | null;
+  renderedSha256: string | null;
+  createdAt: string;
+  bullets: number;
 }
 
 export interface ClaimEventRow {
