@@ -32,7 +32,18 @@ function slug(s: string): string {
  * 「这块一共 5 个人改过，我占 62%」是可核实的事实；
  * 让模型猜「团队负责整体、我负责核心」是编的。
  */
-export function computeBoundary(mod: ModuleAttribution): string {
+export function computeBoundary(mod: ModuleAttribution, attribution: 'git' | 'unavailable' = 'git'): string {
+  if (attribution === 'unavailable') {
+    // 压缩包没有提交历史（code-review R07）。这里**不能填 0%，也不能填 100%**：
+    // 前者是「你什么都没做」，后者是「整包都是你的」，两个都是编的。
+    // 归因不可用就明说不可用，边界留给人写 —— 这条主张要进最终简历，
+    // 必须先有人把这句话补上（resume 的闸门会拦）。
+    return (
+      `模块共 ${mod.fileCount} 个文件。**这份代码来自压缩包，没有提交历史，` +
+      '算不出「哪些是你写的」。**' +
+      '【请写清楚：这个模块里哪部分是你做的，哪部分是别人或模板带来的】'
+    );
+  }
   const parts = [
     `模块共 ${mod.fileCount} 个文件`,
     mod.totalCommits > 0 ? `${mod.totalCommits} 次提交` : null,
@@ -71,6 +82,9 @@ export function proposeClaims(
   explanations: ModuleExplanation[],
   opts: ProposeOptions = {},
 ): ProposeResult {
+  // 压缩包导入的仓库没有 git 历史 → 归因不可用。
+  // 这不是「归因结果为 0」，是这个问题在这份材料上无法回答。
+  const attribution: 'git' | 'unavailable' = scan.repo.source === 'archive' ? 'unavailable' : 'git';
   const claimsDir = ensureDir(opts.claimsDir ?? paths.claimsDir);
   const outDir = ensureDir(path.join(opts.outDir ?? paths.out, 'proposals'));
   const repoSlug = slug(scan.repo.full_name.split('/').pop() ?? scan.repo.full_name);
@@ -106,7 +120,7 @@ export function proposeClaims(
         // 这个字段最终只能由你确认 —— 行数和提交占比推不出责任等级。
         responsibility_level: d.suggested_level,
         verification_status: '待确认',
-        boundary: computeBoundary(mod),
+        boundary: computeBoundary(mod, attribution),
         visibility: scan.repo.visibility,
         code_evidence: {
           repo: scan.repo.full_name,
@@ -114,8 +128,14 @@ export function proposeClaims(
           commits,
           files_touched: d.evidence_files,
           modules: [mod.path],
-          loc: { added: mod.myAdded, deleted: mod.myDeleted },
-          author_share_in_pr: Number(mod.myShare.toFixed(2)),
+          // 归因不可用时**不写 loc / 占比** —— 0 会被读成「你一行都没写」，
+          // 而事实是「这份材料回答不了这个问题」。少一个字段比一个假数字好。
+          ...(attribution === 'git'
+            ? {
+                loc: { added: mod.myAdded, deleted: mod.myDeleted },
+                author_share_in_pr: Number(mod.myShare.toFixed(2)),
+              }
+            : { attribution: 'unavailable' as const }),
           is_core_path: mod.dependedBy.length > 0,
           visibility: scan.repo.visibility,
         },

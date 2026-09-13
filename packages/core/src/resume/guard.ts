@@ -25,6 +25,7 @@ export interface Violation {
     | 'level_overreach'
     | 'unfilled_metric'
     | 'unsupported_number'
+    | 'unwritten_boundary'
     | 'expired_certificate';
   claimId?: string;
   message: string;
@@ -42,6 +43,15 @@ export class GuardViolation extends Error {
 }
 
 export const PLACEHOLDER_RE = /__（需补充[^）]*）__/;
+
+/**
+ * 候选主张里还没被人改写的边界模板（`【请…】`）。
+ *
+ * `propose` 产出的 boundary 是一段**给你看的提示**，不是能出现在简历上的话。
+ * 压缩包导入的仓库尤其重要：那里归因不可用，边界是「哪部分是我做的」
+ * 唯一的来源 —— 没补就进最终简历，等于默认整块都是你的。
+ */
+export const BOUNDARY_TODO_RE = /【[^】]*】/;
 
 /** 待补的数字渲染成占位符，永不由模型代填。 */
 export function renderMetric(m: Metric): string {
@@ -259,6 +269,18 @@ export function inspect(input: GuardInput): Violation[] {
         detail:
           `${b.text}\n  这条主张的材料里没有这些数。要用它们，先把数字写进主张` +
           '（source_fact / 指标 / 追问素材），核实过再进简历。',
+      });
+    }
+
+    if (input.mode === 'final' && BOUNDARY_TODO_RE.test(claim.boundary ?? '')) {
+      violations.push({
+        kind: 'unwritten_boundary',
+        claimId: claim.id,
+        message: `主张 ${claim.id} 的「边界」还是待填模板，不能进最终 PDF`,
+        detail:
+          `${claim.boundary}\n  这一栏回答的是「哪部分是你做的」。` +
+          '归因算不出来时（比如压缩包导入的代码），它是唯一的来源 —— ' +
+          '不补就等于默认整块都是你的。',
       });
     }
 

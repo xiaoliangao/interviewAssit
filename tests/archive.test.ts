@@ -4,8 +4,10 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import {
-  BadArchive, importArchive, importArchiveRepo, inspectArchive, repoStatuses, unsafeEntryName,
+  BadArchive, computeBoundary, importArchive, importArchiveRepo, inspect, inspectArchive,
+  repoStatuses, scanRepo, unsafeEntryName,
 } from '@assit/core';
+import { makeClaim } from './helpers.js';
 
 let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(),'a-')); process.env.ASSIT_DATA_DIR = dir; });
@@ -132,5 +134,58 @@ describe('写盘之前就把话说清楚（code-review R09）', () => {
     const r = importArchive(zip);
     expect(fs.existsSync(path.join(r.localPath, 'inner.zip'))).toBe(true);
     expect(fs.existsSync(path.join(r.localPath, 'inner'))).toBe(false);
+  });
+});
+
+describe('压缩包也能产出候选主张（code-review R07）', () => {
+  it('**没有 git 时按文件数挑模块，而不是一个都挑不出来**', () => {
+    const zip = makeZip('svc', {
+      'src/inventory/deduct.ts': 'export function deduct() { return 1; }\nimport { lock } from "../lock";\n',
+      'src/lock.ts': 'export function lock() {}',
+      'README.md': '# svc',
+    });
+    const { entry } = importArchiveRepo(zip);
+    const scan = scanRepo(entry);
+
+    expect(scan.graph.files.length).toBeGreaterThan(0);
+    // 归因这一问题在这份材料上无法回答，所以 touchedByMe 全 false
+    expect(scan.modules.every((m) => !m.touchedByMe)).toBe(true);
+    // 但模块结构是有的 —— 解读入口按文件数挑得出目标
+    expect(scan.modules.length).toBeGreaterThan(0);
+    expect(scan.diagnostics.join('')).toContain('不是 git 仓库');
+  });
+
+  it('归因不可用时边界是「请写清楚」，不是 0%', () => {
+    const mod = {
+      path: 'src/inventory', fileCount: 4, myFiles: [], myCommits: 0, myAdded: 0,
+      myDeleted: 0, myShare: 0, totalCommits: 0, otherAuthors: 0, myTopCommits: [],
+      dependedBy: [], dependsOn: [], languages: ['ts'], touchedByMe: false,
+    } as never;
+    const b = computeBoundary(mod, 'unavailable');
+    // 0% 会被读成「你一行都没写」，而事实是「这份材料回答不了这个问题」
+    expect(b).not.toContain('0%');
+    expect(b).toContain('没有提交历史');
+    expect(b).toContain('【');
+  });
+
+  it('**边界没补就进不了最终简历**', () => {
+    const claim = makeClaim({
+      id: 'claim-arch-001',
+      boundary: '模块共 4 个文件。【请写清楚：这个模块里哪部分是你做的】',
+    });
+    const v = inspect({
+      mode: 'final',
+      claims: [claim],
+      bullets: [{ claimId: 'claim-arch-001', section: '项目', text: '重构库存扣减链路' }],
+    });
+    expect(v.map((x) => x.kind)).toContain('unwritten_boundary');
+
+    // 草稿模式不拦 —— 半填是正常的中间状态
+    const draft = inspect({
+      mode: 'draft',
+      claims: [claim],
+      bullets: [{ claimId: 'claim-arch-001', section: '项目', text: '重构库存扣减链路' }],
+    });
+    expect(draft.map((x) => x.kind)).not.toContain('unwritten_boundary');
   });
 });
