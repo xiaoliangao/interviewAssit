@@ -1,5 +1,8 @@
 import fs from 'node:fs';
 import type { Db } from '../db/index.js';
+import { newId, sha256 } from '../util/hash.js';
+import { sha256File, stageFile } from '../util/atomic.js';
+import { publishOp } from '../db/file-ops.js';
 
 /**
  * 改主张状态的**唯一入口**（DESIGN §11.4）。
@@ -145,7 +148,7 @@ function findStringEnd(text: string, openQuote: number): number {
  * 和「原对象只改这一个字段」逐字段比对，不一致就拒绝写。
  * 一个会悄悄改坏别处的精确替换，比整体重写危险得多。
  */
-function writeField(file: string, field: string, value: string): void {
+function nextContent(file: string, field: string, value: string): string {
   const before = fs.readFileSync(file, 'utf8');
   const beforeObj = JSON.parse(before) as Record<string, unknown>;
   let after = replaceTopLevelString(before, field, value);
@@ -164,7 +167,7 @@ function writeField(file: string, field: string, value: string): void {
   if (canonJson(afterObj) !== canonJson(expected)) {
     throw new Error(`改写后的 JSON 与预期不一致，拒绝写入 —— 这是精确替换出错的信号`);
   }
-  fs.writeFileSync(file, after, 'utf8');
+  return after;
 }
 
 /** 键序无关的规范化 JSON，用来做「只改了这一个字段」的比对。 */
@@ -190,6 +193,18 @@ export interface ClaimFieldChange {
   from: string;
   to: string;
   file: string;
+}
+
+export class NestedTransactionNotAllowed extends Error {
+  constructor(claimId: string) {
+    super(
+      `不能在外层事务里改主张 ${claimId}。\n` +
+        '  事实文件写不进 SQLite 的事务 —— 外层一回滚就只回滚一半：\n' +
+        '  数据库回到旧值，而 JSON 文件已经是新值，下一次 sync 会把两边的分歧\n' +
+        '  当成「人手改过文件」。要一次改多个字段，用一条业务命令，别自己包事务。',
+    );
+    this.name = 'NestedTransactionNotAllowed';
+  }
 }
 
 export class ClaimNotFound extends Error {
@@ -224,21 +239,48 @@ export function setClaimField(
   }
 
   const from = row.cur ?? '';
-  // better-sqlite3 的 transaction 在回调抛错时回滚。文件写在事务里，
-  // 抛错既回滚 DB、也保证文件没被改（writeField 失败时还没落盘）。
-  const run = db.transaction(() => {
-    db.prepare(`UPDATE claims SET ${field} = ? WHERE id = ?`).run(value, claimId);
-    db.prepare(
-      `INSERT INTO claim_events (claim_id, field, old_value, new_value, source, evidence_ref, note)
-       VALUES (?,?,?,?,?,?,?)`,
-    ).run(claimId, field, from, value, event.source, event.evidenceRef ?? null, event.note);
-    try {
-      writeField(file, field, value);
-    } catch (e) {
-      throw new ClaimFileUnwritable(claimId, file, (e as Error).message);
-    }
-  });
-  run();
+
+  // **不允许在调用方自己的事务里跑**（code-review R08）。
+  // 「在同一个回调里」不等于「在同一个事务里」：文件写不进 SQLite 的
+  // 事务，外层一回滚就只回滚一半 —— 数据库回到旧值，JSON 已经是新值。
+  // 与其假装能一起回滚，不如在这里挡住。
+  if (db.inTransaction) throw new NestedTransactionNotAllowed(claimId);
+
+  // ① 准备：算出新内容，写进同目录的暂存文件并 fsync。还没有人看得见它。
+  let staged: string;
+  let after: string;
+  try {
+    after = nextContent(file, field, value);
+    staged = stageFile(file, after);
+  } catch (e) {
+    throw new ClaimFileUnwritable(claimId, file, (e as Error).message);
+  }
+  const beforeSha = sha256File(file);
+  const afterSha = sha256(after);
+  const opId = newId('op-');
+
+  // ② 提交：业务改动和这次文件操作的 prepared 记录写在同一个事务里。
+  //    **唯一的提交决议就在这一刻产生。**
+  try {
+    db.transaction(() => {
+      db.prepare(`UPDATE claims SET ${field} = ? WHERE id = ?`).run(value, claimId);
+      db.prepare(
+        `INSERT INTO claim_events (claim_id, field, old_value, new_value, source, evidence_ref, note)
+         VALUES (?,?,?,?,?,?,?)`,
+      ).run(claimId, field, from, value, event.source, event.evidenceRef ?? null, event.note);
+      db.prepare(
+        `INSERT INTO file_ops (op_id, file, before_sha, after_sha, staged_path, note)
+         VALUES (?,?,?,?,?,?)`,
+      ).run(opId, file, beforeSha, afterSha, staged, `${claimId}.${field}`);
+    })();
+  } catch (e) {
+    fs.rmSync(staged, { force: true }); // 提交前失败：清掉暂存，当没发生过
+    throw e;
+  }
+
+  // ③ 发布：rename 覆盖目标、fsync 目录、标记完成。
+  //    这一步失败也不再回滚 —— 提交已经产生了，启动时的恢复会补完它。
+  publishOp(db, opId, staged, file);
 
   return { claimId, field, from, to: value, file };
 }

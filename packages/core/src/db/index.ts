@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ensureDir, paths } from '../util/paths.js';
 import { MIGRATIONS } from './migrations.generated.js';
+import { recoverFileOps } from './file-ops.js';
 
 export type Db = Database.Database;
 
@@ -28,7 +29,27 @@ export function openDb(file?: string): Db {
   // SQLite 默认不开外键。不开的话所有 REFERENCES 都只是注释。
   db.pragma('foreign_keys = ON');
   migrate(db);
+  // 上一次没走完的事实文件写入在这里收敛（code-review R08）。
+  // 放在 openDb 里而不是各个壳的启动代码里：任何进程打开这个库都要先恢复，
+  // 「启动先恢复再 sync」漏一个入口就等于没有。
+  // 正常情况下这是一条返回 0 行的索引查询。
+  try {
+    recoverPendingFileOps(db);
+  } catch {
+    // 恢复失败不该让应用打不开 —— 未收敛的操作会留在 file_ops 里，
+    // openFileOps() 会把它摆到界面上
+  }
   return db;
+}
+
+function recoverPendingFileOps(db: Db): void {
+  const pending = db
+    .prepare("SELECT COUNT(*) n FROM file_ops WHERE status='prepared'")
+    .get() as { n: number };
+  if (pending.n === 0) return;
+  for (const d of recoverFileOps(db)) {
+    console.error(`[facts] 恢复未完成的文件写入：${d.action} ${d.file}`);
+  }
 }
 
 /**

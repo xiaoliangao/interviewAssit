@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   ClaimFileUnwritable,
   ClaimNotFound,
+  NestedTransactionNotAllowed,
+  openFileOps,
+  recoverFileOps,
+  sha256File,
+  stageFile,
   addTurn,
   loadFactsOrThrow,
   openDb,
@@ -206,5 +211,81 @@ describe('撤销 = 新增反向事件，不是删掉旧的', () => {
     const all = db.prepare('SELECT * FROM claim_events WHERE claim_id=? ORDER BY id').all(id) as any[];
     expect(all).toHaveLength(2);
     expect(all[1].note).toContain('撤销事件');
+  });
+});
+
+describe('文件与数据库的提交协议（code-review R08）', () => {
+  it('**外层事务里改主张直接拒绝**，而不是只回滚一半', () => {
+    const { id, file } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
+    const before = JSON.parse(fs.readFileSync(file, 'utf8')).verification_status;
+
+    expect(() =>
+      db.transaction(() => {
+        setClaimField(db, id, 'verification_status', '待确认', { source: 'manual', note: 'x' });
+        throw new Error('外层失败');
+      })(),
+    ).toThrow(NestedTransactionNotAllowed);
+
+    // 以前这里：DB 回滚成「已确认」，文件已经是「待确认」——
+    // 下一次 sync 会把这个分歧当成「人手改过文件」
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).verification_status).toBe(before);
+    expect((db.prepare('SELECT verification_status v FROM claims WHERE id=?').get(id) as any).v)
+      .toBe(before);
+  });
+
+  it('正常路径留下一条 completed 的操作记录', () => {
+    const { id } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
+    setClaimField(db, id, 'verification_status', '待确认', { source: 'manual', note: 'x' });
+    const ops = db.prepare('SELECT status, file FROM file_ops').all() as any[];
+    expect(ops).toHaveLength(1);
+    expect(ops[0].status).toBe('completed');
+    expect(openFileOps(db)).toHaveLength(0);
+  });
+
+  it('提交后没发布出去：重启时补完发布', () => {
+    const { id, file } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
+    // 造一次「DB 提交了、rename 还没跑」的中断
+    const staged = stageFile(file, fs.readFileSync(file, 'utf8').replace('已确认', '待确认'));
+    db.prepare(
+      `INSERT INTO file_ops (op_id, file, before_sha, after_sha, staged_path)
+       VALUES ('op-x', ?, ?, ?, ?)`,
+    ).run(file, sha256File(file), sha256File(staged), staged);
+    db.prepare("UPDATE claims SET verification_status='待确认' WHERE id=?").run(id);
+
+    const r = recoverFileOps(db);
+    expect(r).toEqual([{ opId: 'op-x', file, action: 'published' }]);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).verification_status).toBe('待确认');
+  });
+
+  it('已经发布过、只是没标记：补标记，不重写', () => {
+    const { id, file } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
+    setClaimField(db, id, 'verification_status', '待确认', { source: 'manual', note: 'x' });
+    const sha = sha256File(file);
+    db.prepare("UPDATE file_ops SET status='prepared', settled_at=NULL").run();
+
+    expect(recoverFileOps(db)[0]!.action).toBe('already-published');
+    expect(sha256File(file)).toBe(sha);
+    expect(openFileOps(db)).toHaveLength(0);
+  });
+
+  it('**外面有人手改过：保留冲突，不覆盖**', () => {
+    const { file } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
+    const staged = stageFile(file, '{"id":"claim-inv-001"}');
+    db.prepare(
+      `INSERT INTO file_ops (op_id, file, before_sha, after_sha, staged_path)
+       VALUES ('op-y', ?, 'sha-of-something-else', ?, ?)`,
+    ).run(file, sha256File(staged), staged);
+    const keep = fs.readFileSync(file, 'utf8');
+
+    expect(recoverFileOps(db)[0]!.action).toBe('conflict');
+    expect(fs.readFileSync(file, 'utf8')).toBe(keep);
+    expect(openFileOps(db)[0]!.status).toBe('conflict');
+  });
+
+  it('原子写：临时文件和目标在同一个目录，发布后不留垃圾', () => {
+    const { id, file } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
+    setClaimField(db, id, 'verification_status', '待确认', { source: 'manual', note: 'x' });
+    const leftovers = fs.readdirSync(path.dirname(file)).filter((f) => f.includes('staged'));
+    expect(leftovers).toEqual([]);
   });
 });

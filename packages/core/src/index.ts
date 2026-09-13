@@ -1,5 +1,7 @@
 export * from './db/index.js';
+export * from './db/file-ops.js';
 export * from './util/hash.js';
+export * from './util/atomic.js';
 export * from './util/paths.js';
 export * from './util/keychain.js';
 export * from './apply/index.js';
