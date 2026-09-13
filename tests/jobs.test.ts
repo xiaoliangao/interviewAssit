@@ -581,3 +581,92 @@ describe('reparse：改了解析器之后要能回灌', () => {
     expect(attrs.salary_months_confidence).toBeTruthy();
   });
 });
+
+describe('筛选发生在分页之前（code-review R06）', () => {
+  function seedTwo(db: Db): void {
+    const a = ingestPosting(db, {
+      ...pastedPosting({ jdText: '熟悉 Go', company: 'A 公司', title: '后端工程师', city: '杭州' }),
+      platform: 'job51', platform_job_id: 'a1',
+    });
+    const b = ingestPosting(db, {
+      ...pastedPosting({ jdText: '熟悉 Go', company: 'B 公司', title: '后端工程师', city: '杭州' }),
+      platform: 'boss', platform_job_id: 'b1',
+    });
+    // A 分更高，所以它排在第一页；B 是唯一一条 BOSS
+    db.prepare(
+      `INSERT INTO job_scores (id, job_id, profile_version, rubric_version, final_score, raw_score, coverage, trace_json)
+       VALUES (?,?,?,?,?,?,?,?)`,
+    ).run('s-a', a.jobId, 'p', 'r', 90, 90, 0.8, '{"hard_gaps":[]}');
+    db.prepare(
+      `INSERT INTO job_scores (id, job_id, profile_version, rubric_version, final_score, raw_score, coverage, trace_json)
+       VALUES (?,?,?,?,?,?,?,?)`,
+    ).run('s-b', b.jobId, 'p', 'r', 50, 50, 0.8, '{"hard_gaps":[]}');
+  }
+
+  it('**筛 BOSS + limit=1 不会因为第一页是别的平台而返回空**', () => {
+    const db = openDb();
+    try {
+      seedTwo(db);
+      const v = { profileVersion: 'p', rubricVersion: 'r' };
+      const one = queryJobs(db, v, { platforms: ['boss'], limit: 1 });
+      const all = queryJobs(db, v, { platforms: ['boss'], limit: 100 });
+      expect(all).toHaveLength(1);
+      // 以前这里是 0：先按分数取一页，再在 JS 里筛平台
+      expect(one).toHaveLength(1);
+      expect(one[0]!.company).toBe('B 公司');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('硬缺口筛选同样在分页前', () => {
+    const db = openDb();
+    try {
+      seedTwo(db);
+      db.prepare("UPDATE job_scores SET trace_json = '{\"hard_gaps\":[\"x\"]}' WHERE id = 's-a'").run();
+      const v = { profileVersion: 'p', rubricVersion: 'r' };
+      const one = queryJobs(db, v, { hideHardGaps: true, limit: 1 });
+      expect(one).toHaveLength(1);
+      expect(one[0]!.company).toBe('B 公司');
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('今日新增：日期条件也在 SQL 里（同 R06）', () => {
+  it('前一页全是老岗位时，「今日高分」不会显示成 0', () => {
+    const db = openDb();
+    try {
+      const v = { profileVersion: 'p', rubricVersion: 'r' };
+      // 12 条老的高分岗位，把前 10 名全占满
+      for (let i = 0; i < 12; i++) {
+        const j = ingestPosting(db, {
+          ...pastedPosting({ jdText: '熟悉 Go', company: `老公司${i}`, title: '后端工程师' }),
+          platform: 'job51', platform_job_id: `old-${i}`,
+        });
+        db.prepare("UPDATE jobs SET first_seen_at = '2020-01-01 00:00:00' WHERE id = ?").run(j.jobId);
+        db.prepare(
+          `INSERT INTO job_scores (id, job_id, profile_version, rubric_version, final_score, raw_score, coverage, trace_json)
+           VALUES (?,?,?,?,?,?,?,?)`,
+        ).run(`old-s-${i}`, j.jobId, 'p', 'r', 95, 95, 0.9, '{"hard_gaps":[]}');
+      }
+      // 一条今天新增的，分数稍低
+      const fresh = ingestPosting(db, {
+        ...pastedPosting({ jdText: '熟悉 Go', company: '新公司', title: '后端工程师' }),
+        platform: 'boss', platform_job_id: 'fresh',
+      });
+      db.prepare(
+        `INSERT INTO job_scores (id, job_id, profile_version, rubric_version, final_score, raw_score, coverage, trace_json)
+         VALUES (?,?,?,?,?,?,?,?)`,
+      ).run('fresh-s', fresh.jobId, 'p', 'r', 80, 80, 0.9, '{"hard_gaps":[]}');
+
+      const t = todaySummary(db, v, { threshold: 70 });
+      expect(t.newHighScore).toBe(1);
+      // 以前这里是空数组：先取前 10 名，再按日期筛
+      expect(t.topNew.map((j) => j.company)).toEqual(['新公司']);
+    } finally {
+      db.close();
+    }
+  });
+});

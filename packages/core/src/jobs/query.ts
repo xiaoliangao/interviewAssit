@@ -47,6 +47,9 @@ export interface JobFilter {
   hideHardGaps?: boolean;
   limit?: number;
   offset?: number;
+  /** 只看这个时间之后首次出现的。**在 SQL 里过滤** —— 先取一页再按日期筛
+   *  会让「今日新增」在前一页全是老岗位时显示成 0（同 R06 那类错误） */
+  firstSeenSince?: string;
 }
 
 interface Versions {
@@ -122,6 +125,25 @@ export function queryJobs(db: Db, v: Versions, filter: JobFilter = {}): JobRow[]
     where.push('(c.canonical_name LIKE @search OR j.title_raw LIKE @search)');
     params.search = `%${filter.search}%`;
   }
+  // 平台和硬缺口以前是**取完一页之后**在 JS 里过滤的（code-review R06）。
+  // 后果：筛「BOSS」+ limit=1 时，如果第一页那一条来自 51job，就返回空 ——
+  // 你会以为没有 BOSS 的岗位。分页必须在筛选之后发生，
+  // 否则 limit 越小，漏得越多。
+  if (filter.platforms?.length) {
+    where.push(
+      `EXISTS (SELECT 1 FROM postings pf WHERE pf.job_id = j.id AND pf.platform IN (${
+        filter.platforms.map((_, i) => `@pf${i}`).join(',')
+      }))`,
+    );
+    filter.platforms.forEach((p, i) => (params[`pf${i}`] = p));
+  }
+  if (filter.hideHardGaps) {
+    where.push(`json_extract(COALESCE(s.trace_json,'{}'), '$.hard_gaps') IN ('[]','')`);
+  }
+  if (filter.firstSeenSince) {
+    where.push('j.first_seen_at >= @firstSeenSince');
+    params.firstSeenSince = filter.firstSeenSince;
+  }
 
   const sql =
     BASE_SELECT +
@@ -138,17 +160,7 @@ export function queryJobs(db: Db, v: Versions, filter: JobFilter = {}): JobRow[]
   params.limit = filter.limit ?? 200;
   params.offset = filter.offset ?? 0;
 
-  let rows = db.prepare(sql).all(params) as any[];
-  if (filter.hideHardGaps) {
-    rows = rows.filter((r) => {
-      const t = r.traceJson ? JSON.parse(r.traceJson) : {};
-      return (t.hard_gaps ?? []).length === 0;
-    });
-  }
-  if (filter.platforms?.length) {
-    const want = new Set(filter.platforms);
-    rows = rows.filter((r) => String(r.platforms ?? '').split(',').some((p) => want.has(p)));
-  }
+  const rows = db.prepare(sql).all(params) as any[];
   return rows.map(toRow);
 }
 
@@ -304,9 +316,9 @@ export function todaySummary(
       .get() as any
   ).n as number;
 
-  const topNew = queryJobs(db, v, { minScore: threshold, limit: 10 }).filter(
-    (j) => j.firstSeenAt >= since,
-  );
+  // 日期条件进 SQL：先取前 10 再按日期筛，会让前一页全是老岗位时
+  // 「今日新增」显示成 0 —— 和 R06 是同一类错误
+  const topNew = queryJobs(db, v, { minScore: threshold, firstSeenSince: since, limit: 10 });
 
   return {
     newToday,
