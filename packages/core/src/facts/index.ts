@@ -8,3 +8,5 @@ export * from './templates.js';
 export * from './claims-write.js';
 export * from './repos-write.js';
 export * from './regions.js';
+export * from './github.js';
+export * from './archive.js';

@@ -115,6 +115,10 @@ const api = {
     invoke<ClaimFieldChange | null>('claims:undo', eventId, note),
   // 代码仓库。单独一条通道 —— 算归因要读整部 git log，不能挂在 facts:read 上。
   reposList: () => invoke<RepoStatus[]>('repos:list'),
+  reposGhStatus: () => invoke<{ available: boolean; reason: string | null; login: string | null }>('repos:gh-status'),
+  reposGhList: () => invoke<GhRepo[]>('repos:gh-list'),
+  reposImportArchive: (input: { file: string; name?: string; visibility?: string }) =>
+    invoke<{ fullName: string; files: number; bytes: number }>('repos:import-archive', input),
   reposAddLocal: (input: { localPath: string; visibility?: string; authors?: string[] }) =>
     invoke<{ full_name: string }>('repos:add-local', input),
   reposClone: (input: { ref: string; visibility?: string; authors?: string[] }) =>
@@ -574,10 +578,22 @@ export interface TrackView {
   stages: TrackStageView[];
 }
 
+export interface GhRepo {
+  fullName: string;
+  description: string | null;
+  isPrivate: boolean;
+  language: string | null;
+  updatedAt: string;
+  url: string;
+  imported?: boolean;
+}
+
 export interface RepoStatus {
   full_name: string;
   local_path: string;
   visibility: 'public' | 'private' | 'nda';
+  /** git（能归因）还是 archive（上传的压缩包，只能出结构） */
+  source: 'git' | 'archive';
   authors: string[];
   since: string | null;
   exists: boolean;

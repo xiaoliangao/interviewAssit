@@ -16,6 +16,9 @@ import {
   addPointToLibrary,
   trackBoard,
   addLocalRepo,
+  ghStatus,
+  importArchiveRepo,
+  listMyRepos,
   cloneRepo,
   removeRepo,
   repoStatuses,
@@ -355,6 +358,21 @@ export function registerIpc(): void {
   // 这里不做 GitHub OAuth：私有仓库靠你本机已有的凭据（gh / git credential helper），
   // 我们不碰、不存、也不转发 token。
   handle('repos:list', () => repoStatuses({ maxCommits: 3000 }));
+  // 从你自己的 GitHub 里挑，而不是手打地址。借的是本机 gh 已经登录的身份 ——
+  // 我们一行凭据都不经手。没装 gh 不是错误，是一种状态，所以返回原因给界面写提示。
+  handle('repos:gh-status', () => ghStatus());
+  handle('repos:gh-list', () => {
+    const mine = new Set(repoStatuses().map((r) => r.full_name));
+    return listMyRepos().map((r) => ({ ...r, imported: mine.has(r.fullName) }));
+  });
+  // 压缩包：没有提交历史 → **做不了归因**，只能出结构和解读。
+  handle('repos:import-archive', (input: { file: string; name?: string; visibility?: string }) => {
+    const r = importArchiveRepo(input.file, {
+      name: input.name,
+      visibility: (input.visibility ?? 'private') as 'public' | 'private' | 'nda',
+    });
+    return { fullName: r.entry.full_name, files: r.files, bytes: r.bytes };
+  });
   handle('repos:add-local', (input: { localPath: string; visibility?: string; authors?: string[] }) =>
     addLocalRepo({
       localPath: input.localPath,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { RepoStatus } from '../../preload/index.js';
+import type { GhRepo, RepoStatus } from '../../preload/index.js';
 
 /**
  * 代码仓库接入（DESIGN §5.5）。
@@ -30,6 +30,9 @@ export function Repos(): JSX.Element {
   const [msg, setMsg] = useState<string | null>(null);
   const [ref, setRef] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  // 从自己的 GitHub 里挑，而不是手打地址
+  const [gh, setGh] = useState<GhRepo[] | null>(null);
+  const [ghNote, setGhNote] = useState<string | null>(null);
 
   const load = useCallback(() => {
     window.assit.reposList()
@@ -62,6 +65,32 @@ export function Repos(): JSX.Element {
     } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
   };
 
+  const pickFromGithub = async (): Promise<void> => {
+    setBusy('读取你的 GitHub 仓库…');
+    setGhNote(null);
+    try {
+      const st = await window.assit.reposGhStatus();
+      if (!st.available) { setGhNote(st.reason); setGh(null); return; }
+      setGh(await window.assit.reposGhList());
+      setGhNote(`gh 已登录：${st.login ?? ''}`);
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
+  };
+
+  const importZip = async (): Promise<void> => {
+    const file = await window.assit.pickFile({
+      title: '选择代码压缩包（不超过 20MB）',
+      extensions: ['zip', 'gz', 'tgz'],
+    });
+    if (!file) return;
+    setBusy('解压并登记…');
+    setErr(null);
+    try {
+      const r = await window.assit.reposImportArchive({ file, visibility: 'private' });
+      setMsg(`已导入 ${r.fullName}（${r.files} 个文件）。压缩包没有提交历史，只能出结构和解读。`);
+      load();
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
+  };
+
   const patch = async (fullName: string, p: Record<string, unknown>): Promise<void> => {
     try { await window.assit.reposSet(fullName, p); load(); }
     catch (e) { setErr((e as Error).message); }
@@ -84,12 +113,57 @@ export function Repos(): JSX.Element {
           onKeyDown={(e) => { if (e.key === 'Enter') void clone(); }}
         />
         <button className="primary" disabled={!!busy || !ref.trim()} onClick={() => void clone()}>克隆并接入</button>
+        <button disabled={!!busy} onClick={() => void pickFromGithub()}>从我的 GitHub 选…</button>
         <button disabled={!!busy} onClick={() => void addLocal()}>选本地目录…</button>
+        <button disabled={!!busy} onClick={() => void importZip()}>上传压缩包…</button>
       </div>
       <p className="faint" style={{ margin: '6px 0 0' }}>
         私有仓库走你本机已登录的 <code>gh</code> 或 git 凭据。<b>token 不经手、不落盘</b>，
         带 token 的地址会被拒绝。
       </p>
+
+      {ghNote && <p className="faint">{ghNote}</p>}
+      {gh && (
+        <div className="card" style={{ background: 'var(--surface-2)' }}>
+          <div className="row">
+            <b>你的仓库（{gh.length}）</b>
+            <div className="spacer" />
+            <button onClick={() => setGh(null)}>收起</button>
+          </div>
+          <table>
+            <tbody>
+              {gh.map((r) => (
+                <tr key={r.fullName} style={{ cursor: 'default' }}>
+                  <td>
+                    <b>{r.fullName}</b>
+                    {r.isPrivate && <span className="tag" style={{ marginLeft: 6 }}>私有</span>}
+                    {r.language && <span className="tag" style={{ marginLeft: 4 }}>{r.language}</span>}
+                    {r.description && <div className="faint">{r.description}</div>}
+                  </td>
+                  <td className="num faint">{r.updatedAt.slice(0, 10)}</td>
+                  <td className="num">
+                    {r.imported ? (
+                      <span className="tag good">已接入</span>
+                    ) : (
+                      <button
+                        disabled={!!busy}
+                        onClick={() => {
+                          setBusy(`克隆 ${r.fullName}…`);
+                          void window.assit
+                            .reposClone({ ref: r.fullName, visibility: r.isPrivate ? 'private' : 'public' })
+                            .then((x) => { setMsg(`已接入 ${x.fullName}`); load(); void pickFromGithub(); })
+                            .catch((e: Error) => setErr(e.message))
+                            .finally(() => setBusy(null));
+                        }}
+                      >接入</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {busy && <p className="spin">{busy}</p>}
       {msg && <p className="muted">{msg}</p>}
@@ -105,8 +179,9 @@ export function Repos(): JSX.Element {
             <div key={r.full_name} className="repo">
               <div className="row">
                 <b>{r.full_name}</b>
+                {r.source === 'archive' && <span className="tag warn">压缩包 · 不可归因</span>}
                 {!r.exists && <span className="tag bad">路径不存在</span>}
-                {r.exists && !r.isGit && <span className="tag bad">不是 git 仓库</span>}
+                {r.exists && !r.isGit && r.source !== 'archive' && <span className="tag bad">不是 git 仓库</span>}
                 <div className="spacer" />
                 <select
                   value={r.visibility}
@@ -118,6 +193,13 @@ export function Repos(): JSX.Element {
                 <button onClick={() => { void window.assit.reposRemove(r.full_name).then(load); }}>移除</button>
               </div>
               <div className="path">{r.local_path}</div>
+
+              {r.source === 'archive' && (
+                <p className="faint" style={{ margin: '6px 0 0' }}>
+                  压缩包没有提交历史，<b>做不了归因</b>：能得到结构和解读，
+                  但「哪些代码是你写的」要你自己在主张的「边界」里写。
+                </p>
+              )}
 
               {r.isGit && (
                 <>

@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Command } from 'commander';
 import {
+  ghStatus,
+  importArchiveRepo,
+  listMyRepos,
   ucResume,
   addExerciseToLibrary,
   addPointToLibrary,
@@ -406,6 +409,44 @@ repo
       console.log(C.dim(`  跑 \`assit authors ${entry.local_path}\` 看有哪些身份，再 \`assit repo set ${entry.full_name} --author <邮箱>\``));
     }
     console.log(C.dim(`  visibility=${entry.visibility}${entry.visibility === 'public' ? '' : ' —— 代码只走本地模型'}`));
+  });
+
+repo
+  .command('mine')
+  .description('列出你 GitHub 上的仓库（借本机 gh 的登录身份，不存任何凭据）')
+  .action(() => {
+    const st = ghStatus();
+    if (!st.available) { console.log(C.yellow(st.reason ?? '用不了')); return; }
+    console.log(C.dim(`gh 已登录：${st.login ?? ''}`));
+    const db = openDb();
+    try {
+      const mine = new Set(repoStatuses().map((r) => r.full_name));
+      for (const r of listMyRepos()) {
+        const mark = mine.has(r.fullName) ? C.green(' ✓已接入') : '';
+        console.log(`${r.fullName}${r.isPrivate ? C.dim(' [私有]') : ''}${mark}`);
+        if (r.description) console.log(C.dim(`  ${r.description}`));
+      }
+      console.log('');
+      console.log(C.dim('  接一个：assit repo add <org/name>'));
+    } finally {
+      db.close();
+    }
+  });
+
+repo
+  .command('import')
+  .description('导入一个代码压缩包（≤20MB）。没有提交历史 → 只能出结构，不能归因')
+  .argument('<zip>', '.zip / .tar.gz')
+  .option('--name <name>', '登记名')
+  .option('--visibility <v>', 'public | private | nda', 'private')
+  .action((zip: string, opts) => {
+    const r = importArchiveRepo(path.resolve(zip), {
+      name: opts.name,
+      visibility: opts.visibility as 'public' | 'private' | 'nda',
+    });
+    console.log(C.green('✓') + ` 已导入 ${r.entry.full_name}：${r.files} 个文件`);
+    console.log(C.dim('  压缩包没有提交历史，做不了归因 —— 能出结构和解读，'));
+    console.log(C.dim('  但「哪些代码是你写的」要你自己在主张的「边界」里写。'));
   });
 
 repo

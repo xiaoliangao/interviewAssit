@@ -5,6 +5,7 @@ import YAML from 'yaml';
 import { RepoEntry as RepoEntrySchema, type RepoEntry } from '@assit/contract';
 import { attribute, isGitRepo, headSha, listAuthors, readCommits } from '../repomap/blame.js';
 import { ensureDir, paths } from '../util/paths.js';
+import { importArchive } from './archive.js';
 import { loadReposOnly } from './validate.js';
 
 /**
@@ -109,6 +110,7 @@ function writeRepos(entries: RepoEntry[]): void {
       visibility: e.visibility,
       authors: e.authors,
     };
+    if (e.source && e.source !== 'git') o.source = e.source;
     if (e.since) o.since = e.since;
     if (e.exclude?.length) o.exclude = e.exclude;
     return o;
@@ -128,6 +130,8 @@ export interface AddRepoInput {
   visibility?: 'public' | 'private' | 'nda';
   authors?: string[];
   since?: string;
+  /** 上传的压缩包：没有 git，也就没有归因 */
+  source?: 'git' | 'archive';
 }
 
 /**
@@ -141,11 +145,13 @@ export function addLocalRepo(input: AddRepoInput): RepoEntry {
   const local = path.resolve(input.localPath.replace(/^~(?=\/|$)/, process.env.HOME ?? '~'));
   if (!fs.existsSync(local)) throw new BadRepoRef(`目录不存在：${local}`);
   if (!fs.statSync(local).isDirectory()) throw new BadRepoRef(`不是目录：${local}`);
-  if (!isGitRepo(local)) {
+  const source = input.source ?? 'git';
+  if (source === 'git' && !isGitRepo(local)) {
     throw new BadRepoRef(
       `${local} 不是一个 git 仓库。\n` +
-        '  归因层靠 `git log` 算「哪些代码是你写的」，没有 .git 就没有归因，' +
-        '整条候选主张的链路也就无从开始。',
+        '  归因层靠 `git log` 算「哪些代码是你写的」，没有 .git 就没有归因。\n' +
+        '  如果这份代码确实没有版本历史，用「上传压缩包」那条路 —— ' +
+        '它会明确标成不可归因，而不是假装能算。',
     );
   }
 
@@ -155,6 +161,7 @@ export function addLocalRepo(input: AddRepoInput): RepoEntry {
     local_path: local,
     visibility: input.visibility ?? 'private',
     authors: input.authors ?? [],
+    source,
     ...(input.since ? { since: input.since } : {}),
     exclude: [],
   };
@@ -286,6 +293,8 @@ export interface RepoStatus {
   full_name: string;
   local_path: string;
   visibility: 'public' | 'private' | 'nda';
+  /** git（能归因）还是 archive（上传的压缩包，只能出结构） */
+  source: 'git' | 'archive';
   authors: string[];
   since: string | null;
   exists: boolean;
@@ -331,6 +340,7 @@ export function repoStatuses(opts: { maxCommits?: number } = {}): RepoStatus[] {
       full_name: r.full_name,
       local_path: r.local_path,
       visibility: r.visibility,
+      source: r.source ?? 'git',
       authors: r.authors,
       since: r.since ?? null,
       exists,
@@ -341,4 +351,27 @@ export function repoStatuses(opts: { maxCommits?: number } = {}): RepoStatus[] {
       totalCommits,
     };
   });
+}
+
+// ── 压缩包 ────────────────────────────────────────────────────────────────
+
+/**
+ * 导入一个压缩包并登记成仓库。
+ *
+ * **`authors` 永远是空的，而且不该填** —— 压缩包没有提交历史，
+ * 归因这件事从源头上就不成立。界面要把「不可归因」写出来，
+ * 而不是显示一个永远是 0 的匹配数让人以为是自己填错了。
+ */
+export function importArchiveRepo(
+  zipPath: string,
+  opts: { name?: string; visibility?: 'public' | 'private' | 'nda' } = {},
+): { entry: RepoEntry; files: number; bytes: number } {
+  const r = importArchive(zipPath, { name: opts.name });
+  const entry = addLocalRepo({
+    localPath: r.localPath,
+    fullName: r.name,
+    visibility: opts.visibility ?? 'private',
+    source: 'archive',
+  });
+  return { entry, files: r.files, bytes: r.bytes };
 }

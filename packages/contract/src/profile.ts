@@ -127,6 +127,14 @@ export const RepoEntry = z.object({
    * 留空则回退到 profile.fields.email + git config user.email。
    */
   authors: z.array(z.string()).default([]),
+  /**
+   * 这份代码是怎么来的。
+   *
+   * `archive`（上传的压缩包）**没有提交历史，做不了归因** ——
+   * 「哪些代码是你写的」它回答不了，只能出结构和解读。
+   * 界面据此说明白，而不是让人对着一个永远是 0 的归因数字纳闷。
+   */
+  source: z.enum(['git', 'archive']).default('git'),
   /** 只看这个日期之后的提交。老仓库全量扫既慢又会把早年的练手代码算进来。 */
   since: z.string().optional(),
   /** 额外排除的目录（除内置的 node_modules / vendor / dist 等之外） */
