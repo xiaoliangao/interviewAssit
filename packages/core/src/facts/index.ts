@@ -7,3 +7,4 @@ export * from './requests.js';
 export * from './templates.js';
 export * from './claims-write.js';
 export * from './repos-write.js';
+export * from './regions.js';

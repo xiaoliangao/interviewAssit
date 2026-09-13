@@ -19,6 +19,7 @@ export const CapCondition = z.enum([
   'coverage_low', // 披露维度太少
   'role_mismatch', // 职能族不在你的目标里
   'core_stack_unknown', // JD 里一个技术词都没有 —— 评不了，不是「都满足」
+  'hire_type_mismatch', // 招聘类型对不上：你要实习，它是社招岗
 ]);
 export type CapCondition = z.infer<typeof CapCondition>;
 
@@ -35,6 +36,11 @@ export type ScoreDimension = z.infer<typeof ScoreDimension>;
 /** 你这一侧的参数。打分是「JD 对你」，不是「JD 好不好」。 */
 export const RubricProfile = z
   .object({
+    /**
+     * 实习 / 校招 / 社招。**它改的是打分口径，不是一个标签**：
+     * 前两者下「工作年限」这一维不适用，而且 JD 的招聘类型对不上要沉底。
+     */
+    seeking: z.enum(['实习', '校招', '社招']).default('社招'),
     degree: z.enum(['大专', '本科', '硕士', '博士']).optional(),
     exp_years: z.number().min(0).optional(),
     cities: z.array(z.string()).default([]),

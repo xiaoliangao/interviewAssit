@@ -118,8 +118,7 @@ export function Drill(): JSX.Element {
                   ))}
                 </div>
                 <p className="faint" style={{ marginBottom: 0 }}>
-                  自评由你填。低于「勉强想起来」算没答上来：重复次数归零，明天还来，
-                  但<b>难度画像不会被一次失手抹掉</b>。
+                  自评由你填。低于「勉强想起来」算没答上来，重复次数归零、明天还来。
                 </p>
               </>
             )}
@@ -132,8 +131,7 @@ export function Drill(): JSX.Element {
           <div className="drawer" onClick={(e) => e.stopPropagation()}>
             <div className="row"><h2 style={{ flex: 1 }}>加一道题</h2><button onClick={() => setAdding(false)}>关闭</button></div>
             <p className="faint">
-              <b>来源必填。</b>「这题哪来的」决定了你该花多少时间在它上面 ——
-              一道大厂真题和一道不知哪抄来的题，复习优先级不一样。
+              <b>来源必填</b> —— 大厂真题和不知哪抄来的题，复习优先级不一样。
               没有来源的题进了库就再也分不清。
             </p>
             <textarea rows={5} style={{ width: '100%' }} placeholder="题目"
@@ -189,8 +187,7 @@ export function Drill(): JSX.Element {
         <div className="card">
           <h2>主张被追问的历史</h2>
           <p className="faint" style={{ marginTop: 0 }}>
-            简历上哪几条你其实讲不清楚 —— 那正是下一场最该准备的。
-            <b>「问过 0 次」也值得注意</b>：没被追问过的主张，可信度没有被验证过。
+            简历上哪几条你其实讲不清楚。「问过 0 次」的同样要注意：没被验证过。
           </p>
           <table>
             <thead>

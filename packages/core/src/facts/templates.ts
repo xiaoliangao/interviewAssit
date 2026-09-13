@@ -198,6 +198,11 @@ const RUBRIC = `# 打分规则。rubric_version 由这个文件的内容 hash �
 note: v1
 
 profile:
+  # 实习 | 校招 | 社招。**这一栏会改变打分口径，不只是个标签：**
+  # 选实习或校招时，「工作年限」那一维不参与打分（应届生没有年限可比），
+  # 而且 JD 里写明是另一类的岗位会被沉底。
+  seeking: 社招
+
   degree: 本科              # 大专 | 本科 | 硕士 | 博士
   exp_years: 5
   cities: [杭州, 上海]
@@ -258,6 +263,9 @@ caps:
   - label: cannot_evaluate    # JD 里一个技术词都没有，评不了
     when: core_stack_unknown
     final_score_max: 40
+  - label: hire_type_mismatch # 你要实习，它是社招岗（反过来也一样）
+    when: hire_type_mismatch
+    final_score_max: 20
 
 # 未知维度不计入分母。记 0 分等于对信息披露少的岗位加负分 ——
 # 而那恰好是你最该警惕的一批岗位。

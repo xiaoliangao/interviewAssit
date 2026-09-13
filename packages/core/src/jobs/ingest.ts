@@ -62,6 +62,41 @@ export function roleFamily(title: string): string {
   return 'other';
 }
 
+/**
+ * 职能族的中文名。
+ *
+ * 内部值保持英文（它是 `jobs.role_family` 的取值，改了要迁移数据），
+ * **但界面上不该出现 `fullstack` / `sre` 这种东西** —— 那是给写代码的人看的，
+ * 不是给正在挑岗位的人看的。这张表只管显示。
+ */
+export const ROLE_LABELS: Record<string, string> = {
+  backend: '后端开发',
+  frontend: '前端 / 客户端',
+  fullstack: '全栈开发',
+  sre: '运维 / SRE',
+  algo: '算法',
+  data: '数据开发',
+  qa: '测试',
+  security: '安全',
+  architect: '架构师',
+  pm: '产品经理',
+  design: '设计',
+  em: '技术管理',
+  swe: '研发（未细分）',
+  other: '非技术 / 其他',
+};
+
+export function roleLabel(family: string | null | undefined): string {
+  if (!family) return '未判定';
+  return ROLE_LABELS[family] ?? family;
+}
+
+/** 界面上可勾选的职能。顺序按国内技术岗的常见程度排。 */
+export const ROLE_CHOICES: { value: string; label: string }[] = [
+  'backend', 'frontend', 'fullstack', 'algo', 'data', 'sre', 'qa',
+  'security', 'architect', 'swe', 'em', 'pm', 'design', 'other',
+].map((value) => ({ value, label: ROLE_LABELS[value] ?? value }));
+
 export type IngestOutcome =
   | 'new_job'
   | 'merged_into_existing'

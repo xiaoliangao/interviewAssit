@@ -9,6 +9,8 @@ import {
   ucIngest,
   ucJobs,
   versions as ucVersions,
+  PROVINCES,
+  ROLE_CHOICES,
   TECH_CATALOG,
   addExerciseToLibrary,
   addPointToLibrary,
@@ -294,6 +296,9 @@ export function registerIpc(): void {
       // 技术栈给勾的，不给手打的：手打的「Golang」和 JD 解析认的 `go`
       // 对不上，而界面上完全看不出来
       stackCatalog: TECH_CATALOG,
+      // 职能族显示中文，存英文（它是 jobs.role_family 的取值）
+      roleChoices: ROLE_CHOICES,
+      provinces: PROVINCES,
     };
   });
   handle('facts:save-profile', (draft: any) => {

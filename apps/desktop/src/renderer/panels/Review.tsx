@@ -90,8 +90,8 @@ export function Review(): JSX.Element {
         <button className="primary" onClick={() => setCreating(true)}>记一场面试</button>
       </div>
       <p className="sub">
-        面完当天你记得最清楚，一周后就只剩「那场不太行」。
-        把记得的题打进来、自评一次 —— 答不上来的那条主张会在账本里降级，<b>下一份简历不会再那样写</b>。
+        趁还记得把题打进来、自评一次 —— 答不上来的主张会在账本里降级，
+        <b>下一份简历不会再那样写</b>。
       </p>
 
       {error && <p className="err">{error}</p>}

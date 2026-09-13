@@ -21,7 +21,7 @@ interface FieldSpec {
   required?: boolean;
   placeholder?: string;
   hint?: string;
-  type?: 'text' | 'select';
+  type?: 'text' | 'select' | 'yearmonth' | 'region' | 'city';
   options?: string[];
 }
 
@@ -30,11 +30,11 @@ const BASIC: FieldSpec[] = [
   { key: 'name.zh', label: '姓名', required: true, placeholder: '身份证上的名字' },
   { key: 'name.en', label: '英文名 / 拼音', placeholder: 'San Zhang' },
   { key: 'gender', label: '性别', type: 'select', options: ['', '男', '女'] },
-  { key: 'birth', label: '出生年月', placeholder: '1996-03' },
+  { key: 'birth', label: '出生年月', type: 'yearmonth' },
   { key: 'phone', label: '手机', required: true, placeholder: '13800000000' },
   { key: 'email', label: '邮箱', required: true, placeholder: 'you@example.com' },
-  { key: 'city', label: '现居城市', placeholder: '杭州', hint: '「期望城市」在下面的求职意向里，两者不是一回事' },
-  { key: 'hometown', label: '籍贯', placeholder: '浙江杭州' },
+  { key: 'city', label: '现居城市', type: 'city' },
+  { key: 'hometown', label: '籍贯', type: 'region' },
   { key: 'political', label: '政治面貌', type: 'select', options: ['', '群众', '共青团员', '中共党员', '民主党派', '其他'] },
   { key: 'github', label: 'GitHub', placeholder: 'https://github.com/…' },
   { key: 'website', label: '个人主页 / 博客', placeholder: 'https://…' },
@@ -131,10 +131,137 @@ function StackPicker(props: {
   );
 }
 
+/**
+ * 出生年月：两个下拉，不是让人打字。
+ *
+ * 网申表单问的就是年 + 月两个下拉，而这个字段的唯一用途是被照抄进那些表单。
+ * 让人手打的代价是每份表单前都要想一次格式（1996-03？1996/3？96年3月）。
+ */
+function YearMonth(props: { value: string; onChange: (v: string) => void }): JSX.Element {
+  const now = new Date().getFullYear();
+  const [y, m] = (props.value || '').split('-');
+  const set = (yy: string, mm: string): void => props.onChange(yy && mm ? `${yy}-${mm}` : yy || '');
+  return (
+    <div className="row" style={{ gap: 6 }}>
+      <select value={y ?? ''} onChange={(e) => set(e.target.value, m ?? '01')}>
+        <option value="">年</option>
+        {Array.from({ length: 50 }, (_, i) => String(now - 14 - i)).map((yy) => (
+          <option key={yy} value={yy}>{yy}</option>
+        ))}
+      </select>
+      <select value={m ?? ''} disabled={!y} onChange={(e) => set(y ?? '', e.target.value)}>
+        <option value="">月</option>
+        {Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0')).map((mm) => (
+          <option key={mm} value={mm}>{Number(mm)}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/**
+ * 省 / 市两级下拉。
+ *
+ * `whole=false` 时只存市名（「现居城市」那一栏表单只问城市），
+ * `whole=true` 存「省+市」（籍贯）。留一个「其他」口子直接手填 ——
+ * 行政区划会调整，一个填不进去的下拉比自由输入糟得多。
+ */
+function RegionPick(props: {
+  value: string;
+  whole: boolean;
+  provinces: { name: string; cities: string[] }[];
+  onChange: (v: string) => void;
+}): JSX.Element {
+  const provinces = props.provinces ?? [];
+  const guess = (): { p: string; c: string } => {
+    const v = (props.value || '').replace(/[省市]$/g, '');
+    if (!v) return { p: '', c: '' };
+    for (const p of provinces) {
+      if (v === p.name) return { p: p.name, c: '' };
+      if (v.startsWith(p.name)) {
+        const rest = v.slice(p.name.length);
+        const c = p.cities.find((x) => x === rest);
+        if (c) return { p: p.name, c };
+      }
+      const direct = p.cities.find((x) => x === v);
+      if (direct) return { p: p.name, c: direct };
+    }
+    return { p: '', c: '' };
+  };
+  const { p, c } = guess();
+  const custom = Boolean(props.value) && !p;
+  const emit = (pp: string, cc: string): void => {
+    if (!pp) return props.onChange('');
+    if (!props.whole) return props.onChange(cc || pp);
+    props.onChange(!cc || cc === pp ? pp : `${pp}${cc}`);
+  };
+
+  if (custom) {
+    return (
+      <div className="row" style={{ gap: 6 }}>
+        <input className="full" value={props.value} onChange={(e) => props.onChange(e.target.value)} />
+        <button onClick={() => props.onChange('')}>用下拉选</button>
+      </div>
+    );
+  }
+  return (
+    <div className="row" style={{ gap: 6 }}>
+      <select value={p} onChange={(e) => emit(e.target.value, '')}>
+        <option value="">省 / 直辖市</option>
+        {provinces.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+        <option value="__other">其他（手填）</option>
+      </select>
+      <select value={c} disabled={!p} onChange={(e) => emit(p, e.target.value)}>
+        <option value="">市</option>
+        {(provinces.find((x) => x.name === p)?.cities ?? []).map((x) => (
+          <option key={x} value={x}>{x}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** 期望城市：多选，从同一份省市表里挑，避免「杭州」「杭州市」两种写法。 */
+function CityChips(props: {
+  value: string[];
+  provinces: { name: string; cities: string[] }[];
+  onChange: (v: string[]) => void;
+}): JSX.Element {
+  const [prov, setProv] = useState('');
+  const add = (city: string): void => {
+    if (city && !props.value.includes(city)) props.onChange([...props.value, city]);
+  };
+  return (
+    <div>
+      <div className="picks" style={{ marginBottom: 6 }}>
+        {props.value.map((c) => (
+          <button key={c} className="pick on" onClick={() => props.onChange(props.value.filter((x) => x !== c))}>
+            {c} ×
+          </button>
+        ))}
+        {props.value.length === 0 && <span className="faint">留空 = 不限</span>}
+      </div>
+      <div className="row" style={{ gap: 6 }}>
+        <select value={prov} onChange={(e) => setProv(e.target.value)}>
+          <option value="">省 / 直辖市</option>
+          {(props.provinces ?? []).map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+        </select>
+        <select value="" disabled={!prov} onChange={(e) => { add(e.target.value); }}>
+          <option value="">加一个城市</option>
+          {(props.provinces.find((p) => p.name === prov)?.cities ?? []).map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
 /** 一行「标签 : 输入框」。必填没填就在标签后面挂一个「待填写」。 */
 function Row(props: {
   spec: FieldSpec;
   value: string;
+  provinces: { name: string; cities: string[] }[];
   onChange: (v: string) => void;
 }): JSX.Element {
   const empty = !props.value.trim();
@@ -152,6 +279,15 @@ function Row(props: {
                 <option key={o} value={o}>{o || '未填'}</option>
               ))}
             </select>
+          ) : props.spec.type === 'yearmonth' ? (
+            <YearMonth value={props.value} onChange={props.onChange} />
+          ) : props.spec.type === 'region' || props.spec.type === 'city' ? (
+            <RegionPick
+              value={props.value}
+              whole={props.spec.type === 'region'}
+              provinces={props.provinces}
+              onChange={props.onChange}
+            />
           ) : (
             <input
               className="full"
@@ -270,8 +406,8 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
         <button onClick={() => void sync()} title="文件 → SQLite">同步进库</button>
       </div>
       <p className="sub">
-        这里的每个值都会被<b>原样照抄</b>进简历和网申表单，<b>永不经过改写模型</b> ——
-        所以照抄真实信息，写错了就是错的。带 <span className="req">*</span> 的是投递前必须有的。
+        这里的每个值都会被<b>原样照抄</b>进简历和网申表单，不经过模型改写。
+        带 <span className="req">*</span> 的是投递前必须有的。
       </p>
 
       {error && <p className="err">{error}</p>}
@@ -292,9 +428,7 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
         <div className="card warn">
           <h2>网申时发现缺的信息</h2>
           <p className="faint" style={{ marginTop: 0 }}>
-            这些是自动填表时遇到、但档案里没有的字段。中文网申会问一堆预设不了的东西
-            （政治面貌、籍贯、紧急联系人……），穷举不完 ——
-            <b>所以让表单来告诉档案缺什么</b>。填一次，下次同一个字段就有值了。
+            自动填表时遇到、档案里却没有的字段。填一次，下次就有值了。
           </p>
           <table>
             <tbody>
@@ -341,7 +475,13 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
         <table className="formtable">
           <tbody>
             {BASIC.map((f) => (
-              <Row key={f.key} spec={f} value={profile.fields[f.key] ?? ''} onChange={(val) => setField(f.key, val)} />
+              <Row
+                key={f.key}
+                spec={f}
+                value={profile.fields[f.key] ?? ''}
+                provinces={v.provinces ?? []}
+                onChange={(val) => setField(f.key, val)}
+              />
             ))}
           </tbody>
         </table>
@@ -383,18 +523,28 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
 
       <div className="card">
         <div className="row">
-          <h2 style={{ margin: 0 }}>工作经历<Star /></h2>
+          <h2 style={{ margin: 0 }}>工作与实习<Star /></h2>
           <div className="spacer" />
-          <button onClick={() => addRec('employment', { company: '', title: '', start_at: '', end_at: null, is_current: false })}>
-            + 添加
+          <button onClick={() => addRec('employment', { company: '', title: '', kind: '实习', start_at: '', end_at: null, is_current: false })}>
+            + 实习
+          </button>
+          <button onClick={() => addRec('employment', { company: '', title: '', kind: '工作', start_at: '', end_at: null, is_current: false })}>
+            + 工作
           </button>
         </div>
         {profile.records.employment.length === 0 ? (
-          <div className="empty">还没有工作经历 <Pending /></div>
+          <div className="empty">还没有工作或实习经历 <Pending /></div>
         ) : (
           profile.records.employment.map((r, i) => (
             <div key={i} className="reccard">
               <div className="row" style={{ flexWrap: 'wrap' }}>
+                {/* 网申表单把「工作经历」和「实习经历」分成两张表问。
+                    混成一栏的后果很实际：一段三个月的实习被当成正式履历填进去，
+                    是背调会查出来的事。 */}
+                <select value={String(r.kind ?? '工作')} onChange={(e) => setRec('employment', i, 'kind', e.target.value)}>
+                  <option value="工作">工作</option>
+                  <option value="实习">实习</option>
+                </select>
                 <input style={{ minWidth: 210 }} placeholder="公司全称 *（不是简称）" value={String(r.company ?? '')} onChange={(e) => setRec('employment', i, 'company', e.target.value)} />
                 <input placeholder="部门" value={String(r.department ?? '')} onChange={(e) => setRec('employment', i, 'department', e.target.value)} />
                 <input placeholder="职位 *" value={String(r.title ?? '')} onChange={(e) => setRec('employment', i, 'title', e.target.value)} />
@@ -411,7 +561,7 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
             </div>
           ))
         )}
-        <p className="faint" style={{ marginBottom: 0 }}>公司写<b>全称</b> —— 表单和背调用的是全称。</p>
+        <p className="faint" style={{ marginBottom: 0 }}>公司写全称，表单和背调用的是全称。</p>
       </div>
 
       <div className="card">
@@ -455,10 +605,28 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
       <div className="card">
         <h2>求职意向</h2>
         <p className="faint" style={{ marginTop: 0 }}>
-          这一段既进网申表单，也是打分的依据 —— 分数是「这个岗位<b>对你</b>合不合适」。
+          既进网申表单，也是打分的依据。
         </p>
         <table className="formtable">
           <tbody>
+            <tr style={{ cursor: 'default' }}>
+              <td className="flabel">我在找<Star /></td>
+              <td>
+                <div className="row" style={{ gap: 6 }}>
+                  {(['实习', '校招', '社招'] as const).map((k) => (
+                    <button
+                      key={k}
+                      className={(rubric.seeking ?? '社招') === k ? 'pick on' : 'pick'}
+                      onClick={() => { setRubric((r) => ({ ...r, seeking: k })); setDirty(true); }}
+                    >{k}</button>
+                  ))}
+                </div>
+                <div className="faint">
+                  它改的是打分口径：选实习或校招时，工作年限那一维不参与打分，
+                  写明是另一类的岗位会沉底。
+                </div>
+              </td>
+            </tr>
             <tr style={{ cursor: 'default' }}>
               <td className="flabel">我的技术栈</td>
               <td>
@@ -478,19 +646,39 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
             <tr style={{ cursor: 'default' }}>
               <td className="flabel">要投的职能</td>
               <td>
-                <Chips value={rubric.target_roles ?? []} placeholder="backend / frontend / sre / algo / data / qa / security / architect / fullstack / swe"
-                  onChange={(target_roles) => { setRubric((r) => ({ ...r, target_roles })); setDirty(true); }} />
+                <div className="picks">
+                  {(v.roleChoices ?? []).map((o) => {
+                    const on = (rubric.target_roles ?? []).includes(o.value);
+                    return (
+                      <button
+                        key={o.value}
+                        className={on ? 'pick on' : 'pick'}
+                        onClick={() => {
+                          const cur = rubric.target_roles ?? [];
+                          setRubric((r) => ({
+                            ...r,
+                            target_roles: on ? cur.filter((x) => x !== o.value) : [...cur, o.value],
+                          }));
+                          setDirty(true);
+                        }}
+                      >{o.label}</button>
+                    );
+                  })}
+                </div>
                 <div className="faint">
-                  留空 = 不限。<b>强烈建议填</b>：销售岗的 JD 里没有技术词，技术栈那一维会被判成未知
-                  而排除出分母，剩下的通用维度碰巧都匹配 —— 于是它拿 80 分排在你的后端岗前面。
+                  留空 = 不限，但<b>建议勾</b>：销售岗的 JD 里没有技术词，
+                  技术栈那一维会被判未知而排除，剩下的维度碰巧都匹配 —— 它就拿着 80 分排到前面。
                 </div>
               </td>
             </tr>
             <tr style={{ cursor: 'default' }}>
               <td className="flabel">期望城市</td>
               <td>
-                <Chips value={rubric.cities ?? []} placeholder="杭州、上海"
-                  onChange={(cities) => { setRubric((r) => ({ ...r, cities })); setDirty(true); }} />
+                <CityChips
+                  value={rubric.cities ?? []}
+                  provinces={v.provinces ?? []}
+                  onChange={(cities) => { setRubric((r) => ({ ...r, cities })); setDirty(true); }}
+                />
               </td>
             </tr>
             <tr style={{ cursor: 'default' }}>
@@ -532,8 +720,7 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
           </tbody>
         </table>
         <p className="faint" style={{ marginBottom: 0 }}>
-          权重、硬门槛、封顶规则<b>刻意不放在这里</b> —— 改它们等于改「什么样的岗位算好」，
-          比调一个下拉框重得多。
+          权重、硬门槛、封顶规则不在这里 —— 改它们等于改「什么样的岗位算好」，要在 rubric 文件里改。
         </p>
       </div>
 

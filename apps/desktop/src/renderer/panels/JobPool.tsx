@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { roleLabel } from '../labels.js';
 import type { ChannelGroup, Facets, JobFilter, JobRow, SourceHealth, SourceRunResult } from '../../preload/index.js';
 import { JobDrawer } from './JobDrawer.js';
 import { PasteJob } from './PasteJob.js';
@@ -138,7 +139,7 @@ export function JobPool(props: { onChanged: () => void }): JSX.Element {
             <option value="">全部职能</option>
             {facets?.roleFamilies.map((r) => (
               <option key={r} value={r}>
-                {r}
+                {roleLabel(r)}
               </option>
             ))}
           </select>
@@ -184,8 +185,8 @@ export function JobPool(props: { onChanged: () => void }): JSX.Element {
         {showSources &&
           (sources.length === 0 ? (
             <p className="faint" style={{ margin: 0 }}>
-              还没有自动采集源。BOSS / 前程无忧这类要登录的平台不走自动采集 ——
-              用上面的<b>「粘贴岗位」</b>把 JD 贴进来，去重、解析、打分、投递记录，
+              还没有自动采集源。BOSS / 前程无忧这类要登录的平台不走自动采集，
+              用「粘贴岗位」贴进来 —— 下游处理完全一样。
               下游处理完全一样。
             </p>
           ) : (
@@ -265,7 +266,7 @@ export function JobPool(props: { onChanged: () => void }): JSX.Element {
                                 <td>
                                   <div>{j.title}</div>
                                   <div>
-                                    {j.roleFamily && <span className="tag">{j.roleFamily}</span>}
+                                    {j.roleFamily && <span className="tag">{roleLabel(j.roleFamily)}</span>}
                                     {j.cappedBy && <span className="tag warn">被「{j.cappedBy}」封顶</span>}
                                     {j.injectionFlags.length > 0 && (
                                       <span className="tag bad" title={j.injectionFlags.join(' / ')}>JD 含可疑指令</span>
@@ -336,7 +337,7 @@ export function JobPool(props: { onChanged: () => void }): JSX.Element {
                   <td>
                     <div>{j.company} · {j.title}</div>
                     <div>
-                      {j.roleFamily && <span className="tag">{j.roleFamily}</span>}
+                      {j.roleFamily && <span className="tag">{roleLabel(j.roleFamily)}</span>}
                       {j.cappedBy && <span className="tag warn">被「{j.cappedBy}」封顶</span>}
                       {j.injectionFlags.length > 0 && (
                         <span className="tag bad" title={j.injectionFlags.join(' / ')}>JD 含可疑指令</span>

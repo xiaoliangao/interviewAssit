@@ -212,8 +212,7 @@ export function Practice(): JSX.Element {
 
             {!current.due && (
               <p className="faint">
-                这题今天不到期。<b>提前练答对了不会改下次时间</b> —— 刚看过就答得出，不算记住了；
-                但答不上来算数，复习日会被立刻拉回来。
+                今天不到期：<b>答对了不改下次时间，答不上来算数</b>。
               </p>
             )}
 
@@ -310,8 +309,7 @@ export function Practice(): JSX.Element {
         {board && <span className="muted">{board.total} 题 · 今天到期 {board.due}</span>}
       </div>
       <p className="sub">
-        按大纲挑一块练，不管到不到期。这和「题库 &amp; 复习」是两件事 ——
-        那边是系统告诉你今天该看什么，这边是你自己说今天想练什么。
+        你自己挑一块练，不管到不到期。「题库 &amp; 复习」那边是系统说了算。
       </p>
 
       {tabs}
@@ -332,9 +330,8 @@ export function Practice(): JSX.Element {
             <div className="card warn">
               <b>{kind === 'concept' ? '八股' : '算法'}题库还是空的。</b>
               <div className="faint" style={{ marginTop: 4 }}>
-                下面是提纲，不是题目 —— <b>题目必须有来源</b>，我不会凭空造一批塞进你的库里，
-                那样你会以为自己在练真题。挑一块点「加题」，把你面到的、看到的题录进来。
-                真实面试碰到的那些优先：它们复习得更密。
+                下面是提纲，不是题目。挑一块点「加题」，把你面到的、看到的录进来 ——
+                <b>真实面试碰到的优先</b>，它们复习得更密。
               </div>
             </div>
           )}
@@ -361,8 +358,7 @@ export function Practice(): JSX.Element {
               <button onClick={() => setAdding(null)}>关闭</button>
             </div>
             <p className="faint">
-              <b>来源必填。</b>一道大厂真题和一道不知哪抄来的题，复习优先级不一样；
-              没有来源的题进了库就再也分不清。
+              <b>来源必填</b> —— 大厂真题和不知哪抄来的题，复习优先级不一样。
             </p>
             <textarea rows={5} style={{ width: '100%' }} placeholder="题目"
               value={nq.content} onChange={(e) => setNq({ ...nq, content: e.target.value })} />

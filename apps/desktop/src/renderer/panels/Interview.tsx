@@ -205,8 +205,8 @@ export function Interview(props: { onRecordingChange: (on: boolean) => void }): 
             </button>
             {mode !== 'microphone' && (
               <p className="faint" style={{ marginBottom: 0 }}>
-                系统会弹出共享选择框 —— <b>必须勾上「共享音频」</b>，否则只能录到你自己。
-                选完之后视频轨会被立刻关掉，不会真的录屏。
+                弹出的共享框里<b>必须勾「共享音频」</b>，否则只录得到你自己。
+                视频轨选完即关，不会真的录屏。
               </p>
             )}
           </>
@@ -286,8 +286,7 @@ export function Interview(props: { onRecordingChange: (on: boolean) => void }): 
           </table>
         )}
         <p className="faint" style={{ marginBottom: 0 }}>
-          默认 30 天后自动删除音频，<b>但那一行会留着</b> ——
-          「哪天、哪个岗位、录了多久」不含任何音频内容，却正是复盘时唯一还需要的东西。
+          音频默认 30 天后自动删，记录那一行留着（哪天、哪个岗位、多久）。
         </p>
       </div>
     </>

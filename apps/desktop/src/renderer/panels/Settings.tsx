@@ -169,8 +169,8 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
         )}
 
         <p className="faint" style={{ marginBottom: 0 }}>
-          能处理的最高敏感级<b>由地址推导，不提供开关</b>：只有回环地址（127.0.0.1 / localhost）
-          才算本机、才拿得到私有代码和 NDA 内容。局域网里同事那台不算 —— 数据确实离开了你这台机器。
+          最高敏感级<b>由地址推导，没有开关</b>：只有 127.0.0.1 / localhost 算本机，
+          才拿得到私有代码和 NDA 内容。局域网那台不算。
         </p>
       </div>
 
@@ -238,8 +238,7 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
             </div>
 
             <p className="faint">
-              key 存进<b>系统钥匙串</b>，不进配置文件、不进数据库、不进环境变量。
-              这一页之后再也读不到它的原文，只能看到尾四位。
+              key 只进<b>系统钥匙串</b>。存完这一页也读不回原文，只看得到尾四位。
             </p>
 
             {models && (

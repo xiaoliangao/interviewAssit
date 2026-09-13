@@ -110,8 +110,7 @@ export function Claims(props: { onChanged?: () => void }): JSX.Element {
                   {c.evidence.commits.length > 0 && <>{c.evidence.commits.length} 个提交</>}
                 </div>
                 <p className="faint" style={{ margin: '4px 0 0' }}>
-                  占比只用来排序候选，<b>不用来判定责任等级</b> ——
-                  一个 20 行的并发 bug 修复可能比 2000 行模板代码重要得多。
+                  占比只用来排序候选，<b>不判定责任等级</b>。
                 </p>
               </>
             )}
@@ -134,7 +133,7 @@ export function Claims(props: { onChanged?: () => void }): JSX.Element {
             <div className="row" style={{ marginTop: 12, flexWrap: 'wrap' }}>
               <input
                 style={{ minWidth: 240, flex: 1 }}
-                placeholder="为什么（会记进账本。三个月后只有这句能救你）"
+                placeholder="为什么（记进账本）"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
@@ -172,7 +171,7 @@ export function Claims(props: { onChanged?: () => void }): JSX.Element {
                   </div>
                 ))}
                 <p className="faint" style={{ margin: '4px 0 0' }}>
-                  撤销是<b>新增一条反向事件</b>，不是删掉旧的 —— 账本只增不改。
+                  撤销 = 新增一条反向事件，账本只增不改。
                 </p>
               </>
             )}
@@ -196,9 +195,7 @@ export function Claims(props: { onChanged?: () => void }): JSX.Element {
         <button onClick={load}>刷新</button>
       </div>
       <p className="faint" style={{ marginTop: 0 }}>
-        叙事性资产：你做过什么、做到什么程度。简历里每一条 bullet 都要从这里来。
-        <b>责任等级在这里只读</b> —— 它只能由真实面试的结果改（答砸了自动降级），
-        在「复盘」那一页可以撤销。
+        简历里每条 bullet 都从这里来。<b>责任等级在这里只读</b>：只有真实面试的结果能改它。
       </p>
 
       {msg && <p className="muted">{msg}</p>}
@@ -206,8 +203,7 @@ export function Claims(props: { onChanged?: () => void }): JSX.Element {
 
       {rows.length === 0 ? (
         <div className="empty">
-          还没有主张。没有主张就生成不了简历 —— 先在上面接一个代码仓库扫出候选，
-          或者自己写两三条。
+          还没有主张。上面接一个仓库扫出候选，或者自己写两三条。
         </div>
       ) : (
         <>

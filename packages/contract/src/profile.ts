@@ -25,6 +25,15 @@ export const EmploymentRecord = z.object({
   department: z.string().optional(),
   title: z.string().min(1),
   city: z.string().optional(),
+  /**
+   * 实习还是正式工作。
+   *
+   * 网申表单几乎都把这两栏分开问（「工作经历」和「实习经历」是两张表），
+   * 混成一栏的后果很实际：一段三个月的实习被当成正式履历填进去，
+   * 是背调会查出来的事。默认「工作」——存量数据没有这个字段，
+   * 而存量里绝大多数是正式工作。
+   */
+  kind: z.enum(['工作', '实习']).default('工作'),
   start_at: IsoDate,
   end_at: IsoDate.nullable().default(null),
   is_current: z.boolean().default(false),
@@ -91,6 +100,17 @@ export const Profile = z
 export type Profile = z.infer<typeof Profile>;
 
 export const REQUIRED_PROFILE_FIELDS = ['name.zh', 'phone', 'email'] as const;
+
+/**
+ * 你在找哪一类机会。
+ *
+ * 这一栏会改变**打分口径**，不只是个标签：
+ *   - 实习 / 校招：工作年限那一维不适用（应届生没有年限，拿它比只会全员扣分）
+ *   - 社招：JD 里写「限应届」的岗位对你没有意义
+ * 所以它必须显式选，不能从别的字段猜。
+ */
+export const SeekingKind = z.enum(['实习', '校招', '社招']);
+export type SeekingKind = z.infer<typeof SeekingKind>;
 
 /** 自动填表的字段三分类（DESIGN §7.2）。M2 用，M0 先把类型定死。 */
 export const FieldClass = z.enum(['registry', 'narrative', 'decision']);

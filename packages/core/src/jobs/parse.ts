@@ -465,11 +465,40 @@ export function parseRemote(jd: string): Tristate<string> {
   return UNKNOWN<string>();
 }
 
+/**
+ * 招聘类型：实习 / 校招 / 社招。
+ *
+ * 为什么要单独抽：一个在读学生看到的「3-5 年经验」岗位不是「差几年」，
+ * 是**根本不该出现在列表里**；反过来一个工作五年的人翻到「2027 届毕业生」
+ * 也一样。这两种错配靠「经验年限」那一维表达不出来 ——
+ * 它算出来只是扣几分，而事实是直接出局。
+ *
+ * 判定顺序很重要：先看实习（「实习」二字最硬），再看校招，最后才是社招。
+ * 一份校招 JD 里常常同时出现「应届」和「3 年以上经验优先」。
+ */
+const INTERN_RE = /实习生?(岗位|机会|招聘)?|暑期实习|日常实习|\bintern(ship)?\b|每周.{0,4}天(到岗|实习)|实习期/i;
+const CAMPUS_RE = /校园招聘|校招|应届(毕业)?生|\d{4}\s*届|毕业生专场|管培生|新人培养生|campus\s+(hire|recruit)/i;
+// 「3 年以上后端开发经验」和「3 年以上经验」中间隔着的词不固定，所以留一段窄窗口，
+// 而不是要求「年以上」紧挨着「经验」——后者在真实 JD 里几乎不出现
+const SOCIAL_RE = /社会招聘|社招|\d+\s*年以上[^。；，\n]{0,12}经验|\d+\s*年(及以上)?\s*(相关)?(工作|开发|从业)?经验|经验\s*\d+\s*年以上/;
+
+export type HireType = '实习' | '校招' | '社招';
+
+export function parseHireType(jd: string): Tristate<HireType> {
+  for (const [re, kind] of [[INTERN_RE, '实习'], [CAMPUS_RE, '校招'], [SOCIAL_RE, '社招']] as const) {
+    const m = re.exec(jd);
+    if (m) return t(kind, 'explicit_jd', excerpt(jd, m.index));
+  }
+  return UNKNOWN<HireType>();
+}
+
 // ── 汇总 ───────────────────────────────────────────────────────────────────
 
 export interface ParsedAttrs {
   education: Tristate<string>;
   exp_years_min: Tristate<number>;
+  /** 实习 / 校招 / 社招。对不上就不是「差几分」，是直接出局 */
+  hire_type: Tristate<HireType>;
   work_schedule: Tristate<string>;
   tech_stack: Tristate<string[]>;
   /** 拆成必需 / 任选 / 加分。扁平的 tech_stack 保留，兼容旧数据与去重 */
@@ -500,6 +529,7 @@ export function parseJob(input: ParseJobInput): {
     attrs: {
       education: parseEducation(jd),
       exp_years_min: parseExperience(jd),
+      hire_type: parseHireType(jd),
       work_schedule: parseSchedule(jd),
       tech_stack: flatTech,
       tech_requirements: (() => {
@@ -524,6 +554,8 @@ export function parseJob(input: ParseJobInput): {
 export const ATTR_KEYS = [
   'education', 'exp_years_min', 'work_schedule', 'tech_stack', 'remote', 'outsourcing',
 ] as const;
+// hire_type 刻意**不在**这里：coverage 数的是「可打分的维度披露了几个」，
+// 而招聘类型是一道闸门（对不上直接沉底），不是一个会加减分的维度。
 export type AttrKey = (typeof ATTR_KEYS)[number];
 
 /**

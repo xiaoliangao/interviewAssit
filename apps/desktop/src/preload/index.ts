@@ -397,6 +397,8 @@ export interface ProfileDraft {
 }
 
 export interface RubricDraft {
+  /** 实习 / 校招 / 社招。改的是打分口径，不是标签 */
+  seeking?: '实习' | '校招' | '社招';
   degree?: string;
   exp_years?: number;
   cities?: string[];
@@ -440,6 +442,9 @@ export interface FactsView {
   findings: Finding[];
   /** 可勾选的技术栈清单。和 JD 解析用的是同一份词表 */
   stackCatalog: { label: string; items: string[] }[];
+  /** 职能：显示中文，存英文 */
+  roleChoices: { value: string; label: string }[];
+  provinces: { name: string; cities: string[] }[];
 }
 
 export interface ResumeBullet {

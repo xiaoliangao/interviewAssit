@@ -93,8 +93,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
               <div className="card">
                 <h2>生成简历</h2>
                 <p className="faint" style={{ marginTop: 0 }}>
-                  按这份 JD 从主张账本里选料、排序、渲染。用的是<b>存档的那份 JD</b> ——
-                  岗位会改 JD，而你要投的是你看到的这个岗位。
+                  按<b>存档的那份 JD</b> 从主张账本里选料 —— 岗位会改 JD，你投的是你看到的这份。
                 </p>
                 <div className="row" style={{ flexWrap: 'wrap' }}>
                   <select value={genOpts.mode}
@@ -128,8 +127,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                   </button>
                 </div>
                 <p className="faint" style={{ marginBottom: 0 }}>
-                  改措辞<b>只动措辞</b>：账本写「参与」，简历里不会出现「主导」——
-                  越级的那条会被打回原表述，而不是整批失败或者放行。
+                  改写<b>只动措辞</b>：账本写「参与」，简历里不会出现「主导」。
                 </p>
 
                 {gen && (
@@ -178,9 +176,8 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                     )}
                     {gen.droppedMetrics.length > 0 && (
                       <p className="faint">
-                        最终稿里略过了还没核实的数字：
-                        {gen.droppedMetrics.map((x) => x.names.join('、')).join('；')} ——
-                        要它们出现在简历上，先去主张里把「待补」改掉。
+                        略过了还没核实的数字：{gen.droppedMetrics.map((x) => x.names.join('、')).join('；')}。
+                        要用它们，先去主张里把「待补」改掉。
                       </p>
                     )}
                     {gen.violations.length > 0 && (
@@ -200,15 +197,13 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                   <>
                     <p><b>{applied}</b></p>
                     <p className="faint" style={{ marginBottom: 0 }}>
-                      当时发出的简历、JD、话术已经冻结下来。一个月后 HR 约你面试时，
-                      JD 可能早改了 —— 面试准备要基于<b>你投递时看到的那份</b>。
+                      简历、JD、话术已经冻结。一个月后 HR 约面时，JD 多半已经改了。
                     </p>
                   </>
                 ) : (
                   <>
                     <p className="faint" style={{ marginTop: 0 }}>
-                      这一步<b>不会替你投递</b>，它记录你已经投出去的那一次，
-                      并把当时发出的东西冻结下来。
+                      <b>不会替你投递</b>，只记录你已经投出去的那一次。
                     </p>
                     {pre?.alreadyApplied && (
                       <p className="err">这个岗位已经投过了（{pre.alreadyApplied.sentAt.slice(0, 10)}）。</p>

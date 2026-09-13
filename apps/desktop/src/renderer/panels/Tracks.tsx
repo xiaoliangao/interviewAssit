@@ -130,8 +130,7 @@ export function Tracks(props: {
       ))}
 
       <p className="faint" style={{ margin: '4px 0 24px' }}>
-        路线里的练习是<b>我出的题，不是面经真题</b> —— 进题库后来源写着 <span className="mono">track:…</span>，
-        和你自己面到的题分得清清楚楚，复习权重也不一样。
+        这些练习是<b>我出的题，不是面经真题</b>，进库后来源写着 <span className="mono">track:…</span>。
       </p>
     </>
   );

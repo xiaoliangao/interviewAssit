@@ -71,9 +71,7 @@ export function Repos(): JSX.Element {
     <div className="card">
       <h2>代码仓库</h2>
       <p className="faint" style={{ marginTop: 0 }}>
-        主张的证据从这里来：<code>git log</code> 算出哪些代码是你写的，和模块边界求交，
-        得到的那块正好就是「团队成果 vs 我的贡献」。<b>只接你手选的 3–5 个</b> ——
-        全量接的结果是一堆你自己都不想写进简历的候选。
+        主张的证据从这里来。<b>只接你手选的 3–5 个</b>，全量接会扫出一堆你自己都不想写的候选。
       </p>
 
       <div className="row">
@@ -89,8 +87,8 @@ export function Repos(): JSX.Element {
         <button disabled={!!busy} onClick={() => void addLocal()}>选本地目录…</button>
       </div>
       <p className="faint" style={{ margin: '6px 0 0' }}>
-        私有仓库用你本机<b>已经登录过</b>的凭据（<code>gh auth login</code> 或 git 的 credential helper）。
-        这个应用不碰、不存、也不转发 token —— 所以带用户名或 token 的地址会被直接拒绝。
+        私有仓库走你本机已登录的 <code>gh</code> 或 git 凭据。<b>token 不经手、不落盘</b>，
+        带 token 的地址会被拒绝。
       </p>
 
       {busy && <p className="spin">{busy}</p>}
@@ -141,9 +139,9 @@ export function Repos(): JSX.Element {
                   </div>
                   {r.myCommits === 0 && (
                     <p className="faint" style={{ margin: '4px 0 0' }}>
-                      一个都没匹配上 —— 归因结果会是空的，扫描不会报错但一条候选主张都出不来。
+                      一个都没匹配上，归因会是空的。
                       {r.identities.length > 0 && (
-                        <> 这个仓库里最活跃的身份：
+                        <> 这个仓库里最活跃的：
                           {r.identities.slice(0, 4).map((i) => (
                             <button
                               key={i.identity}

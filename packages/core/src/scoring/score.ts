@@ -1,4 +1,5 @@
 import { DEFAULT_WEIGHTS, type Rubric, type ScoreDimension } from '@assit/contract';
+import { roleLabel } from '../jobs/ingest.js';
 import {
   annualTotal, attr, canonTech, degreeRank,
   type SalaryParse, type StoredAttrs, type TechRequirements,
@@ -289,6 +290,13 @@ function runGates(input: ScoreInput): GateResult[] {
     } else if (g.key === 'exp_years_min') {
       const need = attr<number>(input.attrs, 'exp_years_min');
       const mine = input.rubric.profile.exp_years;
+      // 找实习 / 校招的人没有年限可比，这道门槛对他们不成立。
+      // 判成 fail 会让每个岗位都挂一条红色硬缺口并全员沉底 ——
+      // 一个对所有选项都亮红灯的指示灯，等于没有指示灯。
+      if (input.rubric.profile.seeking !== '社招') {
+        out.push({ key: 'exp_years_min', status: 'unknown', detail: '找实习 / 校招，不看工作年限', jd_quote: null });
+        continue;
+      }
       if (need.confidence === 'unknown' || need.value === null || mine === undefined) {
         out.push({ key: 'exp_years_min', status: 'unknown', detail: 'JD 未写年限要求', jd_quote: null });
         continue;
@@ -310,7 +318,7 @@ function runGates(input: ScoreInput): GateResult[] {
       out.push({
         key: 'role_family',
         status: pass ? 'pass' : 'fail',
-        detail: `这是 ${input.roleFamily} 岗，你要投 ${want.join('/')}`,
+        detail: `这是${roleLabel(input.roleFamily)}岗，你要投 ${want.map(roleLabel).join(' / ')}`,
         jd_quote: null,
       });
     } else if (g.key === 'salary_floor') {
@@ -355,6 +363,10 @@ export function scoreJob(input: ScoreInput): ScoreTrace {
    */
   const na_dims: ScoreDimension[] = [];
   if (input.rubric.profile.stack.length === 0) na_dims.push('core_stack');
+  // 在校找实习 / 应届校招的人没有「工作年限」可比。
+  // 拿 exp_years 去比的结果是每个岗位都在同一维上扣同样的分 ——
+  // 一个对所有选项都相同的扣分，不提供任何排序信息，只是把总分压低。
+  if (input.rubric.profile.seeking !== '社招') na_dims.push('experience');
 
   const components: Partial<Record<ScoreDimension, Component>> = {};
   const unknown_dims: ScoreDimension[] = [];
@@ -428,6 +440,14 @@ export function scoreJob(input: ScoreInput): ScoreTrace {
     },
     // JD 里一个技术词都没有 ≠ 「技术要求都满足」。评不了就别给高分。
     core_stack_unknown: () => trace.unknown_dims.includes('core_stack'),
+    // 招聘类型对不上不是「差几分」，是不该出现在列表里：
+    // 在读学生翻到社招岗、工作五年的人翻到「2027 届」，都一样。
+    // JD 没写招聘类型时不触发 —— 没写是常态，按「对不上」处理会误伤一大片。
+    hire_type_mismatch: () => {
+      const jd = attr<string>(input.attrs, 'hire_type');
+      if (jd.confidence === 'unknown' || !jd.value) return false;
+      return jd.value !== input.rubric.profile.seeking;
+    },
   };
 
   for (const cap of input.rubric.caps) {
