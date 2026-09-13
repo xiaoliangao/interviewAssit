@@ -4,6 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Command } from 'commander';
 import {
+  extraTech as ucExtraTech,
+  rubricOrNull,
+  ucApply,
+  ucGuard,
+  ucIngest,
+  ucJobs,
   addLocalRepo,
   cloneRepo,
   parseRepoRef,
@@ -55,7 +61,6 @@ import {
   listAuthors,
   loadFactsOrThrow,
   loadReposOnly,
-  loadRubric,
   deleteRecordingAudio,
   gatherProbeContext,
   getPassword,
@@ -604,12 +609,7 @@ program
       // claim tags 是自由文本，里面混着「高并发」「订单」这种业务概念；
       // 把它们当技术词会污染 JD 的要求列表，进而虚增分母、压低匹配分。
       // rubric stack 是你显式维护的一份「我的技术栈」，正好适合干这个。
-      let extraTech: string[] = [];
-      try {
-        extraTech = loadRubric().rubric.profile.stack;
-      } catch {
-        /* 还没配 rubric 也能入库，只是不扩展词表 */
-      }
+      const extraTech = ucExtraTech();
       const posting = pastedPosting({
         url: opts.url, company: opts.company, title: opts.title,
         city: opts.city, salaryRaw: opts.salary, jdText,
@@ -649,11 +649,9 @@ program
   .description('用当前解析器重算已入库岗位的三态字段（改了解析器之后跑）')
   .option('--job <id>', '只重算一个')
   .action((opts) => {
-    let extraTech: string[] = [];
-    try { extraTech = loadRubric().rubric.profile.stack; } catch { /* 可选 */ }
     const db = openDb();
     try {
-      const r = reparseJobs(db, { extraTech, jobId: opts.job });
+      const r = ucIngest.reparse(db, { jobId: opts.job });
       console.log(`扫描 ${r.scanned} 个 · ${C.green(`更新 ${r.changed}`)}` +
         (r.noJd > 0 ? C.yellow(` · ${r.noJd} 个没有 JD 存档，已跳过`) : ''));
       if (r.changed > 0) console.log(C.dim('  三态字段变了，分数需要重算：assit score --force'));
@@ -670,19 +668,18 @@ program
   .option('--job <id>', '只打这一个')
   .option('--top <n>', '列出前几个', '20')
   .action((opts) => {
-    const loaded = loadRubric(opts.rubric);
-    const pv = currentProfileVersion();
     const db = openDb();
     try {
-      const scored = scoreAllJobs(db, loaded, {
-        profileVersion: pv, force: Boolean(opts.force), jobId: opts.job,
+      const run = ucIngest.scoreAll(db, {
+        force: Boolean(opts.force), jobId: opts.job, rubricName: opts.rubric,
       });
+      const scored = run.scored;
       if (scored.length === 0) {
         console.log('岗位池是空的。先 `assit ingest` 粘一个进来。');
         return;
       }
       console.log(
-        C.dim(`rubric ${path.basename(loaded.file)}@${loaded.version} · profile ${pv}`),
+        C.dim(`rubric ${path.basename(run.rubricFile)}@${run.rubricVersion} · profile ${run.profileVersion}`),
       );
       console.log('');
       console.log(C.bold(' 分数  覆盖   公司 · 职位'));
@@ -714,11 +711,9 @@ program
   .description('展开一个岗位的完整打分证据')
   .argument('<jobId>')
   .action((jobId: string) => {
-    const loaded = loadRubric();
     const db = openDb();
     try {
-      const [s] = scoreAllJobs(db, loaded, { profileVersion: currentProfileVersion(), jobId });
-      if (!s) throw new Error(`没有 job ${jobId}`);
+      const s = ucJobs.explain(db, jobId);
       const t = s.trace;
       console.log(C.bold(`${s.company} · ${s.title}`) + C.dim(`  ${s.city ?? ''} ${s.salaryRaw ?? ''}`));
       console.log('');
@@ -769,10 +764,7 @@ program
   .action((jobId: string, opts) => {
     const db = openDb();
     try {
-      const row = db
-        .prepare('SELECT final_score FROM job_scores WHERE job_id=? ORDER BY created_at DESC LIMIT 1')
-        .get(jobId) as { final_score: number } | undefined;
-      ignoreJob(db, jobId, opts.reason, row?.final_score ?? null);
+      ucJobs.ignore(db, { jobId, reason: opts.reason });
       console.log(`已忽略 ${jobId}：${opts.reason}`);
       console.log(C.dim('  每周跑一次 assit rubric-review，看你的 rubric 和真实偏好差在哪。'));
     } finally {
@@ -786,10 +778,9 @@ program
   .option('--high <n>', '「高分」阈值', '75')
   .option('--low <n>', '「低分」阈值', '55')
   .action((opts) => {
-    const loaded = loadRubric();
     const db = openDb();
     try {
-      const r = rubricReview(db, currentProfileVersion(), loaded.version, {
+      const r = ucJobs.review(db, {
         highThreshold: Number(opts.high), lowThreshold: Number(opts.low),
       });
       console.log(C.bold(`高分（≥${opts.high}）却被你忽略的岗位`));
@@ -839,8 +830,7 @@ program
       .filter((s) => s.enabled);
     if (targets.length === 0) throw new Error(`没有启用的采集源匹配 ${opts.source ?? '(全部)'}`);
 
-    let extraTech: string[] = [];
-    try { extraTech = loadRubric().rubric.profile.stack; } catch { /* 可选 */ }
+    const extraTech = ucExtraTech();
 
     const db = openDb();
     try {
@@ -1275,13 +1265,12 @@ program
       }
       if (action) throw new Error(`不认识的动作 ${action}。可用：unlock / bless / revoke`);
 
-      const platforms = (db
-        .prepare("SELECT DISTINCT platform FROM platform_access_events UNION SELECT platform FROM platform_safety_state")
-        .all() as { platform: string }[]).map((r) => r.platform);
-      if (platforms.length === 0) { console.log('还没有任何平台访问记录。'); return; }
+      // 全局锁（`*`）在命令行里要列出来 —— 它是「今天所有平台都停」的那把锁
+      const board = ucGuard.board(db, { includeGlobal: true });
+      if (board.length === 0) { console.log('还没有任何平台访问记录。'); return; }
 
-      for (const p of platforms) {
-        const st = guardStatus(db, p);
+      for (const st of board) {
+        const p = st.platform;
         const head = p === '*' ? C.bold('（全局）') : C.bold(p);
         const lock = st.locked
           ? C.red(`已锁 · ${st.kind} · ${st.reason ?? ''}`)
@@ -1700,13 +1689,13 @@ program
       if (action === 'add') {
         if (!appId) throw new Error('用法：assit event add <投递ID> --type interview');
         if (!o.type) throw new Error(`--type 必填：${APPLICATION_EVENT_TYPES.join(' / ')}`);
-        logApplicationEvent(db, appId, {
+        // **默认已确认。** 邮件解析出来的东西要人点过才算数，
+        // 但你在命令行里亲手敲下的这一条，敲下去本身就是那次确认。
+        ucApply.addEvent(db, {
+          applicationId: appId,
           type: o.type,
-          source: 'user',
-          occurredAt: o.at ? new Date(o.at).toISOString() : undefined,
+          occurredAt: o.at,
           detail: o.detail,
-          // **默认已确认。** 邮件解析出来的东西要人点过才算数，
-          // 但你在命令行里亲手敲下的这一条，敲下去本身就是那次确认。
           confirmed: !o.pending,
         });
         console.log(`${C.green('已记录')} ${o.type}${o.pending ? C.dim('（待确认）') : ''}`);
@@ -1716,16 +1705,11 @@ program
 
       if (action === 'list') {
         if (!appId) throw new Error('用法：assit event list <投递ID>');
-        const rows = db
-          .prepare(
-            `SELECT id, event_type, source, confirmed_by_user c, occurred_at, detail
-               FROM application_events WHERE application_id = ? ORDER BY occurred_at, id`,
-          )
-          .all(appId) as any[];
+        const rows = ucApply.listEvents(db, appId);
         if (rows.length === 0) { console.log('这条投递还没有事件。'); return; }
         for (const r of rows) {
-          const mark = r.c ? C.green('✓') : C.yellow('待确认');
-          console.log(`${String(r.id).padStart(4)} ${r.occurred_at.slice(0, 16).replace('T', ' ')} ${C.bold(r.event_type)} ${mark} ${C.dim(r.source)}`);
+          const mark = r.confirmed ? C.green('✓') : C.yellow('待确认');
+          console.log(`${String(r.id).padStart(4)} ${r.occurredAt.slice(0, 16).replace('T', ' ')} ${C.bold(r.type)} ${mark} ${C.dim(r.source)}`);
           if (r.detail) for (const line of String(r.detail).split('\n')) console.log(C.dim(`      ${line}`));
         }
         return;
@@ -1733,15 +1717,8 @@ program
 
       if (action === 'confirm') {
         if (!o.id) throw new Error('用法：assit event confirm --id <事件id>');
-        const ev = db
-          .prepare('SELECT application_id, event_type FROM application_events WHERE id = ?')
-          .get(Number(o.id)) as { application_id: string; event_type: string } | undefined;
-        if (!ev) throw new Error(`找不到事件 ${o.id}`);
-        db.transaction(() => {
-          db.prepare('UPDATE application_events SET confirmed_by_user = 1 WHERE id = ?').run(Number(o.id));
-          db.prepare('UPDATE applications SET status = ? WHERE id = ?').run(ev.event_type, ev.application_id);
-        })();
-        console.log(`${C.green('已确认')} ${ev.event_type} → 投递状态已更新`);
+        const ev = ucApply.confirmEvent(db, Number(o.id));
+        console.log(`${C.green('已确认')} ${ev.type} → 投递状态已更新`);
         return;
       }
 
@@ -1761,15 +1738,7 @@ program
   .action((appId, opts) => {
     const db = openDb();
     try {
-      const a = db
-        .prepare(
-          `SELECT a.id, c.canonical_name company, j.title_raw title FROM applications a
-             JOIN companies c ON c.id = a.company_id
-             JOIN postings p ON p.id = a.posting_id JOIN jobs j ON j.id = p.job_id
-            WHERE a.id = ?`,
-        )
-        .get(appId) as any;
-      if (!a) throw new Error(`找不到投递记录 ${appId}`);
+      const a = ucApply.brief(db, appId);
       const claims = claimsToReview(db, appId);
       const file = writeIcs([{
         uid: `${appId}@assit`,
@@ -1829,11 +1798,8 @@ program
       '打分规则 rubric',
       !rubricErr,
       rubricErr ? `${rubricErr.file}：${rubricErr.message}` : (() => {
-        try {
-          return `${path.basename(loadRubric().file)}@${loadRubric().version}`;
-        } catch {
-          return '未配置（岗位仍可入库，只是没有分数）';
-        }
+        const r = rubricOrNull();
+        return r ? `${path.basename(r.file)}@${r.version}` : '未配置（岗位仍可入库，只是没有分数）';
       })(),
     ]);
     const chrome = findChrome();

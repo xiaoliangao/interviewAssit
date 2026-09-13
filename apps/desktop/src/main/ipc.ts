@@ -1,6 +1,11 @@
 import { dialog, ipcMain, shell } from 'electron';
 import {
   DEFAULT_PROVIDERS,
+  ucApply,
+  ucGuard,
+  ucIngest,
+  ucJobs,
+  versions as ucVersions,
   TECH_CATALOG,
   addLocalRepo,
   cloneRepo,
@@ -20,10 +25,9 @@ import {
   funnel,
   groupedJobs,
   gradeQuestion,
-  ignoreJob,
-  ingestPosting,
   jobDetail,
-  loadRubric,
+  rubricInfo as ucRubricInfo,
+  targetRoles as ucTargetRoles,
   listRecordings,
   liveRecordings,
   loadFactsOrThrow,
@@ -35,18 +39,15 @@ import {
   readRubricDraft,
   preflight,
   paths,
-  pastedPosting,
   pruneRecordings,
   queryJobs,
   recordApplication,
   recoverStale,
-  runSource,
   reconcileFieldRequests,
   routesWithConfig,
   saveProfileDraft,
   saveRubricDraft,
   scaffold,
-  scoreAllJobs,
   setFieldRequestStatus,
   setRecordingJob,
   setRecordingKeep,
@@ -81,7 +82,6 @@ import {
   stopRecording,
   todaySummary,
   deleteRecordingAudio,
-  unignoreJob,
   validateFacts,
   type Db,
   type JobFilter,
@@ -107,7 +107,7 @@ interface Versions {
 }
 
 function versions(): Versions {
-  return { profileVersion: currentProfileVersion(), rubricVersion: loadRubric().version };
+  return ucVersions();
 }
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -145,16 +145,9 @@ export function registerIpc(): void {
 
   handle('app:context', () => {
     const facts = validateFacts();
-    let rubricFile: string | null = null;
-    let rubricVersion: string | null = null;
-    let rubricError: string | null = null;
-    try {
-      const r = loadRubric();
-      rubricFile = r.file;
-      rubricVersion = r.version;
-    } catch (e) {
-      rubricError = (e as Error).message;
-    }
+    // rubric 坏了不该让整个应用打不开 —— 但错误要原样带到界面上，
+    // 因为它的后果是「所有岗位静默地没有分数」
+    const { file: rubricFile, version: rubricVersion, error: rubricError } = ucRubricInfo();
     return {
       dataDir: paths.data,
       dbPath: paths.db,
@@ -185,41 +178,19 @@ export function registerIpc(): void {
   handle('jobs:grouped', (filter: JobFilter) => groupedJobs(getDb(), versions(), filter ?? {}));
 
   handle('jobs:ignore', (jobId: string, reason: string, score: number | null) => {
-    ignoreJob(getDb(), jobId, reason, score);
+    ucJobs.ignore(getDb(), { jobId, reason, score });
     return true;
   });
   handle('jobs:unignore', (jobId: string) => {
-    unignoreJob(getDb(), jobId);
+    ucJobs.unignore(getDb(), jobId);
     return true;
   });
 
   handle('sources:health', () => sourceHealth(getDb(), loadSources()));
 
-  handle('sources:collect', async (sourceId?: string) => {
-    const all = loadSources().filter((s) => s.enabled && (!sourceId || s.id === sourceId));
-    if (all.length === 0) throw new Error('没有启用的采集源。先在 data/facts/sources.yaml 里配置。');
-    let extraTech: string[] = [];
-    try {
-      extraTech = loadRubric().rubric.profile.stack;
-    } catch {
-      /* 没配 rubric 也能采集，只是不扩展技术词表 */
-    }
-    const results = [];
-    for (const s of all) {
-      // 单源失败不中断其他源 —— 采集器坏掉是常态不是意外
-      results.push(await runSource(getDb(), s, { limit: 200, extraTech }));
-    }
-    return results;
-  });
+  handle('sources:collect', (sourceId?: string) => ucIngest.collect(getDb(), { sourceId }));
 
-  handle('score:run', (force?: boolean) => {
-    const loaded = loadRubric();
-    const scored = scoreAllJobs(getDb(), loaded, {
-      profileVersion: currentProfileVersion(),
-      force: Boolean(force),
-    });
-    return { count: scored.length, rubricVersion: loaded.version };
-  });
+  handle('score:run', (force?: boolean) => ucIngest.scoreAll(getDb(), { force: Boolean(force) }));
 
   // ── 面试录音（DESIGN §8.5）─────────────────────────────────────────────
   //
@@ -387,17 +358,7 @@ export function registerIpc(): void {
   // 不依赖采集器就能往池子里加岗位的路径。
   handle('jobs:paste', (input: {
     jdText: string; url?: string; company?: string; title?: string; city?: string; salaryRaw?: string;
-  }) => {
-    if (!input.jdText?.trim()) throw new Error('JD 正文不能为空');
-    let extraTech: string[] = [];
-    try {
-      extraTech = loadRubric().rubric.profile.stack;
-    } catch {
-      /* 没配 rubric 也能入库，只是不扩展技术词表 */
-    }
-    const r = ingestPosting(getDb(), pastedPosting(input), { extraTech });
-    return { outcome: r.outcome, jobId: r.jobId, postingId: r.postingId };
-  });
+  }) => ucIngest.pasteJob(getDb(), input));
 
   // 原生文件选择框。渲染进程拿不到真实路径（浏览器的 File 只给文件名），
   // 而记录一次投递需要读那个 PDF 的字节。
@@ -538,13 +499,7 @@ export function registerIpc(): void {
   // ── 专项练习（DESIGN §9.4）──────────────────────────────────────────────
   // 职能族从 rubric 的 target_roles 来：你投后端，就先看后端那几块，
   // 而不是把前端工程化也摊在你面前。读不到就不过滤 —— 少了个排序，不是坏了。
-  function myRoles(): string[] {
-    try {
-      return loadRubric().rubric.profile.target_roles;
-    } catch {
-      return [];
-    }
-  }
+  const myRoles = (): string[] => ucTargetRoles();
 
   // ── 面试复盘（DESIGN §8.6）────────────────────────────────────────────
   // 面完当天你记得最清楚，一周后就只剩「那场不太行」。
@@ -573,32 +528,19 @@ export function registerIpc(): void {
   // ── 平台闸门 ──────────────────────────────────────────────────────────
   // 首轮闸门是需要人动手的事，所以它必须出现在「今日」里，
   // 而不是只活在一条命令行输出里。
-  handle('guard:list', () => {
-    const platforms = (
-      getDb()
-        .prepare(
-          `SELECT DISTINCT platform FROM platform_access_events
-           UNION SELECT platform FROM platform_safety_state`,
-        )
-        .all() as { platform: string }[]
-    )
-      .map((r) => r.platform)
-      .filter((p) => p !== '*');
-    return platforms.map((p) => {
-      const st = guardStatus(getDb(), p);
-      return {
-        platform: p,
-        locked: st.locked,
-        lockKind: st.kind,
-        lockReason: st.reason,
-        usedToday: st.usedToday,
-        dailyLimit: st.dailyLimit,
-        firstRunPending: st.firstRun.pending,
-        firstRunAttempts: st.firstRun.attempts,
-        firstRunClearedAt: st.firstRun.clearedAt,
-      };
-    });
-  });
+  handle('guard:list', () =>
+    ucGuard.board(getDb()).map((st) => ({
+      platform: st.platform,
+      locked: st.locked,
+      lockKind: st.kind,
+      lockReason: st.reason,
+      usedToday: st.usedToday,
+      dailyLimit: st.dailyLimit,
+      firstRunPending: st.firstRun.pending,
+      firstRunAttempts: st.firstRun.attempts,
+      firstRunClearedAt: st.firstRun.clearedAt,
+    })),
+  );
 
   handle('guard:bless', (platform: string, note: string) => {
     const st = blessFirstRun(getDb(), platform, note ?? '');

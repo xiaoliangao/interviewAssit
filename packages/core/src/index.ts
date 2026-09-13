@@ -18,3 +18,4 @@ export * from './jobs/index.js';
 export * from './scoring/index.js';
 export * from './collectors/index.js';
 export * from './resume/index.js';
+export * from './usecases/index.js';
