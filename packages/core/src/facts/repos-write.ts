@@ -1,10 +1,11 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { RepoEntry as RepoEntrySchema, type RepoEntry } from '@assit/contract';
 import { attribute, isGitRepo, headSha, listAuthors, readCommits } from '../repomap/blame.js';
 import { ensureDir, paths } from '../util/paths.js';
+import { has, run } from '../util/proc.js';
 import { importArchive } from './archive.js';
 import { loadReposOnly } from './validate.js';
 
@@ -220,10 +221,6 @@ export interface CloneResult {
   alreadyThere: boolean;
 }
 
-function has(cmd: string): boolean {
-  return spawnSync(cmd, ['--version'], { stdio: 'ignore' }).status === 0;
-}
-
 /**
  * 克隆一个远端仓库并登记。
  *
@@ -234,16 +231,22 @@ function has(cmd: string): boolean {
  * **完整克隆，不做 shallow。** 归因靠 `git log --numstat` 走全部历史，
  * `--depth 1` 会让「我在这个仓库里做过什么」变成「我最后一次提交做了什么」。
  */
-export function cloneRepo(
+export async function cloneRepo(
   ref: string,
-  opts: { visibility?: 'public' | 'private' | 'nda'; authors?: string[]; timeoutMs?: number } = {},
-): CloneResult {
+  opts: {
+    visibility?: 'public' | 'private' | 'nda';
+    authors?: string[];
+    timeoutMs?: number;
+    /** 取消。克隆一个大仓库要几分钟，中途改主意是常态 */
+    signal?: AbortSignal;
+  } = {},
+): Promise<CloneResult> {
   const r = parseRepoRef(ref);
   if (!r.cloneUrl) throw new BadRepoRef('这是一个本地路径，直接登记就行，不用克隆');
 
   const dest = path.join(paths.clonesDir, r.fullName.replace('/', path.sep));
   const already = fs.existsSync(dest) && isGitRepo(dest);
-  const via: 'gh' | 'git' = r.host === 'github.com' && has('gh') ? 'gh' : 'git';
+  const via: 'gh' | 'git' = r.host === 'github.com' && (await has('gh')) ? 'gh' : 'git';
 
   if (!already) {
     if (fs.existsSync(dest) && fs.readdirSync(dest).length > 0) {
@@ -254,12 +257,16 @@ export function cloneRepo(
       via === 'gh'
         ? ['gh', ['repo', 'clone', r.fullName, dest]]
         : ['git', ['clone', r.cloneUrl, dest]];
-    const out = spawnSync(cmd as string, args as string[], {
-      encoding: 'utf8',
-      timeout: opts.timeoutMs ?? 10 * 60 * 1000,
+    const out = await run(cmd as string, args as string[], {
+      timeoutMs: opts.timeoutMs ?? 10 * 60 * 1000,
+      signal: opts.signal,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: 'echo' },
     });
-    if (out.status !== 0) {
+    if (out.aborted) {
+      fs.rmSync(dest, { recursive: true, force: true }); // 取消要清掉自己写了一半的东西
+      throw new BadRepoRef('克隆已取消。');
+    }
+    if (!out.ok) {
       // 交互式提示被关掉了（GIT_TERMINAL_PROMPT=0），所以私有仓库缺凭据时
       // 是立即失败而不是卡住等输入 —— 在桌面端里那等于整个界面无响应。
       const err = scrub(`${out.stderr ?? ''}${out.stdout ?? ''}`).trim();
@@ -362,11 +369,11 @@ export function repoStatuses(opts: { maxCommits?: number } = {}): RepoStatus[] {
  * 归因这件事从源头上就不成立。界面要把「不可归因」写出来，
  * 而不是显示一个永远是 0 的匹配数让人以为是自己填错了。
  */
-export function importArchiveRepo(
+export async function importArchiveRepo(
   zipPath: string,
-  opts: { name?: string; visibility?: 'public' | 'private' | 'nda' } = {},
-): { entry: RepoEntry; files: number; bytes: number } {
-  const r = importArchive(zipPath, { name: opts.name });
+  opts: { name?: string; visibility?: 'public' | 'private' | 'nda'; signal?: AbortSignal } = {},
+): Promise<{ entry: RepoEntry; files: number; bytes: number }> {
+  const r = await importArchive(zipPath, { name: opts.name, signal: opts.signal });
   const entry = addLocalRepo({
     localPath: r.localPath,
     fullName: r.name,

@@ -25,9 +25,9 @@ function makeZip(name: string, files: Record<string,string>): string {
 }
 
 describe('压缩包导入', () => {
-  it('导进来能扫，而且标成 archive', () => {
+  it('导进来能扫，而且标成 archive', async () => {
     const zip = makeZip('myproj', { 'src/main.go': 'package main', 'README.md': 'x' });
-    const r = importArchiveRepo(zip);
+    const r = await importArchiveRepo(zip);
     expect(r.entry.source).toBe('archive');
     expect(r.files).toBe(2);
     const st = repoStatuses()[0]!;
@@ -36,40 +36,40 @@ describe('压缩包导入', () => {
     expect(fs.existsSync(path.join(st.local_path, 'src', 'main.go'))).toBe(true);
   });
 
-  it('外层只有一个目录时把它剥掉', () => {
+  it('外层只有一个目录时把它剥掉', async () => {
     const zip = makeZip('wrapped', { 'a/b.go': 'x' });
-    const r = importArchive(zip);
+    const r = await importArchive(zip);
     expect(r.strippedRoot).toBe('wrapped');
     expect(fs.existsSync(path.join(r.localPath, 'a', 'b.go'))).toBe(true);
   });
 
-  it('非 zip / tar.gz 拒绝', () => {
+  it('非 zip / tar.gz 拒绝', async () => {
     const f = path.join(dir, 'x.rar'); fs.writeFileSync(f, 'x');
-    expect(() => importArchive(f)).toThrow(BadArchive);
+    await expect(importArchive(f)).rejects.toThrow(BadArchive);
   });
 
-  it('超过 20MB 拒绝，并说清楚为什么', () => {
+  it('超过 20MB 拒绝，并说清楚为什么', async () => {
     const f = path.join(dir, 'big.zip');
     fs.writeFileSync(f, Buffer.alloc(21 * 1024 * 1024));
-    expect(() => importArchive(f)).toThrow(/20MB/);
+    await expect(importArchive(f)).rejects.toThrow(/20MB/);
   });
 
-  it('软链被删掉 —— 一条指向 / 的软链会让扫描走出沙箱', () => {
+  it('软链被删掉 —— 一条指向 / 的软链会让扫描走出沙箱', async () => {
     const src = path.join(dir, 'src', 'linky');
     fs.mkdirSync(src, { recursive: true });
     fs.writeFileSync(path.join(src, 'a.go'), 'x');
     fs.symlinkSync('/etc', path.join(src, 'escape'));
     const zip = path.join(dir, 'linky.zip');
     execFileSync('zip', ['-qry', zip, 'linky'], { cwd: path.join(dir, 'src') });
-    const r = importArchive(zip);
+    const r = await importArchive(zip);
     expect(fs.existsSync(path.join(r.localPath, 'escape'))).toBe(false);
     expect(fs.existsSync(path.join(r.localPath, 'a.go'))).toBe(true);
   });
 
-  it('同名包不会悄悄覆盖', () => {
+  it('同名包不会悄悄覆盖', async () => {
     const zip = makeZip('dup', { 'a.go': 'x' });
-    importArchive(zip);
-    expect(() => importArchive(zip)).toThrow(/已经导入过/);
+    await importArchive(zip);
+    await expect(importArchive(zip)).rejects.toThrow(/已经导入过/);
   });
 });
 
@@ -88,7 +88,7 @@ describe('写盘之前就把话说清楚（code-review R09）', () => {
     expect(unsafeEntryName('a..b/c')).toBeNull();
   });
 
-  it('**低额度夹具：超限时一个字节都没落盘**', () => {
+  it('**低额度夹具：超限时一个字节都没落盘**', async () => {
     // 不制造真的大文件：用一个条目数极多的小包触发同一条判定路径
     const src = path.join(dir, 'src', 'many');
     fs.mkdirSync(src, { recursive: true });
@@ -96,13 +96,13 @@ describe('写盘之前就把话说清楚（code-review R09）', () => {
     const zip = path.join(dir, 'many.zip');
     execFileSync('zip', ['-qr', zip, 'many'], { cwd: path.join(dir, 'src') });
 
-    const plan = inspectArchive(zip);
+    const plan = await inspectArchive(zip);
     expect(plan.files).toBe(50);
     // 目标目录在检查阶段不会被创建
     expect(fs.existsSync(path.join(dir, 'repos', '_archives', 'many'))).toBe(false);
   });
 
-  it('大小写/编码不同但会写到同一处的条目被拒绝', () => {
+  it('大小写/编码不同但会写到同一处的条目被拒绝', async () => {
     // macOS 上 A.go 和 a.go 会互相覆盖，解出来的东西和包里的不一样。
     // 直接用 tar 造这个包：zip 命令在大小写不敏感的卷上造不出这种包。
     const src = path.join(dir, 'src', 'case');
@@ -119,10 +119,10 @@ describe('写盘之前就把话说清楚（code-review R09）', () => {
       '-C', path.join(dir, 'src'), 'case/A.go',
       '-C', path.join(dir, 'src2'), 'case/a.go']);
 
-    expect(() => inspectArchive(both)).toThrow(/大小写/);
+    await expect(inspectArchive(both)).rejects.toThrow(/大小写/);
   });
 
-  it('嵌套压缩包只是一个文件，不会被递归展开', () => {
+  it('嵌套压缩包只是一个文件，不会被递归展开', async () => {
     const inner = makeZip('inner', { 'a.go': 'x' });
     const outer = path.join(dir, 'src', 'outer');
     fs.mkdirSync(outer, { recursive: true });
@@ -131,20 +131,20 @@ describe('写盘之前就把话说清楚（code-review R09）', () => {
     const zip = path.join(dir, 'outer.zip');
     execFileSync('zip', ['-qr', zip, 'outer'], { cwd: path.join(dir, 'src') });
 
-    const r = importArchive(zip);
+    const r = await importArchive(zip);
     expect(fs.existsSync(path.join(r.localPath, 'inner.zip'))).toBe(true);
     expect(fs.existsSync(path.join(r.localPath, 'inner'))).toBe(false);
   });
 });
 
 describe('压缩包也能产出候选主张（code-review R07）', () => {
-  it('**没有 git 时按文件数挑模块，而不是一个都挑不出来**', () => {
+  it('**没有 git 时按文件数挑模块，而不是一个都挑不出来**', async () => {
     const zip = makeZip('svc', {
       'src/inventory/deduct.ts': 'export function deduct() { return 1; }\nimport { lock } from "../lock";\n',
       'src/lock.ts': 'export function lock() {}',
       'README.md': '# svc',
     });
-    const { entry } = importArchiveRepo(zip);
+    const { entry } = await importArchiveRepo(zip);
     const scan = scanRepo(entry);
 
     expect(scan.graph.files.length).toBeGreaterThan(0);
@@ -187,5 +187,28 @@ describe('压缩包也能产出候选主张（code-review R07）', () => {
       bullets: [{ claimId: 'claim-arch-001', section: '项目', text: '重构库存扣减链路' }],
     });
     expect(draft.map((x) => x.kind)).not.toContain('unwritten_boundary');
+  });
+});
+
+describe('长操作不阻塞调用方（code-review R10）', () => {
+  it('**导入期间事件循环仍然在转**', async () => {
+    const zip = makeZip('busy', { 'a.go': 'x'.repeat(2000), 'b/c.go': 'y' });
+    let ticks = 0;
+    const timer = setInterval(() => { ticks += 1; }, 1);
+    try {
+      await importArchive(zip);
+    } finally {
+      clearInterval(timer);
+    }
+    // 同步版本这里恒为 0：解压期间整个线程停着
+    expect(ticks).toBeGreaterThan(0);
+  });
+
+  it('取消之后不留下半截目录', async () => {
+    const zip = makeZip('cancelme', { 'a.go': 'x' });
+    const c = new AbortController();
+    c.abort();
+    await expect(importArchive(zip, { signal: c.signal })).rejects.toThrow(/取消/);
+    expect(fs.existsSync(path.join(dir, 'repos', '_archives', 'cancelme'))).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { run } from '../util/proc.js';
 
 /**
  * 列出你自己 GitHub 上的仓库，好在界面里挑，而不是手打地址。
@@ -29,17 +29,8 @@ export interface GhStatus {
   login: string | null;
 }
 
-function run(cmd: string, args: string[], timeoutMs = 20_000): { ok: boolean; out: string; err: string } {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: timeoutMs });
-  return {
-    ok: r.status === 0,
-    out: r.stdout ?? '',
-    err: (r.stderr ?? '').trim(),
-  };
-}
-
-export function ghStatus(): GhStatus {
-  const v = run('gh', ['--version'], 5000);
+export async function ghStatus(): Promise<GhStatus> {
+  const v = await run('gh', ['--version'], { timeoutMs: 5000 });
   if (!v.ok) {
     return {
       available: false,
@@ -48,15 +39,15 @@ export function ghStatus(): GhStatus {
         '不装也行 —— 手打仓库地址那条路一直都在。',
     };
   }
-  const who = run('gh', ['api', 'user', '--jq', '.login'], 10_000);
+  const who = await run('gh', ['api', 'user', '--jq', '.login'], { timeoutMs: 10_000 });
   if (!who.ok) {
     return {
       available: false,
       login: null,
-      reason: `gh 还没登录（\`gh auth login\`）。${who.err.slice(0, 120)}`,
+      reason: `gh 还没登录（\`gh auth login\`）。${who.stderr.trim().slice(0, 120)}`,
     };
   }
-  return { available: true, login: who.out.trim() || null, reason: null };
+  return { available: true, login: who.stdout.trim() || null, reason: null };
 }
 
 /**
@@ -65,16 +56,16 @@ export function ghStatus(): GhStatus {
  * 只列你自己的（`--affiliation owner`）：组织里那些动辄上千个的仓库
  * 铺进来只会让这张表没法看，而你要接的几乎一定是自己写的那几个。
  */
-export function listMyRepos(limit = 100): GhRepo[] {
-  const r = run('gh', [
+export async function listMyRepos(limit = 100): Promise<GhRepo[]> {
+  const r = await run('gh', [
     'repo', 'list',
     '--limit', String(Math.min(Math.max(limit, 1), 300)),
     '--json', 'nameWithOwner,description,isPrivate,primaryLanguage,updatedAt,url',
-  ], 30_000);
-  if (!r.ok) throw new Error(`gh repo list 失败：${r.err.slice(0, 200) || '未知错误'}`);
+  ], { timeoutMs: 30_000 });
+  if (!r.ok) throw new Error(`gh repo list 失败：${r.stderr.trim().slice(0, 200) || '未知错误'}`);
   let rows: Record<string, any>[];
   try {
-    rows = JSON.parse(r.out) as Record<string, any>[];
+    rows = JSON.parse(r.stdout) as Record<string, any>[];
   } catch {
     throw new Error('gh 返回的不是合法 JSON —— 版本太老？试试 `gh --version`（需要 2.x）');
   }

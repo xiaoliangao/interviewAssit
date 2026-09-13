@@ -385,7 +385,7 @@ repo
   .option('--visibility <v>', 'public | private | nda —— 决定代码能不能发给云端模型', 'private')
   .option('--author <id...>', '你在这个仓库用过的 git 身份（可多个）')
   .option('--name <full_name>', '登记名，默认从 remote 或目录名推')
-  .action((ref: string, opts) => {
+  .action(async (ref: string, opts) => {
     const vis = opts.visibility as 'public' | 'private' | 'nda';
     if (!['public', 'private', 'nda'].includes(vis)) throw new Error('visibility 只能是 public / private / nda');
     const local = path.resolve(ref.replace(/^~/, process.env.HOME ?? '~'));
@@ -396,7 +396,7 @@ repo
     } else {
       const r = parseRepoRef(ref);
       console.log(C.dim(`克隆 ${r.fullName} …（完整历史，归因要用）`));
-      const res = cloneRepo(ref, { visibility: vis, authors: opts.author });
+      const res = await cloneRepo(ref, { visibility: vis, authors: opts.author });
       entry = res.entry;
       console.log(
         C.green('✓') +
@@ -414,14 +414,14 @@ repo
 repo
   .command('mine')
   .description('列出你 GitHub 上的仓库（借本机 gh 的登录身份，不存任何凭据）')
-  .action(() => {
-    const st = ghStatus();
+  .action(async () => {
+    const st = await ghStatus();
     if (!st.available) { console.log(C.yellow(st.reason ?? '用不了')); return; }
     console.log(C.dim(`gh 已登录：${st.login ?? ''}`));
     const db = openDb();
     try {
       const mine = new Set(repoStatuses().map((r) => r.full_name));
-      for (const r of listMyRepos()) {
+      for (const r of await listMyRepos()) {
         const mark = mine.has(r.fullName) ? C.green(' ✓已接入') : '';
         console.log(`${r.fullName}${r.isPrivate ? C.dim(' [私有]') : ''}${mark}`);
         if (r.description) console.log(C.dim(`  ${r.description}`));
@@ -439,8 +439,8 @@ repo
   .argument('<zip>', '.zip / .tar.gz')
   .option('--name <name>', '登记名')
   .option('--visibility <v>', 'public | private | nda', 'private')
-  .action((zip: string, opts) => {
-    const r = importArchiveRepo(path.resolve(zip), {
+  .action(async (zip: string, opts) => {
+    const r = await importArchiveRepo(path.resolve(zip), {
       name: opts.name,
       visibility: opts.visibility as 'public' | 'private' | 'nda',
     });

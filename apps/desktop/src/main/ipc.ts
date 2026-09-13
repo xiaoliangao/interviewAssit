@@ -143,6 +143,25 @@ function handle<T>(channel: string, fn: (...args: any[]) => T | Promise<T>): voi
   });
 }
 
+/**
+ * 同一类长任务同时只跑一个，并且随时可以取消。
+ *
+ * 不做通用任务队列：这里只有克隆和解压两种长操作，
+ * 一个 Map<kind, AbortController> 就够，多余的抽象只会让取消语义变模糊。
+ */
+const tasks = new Map<string, AbortController>();
+
+async function runTask<T>(kind: string, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  if (tasks.has(kind)) throw new Error(`已经有一个${kind}任务在跑了，先等它结束或取消。`);
+  const c = new AbortController();
+  tasks.set(kind, c);
+  try {
+    return await fn(c.signal);
+  } finally {
+    tasks.delete(kind);
+  }
+}
+
 export function registerIpc(): void {
   // 启动先收拾上次的残局：崩溃留下的半截录音入库，过期的音频删掉。
   // 放在这里而不是懒加载，是因为这两件事都不该等到用户点进某个面板才发生。
@@ -352,6 +371,18 @@ export function registerIpc(): void {
   );
   handle('claims:undo', (eventId: number, note?: string) => ucClaims.undo(getDb(), eventId, note));
 
+  // ── 长任务：可取消、可查（code-review R10）────────────────────────────
+  //
+  // 克隆一个大仓库要几分钟，中途改主意是常态。注册表存的是 AbortController，
+  // 取消之后底层进程收 SIGTERM，写了一半的目录由各自的实现清掉。
+  handle('tasks:list', () => [...tasks.keys()]);
+  handle('tasks:cancel', (kind: string) => {
+    const c = tasks.get(kind);
+    if (!c) return false;
+    c.abort();
+    return true;
+  });
+
   // ── 代码仓库（DESIGN §5.5）─────────────────────────────────────────────
   //
   // 单独一条通道，**不塞进 facts:read**：算归因要读整部 git log，
@@ -363,16 +394,20 @@ export function registerIpc(): void {
   // 从你自己的 GitHub 里挑，而不是手打地址。借的是本机 gh 已经登录的身份 ——
   // 我们一行凭据都不经手。没装 gh 不是错误，是一种状态，所以返回原因给界面写提示。
   handle('repos:gh-status', () => ghStatus());
-  handle('repos:gh-list', () => {
+  handle('repos:gh-list', async () => {
     const mine = new Set(repoStatuses().map((r) => r.full_name));
-    return listMyRepos().map((r) => ({ ...r, imported: mine.has(r.fullName) }));
+    const rows = await listMyRepos();
+    return rows.map((r) => ({ ...r, imported: mine.has(r.fullName) }));
   });
   // 压缩包：没有提交历史 → **做不了归因**，只能出结构和解读。
-  handle('repos:import-archive', (input: { file: string; name?: string; visibility?: string }) => {
-    const r = importArchiveRepo(input.file, {
-      name: input.name,
-      visibility: (input.visibility ?? 'private') as 'public' | 'private' | 'nda',
-    });
+  handle('repos:import-archive', async (input: { file: string; name?: string; visibility?: string }) => {
+    const r = await runTask('import-archive', (signal) =>
+      importArchiveRepo(input.file, {
+        name: input.name,
+        visibility: (input.visibility ?? 'private') as 'public' | 'private' | 'nda',
+        signal,
+      }),
+    );
     return { fullName: r.entry.full_name, files: r.files, bytes: r.bytes };
   });
   handle('repos:add-local', (input: { localPath: string; visibility?: string; authors?: string[] }) =>
@@ -382,17 +417,20 @@ export function registerIpc(): void {
       authors: input.authors,
     }),
   );
-  // 克隆可能要跑很久（完整历史，归因要用），所以是 async handler ——
-  // 渲染进程那边显示「克隆中」，而不是整个窗口假死。
-  handle('repos:clone', async (input: { ref: string; visibility?: string; authors?: string[] }) => {
-    const r = await Promise.resolve(
-      cloneRepo(input.ref, {
+  // 克隆要跑很久（完整历史，归因要用）。**它必须真的是异步的**：
+  // 原来写的是 `Promise.resolve(cloneRepo(...))`，而同步函数在 Promise
+  // 被创建之前就跑完了 —— 主进程照样卡住，界面上那句「克隆中」
+  // 只是渲染进程还在动（code-review R10）。
+  handle('repos:clone', (input: { ref: string; visibility?: string; authors?: string[] }) =>
+    runTask('clone', async (signal) => {
+      const r = await cloneRepo(input.ref, {
         visibility: (input.visibility ?? 'private') as 'public' | 'private' | 'nda',
         authors: input.authors,
-      }),
-    );
-    return { fullName: r.entry.full_name, localPath: r.localPath, via: r.via, alreadyThere: r.alreadyThere };
-  });
+        signal,
+      });
+      return { fullName: r.entry.full_name, localPath: r.localPath, via: r.via, alreadyThere: r.alreadyThere };
+    }),
+  );
   handle('repos:set', (fullName: string, patch: Record<string, unknown>) =>
     updateRepo(fullName, patch as never),
   );

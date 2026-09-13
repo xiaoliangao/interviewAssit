@@ -165,7 +165,15 @@ export function Repos(): JSX.Element {
         </div>
       )}
 
-      {busy && <p className="spin">{busy}</p>}
+      {busy && (
+        <p className="spin">
+          {busy}
+          {/* 克隆一个大仓库要几分钟，中途改主意是常态 */}
+          <button style={{ marginLeft: 8 }} onClick={() => { void window.assit.tasksCancel('clone'); void window.assit.tasksCancel('import-archive'); }}>
+            取消
+          </button>
+        </p>
+      )}
       {msg && <p className="muted">{msg}</p>}
       {err && <p className="err">{err}</p>}
 

@@ -117,6 +117,7 @@ const api = {
     invoke<ClaimFieldChange | null>('claims:undo', eventId, note),
   // 代码仓库。单独一条通道 —— 算归因要读整部 git log，不能挂在 facts:read 上。
   reposList: () => invoke<RepoStatus[]>('repos:list'),
+  tasksCancel: (kind: string) => invoke<boolean>('tasks:cancel', kind),
   reposGhStatus: () => invoke<{ available: boolean; reason: string | null; login: string | null }>('repos:gh-status'),
   reposGhList: () => invoke<GhRepo[]>('repos:gh-list'),
   reposImportArchive: (input: { file: string; name?: string; visibility?: string }) =>
