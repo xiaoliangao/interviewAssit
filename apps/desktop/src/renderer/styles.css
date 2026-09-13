@@ -78,7 +78,7 @@ input, select {
   gap: 2px;
   -webkit-app-region: drag;
 }
-.sidebar nav, .sidebar .ctx { -webkit-app-region: no-drag; }
+.sidebar nav, .sidebar .sidebar-foot { -webkit-app-region: no-drag; }
 .nav-item {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 7px 10px; border-radius: 6px; cursor: pointer; color: var(--ink);
@@ -94,8 +94,18 @@ input, select {
 }
 .nav-item.active .nav-badge { background: rgba(255,255,255,.25); }
 .nav-section { font-size: 11px; color: var(--faint); padding: 14px 10px 4px; }
-.ctx { margin-top: auto; font-size: 11px; color: var(--faint); padding: 10px; line-height: 1.7; }
-.ctx code { font-size: 10px; word-break: break-all; }
+/* 设置钉在最底下，用一条分隔线和功能项断开：
+   它一天点不到一次，但必须随时找得到。 */
+.sidebar-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.settings-item { color: var(--muted); }
+.settings-item.active { color: #fff; }
 
 /* ── 主区 ── */
 .main { flex: 1; overflow: auto; padding: 30px 30px 60px; }
@@ -294,3 +304,43 @@ input.full, select.full { flex: 1; min-width: 160px; }
   line-height: 1.7;
 }
 .todo:hover { background: #ffeae6; }
+.todo { font-size: 11px; color: var(--faint); }
+@media (prefers-color-scheme: dark) {
+  .todo { background: var(--bad-bg); border-color: #6b3a34; }
+  .todo:hover { background: #3a211e; }
+}
+
+/* ── 设置页的表单 ── */
+.form-grid {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 10px 12px;
+  align-items: center;
+  margin: 14px 0;
+}
+.form-grid > label { color: var(--muted); font-size: 12px; }
+.form-grid input, .form-grid select { width: 100%; }
+.form-grid .row input { width: auto; }
+
+/* ── 练习：大纲覆盖 ── */
+.topic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.topic {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+/* 空的那些压暗但**不隐藏** —— 「这块你一道题都没有」正是这一页要说的话 */
+.topic.empty-topic { background: none; border-style: dashed; }
+.topic details { margin-top: 2px; }
+.topic summary { cursor: pointer; font-size: 11px; }
+.points { margin: 6px 0 0; padding-left: 18px; color: var(--faint); font-size: 11px; line-height: 1.7; }
+
+textarea {
+  font: inherit; color: inherit; background: var(--panel);
+  border: 1px solid var(--rule); border-radius: 6px; padding: 6px 8px;
+}

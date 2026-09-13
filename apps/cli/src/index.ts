@@ -6,6 +6,13 @@ import { Command } from 'commander';
 import {
   DEFAULT_PROVIDERS,
   DEFAULT_ROUTES,
+  buildUserProvider,
+  providerSpecOf,
+  readProviderConfig,
+  routesWithConfig,
+  type Provider,
+  type ProviderEntry,
+  type ProviderSpec,
   buildProvider,
   complete,
   collect,
@@ -190,26 +197,55 @@ program
   .command('providers')
   .description('探测可用的模型 provider，并显示各自能处理的最高敏感级')
   .action(async () => {
+    // 用户在桌面端配的接入点也要列出来，而且路由表必须是**实际生效的那份** ——
+    // 这里打印 DEFAULT_ROUTES、应用里跑 routesWithConfig，是两个都「正常工作」
+    // 但各说各话的界面，那种不一致最难自己想明白。
+    let cfg: ProviderEntry[] = [];
+    let cfgError: string | null = null;
+    try {
+      cfg = readProviderConfig().providers;
+    } catch (e) {
+      cfgError = (e as Error).message;
+    }
+    if (cfgError) console.log(C.red(`模型配置读不了：${cfgError}`));
+
     console.log(C.bold('provider              类型    最高敏感级  可用  说明'));
-    for (const spec of DEFAULT_PROVIDERS) {
-      const p = buildProvider(spec);
-      const ok = await p.isAvailable();
-      const note =
+    // 内置的用 buildProvider（按 kind 分派），用户配的必须用 buildUserProvider ——
+    // 后者按 protocol 分派并且从钥匙串取 key。混用的结果是一个 openai 接入点
+    // 被当成 anthropic 去探测，然后报「不可用」。
+    const rows: { spec: ProviderSpec; provider: Provider; note: string }[] = DEFAULT_PROVIDERS.map((spec) => ({
+      spec,
+      provider: buildProvider(spec),
+      note:
         spec.max_visibility === 'nda'
           ? '内容不出本机'
           : spec.kind === 'cli'
             ? '注意：CLI 同样把内容发到云端'
-            : `需要 ${spec.credential_ref ?? 'API key'}`;
+            : `需要 ${spec.credential_ref ?? 'API key'}`,
+    }));
+    for (const e of cfg) {
+      const spec = providerSpecOf(e);
+      rows.push({
+        spec,
+        provider: buildUserProvider(e),
+        note: `${e.enabled ? '' : '已停用 · '}${e.label || e.id}${
+          spec.kind === 'local' ? ' · 回环地址，内容不出本机' : ' · 云端，只能处理 public'
+        }`,
+      });
+    }
+    for (const { spec, provider, note } of rows) {
+      const ok = await provider.isAvailable();
       console.log(
         `${spec.id.padEnd(21)} ${spec.kind.padEnd(7)} ${spec.max_visibility.padEnd(11)} ` +
           `${ok ? C.green(' ✓  ') : C.dim(' ✗  ')}  ${C.dim(note)}`,
       );
     }
     console.log('');
-    console.log(C.bold('任务路由'));
-    for (const [task, r] of Object.entries(DEFAULT_ROUTES)) {
+    console.log(C.bold('任务路由（实际生效的）'));
+    for (const [task, r] of Object.entries(cfgError ? DEFAULT_ROUTES : routesWithConfig())) {
       console.log(`  ${task.padEnd(16)} ${r.provider} ${C.dim(`→ ${r.fallback.join(' → ')}`)}`);
     }
+    console.log(C.dim('  接入点在应用的「设置」里配。'));
     console.log('');
     console.log(
       C.dim(

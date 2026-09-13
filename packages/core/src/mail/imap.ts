@@ -1,5 +1,5 @@
 import type { Db } from '../db/index.js';
-import { getPassword } from './credentials.js';
+import { getPassword } from '../util/keychain.js';
 import { redactMailBody, shouldInspect, type FilterOptions, type MailHeader } from './classify.js';
 
 /**

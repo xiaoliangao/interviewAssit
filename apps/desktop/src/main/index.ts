@@ -158,6 +158,27 @@ function createWindow(): BrowserWindow {
         out.drill = [...document.querySelectorAll('main h1, main .sub')].map(h => h.innerText).join(' ⏐ ');
         sniff();
 
+        // 练习页在题库是空的时候也必须有内容 —— 它显示的是大纲对照下缺哪一块。
+        // 一个空库就一片空白的「练习」页，等于这一页不存在。
+        go('练习');
+        await sleep(1500);
+        out.practiceConcept = document.querySelectorAll('.topic').length;
+        out.practiceFirst = document.querySelector('.topic')?.innerText.slice(0, 80) ?? '';
+        const algoTab = [...document.querySelectorAll('main button')].find(b => b.textContent.trim() === '算法');
+        algoTab && algoTab.click();
+        await sleep(900);
+        out.practiceAlgo = document.querySelectorAll('.topic').length;
+        out.practiceAlgoFirst = document.querySelector('.topic')?.innerText.slice(0, 80) ?? '';
+        // 八股和算法必须是两份不同的提纲，不是同一份换个标题
+        out.practiceTabsDiffer = out.practiceFirst !== out.practiceAlgoFirst;
+        const addBtn = [...document.querySelectorAll('.topic button')].find(b => b.textContent.trim() === '加题');
+        addBtn && addBtn.click();
+        await sleep(400);
+        out.practiceDrawer = document.querySelector('.drawer h2')?.innerText ?? '';
+        document.querySelector('.drawer-backdrop')?.click();
+        await sleep(300);
+        sniff();
+
         go('面试录音');
         await sleep(1200);
         // rubric 报错横幅也在 main 里且很长，取尾部才看得到面板正文
@@ -174,6 +195,25 @@ function createWindow(): BrowserWindow {
           const after = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '开始录制');
           out.startDisabledAfterConsent = after ? after.disabled : null;
         }
+        // 界面渲染出来不等于后面那一跳接得上：一个没 import 的符号在主进程里
+        // 就是个 ReferenceError，而面板照样画得好好的。挨个真调一遍只读通道。
+        out.ipc = {};
+        const probes = [
+          ['context', () => window.assit.context()],
+          ['settings', () => window.assit.settings()],
+          ['practiceBoard', () => window.assit.practiceBoard('concept')],
+          ['practiceQueue', () => window.assit.practiceQueue({ kind: 'algorithm' })],
+          ['drillBoard', () => window.assit.drillBoard()],
+          ['facets', () => window.assit.facets()],
+          ['applyPipeline', () => window.assit.applyPipeline()],
+          ['recList', () => window.assit.recList()],
+        ];
+        for (const [name, fn] of probes) {
+          try { await fn(); out.ipc[name] = 'ok'; }
+          catch (e) { out.ipc[name] = String(e && e.message || e); }
+        }
+        out.ipcBad = Object.entries(out.ipc).filter(([, v]) => v !== 'ok').map(([k, v]) => k + ': ' + v);
+
         out.leaks = [...leaks];
         return JSON.stringify(out);
       })()`;
@@ -192,6 +232,11 @@ function createWindow(): BrowserWindow {
             log(`ui-check 路径/命令行泄漏：${(r.leaks as unknown as string[]).join('、') || '无'}`);
             log(`ui-check 投递管线：${String(r.apply)}`);
             log(`ui-check 题库：${String(r.drill)}`);
+            log(
+              `ui-check 练习：八股 ${r.practiceConcept} 块 / 算法 ${r.practiceAlgo} 块 ` +
+                `· 两份提纲不同=${r.practiceTabsDiffer} · 加题抽屉「${String(r.practiceDrawer)}」`,
+            );
+            log(`ui-check IPC 只读通道：${(r.ipcBad as unknown as string[]).join(' ⏐ ') || '全部正常'}`);
             log(`ui-check 面试录音（main 尾部）：\n${String(r.interview)}`);
             log(
               `ui-check 同意闸门：勾选框=${r.hasConsent} ` +
@@ -202,10 +247,15 @@ function createWindow(): BrowserWindow {
               Number(r.factsInputs) > 10 &&
               Number(r.factsStars) > 0 &&
               Number(r.companies) > 0 &&
+              Number(r.practiceConcept) > 5 &&
+              Number(r.practiceAlgo) > 5 &&
+              Boolean(r.practiceTabsDiffer) &&
+              String(r.practiceDrawer).startsWith('加一道题 · ') &&
+              (r.ipcBad as unknown as string[]).length === 0 &&
               (r.leaks as unknown as string[]).length === 0 &&
-              r.hasConsent === true &&
-              r.startDisabledBeforeConsent === true &&
-              r.startDisabledAfterConsent === false;
+              Boolean(r.hasConsent) &&
+              Boolean(r.startDisabledBeforeConsent) &&
+              !r.startDisabledAfterConsent;
             app.exit(gateOk ? 0 : 1);
           })
           .catch((e: Error) => {

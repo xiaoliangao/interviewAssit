@@ -1,6 +1,6 @@
 import type { Visibility } from '@assit/contract';
 import { NoProviderAvailable, PrivacyBlocked, type Provider, type Task } from './types.js';
-import { canHandle, DEFAULT_ROUTES, defaultRegistry } from './registry.js';
+import { buildRegistry, canHandle, DEFAULT_ROUTES, routesWithConfig } from './registry.js';
 
 export interface RouteTable {
   [task: string]: { provider: string; fallback: string[] };
@@ -33,8 +33,9 @@ export async function route(
   visibility: Visibility,
   opts: RouterOptions = {},
 ): Promise<RouteDecision> {
-  const registry = opts.registry ?? defaultRegistry();
-  const routes = opts.routes ?? DEFAULT_ROUTES;
+  // 默认读用户配置：在设置里配了接入点却路由不到它，等于那一页是个摆设。
+  const registry = opts.registry ?? buildRegistry();
+  const routes = opts.routes ?? routesWithConfig();
   const entry = routes[task] ?? DEFAULT_ROUTES[task];
   if (!entry) throw new NoProviderAvailable(task);
 

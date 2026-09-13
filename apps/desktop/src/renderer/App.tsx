@@ -3,17 +3,24 @@ import type { AppContext } from '../preload/index.js';
 import { Apply } from './panels/Apply.js';
 import { Drill } from './panels/Drill.js';
 import { Facts } from './panels/Facts.js';
+import { Practice } from './panels/Practice.js';
 import { Settings } from './panels/Settings.js';
 import { Interview } from './panels/Interview.js';
 import { JobPool } from './panels/JobPool.js';
 import { Today } from './panels/Today.js';
 
-type PanelId = 'today' | 'jobs' | 'apply' | 'facts' | 'interview' | 'drill' | 'settings';
+type PanelId = 'today' | 'jobs' | 'apply' | 'facts' | 'practice' | 'interview' | 'drill' | 'settings';
 
 /**
- * 六个面板是最终形态，但按阶段落地（见 docs/DESIGN.md §14）。
- * 没做的明着灰在这里，而不是假装存在然后点进去是个空页 ——
- * 你自己用这个工具，骗自己没有意义。
+ * 侧栏分两段，不是把七八个平级项排成一列。
+ *
+ * 分段的依据是**你在哪个阶段用它**，不是功能相似度：
+ *   投递 —— 找岗位、记投递、备好简历。目标是「今天投出去几份」。
+ *   面试 —— 平时练、每天复习、面试当天录音。目标是「下一场别栽在同一个地方」。
+ * 「今日」不属于任何一段，它是每天的入口。
+ *
+ * 设置钉在最底下，和上面隔开：它一天点不到一次，但必须随时找得到。
+ * 混在功能项里只会占掉一个视线最先扫到的位置。
  */
 export function App(): JSX.Element {
   const [panel, setPanel] = useState<PanelId>('today');
@@ -37,85 +44,61 @@ export function App(): JSX.Element {
 
   const refreshAll = useCallback(() => setReloadKey((k) => k + 1), []);
 
+  const item = (id: PanelId, label: string, badge?: JSX.Element | null): JSX.Element => (
+    <button className={`nav-item ${panel === id ? 'active' : ''}`} onClick={() => setPanel(id)}>
+      <span>{label}</span>
+      {badge}
+    </button>
+  );
+
   return (
     <div className="app">
       <aside className="sidebar">
         <nav>
-          <button
-            className={`nav-item ${panel === 'today' ? 'active' : ''}`}
-            onClick={() => setPanel('today')}
-          >
-            <span>今日</span>
-            {alerts > 0 && <span className="nav-badge">{alerts}</span>}
-          </button>
-          <button
-            className={`nav-item ${panel === 'jobs' ? 'active' : ''}`}
-            onClick={() => setPanel('jobs')}
-          >
-            <span>岗位池</span>
-          </button>
-          <button
-            className={`nav-item ${panel === 'apply' ? 'active' : ''}`}
-            onClick={() => setPanel('apply')}
-          >
-            <span>投递管线</span>
-          </button>
-          <button
-            className={`nav-item ${panel === 'facts' ? 'active' : ''}`}
-            onClick={() => setPanel('facts')}
-          >
-            <span>事实库 & 简历</span>
-            {ctx && !ctx.factsOk && <span className="nav-badge">{ctx.factsErrors}</span>}
-          </button>
-          <button
-            className={`nav-item ${panel === 'interview' ? 'active' : ''}`}
-            onClick={() => setPanel('interview')}
-          >
-            <span>面试录音</span>
-            {/*
-              录制中的红点是全局的，不只在那一页。
-              一个你忘了它在录的录音器是个事故 —— DESIGN §13.3。
-            */}
-            {recording && <span className="rec-dot" title="正在录制" />}
-          </button>
-          <button
-            className={`nav-item ${panel === 'drill' ? 'active' : ''}`}
-            onClick={() => setPanel('drill')}
-          >
-            <span>题库 & 复习</span>
-          </button>
+          {item('today', '今日', alerts > 0 ? <span className="nav-badge">{alerts}</span> : null)}
 
-          <div className="spacer" />
-          <button
-            className={`nav-item ${panel === 'settings' ? 'active' : ''}`}
-            onClick={() => setPanel('settings')}
-          >
-            <span>设置</span>
-          </button>
+          <div className="nav-section">投递</div>
+          {item('jobs', '岗位池')}
+          {item('apply', '投递管线')}
+          {item(
+            'facts',
+            '事实库 & 简历',
+            ctx && !ctx.factsOk ? <span className="nav-badge">{ctx.factsErrors}</span> : null,
+          )}
+
+          <div className="nav-section">面试</div>
+          {item('practice', '练习')}
+          {item('drill', '题库 & 复习')}
+          {/*
+            录制中的红点是全局的，不只在那一页。
+            一个你忘了它在录的录音器是个事故 —— DESIGN §13.3。
+          */}
+          {item('interview', '面试录音', recording ? <span className="rec-dot" title="正在录制" /> : null)}
         </nav>
 
-        {/*
-          左下角只留「还差什么」这一件事。
-          原来那块堆的是 rubric/profile 版本和数据目录 —— 那是**运营与配置数据**，
-          现在在设置页。一个你每天都看见但几乎从不需要的角落，
-          不如用来显示唯一一件需要你行动的事。
-        */}
-        <div className="ctx">
+        <div className="sidebar-foot">
+          {/*
+            这里只留一件需要你行动的事。其余都在设置页里 ——
+            一个你每天都看见但几乎从不需要的角落，不该用来显示版本号。
+          */}
           {ctxError ? (
             <span className="err">{ctxError}</span>
-          ) : ctx ? (
-            ctx.factsOk && ctx.rubricVersion ? (
-              <span className="faint">档案与打分规则就绪</span>
-            ) : (
-              <button className="todo" onClick={() => setPanel(ctx.factsOk ? 'settings' : 'facts')}>
-                {!ctx.factsOk && <div><span className="tag bad">{ctx.factsErrors}</span> 项必填还没写</div>}
-                {!ctx.rubricVersion && <div><span className="tag bad">!</span> 打分规则不可用</div>}
-                <div className="faint">点这里去处理</div>
-              </button>
-            )
-          ) : (
-            <span className="spin">读取中…</span>
-          )}
+          ) : ctx && !(ctx.factsOk && ctx.rubricVersion) ? (
+            <button className="todo" onClick={() => setPanel(ctx.factsOk ? 'settings' : 'facts')}>
+              {!ctx.factsOk && (
+                <div><span className="tag bad">{ctx.factsErrors}</span> 项必填还没写</div>
+              )}
+              {!ctx.rubricVersion && <div><span className="tag bad">!</span> 打分规则不可用</div>}
+              <div className="faint">点这里去处理</div>
+            </button>
+          ) : null}
+
+          <button
+            className={`nav-item settings-item ${panel === 'settings' ? 'active' : ''}`}
+            onClick={() => setPanel('settings')}
+          >
+            <span>⚙　设置</span>
+          </button>
         </div>
       </aside>
 
@@ -153,6 +136,7 @@ export function App(): JSX.Element {
         {panel === 'apply' && <Apply key={`a${reloadKey}`} />}
         {panel === 'interview' && <Interview onRecordingChange={setRecording} />}
         {panel === 'facts' && <Facts key={`f${reloadKey}`} onChanged={refreshAll} />}
+        {panel === 'practice' && <Practice key={`p${reloadKey}`} />}
         {panel === 'drill' && <Drill key={`d${reloadKey}`} />}
         {panel === 'settings' && <Settings ctx={ctx} />}
       </main>

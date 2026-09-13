@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 
 /**
- * 邮箱凭据只进系统钥匙串（DESIGN §13.5）。
+ * 所有凭据只进系统钥匙串（DESIGN §13.5）—— 邮箱密码、模型 API key。
  *
  * **不进 SQLite，不进配置文件，不进环境变量。**
  * 理由不是洁癖：`data/` 虽然 gitignore 了，但它会被备份、会被同步到云盘、
@@ -46,7 +46,7 @@ export class NoKeychain extends Error {
       '找不到系统钥匙串（macOS 的 security / Linux 的 secret-tool）。\n' +
         '  **不会退化成明文文件。** data/ 虽然 gitignore 了，但它会被备份、\n' +
         '  被同步到云盘、在你打包日志发给别人排查时一起出去 ——\n' +
-        '  一个明文邮箱密码在那里面是迟早的事故。\n' +
+        '  一个明文密码在那里面是迟早的事故。\n' +
         '  Linux 装一下：apt install libsecret-tools',
     );
     this.name = 'NoKeychain';

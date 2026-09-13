@@ -1,19 +1,21 @@
 import { dialog, ipcMain, shell } from 'electron';
 import {
   DEFAULT_PROVIDERS,
-  DEFAULT_ROUTES,
   appendChunk,
   applicationSnapshot,
   claimDrillStats,
+  addQuestion,
   currentProfileVersion,
   drillBoard,
   dueToday,
   buildProvider,
+  detectBackend,
   facets,
   funnel,
   groupedJobs,
   gradeQuestion,
   ignoreJob,
+  ingestPosting,
   jobDetail,
   loadRubric,
   listRecordings,
@@ -34,6 +36,7 @@ import {
   recoverStale,
   runSource,
   reconcileFieldRequests,
+  routesWithConfig,
   saveProfileDraft,
   saveRubricDraft,
   scaffold,
@@ -43,6 +46,21 @@ import {
   setRecordingKeep,
   sourceHealth,
   syncFacts,
+  attemptHistory,
+  forgetProvider,
+  keyHint,
+  listModels,
+  practiceBoard,
+  practiceQueue,
+  probeProvider,
+  readProviderConfig,
+  readProviderKey,
+  recordAttempt,
+  saveProviderConfig,
+  saveProviderKey,
+  providerSpecOf,
+  type ProviderEntry,
+  type QuestionKind,
   startRecording,
   stopRecording,
   todaySummary,
@@ -335,39 +353,144 @@ export function registerIpc(): void {
 
   handle('drill:add', (input: {
     content: string; topic?: string; sourceType: string; sourceRef: string;
+    kind?: QuestionKind; difficulty?: 'easy' | 'medium' | 'hard' | null; url?: string | null;
     answerStandard?: string; answerMine?: string;
   }) => addQuestion(getDb(), { ...input, sourceType: input.sourceType as never }));
 
+  // ── 设置：模型接入点 ───────────────────────────────────────────────────
+  //
+  // 这一页只做一件事：把 API 配起来。原来那版还铺了任务路由表、隐私约束清单、
+  // 版本号 —— 都是**只能看不能改**的东西，堆在设置页里，让唯一需要操作的那件事
+  // （填 key）淹在一堆解释文字中间。解释挪到它该在的地方，这里留操作。
   handle('settings:read', async () => {
-    const providers = [];
+    let entries: ProviderEntry[] = [];
+    let configError: string | null = null;
+    try {
+      entries = readProviderConfig().providers;
+    } catch (e) {
+      configError = (e as Error).message;
+    }
+
+    // 每个接入点会被哪些任务用到。配了却没人用的接入点是个摆设，
+    // 而这一列就是「它真的接上了」的凭证。
+    const routes: Record<string, { provider: string; fallback: string[] }> =
+      configError ? {} : routesWithConfig();
+    const usedBy = (id: string): string[] =>
+      Object.entries(routes)
+        .filter(([, r]) => r.provider === id)
+        .map(([task]) => task);
+
+    const providers = entries.map((e) => {
+      const spec = providerSpecOf(e);
+      let hasKey = false;
+      let hint: string | null = null;
+      try {
+        const k = readProviderKey(e.id);
+        hasKey = Boolean(k);
+        hint = keyHint(k);
+      } catch {
+        /* 钥匙串读不到就是没配，不该让整页打不开 */
+      }
+      return {
+        id: e.id,
+        label: e.label,
+        protocol: e.protocol,
+        baseUrl: e.base_url,
+        model: e.model,
+        enabled: e.enabled,
+        routeId: spec.id,
+        kind: spec.kind,
+        maxVisibility: spec.max_visibility,
+        hasKey,
+        keyHint: hint,
+        usedFor: usedBy(spec.id),
+      };
+    });
+
+    const builtins = [];
     for (const spec of DEFAULT_PROVIDERS) {
       let available = false;
-      let detail = '';
       try {
         available = await buildProvider(spec).isAvailable();
-      } catch (e) {
-        detail = (e as Error).message.slice(0, 160);
+      } catch {
+        available = false;
       }
-      providers.push({
-        id: spec.id,
-        kind: spec.kind,
-        model: spec.model,
-        maxVisibility: spec.max_visibility,
-        credentialRef: (spec as { credential_ref?: string }).credential_ref ?? null,
-        available,
-        detail,
-      });
+      builtins.push({ id: spec.id, kind: spec.kind, model: spec.model, available });
     }
+
     return {
       providers,
-      routes: Object.entries(DEFAULT_ROUTES).map(([task, r]) => ({
-        task, provider: r.provider, fallback: r.fallback,
-      })),
+      builtins,
+      configError,
+      keychain: detectBackend(),
       // 只回 dbPath，而且只给「在访达中显示」用。
       // 打包后的应用不该把文件系统路径印在界面上 —— 那是开发者视角。
       dbPath: paths.db,
     };
   });
+
+  function toEntry(p: any): ProviderEntry {
+    return {
+      id: String(p.id ?? '').trim(),
+      label: String(p.label ?? '').trim(),
+      protocol: p.protocol === 'anthropic' ? 'anthropic' : 'openai',
+      base_url: String(p.baseUrl ?? '').trim(),
+      model: String(p.model ?? '').trim(),
+      enabled: p.enabled !== false,
+    };
+  }
+
+  /**
+   * 存一个接入点。key 在这一跳里走完最后一段路进钥匙串，之后再也不出现 ——
+   * 读回来的永远只有「配了没有」和尾四位。
+   */
+  handle('providers:save', (p: any, key: string | null) => {
+    const e = toEntry(p);
+    if (!e.id) throw new Error('给它起个名字（英文小写，如 deepseek）');
+    if (!e.base_url) throw new Error('base_url 不能为空');
+    const cfg = readProviderConfig();
+    const i = cfg.providers.findIndex((x) => x.id === e.id);
+    if (i >= 0) cfg.providers[i] = e;
+    else cfg.providers.push(e);
+    saveProviderConfig(cfg);
+    // null = 没动过这一栏，保留钥匙串里已有的；空串 = 明确要求删掉。
+    if (key !== null) saveProviderKey(e.id, key);
+    return true;
+  });
+
+  handle('providers:remove', (id: string) => {
+    const cfg = readProviderConfig();
+    cfg.providers = cfg.providers.filter((x) => x.id !== id);
+    saveProviderConfig(cfg);
+    forgetProvider(id); // 删了接入点还留着 key，是把一个秘密忘在了钥匙串里
+    return true;
+  });
+
+  handle('providers:test', (p: any) => {
+    const e = toEntry(p);
+    return probeProvider(e, readProviderKey(e.id));
+  });
+
+  handle('providers:models', (p: any) => {
+    const e = toEntry(p);
+    return listModels(e, readProviderKey(e.id));
+  });
+
+  // ── 专项练习（DESIGN §9.4）──────────────────────────────────────────────
+  // 职能族从 rubric 的 target_roles 来：你投后端，就先看后端那几块，
+  // 而不是把前端工程化也摊在你面前。读不到就不过滤 —— 少了个排序，不是坏了。
+  function myRoles(): string[] {
+    try {
+      return loadRubric().rubric.profile.target_roles;
+    } catch {
+      return [];
+    }
+  }
+
+  handle('practice:board', (kind: QuestionKind) => practiceBoard(getDb(), kind, myRoles()));
+  handle('practice:queue', (q: any) => practiceQueue(getDb(), q));
+  handle('practice:attempt', (input: any) => recordAttempt(getDb(), input));
+  handle('practice:history', (questionId: string) => attemptHistory(getDb(), questionId));
 
   handle('shell:open', async (url: string) => {
     if (!/^https?:\/\//i.test(url)) throw new Error('只允许打开 http(s) 链接');

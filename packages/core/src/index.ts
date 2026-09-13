@@ -1,6 +1,7 @@
 export * from './db/index.js';
 export * from './util/hash.js';
 export * from './util/paths.js';
+export * from './util/keychain.js';
 export * from './apply/index.js';
 export * from './artifacts.js';
 export * from './audio/index.js';

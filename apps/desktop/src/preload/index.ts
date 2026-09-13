@@ -54,6 +54,13 @@ const api = {
     invoke<{ dueInDays: number; nextReviewAt: string }>('drill:grade', id, grade),
   drillClaims: () => invoke<ClaimDrillStat[]>('drill:claims'),
 
+  // 专项练习（八股 / 算法）
+  practiceBoard: (kind: 'concept' | 'algorithm') => invoke<PracticeBoard>('practice:board', kind),
+  practiceQueue: (q: PracticeQuery) => invoke<PracticeItem[]>('practice:queue', q),
+  practiceAttempt: (input: { questionId: string; grade: number; seconds?: number | null; note?: string }) =>
+    invoke<AttemptResult>('practice:attempt', input),
+  practiceHistory: (questionId: string) => invoke<AttemptRow[]>('practice:history', questionId),
+
   // 事实库
   factsRead: () => invoke<FactsView>('facts:read'),
   factsSaveProfile: (d: ProfileDraft) => invoke<SaveResult>('facts:save-profile', d),
@@ -62,13 +69,20 @@ const api = {
   factsFieldStatus: (key: string, status: 'pending' | 'filled' | 'ignored') =>
     invoke<boolean>('facts:field-status', key, status),
   settings: () => invoke<SettingsView>('settings:read'),
+  // key 只往里走不往外走：save 传进去，读回来的永远只有 hasKey / keyHint。
+  providerSave: (p: ProviderView, key: string | null) => invoke<boolean>('providers:save', p, key),
+  providerRemove: (id: string) => invoke<boolean>('providers:remove', id),
+  providerTest: (p: ProviderView) => invoke<ConnectionTest>('providers:test', p),
+  providerModels: (p: ProviderView) => invoke<{ models: string[]; note: string }>('providers:models', p),
   factsEnsure: (which: string[]) => invoke<{ created: number }>('facts:ensure', which),
   pasteJob: (input: { jdText: string; url?: string; company?: string; title?: string; city?: string; salaryRaw?: string }) =>
     invoke<{ outcome: string; jobId: string; postingId: string }>('jobs:paste', input),
   pickFile: (opts?: { title?: string; extensions?: string[] }) =>
     invoke<string | null>('dialog:pick-file', opts ?? {}),
-  drillAdd: (input: { content: string; topic?: string; sourceType: string; sourceRef: string }) =>
-    invoke<{ id: string; created: boolean; upgraded: boolean }>('drill:add', input),
+  drillAdd: (input: {
+    content: string; topic?: string; sourceType: string; sourceRef: string;
+    kind?: 'concept' | 'algorithm'; difficulty?: 'easy' | 'medium' | 'hard' | null; url?: string | null;
+  }) => invoke<{ id: string; created: boolean; upgraded: boolean }>('drill:add', input),
 
   openExternal: (url: string) => invoke<boolean>('shell:open', url),
   reveal: (p: string) => invoke<boolean>('shell:reveal', p),
@@ -401,19 +415,103 @@ export interface FieldRequest {
   lastSeenAt: string;
 }
 
+export interface ProviderView {
+  id: string;
+  label: string;
+  protocol: 'openai' | 'anthropic';
+  baseUrl: string;
+  model: string;
+  enabled: boolean;
+  /** 路由表里的 id（api:xxx / local:xxx），由 base_url 推导 */
+  routeId?: string;
+  kind?: 'api' | 'local' | 'cli';
+  maxVisibility?: 'public' | 'private' | 'nda';
+  hasKey?: boolean;
+  /** 尾四位。**完整 key 永远不回渲染进程** */
+  keyHint?: string | null;
+  /** 哪些任务会首选它。空 = 配了但没人用 */
+  usedFor?: string[];
+}
+
+export interface ConnectionTest {
+  ok: boolean;
+  latencyMs: number;
+  detail: string;
+  model?: string;
+}
+
 export interface SettingsView {
-  providers: {
-    id: string;
-    kind: string;
-    model: string;
-    maxVisibility: 'public' | 'private' | 'nda';
-    credentialRef: string | null;
-    available: boolean;
-    detail: string;
-  }[];
-  routes: { task: string; provider: string; fallback: string[] }[];
+  providers: ProviderView[];
+  builtins: { id: string; kind: string; model: string; available: boolean }[];
+  configError: string | null;
+  keychain: 'macos-security' | 'libsecret' | 'none';
   /** 只用来给「在访达中显示」这个按钮用，不往界面上印 */
   dbPath: string;
+}
+
+// ── 专项练习 ──
+export interface TopicCoverage {
+  topic: string;
+  points: string[];
+  total: number;
+  due: number;
+  solid: number;
+  weak: number;
+  real: number;
+  lastPracticedAt: string | null;
+}
+
+export interface PracticeBoard {
+  kind: 'concept' | 'algorithm';
+  topics: TopicCoverage[];
+  offSyllabus: TopicCoverage[];
+  total: number;
+  due: number;
+  emptyTopics: number;
+}
+
+export interface PracticeQuery {
+  kind: 'concept' | 'algorithm';
+  topic?: string | null;
+  difficulty?: string | null;
+  weakOnly?: boolean;
+  limit?: number;
+}
+
+export interface PracticeItem {
+  id: string;
+  content: string;
+  topic: string | null;
+  kind: string;
+  difficulty: string | null;
+  url: string | null;
+  sourceType: string;
+  sourceRef: string;
+  credibility: string;
+  answerStandard: string | null;
+  answerMine: string | null;
+  origin: string | null;
+  repetitions: number;
+  nextReviewAt: string;
+  due: boolean;
+  attempts: number;
+  lastGrade: number | null;
+}
+
+export interface AttemptResult {
+  counted: boolean;
+  reason: string;
+  dueInDays?: number;
+  nextReviewAt?: string;
+}
+
+export interface AttemptRow {
+  id: string;
+  grade: number;
+  seconds: number | null;
+  note: string | null;
+  counted: boolean;
+  createdAt: string;
 }
 
 export interface TodaySummary {

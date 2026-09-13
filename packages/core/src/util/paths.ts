@@ -93,6 +93,8 @@ export const paths = {
   get reposFile() { return path.join(dataDir(), 'facts', 'repos.yaml'); },
   get rubricDir() { return path.join(dataDir(), 'facts', 'rubric'); },
   get out() { return path.join(dataDir(), 'out'); },
+  /** 模型接入点配置。**不含 key** —— key 在系统钥匙串。 */
+  get providers() { return path.join(dataDir(), 'config', 'providers.yaml'); },
   get registry() { return registryDir(); },
 };
 

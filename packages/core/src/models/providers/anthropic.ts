@@ -1,14 +1,23 @@
 import type { Provider, ProviderSpec } from '../types.js';
 
-export function anthropicProvider(spec: ProviderSpec): Provider {
-  const keyEnv = spec.credential_ref ?? 'ANTHROPIC_API_KEY';
+/**
+ * Anthropic `/messages` 协议。
+ *
+ * key 从 `keyLoader` 来而不是写死读环境变量：内置的 `api:anthropic` 传的是
+ * 读 env 的闭包，用户自己配的接入点传的是读钥匙串的闭包 —— 两条路走同一个实现。
+ */
+export function anthropicProvider(
+  spec: ProviderSpec,
+  keyLoader: () => string | null = () => process.env[spec.credential_ref ?? 'ANTHROPIC_API_KEY'] ?? null,
+): Provider {
+  const base = (spec.endpoint ?? 'https://api.anthropic.com/v1').replace(/\/+$/, '');
   return {
     spec,
-    isAvailable: () => Boolean(process.env[keyEnv]),
+    isAvailable: () => Boolean(keyLoader()),
     async complete(req) {
-      const key = process.env[keyEnv];
-      if (!key) throw new Error(`缺少 ${keyEnv}`);
-      const res = await fetch(spec.endpoint ?? 'https://api.anthropic.com/v1/messages', {
+      const key = keyLoader();
+      if (!key) throw new Error(`${spec.id} 还没有配 API key`);
+      const res = await fetch(`${base}/messages`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -24,9 +33,14 @@ export function anthropicProvider(spec: ProviderSpec): Provider {
         }),
       });
       if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(await res.text()).slice(0, 300)}`);
-      const json: any = await res.json();
+      const json = (await res.json()) as {
+        content?: { type: string; text?: string }[];
+        usage?: { input_tokens?: number; output_tokens?: number };
+      };
       const text = (json.content ?? [])
-        .filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+        .filter((b) => b.type === 'text')
+        .map((b) => b.text ?? '')
+        .join('');
       return {
         text,
         inputTokens: json.usage?.input_tokens,

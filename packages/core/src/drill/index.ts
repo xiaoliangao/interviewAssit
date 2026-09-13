@@ -2,8 +2,11 @@ import type { Db } from '../db/index.js';
 import { newId } from '../util/hash.js';
 import { todayLocal } from '../util/paths.js';
 import { INITIAL, addDays, nextReview, type Grade, type ReviewState } from './sm2.js';
+import type { QuestionKind } from './syllabus.js';
 
 export * from './sm2.js';
+export * from './syllabus.js';
+export * from './practice.js';
 
 /**
  * 题库与复习（DESIGN §9）。
@@ -20,6 +23,12 @@ export type Credibility = 'verified' | 'secondhand' | 'unverified';
 export interface AddQuestionInput {
   content: string;
   topic?: string;
+  /** concept = 八股，algorithm = 算法。默认八股 —— 手动录入的绝大多数是它 */
+  kind?: QuestionKind;
+  /** 算法题的难度。八股题留空，它没有公认的难度标尺 */
+  difficulty?: 'easy' | 'medium' | 'hard' | null;
+  /** 原题链接 */
+  url?: string | null;
   sourceType: SourceType;
   /** 必填。URL、面经出处、或「2026-09-12 某某科技一面」 */
   sourceRef: string;
@@ -83,11 +92,13 @@ export function addQuestion(db: Db, input: AddQuestionInput): AddQuestionResult 
   const id = newId('q_');
   db.prepare(
     `INSERT INTO questions
-       (id, content, topic, source_type, source_ref, credibility, informant, claim_id,
+       (id, content, topic, kind, difficulty, url, source_type, source_ref, credibility, informant, claim_id,
         answer_standard, answer_standard_refs, answer_mine, answer_mine_claim_ids)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(
-    id, input.content.trim(), input.topic ?? null, input.sourceType, input.sourceRef.trim(),
+    id, input.content.trim(), input.topic ?? null,
+    input.kind ?? 'concept', input.difficulty ?? null, input.url?.trim() || null,
+    input.sourceType, input.sourceRef.trim(),
     cred, input.informant ?? null, input.claimId ?? null,
     input.answerStandard ?? null,
     input.answerStandardRefs ? JSON.stringify(input.answerStandardRefs) : null,
