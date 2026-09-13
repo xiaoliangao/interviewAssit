@@ -24,6 +24,7 @@ export interface Violation {
     | 'dropped_claim'
     | 'level_overreach'
     | 'unfilled_metric'
+    | 'unsupported_number'
     | 'expired_certificate';
   claimId?: string;
   message: string;
@@ -50,6 +51,109 @@ export function renderMetric(m: Metric): string {
   const unit = m.unit ?? '';
   if (m.before === null) return `${m.name} ${m.after}${unit}`;
   return `${m.name} ${m.before}${unit} → ${m.after}${unit}`;
+}
+
+/**
+ * 数字溯源（code-review R01）。
+ *
+ * 改写模型最危险的产物不是编一个项目 —— 那一眼能看出来 ——
+ * 而是给一条真实经历补一个**看起来很合理的数字**：
+ * 「重构库存扣减链路」变成「重构库存扣减链路，延迟降低 80%」。
+ * 提示词里写「不得新增数字」挡不住它：提示词是请求，不是约束。
+ *
+ * 规则只有一条，但它足够硬：
+ *
+ *   **bullet 里出现的每一个数，都必须能在这条主张自己的材料里找到。**
+ *
+ * 不需要为「技术版本号」开白名单：如果这条主张根本没提过 HTTP/2，
+ * 那么简历上出现 HTTP/2 同样是编的。跨主张借数字也不行 ——
+ * A 项目的 P99 不能安到 B 项目头上，那正是最难被发现的一类假话。
+ */
+
+const CN_DIGITS: Record<string, string> = {
+  〇: '0', 零: '0', 一: '1', 二: '2', 两: '2', 三: '3', 四: '4',
+  五: '5', 六: '6', 七: '7', 八: '8', 九: '9',
+};
+
+/**
+ * 中文数字 → 数值，**只覆盖 0–99**。
+ *
+ * 「八十」必须能算成 80：算成 8 会要求材料里出现 8，
+ * 于是一条写着 80% 的合法 bullet 被判成编造 —— 误杀比漏网更糟，
+ * 它会在 final 模式直接抛错，把人挡在生成简历之外。
+ *
+ * 超出两位数（百 / 千 / 万的组合）返回 null，让上层保持原样：
+ * 一个写错的进位规则会把该拦的数悄悄放行，而那是这道闸门存在的理由。
+ */
+function cnToNum(text: string): number | null {
+  if (/^[〇零一二两三四五六七八九]$/.test(text)) return Number(CN_DIGITS[text]);
+  const m = /^([一二两三四五六七八九])?十([一二两三四五六七八九])?$/.exec(text);
+  if (!m) return null;
+  const tens = m[1] ? Number(CN_DIGITS[m[1]]) : 1;
+  const ones = m[2] ? Number(CN_DIGITS[m[2]]) : 0;
+  return tens * 10 + ones;
+}
+
+/**
+ * 把中文数字换成阿拉伯数字，好和材料里的写法对上。
+ *
+ * 只处理「三倍」「百分之八十」这类逐字替换能覆盖的写法，
+ * **不做十进制组合**（「二十三」不会变成 23）：组合规则一旦写错，
+ * 会把一个本该拦下的数悄悄放行，而那比漏掉一种写法危险得多。
+ * 组合写法在这里会退化成若干单字数字，仍然要求逐个在材料里出现。
+ */
+function normalizeNumbers(text: string): string {
+  let out = text;
+  // **只在真正表量的上下文里**把中文数字换成阿拉伯数字。
+  // 无差别替换会把「做了一些事」变成「做了1些事」，于是一条完全正常的
+  // bullet 被判成「用了没出处的数字 1」—— 误杀比漏网更糟：
+  // 它会在 final 模式直接抛错，把人挡在生成简历之外。
+  out = out.replace(/百分之\s*([〇零一二两三四五六七八九十]+)/g, (m, n: string) => {
+    const v = cnToNum(n);
+    return v === null ? m : `百分之${v}`;
+  });
+  out = out.replace(/([〇零一二两三四五六七八九十]+)(?=[倍成万亿])/g, (m, n: string) => {
+    const v = cnToNum(n);
+    return v === null ? m : String(v);
+  });
+  out = out.replace(/百分之\s*(\d+(?:\.\d+)?)/g, '$1%');
+  // 千分位、全角数字、数字中间的空格
+  out = out.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  out = out.replace(/(\d),(?=\d{3}\b)/g, '$1');
+  return out;
+}
+
+/** 文本里出现的全部数值 token（归一化之后）。 */
+export function numericTokens(text: string): string[] {
+  const norm = normalizeNumbers(text);
+  return [...norm.matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0].replace(/^0+(?=\d)/, ''));
+}
+
+/**
+ * 一条主张里**允许出现在简历上的数字**来自哪里：
+ * 它自己的叙述、边界、追问素材，以及已确认的指标。
+ *
+ * 「待补」的指标刻意不算数：它的值就是还没核实的那个数。
+ */
+export function claimNumberSources(c: Claim): string[] {
+  const out: string[] = [
+    c.source_fact,
+    c.candidate_wording ?? '',
+    c.boundary,
+    ...Object.values(c.interview_details ?? {}).map((v) => String(v ?? '')),
+    ...(c.tags ?? []),
+  ];
+  for (const m of c.metrics ?? []) {
+    if (m.status === '待补') continue;
+    out.push(`${m.name} ${m.before ?? ''} ${m.after ?? ''} ${m.unit ?? ''}`);
+  }
+  return out;
+}
+
+/** bullet 里找不到出处的那些数。空数组 = 每个数都能指回材料。 */
+export function unsupportedNumbers(text: string, sources: string[]): string[] {
+  const have = new Set(sources.flatMap(numericTokens));
+  return [...new Set(numericTokens(text))].filter((n) => !have.has(n));
 }
 
 /**
@@ -142,6 +246,21 @@ export function inspect(input: GuardInput): Violation[] {
     }
     const over = checkLevelOverreach(b.text, claim);
     if (over) violations.push(over);
+
+    // 数字必须能指回这条主张自己的材料。**放在 inspect 里而不是只在
+    // 改写的接收逻辑里**：这样任何产出 bullet 的路径都被同一道闸门覆盖，
+    // 而不是只有「我记得加了检查」的那一条。
+    const bad = unsupportedNumbers(b.text, claimNumberSources(claim));
+    if (bad.length > 0) {
+      violations.push({
+        kind: 'unsupported_number',
+        claimId: claim.id,
+        message: `bullet 里的数字在主张里找不到出处：${bad.join('、')}`,
+        detail:
+          `${b.text}\n  这条主张的材料里没有这些数。要用它们，先把数字写进主张` +
+          '（source_fact / 指标 / 追问素材），核实过再进简历。',
+      });
+    }
 
     if (input.mode === 'final' && PLACEHOLDER_RE.test(b.text)) {
       violations.push({

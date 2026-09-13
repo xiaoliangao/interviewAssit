@@ -8,7 +8,7 @@ import { complete, type CompleteOptions } from '../models/complete.js';
 import { newId, sha256 } from '../util/hash.js';
 import { ensureDir, paths } from '../util/paths.js';
 import { assertRenderable, type BulletDraft, type RenderMode, type Violation } from './guard.js';
-import { checkLevelOverreach } from './guard.js';
+import { checkLevelOverreach, claimNumberSources, unsupportedNumbers } from './guard.js';
 import { htmlToPdf, renderHtml, type PdfRenderer } from './render.js';
 import { baselineBullet, droppedMetrics, selectClaims, type ScoredClaim } from './select.js';
 
@@ -165,6 +165,16 @@ export async function generateResume(
         const hadPlaceholder = /__（需补充/.test(baselineBullet(p.claim, textOpts));
         if (hadPlaceholder && !/__（需补充/.test(candidate)) {
           rewriteSkipped.push({ claimId: p.claim.id, reason: '改写丢失了待补占位符，疑似代填数字' });
+          return baselineBullet(p.claim, textOpts);
+        }
+        // 新添的数字一律回退到原表述（R01）。这一条比越级用词更难自查：
+        // 「延迟降低 80%」读起来完全正常，只有对着主张的材料才看得出它是编的。
+        const madeUp = unsupportedNumbers(candidate, claimNumberSources(p.claim));
+        if (madeUp.length > 0) {
+          rewriteSkipped.push({
+            claimId: p.claim.id,
+            reason: `改写新增了没有出处的数字：${madeUp.join('、')}`,
+          });
           return baselineBullet(p.claim, textOpts);
         }
         rewrittenFlags[i] = true;
