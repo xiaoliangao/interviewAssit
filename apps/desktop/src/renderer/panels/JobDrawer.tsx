@@ -206,6 +206,16 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                       <span className="faint">未披露，不计入分母</span>
                     </div>
                   ))}
+                  {(t.na_dims ?? []).map((dim) => (
+                    <div key={dim} className="comp">
+                      <span className="name faint">{DIM_LABEL[dim] ?? dim}</span>
+                      <span className="val faint">—</span>
+                      <span className="faint">
+                        你没填{DIM_LABEL[dim] ?? dim}，这一维不参与打分
+                        {dim === 'core_stack' && <>（在「事实库 &amp; 简历 → 求职意向」里填）</>}
+                      </span>
+                    </div>
+                  ))}
                 </div>
 
                 {t.gates.length > 0 && (

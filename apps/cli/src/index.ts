@@ -4,6 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Command } from 'commander';
 import {
+  addLocalRepo,
+  cloneRepo,
+  parseRepoRef,
+  removeRepo,
+  repoStatuses,
+  updateRepo,
   DEFAULT_PROVIDERS,
   DEFAULT_ROUTES,
   buildUserProvider,
@@ -351,6 +357,95 @@ function pickRepos(name?: string) {
   return hit;
 }
 
+/**
+ * `assit repo ...` —— 把自己的仓库接进来。
+ *
+ * 在这之前，唯一的入口是手写 repos.yaml；桌面端里干脆没有入口。
+ * 而「接一个仓库」是候选主张、代码证据、项目图谱这一整条链路的第一步。
+ */
+const repo = program.command('repo').description('管理要解析的代码仓库');
+
+repo
+  .command('add')
+  .description('接入一个仓库：本地目录，或 GitHub 地址（会克隆到 data/repos/）')
+  .argument('<ref>', '本地路径、https://github.com/org/name、git@github.com:org/name.git 或 org/name')
+  .option('--visibility <v>', 'public | private | nda —— 决定代码能不能发给云端模型', 'private')
+  .option('--author <id...>', '你在这个仓库用过的 git 身份（可多个）')
+  .option('--name <full_name>', '登记名，默认从 remote 或目录名推')
+  .action((ref: string, opts) => {
+    const vis = opts.visibility as 'public' | 'private' | 'nda';
+    if (!['public', 'private', 'nda'].includes(vis)) throw new Error('visibility 只能是 public / private / nda');
+    const local = path.resolve(ref.replace(/^~/, process.env.HOME ?? '~'));
+    let entry;
+    if (fs.existsSync(local) && fs.statSync(local).isDirectory()) {
+      entry = addLocalRepo({ localPath: local, fullName: opts.name, visibility: vis, authors: opts.author });
+      console.log(C.green('✓') + ` 已登记 ${entry.full_name}`);
+    } else {
+      const r = parseRepoRef(ref);
+      console.log(C.dim(`克隆 ${r.fullName} …（完整历史，归因要用）`));
+      const res = cloneRepo(ref, { visibility: vis, authors: opts.author });
+      entry = res.entry;
+      console.log(
+        C.green('✓') +
+          ` ${res.alreadyThere ? '已存在，直接登记' : `克隆完成（${res.via}）`}：${res.localPath}`,
+      );
+    }
+    if (!entry.authors.length) {
+      console.log('');
+      console.log(C.yellow('authors 还是空的 —— 归因结果会是空的，一条候选主张都出不来。'));
+      console.log(C.dim(`  跑 \`assit authors ${entry.local_path}\` 看有哪些身份，再 \`assit repo set ${entry.full_name} --author <邮箱>\``));
+    }
+    console.log(C.dim(`  visibility=${entry.visibility}${entry.visibility === 'public' ? '' : ' —— 代码只走本地模型'}`));
+  });
+
+repo
+  .command('list')
+  .description('已接入的仓库，以及归因匹配到了多少提交')
+  .action(() => {
+    const rows = repoStatuses();
+    if (rows.length === 0) {
+      console.log(C.dim('还没有接入仓库。`assit repo add <路径或 GitHub 地址>`'));
+      return;
+    }
+    for (const r of rows) {
+      const bad = !r.exists ? C.red('路径不存在') : !r.isGit ? C.red('不是 git 仓库') : '';
+      console.log(`${C.bold(r.full_name)}  ${C.dim(r.visibility)}  ${bad}`);
+      console.log(C.dim(`  ${r.local_path}`));
+      if (r.isGit) {
+        const hit = r.myCommits === 0 ? C.red('0') : C.green(String(r.myCommits));
+        console.log(`  归因：${hit} / ${r.totalCommits} 个提交是你的（authors: ${r.authors.join('、') || C.red('空')}）`);
+        if (r.myCommits === 0 && r.identities.length) {
+          console.log(C.dim(`  仓库里最活跃的身份：${r.identities.slice(0, 3).map((i) => i.identity).join('、')}`));
+        }
+      }
+    }
+  });
+
+repo
+  .command('set')
+  .description('改一个已接入仓库的字段')
+  .argument('<full_name>')
+  .option('--visibility <v>', 'public | private | nda')
+  .option('--author <id...>', '覆盖 authors')
+  .option('--since <date>', '只看这个日期之后的提交')
+  .action((fullName: string, opts) => {
+    const patch: Record<string, unknown> = {};
+    if (opts.visibility) patch.visibility = opts.visibility;
+    if (opts.author) patch.authors = opts.author;
+    if (opts.since) patch.since = opts.since;
+    if (Object.keys(patch).length === 0) throw new Error('没有要改的字段');
+    const e = updateRepo(fullName, patch as never);
+    console.log(C.green('✓') + ` ${e.full_name}：visibility=${e.visibility}，authors=${e.authors.join('、') || '空'}`);
+  });
+
+repo
+  .command('rm')
+  .description('从 repos.yaml 里移除（不删本地文件）')
+  .argument('<full_name>')
+  .action((fullName: string) => {
+    console.log(removeRepo(fullName) ? C.green('✓ 已移除') : C.dim('repos.yaml 里没有这一条'));
+  });
+
 program
   .command('authors')
   .description('列出一个仓库里出现过的 git 身份，用来填 repos.yaml 的 authors')
@@ -644,6 +739,9 @@ program
       }
       for (const d of t.unknown_dims) {
         console.log(`  ${C.dim(d.padEnd(12))}   — ${C.dim('未披露，不计入分母')}`);
+      }
+      for (const d of t.na_dims ?? []) {
+        console.log(`  ${C.dim(d.padEnd(12))}   — ${C.dim('你没填，这一维不参与打分')}`);
       }
       if (t.gates.length) {
         console.log('');

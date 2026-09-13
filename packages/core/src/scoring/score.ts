@@ -1,8 +1,9 @@
 import { DEFAULT_WEIGHTS, type Rubric, type ScoreDimension } from '@assit/contract';
 import {
-  annualTotal, attr, degreeRank,
+  annualTotal, attr, canonTech, degreeRank,
   type SalaryParse, type StoredAttrs, type TechRequirements,
 } from '../jobs/parse.js';
+import { normalizeStack } from '../jobs/tech-catalog.js';
 
 /**
  * 三段式打分（DESIGN §6.3）：
@@ -40,6 +41,15 @@ export interface ScoreTrace {
   profile_version: string;
   components: Partial<Record<ScoreDimension, Component>>;
   unknown_dims: ScoreDimension[];
+  /**
+   * **不适用**的维度 —— 和 unknown 不是一回事。
+   *
+   * unknown 是「这个岗位没披露，所以评不了」；na 是「这一维对你根本不成立」，
+   * 典型情形是你没填技术栈（非技术岗位、或者还没填）。两者都不进分母，
+   * 但 unknown 会触发 `core_stack_unknown` 封顶（评不了就别给高分），
+   * na 不该触发 —— 那会把你所有岗位齐刷刷压到同一个上限，排序直接失效。
+   */
+  na_dims?: ScoreDimension[];
   gates: GateResult[];
   hard_gaps: string[];
   /** 条件被触发的封顶规则。触发 ≠ 真的封住了（分数本来就更低时不会生效）。 */
@@ -123,8 +133,10 @@ export function detectInjection(jdText: string): string[] {
  * 「有 K8s 者优先」不会他因为你没有 K8s 就判你不匹配。
  */
 function scoreCoreStack(input: ScoreInput, max: number): Component | null {
-  const mine = new Set(input.rubric.profile.stack.map((s) => s.toLowerCase()));
-  const has = (t2: string): boolean => mine.has(t2.toLowerCase());
+  // 两边都要归一：JD 那侧在解析时已经归一过，这侧不归一的话
+  // 「Golang」和 `go` 会被判成不同的东西，而界面上看不出来
+  const mine = new Set(normalizeStack(input.rubric.profile.stack));
+  const has = (t2: string): boolean => mine.has(canonTech(t2));
 
   const req = attr<TechRequirements>(input.attrs, 'tech_requirements');
   if (req.confidence !== 'unknown' && req.value) {
@@ -333,11 +345,23 @@ export function scoreJob(input: ScoreInput): ScoreTrace {
     company: scoreCompany,
   };
 
+  /**
+   * 技术栈是**选填**的 —— 这个工具要能给非技术岗位用。
+   *
+   * 但「没填」不能顺着原来的路走：一个空集合会让每个岗位的 core_stack
+   * 都算成命中 0 项，于是 40 分的大头全员归零、`core_stack_zero` 全员触发，
+   * 最后所有岗位挤在同一个封顶值上 —— 看起来是在打分，实际上已经不排序了。
+   * 没填就是这一维不适用：不打分、不进分母、不触发封顶。
+   */
+  const na_dims: ScoreDimension[] = [];
+  if (input.rubric.profile.stack.length === 0) na_dims.push('core_stack');
+
   const components: Partial<Record<ScoreDimension, Component>> = {};
   const unknown_dims: ScoreDimension[] = [];
   for (const dim of Object.keys(scorers) as ScoreDimension[]) {
     const max = weights[dim] ?? 0;
     if (max === 0) continue;
+    if (na_dims.includes(dim)) continue;
     const c = scorers[dim](input, max);
     if (c === null) unknown_dims.push(dim);
     else components[dim] = c;
@@ -354,6 +378,7 @@ export function scoreJob(input: ScoreInput): ScoreTrace {
     profile_version: input.profileVersion,
     components,
     unknown_dims,
+    na_dims,
     gates,
     hard_gaps,
     caps: [],
@@ -373,7 +398,11 @@ export function scoreJob(input: ScoreInput): ScoreTrace {
   const raw = possible > 0 ? Math.round((got / possible) * 100) : 0;
   trace.raw_score = raw;
 
-  const totalWeight = Object.values(weights).reduce((a, b) => a + b, 0);
+  // 不适用的维度不进 coverage 分母 —— 否则「没填技术栈」会被显示成
+  // 「这个岗位披露得不全」，而这跟岗位没有关系
+  const totalWeight = (Object.keys(weights) as ScoreDimension[])
+    .filter((d) => !na_dims.includes(d))
+    .reduce((a, d) => a + (weights[d] ?? 0), 0);
   trace.coverage = totalWeight > 0 ? Number((possible / totalWeight).toFixed(2)) : 0;
 
   // ── 封顶 ──

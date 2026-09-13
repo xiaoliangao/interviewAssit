@@ -95,6 +95,16 @@ const api = {
   providerTest: (p: ProviderView) => invoke<ConnectionTest>('providers:test', p),
   providerModels: (p: ProviderView) => invoke<{ models: string[]; note: string }>('providers:models', p),
   factsEnsure: (which: string[]) => invoke<{ created: number }>('facts:ensure', which),
+  // 代码仓库。单独一条通道 —— 算归因要读整部 git log，不能挂在 facts:read 上。
+  reposList: () => invoke<RepoStatus[]>('repos:list'),
+  reposAddLocal: (input: { localPath: string; visibility?: string; authors?: string[] }) =>
+    invoke<{ full_name: string }>('repos:add-local', input),
+  reposClone: (input: { ref: string; visibility?: string; authors?: string[] }) =>
+    invoke<{ fullName: string; localPath: string; via: string; alreadyThere: boolean }>('repos:clone', input),
+  reposSet: (fullName: string, patch: Record<string, unknown>) =>
+    invoke<{ full_name: string }>('repos:set', fullName, patch),
+  reposRemove: (fullName: string) => invoke<boolean>('repos:remove', fullName),
+  pickDir: (opts?: { title?: string }) => invoke<string | null>('dialog:pick-dir', opts ?? {}),
   pasteJob: (input: { jdText: string; url?: string; company?: string; title?: string; city?: string; salaryRaw?: string }) =>
     invoke<{ outcome: string; jobId: string; postingId: string }>('jobs:paste', input),
   pickFile: (opts?: { title?: string; extensions?: string[] }) =>
@@ -164,6 +174,8 @@ export interface ScoreTrace {
   profile_version: string;
   components: Record<string, Component>;
   unknown_dims: string[];
+  /** 「对你不适用」的维度，和「岗位没披露」分开显示。老的分数没有这一栏 */
+  na_dims?: string[];
   gates: { key: string; status: 'pass' | 'fail' | 'unknown'; detail: string; jd_quote: string | null }[];
   hard_gaps: string[];
   caps: string[];
@@ -403,6 +415,23 @@ export interface FactsView {
   rubricFile: string | null;
   claims: { id: string; fact: string; level: string; status: string }[];
   findings: Finding[];
+  /** 可勾选的技术栈清单。和 JD 解析用的是同一份词表 */
+  stackCatalog: { label: string; items: string[] }[];
+}
+
+export interface RepoStatus {
+  full_name: string;
+  local_path: string;
+  visibility: 'public' | 'private' | 'nda';
+  authors: string[];
+  since: string | null;
+  exists: boolean;
+  isGit: boolean;
+  head: string | null;
+  identities: { identity: string; commits: number }[];
+  /** 按当前 authors 命中多少提交。**0 是最重要的那个信号** */
+  myCommits: number;
+  totalCommits: number;
 }
 
 export interface CompanyGroup {

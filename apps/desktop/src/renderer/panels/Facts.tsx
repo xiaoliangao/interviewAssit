@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FactsView, FieldRequest, ProfileDraft, RubricDraft } from '../../preload/index.js';
+import { Repos } from './Repos.js';
 
 /**
  * 事实库 & 简历 —— 照网申简历的样子排（DESIGN §5.2）。
@@ -40,6 +41,8 @@ const BASIC: FieldSpec[] = [
 
 const DEGREES = ['大专', '本科', '硕士', '博士', '其他'];
 
+const SPLIT = /[、,，\s]+/;
+
 function Star(): JSX.Element {
   return <span className="req">*</span>;
 }
@@ -56,6 +59,74 @@ function Chips(props: { value: string[]; onChange: (v: string[]) => void; placeh
       defaultValue={props.value.join('、')}
       onBlur={(e) => props.onChange(e.target.value.split(/[、,，\s]+/).map((x) => x.trim()).filter(Boolean))}
     />
+  );
+}
+
+/**
+ * 技术栈：勾，不是打字。
+ *
+ * 手打的后果是**沉默的错配** —— 你写「Golang」，JD 解析把它归一成 `go`，
+ * 两边对不上，屏幕上你明明填了，分数里却算没命中，而且不报错。
+ * 清单和 JD 解析用的是同一份词表，勾出来的一定能对上。
+ *
+ * 清单之外的词仍然能加：加进来的词会进入 JD 解析的词表，
+ * 所以内部框架、小众库同样能被匹配到 —— 清单是省事，不是围栏。
+ */
+function StackPicker(props: {
+  value: string[];
+  catalog: { label: string; items: string[] }[];
+  onChange: (v: string[]) => void;
+}): JSX.Element {
+  const [custom, setCustom] = useState('');
+  const on = new Set(props.value.map((x) => x.toLowerCase()));
+  const known = new Set(props.catalog.flatMap((g) => g.items));
+  const extras = props.value.filter((x) => !known.has(x.toLowerCase()));
+
+  const toggle = (t: string): void => {
+    props.onChange(on.has(t) ? props.value.filter((x) => x.toLowerCase() !== t) : [...props.value, t]);
+  };
+  const addCustom = (): void => {
+    const add = custom.split(SPLIT).map((x) => x.trim()).filter(Boolean).filter((x) => !on.has(x.toLowerCase()));
+    if (add.length) props.onChange([...props.value, ...add]);
+    setCustom('');
+  };
+
+  return (
+    <div>
+      {props.catalog.map((g) => (
+        <div key={g.label} className="pickgroup">
+          <div className="glabel">{g.label}</div>
+          <div className="picks">
+            {g.items.map((t) => (
+              <button
+                key={t}
+                type="button"
+                className={on.has(t) ? 'pick on' : 'pick'}
+                onClick={() => toggle(t)}
+              >{t}</button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <div className="pickgroup">
+        <div className="glabel">自己加的（清单里没有的内部框架、小众库都能加）</div>
+        <div className="picks">
+          {extras.map((t) => (
+            <button key={t} type="button" className="pick custom on" onClick={() => toggle(t.toLowerCase())}>
+              {t} ×
+            </button>
+          ))}
+          <input
+            style={{ width: 160 }}
+            placeholder="加一个，回车"
+            value={custom}
+            onChange={(e) => setCustom(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCustom(); } }}
+            onBlur={addCustom}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -388,15 +459,23 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
         <table className="formtable">
           <tbody>
             <tr style={{ cursor: 'default' }}>
-              <td className="flabel">我的技术栈<Star /></td>
+              <td className="flabel">我的技术栈</td>
               <td>
-                <Chips value={rubric.stack ?? []} placeholder="go、redis、mysql（顿号或逗号分隔）"
-                  onChange={(stack) => { setRubric((r) => ({ ...r, stack })); setDirty(true); }} />
-                <div className="faint">写你<b>真能扛住追问</b>的，不是你听说过的。</div>
+                <StackPicker
+                  value={rubric.stack ?? []}
+                  catalog={v.stackCatalog ?? []}
+                  onChange={(stack) => { setRubric((r) => ({ ...r, stack })); setDirty(true); }}
+                />
+                <div className="faint">
+                  勾你<b>真能扛住追问</b>的，不是你听说过的。
+                  {' '}
+                  <b>可以留空</b> —— 留空就是这一维不参与打分（非技术岗位、或者还没想好），
+                  权重会分给其他维度，而不是把每个岗位都判成「技术不匹配」。
+                </div>
               </td>
             </tr>
             <tr style={{ cursor: 'default' }}>
-              <td className="flabel">要投的职能<Star /></td>
+              <td className="flabel">要投的职能</td>
               <td>
                 <Chips value={rubric.target_roles ?? []} placeholder="backend / frontend / sre / algo / data / qa / security / architect / fullstack / swe"
                   onChange={(target_roles) => { setRubric((r) => ({ ...r, target_roles })); setDirty(true); }} />
@@ -456,6 +535,8 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
           比调一个下拉框重得多。
         </p>
       </div>
+
+      <Repos />
 
       <div className="card">
         <h2>主张账本 <span className="faint" style={{ fontWeight: 400 }}>（只读）</span></h2>

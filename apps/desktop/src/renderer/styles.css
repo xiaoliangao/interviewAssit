@@ -344,3 +344,25 @@ textarea {
   font: inherit; color: inherit; background: var(--panel);
   border: 1px solid var(--rule); border-radius: 6px; padding: 6px 8px;
 }
+
+/* ── 技术栈勾选 ── */
+.pickgroup { margin: 0 0 10px; }
+.pickgroup > .glabel { color: var(--faint); font-size: 11px; margin-bottom: 4px; }
+.picks { display: flex; flex-wrap: wrap; gap: 5px; }
+.pick {
+  font: inherit; font-size: 11px; line-height: 1.6;
+  padding: 2px 9px; border-radius: 999px; cursor: pointer;
+  background: var(--panel); color: var(--muted);
+  border: 1px solid var(--rule);
+}
+.pick:hover { border-color: var(--accent); }
+.pick.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+/* 自己加的词单独一种样式 —— 好让你看得见哪些是清单里没有的 */
+.pick.custom { border-style: dashed; }
+.pick.custom.on { background: var(--good); border-color: var(--good); }
+
+/* ── 代码仓库 ── */
+.repo { border: 1px solid var(--rule); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 8px; }
+.repo .path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--faint); }
+.repo .attrib { font-size: 12px; margin-top: 6px; }
+.repo .attrib.zero { color: var(--bad); }

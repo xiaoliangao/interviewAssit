@@ -244,7 +244,7 @@ export function parseOutsourcing(
  * 技术词表。刻意只收「JD 里会当硬要求写」的词，不收泛概念（微服务、高并发）——
  * 后者谁都会写，放进匹配里只会让所有岗位看起来都命中。
  */
-const TECH_LEXICON = [
+export const TECH_LEXICON = [
   'go', 'golang', 'java', 'python', 'rust', 'c++', 'c#', 'php', 'ruby', 'scala', 'kotlin', 'swift',
   'typescript', 'javascript', 'node.js', 'nodejs', 'deno',
   'react', 'vue', 'angular', 'svelte', 'next.js', 'nuxt', 'flutter', 'react native',
@@ -263,12 +263,19 @@ const TECH_LEXICON = [
 
 const ALIAS: Record<string, string> = {
   golang: 'go', k8s: 'kubernetes', nodejs: 'node.js', postgres: 'postgresql',
+  // 云厂商的中英文写法是同一件事。JD 写「阿里云」而你勾了 aliyun
+  // 就不该算没命中 —— 这类错配在界面上完全看不出来。
+  aliyun: '阿里云', 'alibaba cloud': '阿里云',
+  'tencent cloud': '腾讯云', 'huawei cloud': '华为云',
 };
 
-function canon(term: string): string {
+/** 归一技术词。JD 侧和用户侧**必须都过这一道**，只归一一边等于没归一。 */
+export function canonTech(term: string): string {
   const k = term.toLowerCase();
   return ALIAS[k] ?? k;
 }
+
+const canon = canonTech;
 
 /**
  * 这些技术名同时是普通英文词。词边界拦不住它们 ——

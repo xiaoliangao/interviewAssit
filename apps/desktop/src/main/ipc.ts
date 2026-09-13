@@ -1,6 +1,12 @@
 import { dialog, ipcMain, shell } from 'electron';
 import {
   DEFAULT_PROVIDERS,
+  TECH_CATALOG,
+  addLocalRepo,
+  cloneRepo,
+  removeRepo,
+  repoStatuses,
+  updateRepo,
   appendChunk,
   applicationSnapshot,
   claimDrillStats,
@@ -308,6 +314,9 @@ export function registerIpc(): void {
       rubricFile: rubric.file,
       claims,
       findings: validation.findings,
+      // 技术栈给勾的，不给手打的：手打的「Golang」和 JD 解析认的 `go`
+      // 对不上，而界面上完全看不出来
+      stackCatalog: TECH_CATALOG,
     };
   });
   handle('facts:save-profile', (draft: any) => {
@@ -325,6 +334,46 @@ export function registerIpc(): void {
   // 同步是「文件 → SQLite」。档案不合法时 loadFactsOrThrow 会拒绝，
   // 错误信息直接回到界面上 —— 那正是你要修的东西。
   handle('facts:sync', () => syncFacts(getDb(), loadFactsOrThrow()));
+
+  // ── 代码仓库（DESIGN §5.5）─────────────────────────────────────────────
+  //
+  // 单独一条通道，**不塞进 facts:read**：算归因要读整部 git log，
+  // 一个大仓库能读上几秒。放进 facts:read 的后果是整个事实库页面跟着卡住。
+  //
+  // 这里不做 GitHub OAuth：私有仓库靠你本机已有的凭据（gh / git credential helper），
+  // 我们不碰、不存、也不转发 token。
+  handle('repos:list', () => repoStatuses({ maxCommits: 3000 }));
+  handle('repos:add-local', (input: { localPath: string; visibility?: string; authors?: string[] }) =>
+    addLocalRepo({
+      localPath: input.localPath,
+      visibility: (input.visibility ?? 'private') as 'public' | 'private' | 'nda',
+      authors: input.authors,
+    }),
+  );
+  // 克隆可能要跑很久（完整历史，归因要用），所以是 async handler ——
+  // 渲染进程那边显示「克隆中」，而不是整个窗口假死。
+  handle('repos:clone', async (input: { ref: string; visibility?: string; authors?: string[] }) => {
+    const r = await Promise.resolve(
+      cloneRepo(input.ref, {
+        visibility: (input.visibility ?? 'private') as 'public' | 'private' | 'nda',
+        authors: input.authors,
+      }),
+    );
+    return { fullName: r.entry.full_name, localPath: r.localPath, via: r.via, alreadyThere: r.alreadyThere };
+  });
+  handle('repos:set', (fullName: string, patch: Record<string, unknown>) =>
+    updateRepo(fullName, patch as never),
+  );
+  handle('repos:remove', (fullName: string) => removeRepo(fullName));
+
+  // 目录选择框。仓库接入要的是一个目录，不是一个文件。
+  handle('dialog:pick-dir', async (opts: { title?: string }) => {
+    const r = await dialog.showOpenDialog({
+      title: opts?.title ?? '选择仓库目录',
+      properties: ['openDirectory'],
+    });
+    return r.canceled ? null : (r.filePaths[0] ?? null);
+  });
 
   // ── 设置（DESIGN §10）─────────────────────────────────────────────────
   // 打包后的应用没有命令行，所以「缺了就补一份」必须能在界面里发生。

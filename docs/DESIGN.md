@@ -1033,7 +1033,21 @@ git 归因    ──▶ 你的 commit / PR / 改动文件 / 占比     ← 「�
 2. **私有仓库和 NDA。** `visibility` 决定这条 claim 能不能出现在简历里、能不能发给云端模型。`private` 的 claim 默认只能用脱敏描述。
 3. **`verification_status=待确认` 的 claim 只能进审计稿**，进简历草稿必须保留 `【待补】` 占位，不能进最终 PDF。
 
-**不做 GitHub OAuth。** 本地 `git log` 已经够用，而 OAuth 要引入回调服务、token 存储、权限范围说明一整套东西，换来的只是「不用自己 clone」。真正需要的 PR 元数据用 `gh pr list --author @me --json` 补，没装 `gh` 也不影响主流程。
+**不做 GitHub OAuth，但要有接入口。** 本地 `git log` 已经够用，而 OAuth 要引入回调服务、token 存储、权限范围说明一整套东西，换来的只是「不用自己 clone」。真正需要的 PR 元数据用 `gh pr list --author @me --json` 补，没装 `gh` 也不影响主流程。
+
+不做 OAuth 不等于「只能手写 YAML」—— 那是两件事，而它们曾经被混成一件：接一个仓库的唯一办法是编辑 `data/facts/repos.yaml`，**桌面端里没有任何入口**，而打包后的应用连命令行都没有。结果是项目解析、候选主张、代码证据这一整条链路在界面上无从开始。
+
+所以有 `assit repo add <本地路径 | GitHub 地址>` 和事实库页上的「代码仓库」卡片：
+
+| | 怎么做 | 为什么 |
+|---|---|---|
+| 认哪些地址 | `https://github.com/org/name`、`git@github.com:org/name.git`、`github.com/org/name`、`org/name`，或本地目录 | 人手边有的就是这几种写法，让人自己转换是白白丢掉一次成功 |
+| 私有仓库怎么认证 | 优先 `gh repo clone`（多半已登录），否则 `git clone` 走 credential helper | **凭据留在 gh / git 那边，我们不碰、不存、也不转发**；带 token 的 URL 直接拒绝 —— repos.yaml 是明文文件 |
+| 克隆到哪 | `data/repos/<org>/<name>`，**不在 `data/facts/` 里** | facts/ 是不可重建的私人数据，建议单独做私有 git 仓库；克隆随时能重拉，混进去会让那个仓库变成几个 GB |
+| 克隆深度 | 完整历史，不 shallow | 归因读的是全部 `git log --numstat`。`--depth 1` 会把「我在这个仓库做过什么」变成「我最后一次提交做了什么」 |
+| 默认 visibility | `private` | 它决定代码能不能发给云端模型，是硬约束不是标签。默认宽松意味着某天漏改一次就把公司代码发出去了 |
+
+**界面上必须显示归因命中数。** authors 填错是这条链路最常见的失败，而它的形态是：扫描「成功」、没有任何报错、一条候选主张都出不来。`assit repo list` 和卡片都把「按你填的身份匹配到 N / M 个提交」摆在脸上，0 的时候顺便列出仓库里最活跃的几个身份供一键填入。
 
 ### 5.6 简历生成
 
@@ -1120,12 +1134,25 @@ git 归因    ──▶ 你的 commit / PR / 改动文件 / 占比     ← 「�
   "caps": ["missing_core_stack"],
   "hard_gaps": ["要求 3 年 K8s 生产经验，账本证据仅 1.5 年"],
   "unknown_dims": ["work_schedule", "outsourcing"],
+  "na_dims": [],
   "coverage": 0.62 }
 ```
 
 **`rubric_version` 和 `profile_version` 都在 trace 里** —— 换简历版本或改 rubric 之后旧分数不可比，必须能识别出来重算。BossHunter 把 `score` 直接挂在 `jobs` 行上，做不到这点。
 
 `rubric_version` 由 rubric 文件的内容 hash 派生，不手写版本号 —— 手写的一定会忘记改，然后你就有两套不同规则产出的分数共用一个标签，永远对不上账。
+
+**三种「没分」要分开：`unknown` / `na` / 0 分。**
+
+| | 含义 | 进分母吗 | 触发封顶吗 |
+|---|---|---|---|
+| `unknown_dims` | 这个岗位没披露，评不了 | 否 | 是（`core_stack_unknown` 封到 40 —— 评不了就别给高分） |
+| `na_dims` | 这一维**对你**不成立 | 否（coverage 的分母里也要去掉） | **否** |
+| 0 分 | 评了，确实不匹配 | 是 | 是 |
+
+`na` 这一档是技术栈选填带出来的。**技术栈不是必填** —— 这个工具要能给非技术岗位用，而且人一开始也未必想好。但「没填」不能顺着原来的路走：一个空集合会让每个岗位的 `core_stack` 都算成命中 0 项，于是 40 分的大头全员归零、`core_stack_zero` 全员触发，最后所有岗位挤在同一个封顶值上 —— **看起来还在打分，实际上已经不排序了**。这比少一个维度糟得多。
+
+**技术栈是勾的，不是打字的。** 用户填的词和 JD 解析认的词必须是同一批：手打「Golang」而解析把它归一成 `go`，两边对不上，屏幕上你明明填了、分数里却算没命中，而且不报错。所以界面上的清单是 `TECH_LEXICON` 的分组视图（有测试逐项检查它是词表的子集），两侧都过同一个 `canonTech`。清单之外仍然能自己加词 —— 加进来的词会经 `extraTech` 进入 JD 解析词表，所以内部框架、小众库同样匹配得到：**清单是省事，不是围栏。**
 
 ### 6.4 防提示注入：三道具体机制
 

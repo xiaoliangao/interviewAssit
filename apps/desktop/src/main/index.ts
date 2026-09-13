@@ -109,7 +109,11 @@ function createWindow(): BrowserWindow {
         // （这段是写在模板字符串里的 JS，不能出现反引号。）
         const leaks = new Set();
         const sniff = () => {
-          const t = document.body.innerText;
+          // .path 里是**你自己仓库的位置** —— 那是用户数据，不是开发者视角的泄漏。
+          // 看不到是哪个 checkout，你就分不清接进来的是哪一份代码。
+          const clone = document.body.cloneNode(true);
+          clone.querySelectorAll('.path').forEach((n) => n.remove());
+          const t = clone.innerText;
           ['/Users/', 'data/facts', 'assit ', '.yaml', 'sqlite3'].forEach((k) => {
             if (t.includes(k)) leaks.add(k);
           });
@@ -147,6 +151,15 @@ function createWindow(): BrowserWindow {
         out.facts = [...document.querySelectorAll('main .card h2')].map(h => h.innerText).join(' / ');
         out.factsInputs = document.querySelectorAll('main input, main select').length;
         out.factsStars = document.querySelectorAll('main .req').length;
+        // 技术栈要是可勾的 —— 手打的「Golang」和 JD 解析认的 go 对不上，而且不报错
+        out.stackPicks = document.querySelectorAll('main .pick').length;
+        // 而且它**不是必填**：这个工具要能给非技术岗位用
+        const stackCell = [...document.querySelectorAll('main .flabel')]
+          .find(td => td.textContent.includes('我的技术栈'));
+        out.stackRequired = stackCell ? Boolean(stackCell.querySelector('.req')) : null;
+        // 代码仓库卡片：在这之前桌面端根本没有接入仓库的入口
+        out.reposCard = Boolean([...document.querySelectorAll('main .card h2')]
+          .find(h => h.innerText.trim() === '代码仓库'));
         sniff();
 
         go('投递管线');
@@ -209,6 +222,7 @@ function createWindow(): BrowserWindow {
           ['recList', () => window.assit.recList()],
           ['guardList', () => window.assit.guardList()],
           ['ivSessions', () => window.assit.ivSessions()],
+          ['reposList', () => window.assit.reposList()],
         ];
         for (const [name, fn] of probes) {
           try { await fn(); out.ipc[name] = 'ok'; }
@@ -246,6 +260,10 @@ function createWindow(): BrowserWindow {
             log(`ui-check 设置：${String(r.settings)}`);
             log(`ui-check 事实库：${String(r.facts)}`);
             log(`ui-check 事实库可编辑控件 ${r.factsInputs} 个 · 必填星标 ${r.factsStars} 个`);
+            log(
+              `ui-check 技术栈可勾选 ${r.stackPicks} 项 · 必填=${r.stackRequired} ` +
+                `· 代码仓库卡片=${r.reposCard}`,
+            );
             log(`ui-check 路径/命令行泄漏：${(r.leaks as unknown as string[]).join('、') || '无'}`);
             log(`ui-check 投递管线：${String(r.apply)}`);
             log(`ui-check 题库：${String(r.drill)}`);
@@ -265,6 +283,9 @@ function createWindow(): BrowserWindow {
             const gateOk =
               Number(r.factsInputs) > 10 &&
               Number(r.factsStars) > 0 &&
+              Number(r.stackPicks) > 40 &&
+              String(r.stackRequired) === 'false' &&
+              Boolean(r.reposCard) &&
               Number(r.companies) > 0 &&
               Number(r.practiceConcept) > 5 &&
               Number(r.practiceAlgo) > 5 &&

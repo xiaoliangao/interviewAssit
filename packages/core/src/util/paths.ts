@@ -91,6 +91,13 @@ export const paths = {
   get profile() { return path.join(dataDir(), 'facts', 'profile.yaml'); },
   get claimsDir() { return path.join(dataDir(), 'facts', 'claims'); },
   get reposFile() { return path.join(dataDir(), 'facts', 'repos.yaml'); },
+  /**
+   * `assit repo add <github 地址>` 克隆下来的仓库落在这里。
+   *
+   * 刻意**不**放进 facts/：facts/ 是不可重建的私人数据（建议单独做私有 git 仓库），
+   * 而这些克隆随时能从远端再拉一份。混在一起会让那个私有仓库变成几个 GB。
+   */
+  get clonesDir() { return path.join(dataDir(), 'repos'); },
   get rubricDir() { return path.join(dataDir(), 'facts', 'rubric'); },
   get out() { return path.join(dataDir(), 'out'); },
   /** 模型接入点配置。**不含 key** —— key 在系统钥匙串。 */
