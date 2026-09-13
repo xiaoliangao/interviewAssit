@@ -1,5 +1,13 @@
 import type { JobSource, Posting } from '@assit/contract';
-import { GuardBlocked, reserve, record, trip, type Budget } from '../guard/index.js';
+import {
+  FIRST_RUN_POSTINGS,
+  GuardBlocked,
+  firstRunState,
+  reserve,
+  record,
+  trip,
+  type Budget,
+} from '../guard/index.js';
 import type { Db } from '../db/index.js';
 import { AgentBrowserCliBridge, type BrowserBridge } from './bridge/index.js';
 import { CdpNotImplemented, type CapturedResponse, type CdpSite, type SiteMatcher } from './cdp.js';
@@ -66,8 +74,17 @@ export async function collectViaCdp(
   const bridge = opts.bridge ?? new AgentBrowserCliBridge();
   const sleep = opts.sleepImpl ?? realSleep;
   const paceRange = opts.paceMs ?? source.pace_ms ?? [5000, 10_000];
-  const scrolls = opts.scrolls ?? 3;
-  const limit = opts.limit ?? 200;
+  // 首轮闸门：这个平台第一次跑，只开一页、只收一条，不滚动。
+  // 「少一点」不是闸门，1 才是 —— 你要看的是「这条流水线通不通、
+  // 拿回来的到底长什么样」，那一条就够了，而多的每一条都是多余的暴露。
+  const firstRun = firstRunState(db, source.site).pending;
+  const scrolls = firstRun ? 0 : (opts.scrolls ?? 3);
+  const limit = firstRun ? FIRST_RUN_POSTINGS : (opts.limit ?? 200);
+  if (firstRun) {
+    opts.onProgress?.(
+      `${source.site} 首轮：只开 1 页、只收 ${FIRST_RUN_POSTINGS} 条，不滚动。看过之后放行才按正常节奏跑。`,
+    );
+  }
 
   const health = await bridge.health();
   if (!health.ok) throw new Error(`浏览器桥不可用：${health.detail}`);
@@ -118,11 +135,21 @@ export async function collectViaCdp(
           }
 
           try {
-            for (const p of m.parse(res)) {
+            const parsed = m.parse(res);
+            for (const p of parsed) {
               if (seen.has(p.platform_job_id)) continue;
               seen.add(p.platform_job_id);
               postings.push(p);
               if (postings.length >= limit) break;
+            }
+            // 首轮丢掉的那些要说出来，而不是静悄悄只入库一条 ——
+            // 「怎么只采到 1 个」会让人以为采集器坏了，然后去改配置。
+            if (firstRun && parsed.length > postings.length) {
+              rejected.push({
+                reason:
+                  `首轮闸门：这一页有 ${parsed.length} 条，只收了 ${postings.length} 条。` +
+                  '看过之后放行，下次才会全收。',
+              });
             }
           } catch (e) {
             // 结构不认识不硬猜，但也不因此上锁 —— 改版和风控是两回事，

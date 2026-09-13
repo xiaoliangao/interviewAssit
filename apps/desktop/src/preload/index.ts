@@ -54,6 +54,12 @@ const api = {
     invoke<{ dueInDays: number; nextReviewAt: string }>('drill:grade', id, grade),
   drillClaims: () => invoke<ClaimDrillStat[]>('drill:claims'),
 
+  // 平台闸门
+  guardList: () => invoke<GuardRow[]>('guard:list'),
+  guardBless: (platform: string, note: string) =>
+    invoke<{ clearedAt: string | null }>('guard:bless', platform, note),
+  guardUnlock: (platform: string) => invoke<boolean>('guard:unlock', platform),
+
   // 专项练习（八股 / 算法）
   practiceBoard: (kind: 'concept' | 'algorithm') => invoke<PracticeBoard>('practice:board', kind),
   practiceQueue: (q: PracticeQuery) => invoke<PracticeItem[]>('practice:queue', q),
@@ -447,6 +453,19 @@ export interface SettingsView {
   keychain: 'macos-security' | 'libsecret' | 'none';
   /** 只用来给「在访达中显示」这个按钮用，不往界面上印 */
   dbPath: string;
+}
+
+export interface GuardRow {
+  platform: string;
+  locked: boolean;
+  lockKind: string | null;
+  lockReason: string | null;
+  usedToday: number;
+  dailyLimit: number;
+  /** 还在首轮闸门里：这个平台只跑过 1 页、只收了 1 条 */
+  firstRunPending: boolean;
+  firstRunAttempts: number;
+  firstRunClearedAt: string | null;
 }
 
 // ── 专项练习 ──

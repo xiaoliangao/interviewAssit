@@ -207,6 +207,7 @@ function createWindow(): BrowserWindow {
           ['facets', () => window.assit.facets()],
           ['applyPipeline', () => window.assit.applyPipeline()],
           ['recList', () => window.assit.recList()],
+          ['guardList', () => window.assit.guardList()],
         ];
         for (const [name, fn] of probes) {
           try { await fn(); out.ipc[name] = 'ok'; }

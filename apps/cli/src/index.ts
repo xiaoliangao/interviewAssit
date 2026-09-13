@@ -35,7 +35,9 @@ import {
   generateResume,
   fetchRecent,
   funnel,
+  blessFirstRun,
   guardStatus,
+  revokeFirstRun,
   ignoreJob,
   ingestPosting,
   isGitRepo,
@@ -1142,8 +1144,9 @@ program
 
 program
   .command('guard [action] [platform]')
-  .description('平台访问闸门：今天用了多少预算、有没有被风控锁住（action=unlock 解锁）')
-  .action((action: string | undefined, platform: string | undefined) => {
+  .description('平台访问闸门：预算、风控锁、首轮闸门（action=unlock 解锁 / bless 放行首轮 / revoke 退回首轮）')
+  .option('--note <text>', '放行首轮时留一句：你看到的那一条对不对')
+  .action((action: string | undefined, platform: string | undefined, o: { note?: string }) => {
     const db = openDb();
     try {
       if (action === 'unlock') {
@@ -1153,7 +1156,21 @@ program
         console.log(C.dim('  被风控过几次仍然记着 —— 那是要能查的。'));
         return;
       }
-      if (action) throw new Error(`不认识的动作 ${action}。可用：unlock`);
+      if (action === 'bless') {
+        if (!platform) throw new Error('要放行哪个平台的首轮？如 `assit guard bless boss`');
+        const st = blessFirstRun(db, platform, o.note ?? '');
+        console.log(`${C.green('首轮已放行')} ${platform}　${C.dim(st.clearedAt ?? '')}`);
+        console.log(C.dim('  下次采集按正常节奏跑。随时可以 `assit guard revoke <平台>` 退回去。'));
+        return;
+      }
+      if (action === 'revoke') {
+        if (!platform) throw new Error('要退回哪个平台？如 `assit guard revoke boss`');
+        revokeFirstRun(db, platform);
+        console.log(`${C.yellow('已退回首轮闸门')} ${platform}`);
+        console.log(C.dim('  换了账号、换了机器、隔了很久没跑，都值得重来一次。'));
+        return;
+      }
+      if (action) throw new Error(`不认识的动作 ${action}。可用：unlock / bless / revoke`);
 
       const platforms = (db
         .prepare("SELECT DISTINCT platform FROM platform_access_events UNION SELECT platform FROM platform_safety_state")
@@ -1166,7 +1183,12 @@ program
         const lock = st.locked
           ? C.red(`已锁 · ${st.kind} · ${st.reason ?? ''}`)
           : st.hits > 0 ? C.dim(`未锁（历史命中 ${st.hits} 次）`) : C.dim('未锁');
-        console.log(`${head}  今日 ${st.usedToday}/${st.dailyLimit}　${lock}`);
+        const fr = st.firstRun.pending
+          ? p === '*'
+            ? ''
+            : C.yellow(`　首轮闸门未放行（已跑 ${st.firstRun.attempts} 次）`)
+          : C.dim(`　首轮已放行 ${st.firstRun.clearedAt ?? ''}`);
+        console.log(`${head}  今日 ${st.usedToday}/${st.dailyLimit}　${lock}${fr}`);
         for (const s2 of st.byStage) {
           console.log(C.dim(`    ${s2.stage.padEnd(8)} ${s2.used}${s2.limit !== null ? `/${s2.limit}` : ''}`));
         }
@@ -1174,6 +1196,9 @@ program
       console.log('');
       console.log(C.dim('  锁是按平台的：BOSS 被限流说明不了 51job 的任何事。'));
       console.log(C.dim('  解锁要人来做，不会自动恢复 —— 平台刚告诉过你它注意到你了。'));
+      console.log(
+        C.dim('  首轮闸门：一个平台第一次只开 1 页、只收 1 条。看过那一条再 `assit guard bless <平台>`。'),
+      );
     } finally {
       db.close();
     }

@@ -29,6 +29,13 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assit-cdp-'));
   process.env.ASSIT_DATA_DIR = dir;
   db = openDb();
+  // 除了「首轮闸门」那一组，其余内核测试测的都是放行之后的常规节奏。
+  // 直接盖戳而不是跑一遍再 bless：跑一遍会往访问记录里留一笔，
+  // 把「开页之前先记账」那条的计数带偏一格。
+  db.prepare(
+    `INSERT INTO platform_safety_state (platform, first_run_cleared_at)
+     VALUES ('boss', datetime('now')), ('51job', datetime('now'))`,
+  ).run();
 });
 afterEach(() => {
   db.close();
@@ -132,6 +139,45 @@ describe('matcher', () => {
 
   it('两个平台都已注册 —— 内核确实是平台无关的', () => {
     expect(Object.keys(SITE_MATCHERS).sort()).toEqual(['51job', 'boss']);
+  });
+});
+
+describe('首轮闸门', () => {
+  const manyJobs = JSON.stringify({
+    code: 0,
+    zpData: {
+      jobList: Array.from({ length: 8 }, (_, i) => ({
+        encryptJobId: `j${i}`,
+        jobName: `后端工程师 ${i}`,
+        brandName: '某某科技',
+        cityName: '深圳',
+        salaryDesc: '25-40K·15薪',
+        jobLabels: [],
+        skills: ['Go'],
+      })),
+    },
+  });
+
+  it('没放行过的平台：只开 1 页、只收 1 条、不滚动', async () => {
+    db.prepare("DELETE FROM platform_safety_state WHERE platform = 'boss'").run();
+    const b = fakeBridge([
+      { requestId: 'r1', url: 'https://x/wapi/zpgeek/search/joblist.json', status: 200, bodyText: manyJobs },
+    ]);
+    const r = await collectViaCdp(db, src(), { bridge: b, sleepImpl: noSleep, scrolls: 3, limit: 200 });
+    expect(r.postings).toHaveLength(1);
+    // 不滚动：滚动是多余的暴露，而首轮要看的东西第一屏就有
+    expect(b.execs).toBe(0);
+    // 丢掉的那些必须说出来 —— 「怎么只采到 1 个」会让人以为采集器坏了
+    expect(r.rejected.some((x) => x.reason.includes('首轮闸门'))).toBe(true);
+  });
+
+  it('放行之后按正常节奏跑', async () => {
+    const b = fakeBridge([
+      { requestId: 'r1', url: 'https://x/wapi/zpgeek/search/joblist.json', status: 200, bodyText: manyJobs },
+    ]);
+    const r = await collectViaCdp(db, src(), { bridge: b, sleepImpl: noSleep, scrolls: 3, limit: 200 });
+    expect(r.postings).toHaveLength(8);
+    expect(b.execs).toBe(3);
   });
 });
 

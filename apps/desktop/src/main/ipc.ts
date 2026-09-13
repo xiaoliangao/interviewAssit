@@ -47,7 +47,10 @@ import {
   sourceHealth,
   syncFacts,
   attemptHistory,
+  blessFirstRun,
+  clearLock,
   forgetProvider,
+  guardStatus,
   keyHint,
   listModels,
   practiceBoard,
@@ -486,6 +489,46 @@ export function registerIpc(): void {
       return [];
     }
   }
+
+  // ── 平台闸门 ──────────────────────────────────────────────────────────
+  // 首轮闸门是需要人动手的事，所以它必须出现在「今日」里，
+  // 而不是只活在一条命令行输出里。
+  handle('guard:list', () => {
+    const platforms = (
+      getDb()
+        .prepare(
+          `SELECT DISTINCT platform FROM platform_access_events
+           UNION SELECT platform FROM platform_safety_state`,
+        )
+        .all() as { platform: string }[]
+    )
+      .map((r) => r.platform)
+      .filter((p) => p !== '*');
+    return platforms.map((p) => {
+      const st = guardStatus(getDb(), p);
+      return {
+        platform: p,
+        locked: st.locked,
+        lockKind: st.kind,
+        lockReason: st.reason,
+        usedToday: st.usedToday,
+        dailyLimit: st.dailyLimit,
+        firstRunPending: st.firstRun.pending,
+        firstRunAttempts: st.firstRun.attempts,
+        firstRunClearedAt: st.firstRun.clearedAt,
+      };
+    });
+  });
+
+  handle('guard:bless', (platform: string, note: string) => {
+    const st = blessFirstRun(getDb(), platform, note ?? '');
+    return { clearedAt: st.clearedAt };
+  });
+
+  handle('guard:unlock', (platform: string) => {
+    clearLock(getDb(), platform);
+    return true;
+  });
 
   handle('practice:board', (kind: QuestionKind) => practiceBoard(getDb(), kind, myRoles()));
   handle('practice:queue', (q: any) => practiceQueue(getDb(), q));

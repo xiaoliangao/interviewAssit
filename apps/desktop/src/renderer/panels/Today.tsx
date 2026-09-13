@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { TodaySummary } from '../../preload/index.js';
+import type { GuardRow, TodaySummary } from '../../preload/index.js';
 
 /**
  * 今日 = 动作清单，不是图表页。
@@ -13,8 +13,10 @@ export function Today(props: {
   onChanged: () => void;
 }): JSX.Element {
   const [data, setData] = useState<TodaySummary | null>(null);
+  const [guards, setGuards] = useState<GuardRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<Record<string, string>>({});
 
   const load = (): void => {
     window.assit
@@ -25,6 +27,7 @@ export function Today(props: {
         props.onAlerts(d.brokenSources.length + (d.unscored > 0 ? 1 : 0));
       })
       .catch((e: Error) => setError(e.message));
+    window.assit.guardList().then(setGuards).catch(() => undefined);
   };
 
   useEffect(load, []);
@@ -109,6 +112,58 @@ export function Today(props: {
           </table>
         )}
       </div>
+
+      {/*
+        首轮闸门是典型的「需要你动手」：系统已经替你把第一次压到 1 条了，
+        接下来只有你能判断那一条对不对。放在今日而不是设置里 ——
+        一个躺在设置页里的待办等于没有待办。
+      */}
+      {guards.filter((g) => g.firstRunPending && g.firstRunAttempts > 0).map((g) => (
+        <div key={g.platform} className="card warn">
+          <h2>{g.platform}：首轮采了 1 条，等你看一眼</h2>
+          <p className="muted" style={{ margin: '0 0 10px' }}>
+            一个平台第一次采集，什么都还没验证过 —— 城市对不对、岗位类型对不对、
+            拿回来的是不是你想投的那种。所以第一次<b>只开 1 页、只收 1 条</b>。
+            去岗位池看那一条，确认没问题再放行；放行之后才按正常节奏跑。
+          </p>
+          <div className="row">
+            <input
+              style={{ flex: 1, minWidth: 220 }}
+              placeholder="看到的是什么？（可留空，但写一句，将来出事时你会想知道当时看的是什么）"
+              value={note[g.platform] ?? ''}
+              onChange={(e) => setNote({ ...note, [g.platform]: e.target.value })}
+            />
+            <button onClick={props.onGoJobs}>先去看那一条</button>
+            <button
+              className="primary"
+              disabled={busy !== null}
+              onClick={() =>
+                void run(`bless-${g.platform}`, () =>
+                  window.assit.guardBless(g.platform, note[g.platform] ?? ''),
+                )
+              }
+            >
+              看过了，放行
+            </button>
+          </div>
+        </div>
+      ))}
+
+      {guards.filter((g) => g.locked).map((g) => (
+        <div key={`lock-${g.platform}`} className="card bad">
+          <h2>{g.platform} 被风控挡下了，已上锁</h2>
+          <p className="muted" style={{ margin: '0 0 10px' }}>
+            {g.lockReason ?? g.lockKind ?? '未知原因'}
+            <br />
+            <b>不会自动恢复，也不会尝试绕过。</b>对方刚告诉你它注意到你了 ——
+            这时候重试是最糟的选择。隔一阵子、换个时间，再由你手动解开。
+          </p>
+          <button disabled={busy !== null}
+            onClick={() => void run(`unlock-${g.platform}`, () => window.assit.guardUnlock(g.platform))}>
+            我知道了，解锁
+          </button>
+        </div>
+      ))}
 
       {data.unscored > 0 && (
         <div className="card warn">

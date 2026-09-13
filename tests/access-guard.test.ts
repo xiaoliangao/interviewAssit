@@ -4,9 +4,13 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_BUDGET,
+  FirstRunNotReviewed,
   GLOBAL,
   GuardBlocked,
+  blessFirstRun,
   clearLock,
+  firstRunState,
+  revokeFirstRun,
   effectiveLock,
   guardStatus,
   lockState,
@@ -21,10 +25,26 @@ import {
 let dir: string;
 let db: Db;
 
+/**
+ * 直接盖上「首轮已放行」这个戳。
+ *
+ * 走 blessFirstRun() 需要先真跑一次，那会往 platform_access_events 里留一笔，
+ * 把下面那些「今天用了几页」的断言全带偏一格。下面这些测的是预算和风控锁，
+ * 不是首轮闸门 —— 所以这里直接构造状态，而不是绕路把它跑出来。
+ */
+function blessed(platform: string): void {
+  db.prepare(
+    `INSERT INTO platform_safety_state (platform, first_run_cleared_at) VALUES (?, datetime('now'))
+     ON CONFLICT(platform) DO UPDATE SET first_run_cleared_at = datetime('now')`,
+  ).run(platform);
+}
+
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assit-guard-'));
   process.env.ASSIT_DATA_DIR = dir;
   db = openDb();
+  blessed('boss');
+  blessed('51job');
 });
 afterEach(() => {
   db.close();
@@ -131,5 +151,77 @@ describe('状态展示', () => {
     expect(s.byStage.find((x) => x.stage === 'list')?.used).toBe(1);
     expect(s.byStage.find((x) => x.stage === 'detail')?.used).toBe(1);
     expect(s.locked).toBe(false);
+  });
+});
+
+
+describe('首轮闸门', () => {
+  // 这一组要的是**没被放行过**的平台，所以用一个 beforeEach 没碰过的名字。
+  const P = 'newsite';
+
+  it('新平台默认在闸门里，第一页放行', () => {
+    expect(firstRunState(db, P).pending).toBe(true);
+    expect(() => reserve(db, P, { stage: 'list' })).not.toThrow();
+  });
+
+  it('第二页就被拦下，而且说的不是「预算用完了」', () => {
+    reserve(db, P, { stage: 'list' });
+    try {
+      reserve(db, P, { stage: 'list' });
+      throw new Error('应该被拦下');
+    } catch (e) {
+      expect(e).toBeInstanceOf(GuardBlocked);
+      expect((e as GuardBlocked).kind).toBe('first_run');
+      // 「达到上限」你会想明天再来；「首轮没放行」你要做的是去看那一条
+      expect((e as GuardBlocked).message).toMatch(/首轮/);
+      expect((e as GuardBlocked).message).not.toMatch(/上限/);
+    }
+  });
+
+  it('跑成功也不会自动放行 —— 那样它就只是个计数器', () => {
+    reserve(db, P, { stage: 'list' });
+    record(db, P, 'ok', '1 条');
+    expect(firstRunState(db, P).pending).toBe(true);
+    expect(() => reserve(db, P)).toThrow(GuardBlocked);
+  });
+
+  it('没跑过就放行会被拒 —— 没有东西可复核', () => {
+    expect(() => blessFirstRun(db, P)).toThrow(FirstRunNotReviewed);
+  });
+
+  it('人工放行之后按正常预算走', () => {
+    reserve(db, P, { stage: 'list' });
+    blessFirstRun(db, P, '看过了，是深圳的后端岗，对的');
+    const st = firstRunState(db, P);
+    expect(st.pending).toBe(false);
+    expect(st.clearedNote).toContain('深圳');
+    expect(() => reserve(db, P)).not.toThrow();
+    expect(() => reserve(db, P)).not.toThrow();
+  });
+
+  it('可以退回首轮 —— 换账号换机器都值得重来一次', () => {
+    reserve(db, P);
+    blessFirstRun(db, P);
+    revokeFirstRun(db, P);
+    expect(firstRunState(db, P).pending).toBe(true);
+    // 已经跑过一次了，所以退回之后立刻就是「等你去看」
+    expect(() => reserve(db, P)).toThrow(/首轮/);
+  });
+
+  it('是按平台的：放行 BOSS 不等于放行 51job', () => {
+    reserve(db, P);
+    blessFirstRun(db, P);
+    expect(firstRunState(db, 'another').pending).toBe(true);
+  });
+
+  it('全局那一条不走首轮闸门 —— 它不是一个你会去「看一眼」的平台', () => {
+    expect(() => reserve(db, GLOBAL)).not.toThrow();
+    expect(() => reserve(db, GLOBAL)).not.toThrow();
+  });
+
+  it('闸门状态出现在 guardStatus 里', () => {
+    reserve(db, P);
+    expect(guardStatus(db, P).firstRun.pending).toBe(true);
+    expect(guardStatus(db, P).firstRun.attempts).toBe(1);
   });
 });

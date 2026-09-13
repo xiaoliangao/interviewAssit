@@ -30,7 +30,7 @@ export class GuardBlocked extends Error {
   constructor(
     readonly platform: string,
     readonly reason: string,
-    readonly kind: 'locked' | 'budget',
+    readonly kind: 'locked' | 'budget' | 'first_run',
   ) {
     super(reason);
     this.name = 'GuardBlocked';
@@ -57,6 +57,8 @@ interface SafetyRow {
   locked_at: string | null;
   unlock_after: string | null;
   hits: number;
+  first_run_cleared_at: string | null;
+  first_run_cleared_note: string | null;
 }
 
 export interface LockState {
@@ -105,6 +107,85 @@ export function effectiveLock(db: Db, platform: string): LockState | null {
   return p.locked ? p : null;
 }
 
+// ── 首轮闸门 ──────────────────────────────────────────────────────────
+//
+// 一个平台的第一次采集是最容易出事的一次：城市码对不对、matcher 认不认得
+// 这版响应、风控会不会直接弹 —— 全是未验证的。所以第一次只开一页、只收一条。
+
+/** 首轮只准开这么多页 / 收这么多条。**是 1，不是「少一点」。** */
+export const FIRST_RUN_PAGES = 1;
+export const FIRST_RUN_POSTINGS = 1;
+
+export interface FirstRunState {
+  platform: string;
+  /** 还在首轮闸门里 */
+  pending: boolean;
+  clearedAt: string | null;
+  clearedNote: string | null;
+  /** 已经跑过几次（留档证据）。0 次就放行是没有意义的 */
+  attempts: number;
+}
+
+export function firstRunState(db: Db, platform: string): FirstRunState {
+  const r = row(db, platform);
+  const attempts = (
+    db
+      .prepare('SELECT COUNT(*) n FROM platform_access_events WHERE platform = ?')
+      .get(platform) as { n: number }
+  ).n;
+  return {
+    platform,
+    pending: !r?.first_run_cleared_at,
+    clearedAt: r?.first_run_cleared_at ?? null,
+    clearedNote: r?.first_run_cleared_note ?? null,
+    attempts,
+  };
+}
+
+export class FirstRunNotReviewed extends Error {
+  constructor(readonly platform: string) {
+    super(
+      `${platform} 还没跑过首轮，没什么可复核的。\n` +
+        '  先跑一次采集（只会开 1 页、只收 1 条），看过那一条之后再放行。',
+    );
+    this.name = 'FirstRunNotReviewed';
+  }
+}
+
+/**
+ * 放行首轮。**只能由人调用**，而且要求确实跑过。
+ *
+ * 刻意不做成「成功一次就自动解」：那样它只是个计数器。
+ * 闸门的全部意义是「在开大水龙头之前，你真的看了一眼流出来的是什么」。
+ */
+export function blessFirstRun(db: Db, platform: string, note = ''): FirstRunState {
+  const st = firstRunState(db, platform);
+  if (st.attempts === 0) throw new FirstRunNotReviewed(platform);
+  db.prepare(
+    `INSERT INTO platform_safety_state (platform, locked, hits, first_run_cleared_at, first_run_cleared_note)
+     VALUES (?, 0, 0, datetime('now'), ?)
+     ON CONFLICT(platform) DO UPDATE SET
+       first_run_cleared_at = datetime('now'),
+       first_run_cleared_note = excluded.first_run_cleared_note`,
+  ).run(platform, note.trim() || null);
+  return firstRunState(db, platform);
+}
+
+/** 撤回放行，把平台退回首轮闸门。换了账号、换了机器、隔了很久没跑都值得重来一次。 */
+export function revokeFirstRun(db: Db, platform: string): void {
+  db.prepare(
+    `UPDATE platform_safety_state SET first_run_cleared_at = NULL, first_run_cleared_note = NULL
+      WHERE platform = ?`,
+  ).run(platform);
+}
+
+/** 这个平台此刻还能开几页。首轮时是「1 减去已经开过的」，可能是 0。 */
+export function firstRunPagesLeft(db: Db, platform: string): number {
+  const st = firstRunState(db, platform);
+  if (!st.pending) return Number.POSITIVE_INFINITY;
+  return Math.max(0, FIRST_RUN_PAGES - st.attempts);
+}
+
 export function usedToday(db: Db, platform: string, stage?: string): number {
   const day = todayLocal();
   const sql = stage
@@ -120,6 +201,8 @@ export interface ReserveInput {
   stage?: string;
   action?: string;
   budget?: Budget;
+  /** 跳过首轮闸门。**只有闸门自己的自检会用**，采集路径永远不传 */
+  skipFirstRun?: boolean;
 }
 
 /**
@@ -135,6 +218,18 @@ export function reserve(db: Db, platform: string, input: ReserveInput = {}): voi
       `${lock.platform === GLOBAL ? '全局' : lock.platform}已上锁（${lock.kind ?? '未知'}）：${lock.reason ?? ''}\n` +
         '解锁要人来做，不会自动恢复 —— 平台刚告诉过你它注意到你了。',
       'locked',
+    );
+  }
+
+  // 首轮闸门排在预算前面：它比「今天开了几页」更强，而且要给出完全不同的话。
+  // 「达到上限」你会想明天再来；「首轮没放行」你要做的是去看那一条。
+  if (!input.skipFirstRun && platform !== GLOBAL && firstRunPagesLeft(db, platform) <= 0) {
+    throw new GuardBlocked(
+      platform,
+      `${platform} 还在首轮闸门里：已经跑过一次，等你看过那一条再放行。\n` +
+        '  第一次采集的一切都是未验证的 —— 城市码、响应结构、风控反应、拿回来的到底是不是你想要的岗位。\n' +
+        '  去岗位池看那一条，确认没问题之后放行，才会按正常节奏跑。',
+      'first_run',
     );
   }
 
@@ -210,6 +305,7 @@ export interface GuardStatus extends LockState {
   usedToday: number;
   dailyLimit: number;
   byStage: { stage: string; used: number; limit: number | null }[];
+  firstRun: FirstRunState;
 }
 
 export function guardStatus(db: Db, platform: string, budget = DEFAULT_BUDGET): GuardStatus {
@@ -223,6 +319,7 @@ export function guardStatus(db: Db, platform: string, budget = DEFAULT_BUDGET): 
   const stages = new Set([...Object.keys(budget.perStage ?? {}), ...seen.map((r) => r.stage)]);
   return {
     ...st,
+    firstRun: firstRunState(db, platform),
     usedToday: usedToday(db, platform),
     dailyLimit: budget.dailyPages,
     byStage: [...stages].map((s) => ({
