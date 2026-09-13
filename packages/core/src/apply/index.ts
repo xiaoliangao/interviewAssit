@@ -307,7 +307,21 @@ export interface FunnelBucket {
   replyRate: number | null;
 }
 
-const REPLY_EVENTS = new Set(['replied', 'screening', 'interview', 'offer']);
+/**
+ * 算「有回复」的事件。
+ *
+ * 两处刻意的取舍：
+ *
+ * **`rejected` 算回复。** 回复率问的是「我到底有没有听到回音」，
+ * 而一封拒信就是回音。把它排除掉的话，收到 10 封拒信会显示 0% 回复率 ——
+ * 那个数字会让你以为简历没人看，于是去改简历，而真正的问题在选岗。
+ *
+ * **`acknowledged` 不算回复。** 它通常是 ATS 的自动回执（「我们已收到您的申请」），
+ * 没有任何人看过。算进去会把回复率抬到接近 100%，这个指标就废了。
+ */
+const REPLY_EVENTS = new Set([
+  'replied', 'screening', 'assessment', 'interview', 'offer', 'rejected',
+]);
 const INTERVIEW_EVENTS = new Set(['interview', 'offer']);
 const MIN_DENOM = 5;
 
@@ -367,11 +381,49 @@ export function funnel(db: Db, dimension: 'score' | 'channel' | 'role'): FunnelB
     .sort((a, b) => b.sent - a.sent);
 }
 
+/**
+ * 投递事件的封闭词表。
+ *
+ * 必须封闭，因为 `logApplicationEvent` 在 `confirmed` 时会把它**直接写进
+ * `applications.status`** —— 一个拼错的类型会造出一个谁也查不到的状态，
+ * 而漏斗按状态聚合，于是那条投递从此在统计里消失。
+ *
+ * 顺序就是漏斗的顺序。`withdrawn` 是终态但不算失败 —— 你自己撤的。
+ */
+export const APPLICATION_EVENT_TYPES = [
+  'sent',
+  'acknowledged',  // 自动回执「我们收到了」—— 不算有人看过
+  'replied',       // 有人真的回了，但还没到下一步
+  'screening',
+  'assessment',
+  'interview',
+  'offer',
+  'rejected',
+  'withdrawn',
+] as const;
+export type ApplicationEventType = (typeof APPLICATION_EVENT_TYPES)[number];
+
+export class UnknownEventType extends Error {
+  constructor(type: string) {
+    super(
+      `不认识的事件类型「${type}」。可用：${APPLICATION_EVENT_TYPES.join(' / ')}\n` +
+        '  这个词表是封闭的：确认过的事件会直接变成投递状态，而漏斗按状态聚合 ——\n' +
+        '  一个拼错的类型会让那条投递从统计里消失，且不报错。',
+    );
+    this.name = 'UnknownEventType';
+  }
+}
+
 export function logApplicationEvent(
   db: Db,
   applicationId: string,
   input: { type: string; source: string; occurredAt?: string; detail?: string; confirmed?: boolean; evidenceRef?: string },
 ): void {
+  if (!(APPLICATION_EVENT_TYPES as readonly string[]).includes(input.type)) {
+    throw new UnknownEventType(input.type);
+  }
+  const exists = db.prepare('SELECT 1 FROM applications WHERE id = ?').get(applicationId);
+  if (!exists) throw new Error(`找不到投递记录 ${applicationId}`);
   db.prepare(
     `INSERT INTO application_events
        (application_id, event_type, source, evidence_ref, confirmed_by_user, occurred_at, detail)

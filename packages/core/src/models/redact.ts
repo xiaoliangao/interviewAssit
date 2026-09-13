@@ -19,7 +19,10 @@ export interface Redacted {
   report: RedactionReport;
 }
 
-/** 无论哪个 level 都会跑的一遍。凭据泄漏和 level 无关。 */
+/**
+ * 无论哪个 level 都会跑的一遍 —— 这是地板，不是一个可选项。
+ * 凭据泄漏和 visibility 无关：一个公开仓库里的 AWS key 照样是泄漏。
+ */
 const SECRET_RULES: { name: string; re: RegExp; to: string }[] = [
   { name: 'aws-access-key', re: /\bAKIA[0-9A-Z]{16}\b/g, to: '«AWS_KEY»' },
   { name: 'aws-secret', re: /\b(aws_secret_access_key|aws_secret)\s*[:=]\s*\S+/gi, to: '$1=«SECRET»' },
@@ -114,6 +117,19 @@ export function redactCode(source: string): { text: string; removed: string[] } 
   };
 }
 
+/**
+ * `signatures` 和 `summary` **只对源码有意义**。
+ *
+ * 踩过一次，代价很大：`complete()` 曾对任何非 public 载荷默认用 `signatures`，
+ * 于是一段中文面试问答进去，出来是 `    … (5 行实现已省略)` —— 因为中文句子
+ * 不匹配 SIGNATURE_RE / CONTROL_RE / COMMENT_RE 里的任何一条，整段被当成
+ * 「函数体」删掉了。**而且不报错**：模型收到一句废话，然后返回一堆没用的东西。
+ *
+ * 根因是两件事混了：路由层管「发给谁」（max_visibility 硬拦截），
+ * 脱敏管「发出去的内容里有没有密钥形态」。拿行级删除去兜隐私边界，
+ * 结果是把该发的也删了。所以默认级别是 `secrets`，结构性删除由调用方
+ * 在它知道「这段是代码」的地方显式要。
+ */
 export function redact(payload: string, level: RedactionLevel): Redacted {
   const originalChars = payload.length;
   if (level === 'summary') {
@@ -136,6 +152,7 @@ export function redact(payload: string, level: RedactionLevel): Redacted {
       report: { level, removed: r.removed, originalChars, outputChars: r.text.length },
     };
   }
+  // level === 'secrets'：只跑地板
   const scrub = scrubSecrets(payload);
   return {
     text: scrub.text,

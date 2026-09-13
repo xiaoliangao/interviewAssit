@@ -16,7 +16,17 @@ export const ALL_TASKS: Task[] = [
   'interview_chat', 'question_answer', 'email_classify',
 ];
 
-export type RedactionLevel = 'none' | 'signatures' | 'summary';
+/**
+ * 脱敏级别。**注意这里没有 `'none'`** —— 密钥清洗不是一个级别，是地板：
+ * 每一级都会跑 `scrubSecrets`，跑的内容也不由 visibility 决定。
+ * 一个能关掉密钥清洗的开关，没有任何正当用途。
+ *
+ * - `secrets`    只跑地板。**默认**，适用于自然语言载荷（问答、主张、JD、邮件摘要）
+ * - `signatures` 额外把代码删成签名骨架。**只对源码有意义** —— 对自然语言
+ *                它会把整段删光，因为中文句子不匹配任何「签名 / 控制流 / 注释」形态
+ * - `summary`    额外丢掉一切代码形态的行
+ */
+export type RedactionLevel = 'secrets' | 'signatures' | 'summary';
 
 export interface ProviderSpec {
   id: string;

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Claim, Profile } from '@assit/contract';
 import type { Provider, ProviderSpec } from '@assit/core';
 
@@ -46,4 +48,71 @@ export function fakeProvider(spec: ProviderSpec, available = true): Provider {
 
 export function registryOf(...specs: (ProviderSpec & { available?: boolean })[]) {
   return new Map(specs.map((s) => [s.id, fakeProvider(s, s.available ?? true)]));
+}
+
+/**
+ * 造一条**带真源文件**的主张。
+ *
+ * 直接 INSERT INTO claims 而不写文件的做法在 setClaimField 之后不再成立 ——
+ * 那正是它要挡的：一条没有真源文件的主张，状态改了也存不住（DESIGN §11.4）。
+ */
+export function seedClaimFile(
+  db: { prepare: (s: string) => { run: (...a: unknown[]) => unknown } },
+  dataDir: string,
+  over: Record<string, unknown> = {},
+): { id: string; file: string } {
+  const c = {
+    id: 'c1',
+    source_fact: '主导库存扣减重构，超卖工单归零',
+    candidate_wording: '重构订单服务库存扣减链路，消除并发超卖',
+    responsibility_level: '主导方案或交付',
+    verification_status: '已确认',
+    boundary: '扣减与对账是我；压测由 QA 执行',
+    visibility: 'private',
+    last_verified: '2026-08-01',
+    ...over,
+  } as Record<string, unknown>;
+  const dir = path.join(dataDir, 'facts', 'claims');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${String(c.id)}.json`);
+  // 字段之间留空行：真实文件就是这个样子，而 setClaimField 的精确替换
+  // 必须在这种排版下也只动一个字段。
+  const body = Object.entries(c).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n\n');
+  fs.writeFileSync(file, `{\n${body}\n}\n`, 'utf8');
+
+  db.prepare(
+    `INSERT INTO claims (id, source_fact, candidate_wording, responsibility_level,
+                         verification_status, boundary, visibility, last_verified, source_path)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    c.id, c.source_fact, c.candidate_wording, c.responsibility_level,
+    c.verification_status, c.boundary, c.visibility, c.last_verified, file,
+  );
+  return { id: String(c.id), file };
+}
+
+/** 一份能通过校验的最小档案。不用 scaffold —— 模板值本身就是校验错误。 */
+export function seedProfileFile(dataDir: string): string {
+  const dir = path.join(dataDir, 'facts');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'profile.yaml');
+  fs.writeFileSync(
+    file,
+    [
+      'fields:',
+      '  name.zh: 李工',
+      '  phone: "13900001111"',
+      '  email: li@example.net',
+      'records:',
+      '  employment:',
+      '    - company: 杭州盈通网络科技有限公司',
+      '      title: 高级后端工程师',
+      '      start_at: "2021-03"',
+      '      end_at: null',
+      '      is_current: true',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  return file;
 }

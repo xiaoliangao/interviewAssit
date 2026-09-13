@@ -5,3 +5,4 @@ export * from './version.js';
 export * from './edit.js';
 export * from './requests.js';
 export * from './templates.js';
+export * from './claims-write.js';

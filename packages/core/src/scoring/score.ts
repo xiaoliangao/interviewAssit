@@ -1,5 +1,8 @@
 import { DEFAULT_WEIGHTS, type Rubric, type ScoreDimension } from '@assit/contract';
-import { annualTotal, attr, degreeRank, type SalaryParse, type StoredAttrs } from '../jobs/parse.js';
+import {
+  annualTotal, attr, degreeRank,
+  type SalaryParse, type StoredAttrs, type TechRequirements,
+} from '../jobs/parse.js';
 
 /**
  * 三段式打分（DESIGN §6.3）：
@@ -108,13 +111,58 @@ export function detectInjection(jdText: string): string[] {
 
 // ── 各维度打分 ─────────────────────────────────────────────────────────────
 
+/**
+ * 技术栈匹配。
+ *
+ * **「任选其一」必须算一项，不是 N 项。** 「Java / Go / Python 至少一门」
+ * 当成三项全要来算，会让一个只写 Go 的人得 1/3 分 —— 而事实是完全满足。
+ * 这个句式在国内 JD 里极常见，按全要算是系统性压分，还会顺带触发
+ * `core_stack_below_half` 封顶，把本该排最前的岗位打到列表底部。
+ *
+ * 分母 = 必需项数 + 任选组数。加分项不进分母，只加一点点（上限 10%）——
+ * 「有 K8s 者优先」不会他因为你没有 K8s 就判你不匹配。
+ */
 function scoreCoreStack(input: ScoreInput, max: number): Component | null {
+  const mine = new Set(input.rubric.profile.stack.map((s) => s.toLowerCase()));
+  const has = (t2: string): boolean => mine.has(t2.toLowerCase());
+
+  const req = attr<TechRequirements>(input.attrs, 'tech_requirements');
+  if (req.confidence !== 'unknown' && req.value) {
+    const { all, anyOf, nice } = req.value;
+    const denom = all.length + anyOf.length;
+    if (denom === 0 && nice.length === 0) return null;
+
+    const allHit = all.filter(has);
+    const groupHit = anyOf.filter((g) => g.some(has));
+    const niceHit = nice.filter(has);
+
+    const base = denom > 0 ? (allHit.length + groupHit.length) / denom : 1;
+    // 加分项最多再加 10%，且总分不超过 max
+    const bonus = nice.length > 0 ? (niceHit.length / nice.length) * 0.1 : 0;
+    const score = Math.min(max, Math.round((base + bonus) * max));
+
+    const parts: string[] = [];
+    if (all.length) {
+      const miss = all.filter((t2) => !has(t2));
+      parts.push(`必需 ${all.length} 项命中 ${allHit.length}${miss.length ? `（缺 ${miss.join('、')}）` : ''}`);
+    }
+    if (anyOf.length) {
+      parts.push(
+        anyOf
+          .map((g, i) => `任选组${i + 1}「${g.join(' / ')}」${g.some(has) ? '✓' : '✗'}`)
+          .join('；'),
+      );
+    }
+    if (nice.length) parts.push(`加分 ${nice.length} 项命中 ${niceHit.length}`);
+    return { score, max_score: max, evidence: parts.join('；'), jd_quote: req.source };
+  }
+
+  // 回退：老数据没有 tech_requirements，按扁平列表算
   const jd = attr<string[]>(input.attrs, 'tech_stack');
   if (jd.confidence === 'unknown' || !jd.value?.length) return null;
-  const mine = new Set(input.rubric.profile.stack.map((s) => s.toLowerCase()));
   const required = jd.value;
-  const hit = required.filter((t) => mine.has(t.toLowerCase()));
-  const miss = required.filter((t) => !mine.has(t.toLowerCase()));
+  const hit = required.filter(has);
+  const miss = required.filter((t2) => !has(t2));
   const ratio = required.length ? hit.length / required.length : 0;
   return {
     score: Math.round(ratio * max),

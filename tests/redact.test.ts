@@ -54,7 +54,7 @@ describe('脱敏守门：凭据和内网标识不许出机器', () => {
   });
 
   it('每个级别都跑过一遍凭据清洗，不只是 signatures', () => {
-    for (const level of ['none', 'signatures', 'summary'] as const) {
+    for (const level of ['secrets', 'signatures', 'summary'] as const) {
       const { text } = redact(LOADED, level);
       for (const secret of FORBIDDEN) {
         expect(text, `level=${level} 泄漏了 ${secret}`).not.toContain(secret);
@@ -104,5 +104,44 @@ describe('脱敏守门：凭据和内网标识不许出机器', () => {
     expect(report.removed).toContain('aws-access-key');
     expect(report.removed).toContain('function-bodies');
     expect(report.outputChars).toBeLessThan(report.originalChars);
+  });
+});
+
+describe('自然语言不该被结构性删除（P0 回归）', () => {
+  const nl = [
+    '主张：主导库存扣减重构，超卖工单归零',
+    '责任等级：主导方案或交付',
+    '面试官问：扣减这块你怎么处理并发超卖？',
+    '他答：一开始用 Redis 分布式锁，后来换成数据库乐观锁 + 版本号。',
+  ].join('\n');
+
+  it('secrets 级把中文原样留下，只抹密钥', () => {
+    const r = redact(`${nl}\nAKIA1234567890ABCDEF`, 'secrets');
+    expect(r.text).toContain('超卖工单归零');
+    expect(r.text).toContain('数据库乐观锁');
+    expect(r.text).toContain('«AWS_KEY»');
+    expect(r.text).not.toContain('AKIA1234567890ABCDEF');
+  });
+
+  it('signatures 级确实会把中文删光 —— 所以它只能用在源码上', () => {
+    // 这条不是「期望的行为」，是**记录这个陷阱**：中文句子不匹配
+    // 签名/控制流/注释里的任何一条，整段被当成函数体删掉。
+    // 正因为如此，complete() 的默认级别绝不能是它。
+    expect(redact(nl, 'signatures').text).not.toContain('超卖工单归零');
+  });
+
+  it('源码在 signatures 级仍然保留骨架', () => {
+    const code = [
+      'export function deduct(id: string, n: number): boolean {',
+      '  const stock = db.get(id);',
+      '  if (stock < n) return false;',
+      '  db.set(id, stock - n);',
+      '  return true;',
+      '}',
+    ].join('\n');
+    const t = redact(code, 'signatures').text;
+    expect(t).toContain('export function deduct');
+    expect(t).toContain('if (stock < n) return false;');
+    expect(t).toContain('行实现已省略');
   });
 });

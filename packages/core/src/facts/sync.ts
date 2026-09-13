@@ -1,6 +1,7 @@
 import type { Claim } from '@assit/contract';
 import type { Db } from '../db/index.js';
 import { newId } from '../util/hash.js';
+import { staleFileFields, type StaleFileWarning } from './claims-write.js';
 import type { FactBase } from './load.js';
 
 export interface SyncReport {
@@ -11,6 +12,14 @@ export interface SyncReport {
   claimsUnchanged: number;
   events: number;
   repos: number;
+  /**
+   * 「文件落后于面试结果」的字段。
+   *
+   * 正常情况下这里恒为空 —— `setClaimField` 会同时写文件。
+   * 一旦非空，说明有代码绕开了它直接写库（DESIGN §11.4）。
+   * **报出来而不是静默覆盖**：那些值来自真实面试，比文件里的旧值更可信。
+   */
+  staleFiles: StaleFileWarning[];
 }
 
 const CLAIM_JSON_COLS = [
@@ -51,7 +60,7 @@ export function syncFacts(db: Db, facts: FactBase): SyncReport {
   const report: SyncReport = {
     profileFields: 0, profileRecords: 0,
     claimsInserted: 0, claimsUpdated: 0, claimsUnchanged: 0,
-    events: 0, repos: 0,
+    events: 0, repos: 0, staleFiles: [],
   };
 
   db.transaction(() => {
@@ -126,6 +135,15 @@ export function syncFacts(db: Db, facts: FactBase): SyncReport {
         report.claimsInserted++;
         continue;
       }
+      // 安全网（DESIGN §11.4）：库里这个值如果来自面试、而文件此后没人动过，
+      // 就**不要用文件覆盖它** —— 面试结果比一份没跟上的文件可信。
+      // 正常路径下这里恒为空，因为 setClaimField 会同时写文件。
+      const stale = staleFileFields(db, c.id, row.source_path, prev as any, row as any);
+      for (const w of stale) {
+        (row as any)[w.field] = w.dbValue;
+        report.staleFiles.push(w);
+      }
+
       const changed = cols.some((k) => (prev as any)[k] !== (row as any)[k]);
       if (!changed) { report.claimsUnchanged++; continue; }
       for (const f of TRACKED) {

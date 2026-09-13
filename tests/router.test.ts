@@ -130,3 +130,49 @@ describe('路由守门：visibility 是闸门，不是提示', () => {
     ).rejects.toBeInstanceOf(PrivacyBlocked);
   });
 });
+
+describe('脱敏与路由的分工（P0 回归）', () => {
+  /**
+   * 这条断言守的是一条曾经破掉的边界：
+   * **路由层管「发给谁」，脱敏管「内容里有没有密钥形态」。**
+   * 混在一起的写法（按 visibility 挑结构性脱敏级别）会让 private 载荷
+   * 到达模型时只剩一句「… (N 行实现已省略)」，而且不报错。
+   */
+  it('private 的自然语言载荷原样到达 provider', async () => {
+    let seen = '';
+    const spec = {
+      id: 'local:test', kind: 'local' as const, max_visibility: 'nda' as const, model: 'm',
+    };
+    const registry = new Map([['local:test', {
+      spec,
+      isAvailable: () => true,
+      async complete(req: { prompt: string }) { seen = req.prompt; return { text: 'ok' }; },
+    }]]);
+
+    const prompt = '面试官问：扣减这块你怎么处理并发超卖？\n他答：先用 Redis 锁，后来换成乐观锁。';
+    await complete(
+      { task: 'interview_chat', visibility: 'private', prompt, noCache: true },
+      { registry: registry as never, routes: { interview_chat: { provider: 'local:test', fallback: [] } } },
+    );
+    expect(seen).toBe(prompt);
+  });
+
+  it('但密钥照样被抹掉 —— 地板对任何 visibility 都跑', async () => {
+    let seen = '';
+    const spec = {
+      id: 'local:test', kind: 'local' as const, max_visibility: 'nda' as const, model: 'm',
+    };
+    const registry = new Map([['local:test', {
+      spec,
+      isAvailable: () => true,
+      async complete(req: { prompt: string }) { seen = req.prompt; return { text: 'ok' }; },
+    }]]);
+
+    await complete(
+      { task: 'interview_chat', visibility: 'public', prompt: '我的 key 是 AKIA1234567890ABCDEF', noCache: true },
+      { registry: registry as never, routes: { interview_chat: { provider: 'local:test', fallback: [] } } },
+    );
+    expect(seen).toContain('«AWS_KEY»');
+    expect(seen).not.toContain('AKIA1234567890ABCDEF');
+  });
+});

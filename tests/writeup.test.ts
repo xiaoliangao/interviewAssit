@@ -13,6 +13,7 @@ import {
   startSession,
   type Db,
 } from '@assit/core';
+import { seedClaimFile } from './helpers.js';
 
 let dir: string;
 let db: Db;
@@ -28,10 +29,7 @@ afterEach(() => {
 });
 
 function seedClaim(id: string, visibility = 'private'): string {
-  db.prepare(
-    `INSERT INTO claims (id, source_fact, responsibility_level, verification_status, boundary, visibility)
-     VALUES (?,?,?,?,?,?)`,
-  ).run(id, '主导库存扣减重构，超卖工单归零', '主导方案或交付', '已确认', '扣减与对账是我', visibility);
+  seedClaimFile(db, dir, { id, visibility });
   return id;
 }
 

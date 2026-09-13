@@ -11,8 +11,19 @@ export interface CompleteOptions extends RouterOptions {
   redaction?: RedactionLevel;
 }
 
-function defaultRedaction(v: Visibility): RedactionLevel {
-  return v === 'public' ? 'none' : 'signatures';
+/**
+ * 默认级别与 visibility **无关**，恒为 `secrets`。
+ *
+ * 分工：**路由层管「发给谁」，脱敏管「发的内容里有没有密钥形态」。**
+ * private 载荷的隐私边界由 provider 的 `max_visibility` 保证 —— 它根本到不了云端 ——
+ * 而不是靠把内容删空来保证。曾经按 visibility 挑级别的写法把这两件事混在一起，
+ * 结果是所有私有载荷的模型调用都收到一句「… (N 行实现已省略)」。
+ *
+ * 要结构性删除的调用方自己传：只有 `repomap/explain.ts` 需要，
+ * 而它是在自己拼上下文、明确知道「这一段是源码」的地方按文件逐个脱敏的。
+ */
+function defaultRedaction(_v: Visibility): RedactionLevel {
+  return 'secrets';
 }
 
 /**

@@ -17,6 +17,7 @@ import {
   type Db,
 } from '@assit/core';
 import { Claim } from '@assit/contract';
+import { seedClaimFile } from './helpers.js';
 
 let dir: string;
 let db: Db;
@@ -32,10 +33,12 @@ afterEach(() => {
 });
 
 function seedClaim(id = 'c1', level = '主导方案或交付', status = '已确认'): string {
-  db.prepare(
-    `INSERT INTO claims (id, source_fact, responsibility_level, verification_status, boundary, visibility)
-     VALUES (?,?,?,?,?,'private')`,
-  ).run(id, '主导库存扣减重构，超卖工单归零', level, status, '团队做了整体链路，我负责扣减与对账');
+  // 带真源文件 —— 没有文件的主张改不了状态（DESIGN §11.4），
+  // 那正是 setClaimField 要挡的情况。
+  seedClaimFile(db, dir, {
+    id, responsibility_level: level, verification_status: status,
+    boundary: '团队做了整体链路，我负责扣减与对账',
+  });
   return id;
 }
 

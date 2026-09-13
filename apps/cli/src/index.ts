@@ -35,8 +35,11 @@ import {
   generateResume,
   fetchRecent,
   funnel,
+  APPLICATION_EVENT_TYPES,
   analyzeSession,
+  applyEventProposals,
   blessFirstRun,
+  proposeEvents,
   guardStatus,
   saveWriteup,
   revokeFirstRun,
@@ -1550,17 +1553,31 @@ program
         if (r.kept === 0) return;
 
         console.log('');
-        for (const m of r.mails) {
-          const cat = classifyBySubject(m.subject);
-          const ev = cat ? CATEGORY_TO_EVENT[cat] : null;
-          console.log(C.bold(m.subject));
-          console.log(C.dim(`  ${m.from} · ${m.date.slice(0, 10)} · ${m.filterReason}`));
-          console.log(C.dim(`  规则判定：${cat ?? '判不了（该问模型了）'}${ev ? ` → 事件 ${ev}` : ''}`));
-          if (m.redacted.length > 0) console.log(C.dim(`  已脱敏：${m.redacted.join('、')}`));
+        const proposals = proposeEvents(db, r.mails);
+        for (const p of proposals) {
+          console.log(C.bold(p.subject));
+          console.log(C.dim(`  ${p.from} · ${p.date.slice(0, 10)}`));
+          if (p.blocked) {
+            console.log(C.dim(`  ${p.blocked}`));
+          } else {
+            console.log(
+              `  → ${C.green(p.eventType ?? '')} @ ${p.company}` +
+                (p.candidates > 1 ? C.yellow(`（同公司有 ${p.candidates} 条投递，挂在最近那条上）`) : ''),
+            );
+          }
         }
         console.log('');
-        console.log(C.dim('  这里只提议，不改状态。邮件解析出来的事件一律是**待确认**，'));
-        console.log(C.dim('  要你在投递管线里点过才会改投递状态 —— 一封「很遗憾」可能是另一个岗位的。'));
+
+        if (!opts.apply) {
+          const writable = proposals.filter((p) => !p.blocked).length;
+          console.log(C.dim(`  以上只是提议，还没写进库。要写：加 --apply（${writable} 条可写）`));
+        } else {
+          const res = applyEventProposals(db, proposals);
+          console.log(`${C.green('已写入')} ${res.written} 条事件${res.ambiguous > 0 ? C.yellow(`（其中 ${res.ambiguous} 条挂载有歧义）`) : ''}`);
+          for (const s2 of res.skipped) console.log(C.dim(`  跳过「${s2.subject.slice(0, 30)}」：${s2.reason}`));
+        }
+        console.log(C.dim('  写进去的事件一律**待确认**：不改投递状态、不进漏斗，'));
+        console.log(C.dim('  要你在投递管线里点过才算数 —— 一封「很遗憾」可能是另一个岗位的。'));
       } finally {
         db.close();
       }
@@ -1569,6 +1586,71 @@ program
 
     console.log('用法：assit mail login <邮箱> | assit mail scan --host <imap> <邮箱>');
     console.log(C.dim('  IMAP 只读：不标已读、不移动、不删除 —— 这是别人也在用的邮箱。'));
+  });
+
+program
+  .command('event <action> [applicationId]')
+  .description('投递事件：add 手动加一条，list 看某条投递的时间线，confirm 确认一条邮件提议')
+  .option('--type <t>', `事件类型：${APPLICATION_EVENT_TYPES.join(' / ')}`)
+  .option('--at <iso>', '发生时间，默认现在')
+  .option('--detail <d>', '备注')
+  .option('--pending', '加成待确认（默认是已确认 —— 你亲手打的就是确认）', false)
+  .option('--id <n>', 'confirm：事件 id')
+  .action((action: string, appId: string | undefined, o: any) => {
+    const db = openDb();
+    try {
+      if (action === 'add') {
+        if (!appId) throw new Error('用法：assit event add <投递ID> --type interview');
+        if (!o.type) throw new Error(`--type 必填：${APPLICATION_EVENT_TYPES.join(' / ')}`);
+        logApplicationEvent(db, appId, {
+          type: o.type,
+          source: 'user',
+          occurredAt: o.at ? new Date(o.at).toISOString() : undefined,
+          detail: o.detail,
+          // **默认已确认。** 邮件解析出来的东西要人点过才算数，
+          // 但你在命令行里亲手敲下的这一条，敲下去本身就是那次确认。
+          confirmed: !o.pending,
+        });
+        console.log(`${C.green('已记录')} ${o.type}${o.pending ? C.dim('（待确认）') : ''}`);
+        if (!o.pending) console.log(C.dim('  投递状态已跟着变。漏斗只统计已确认的事件。'));
+        return;
+      }
+
+      if (action === 'list') {
+        if (!appId) throw new Error('用法：assit event list <投递ID>');
+        const rows = db
+          .prepare(
+            `SELECT id, event_type, source, confirmed_by_user c, occurred_at, detail
+               FROM application_events WHERE application_id = ? ORDER BY occurred_at, id`,
+          )
+          .all(appId) as any[];
+        if (rows.length === 0) { console.log('这条投递还没有事件。'); return; }
+        for (const r of rows) {
+          const mark = r.c ? C.green('✓') : C.yellow('待确认');
+          console.log(`${String(r.id).padStart(4)} ${r.occurred_at.slice(0, 16).replace('T', ' ')} ${C.bold(r.event_type)} ${mark} ${C.dim(r.source)}`);
+          if (r.detail) for (const line of String(r.detail).split('\n')) console.log(C.dim(`      ${line}`));
+        }
+        return;
+      }
+
+      if (action === 'confirm') {
+        if (!o.id) throw new Error('用法：assit event confirm --id <事件id>');
+        const ev = db
+          .prepare('SELECT application_id, event_type FROM application_events WHERE id = ?')
+          .get(Number(o.id)) as { application_id: string; event_type: string } | undefined;
+        if (!ev) throw new Error(`找不到事件 ${o.id}`);
+        db.transaction(() => {
+          db.prepare('UPDATE application_events SET confirmed_by_user = 1 WHERE id = ?').run(Number(o.id));
+          db.prepare('UPDATE applications SET status = ? WHERE id = ?').run(ev.event_type, ev.application_id);
+        })();
+        console.log(`${C.green('已确认')} ${ev.event_type} → 投递状态已更新`);
+        return;
+      }
+
+      throw new Error(`不认识的动作 ${action}。可用：add / list / confirm`);
+    } finally {
+      db.close();
+    }
   });
 
 program

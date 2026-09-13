@@ -91,7 +91,8 @@ function buildContext(
   visibility: Visibility,
   maxFiles: number,
 ): { text: string; fileList: string[] } {
-  const level = visibility === 'public' ? 'none' : 'signatures';
+  // 公开仓库也要清密钥 —— 公开不等于里面没有误提交的 key。
+  const level = visibility === 'public' ? 'secrets' : 'signatures';
   const picked = mod.myFiles.slice(0, maxFiles);
   const parts: string[] = [];
 

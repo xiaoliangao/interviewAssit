@@ -374,6 +374,80 @@ export function parseTechStack(jd: string, extra: string[] = []): Tristate<strin
   return t([...hits].sort(), 'explicit_jd', excerpt(jd, firstIdx));
 }
 
+/**
+ * 把 JD 里的技术要求拆成三类（DESIGN §6.1）。
+ *
+ * 扁平列表表达不了国内 JD 最常见的那种句式：
+ *
+ *   「熟悉 Java / Go / Python **中至少一门**」
+ *   「了解 Kafka、RocketMQ **之一**」
+ *   「有 K8s 经验者**优先**」
+ *
+ * 当成「三项全要」来算的结果是系统性压分：一个只写 Go 的人面对
+ * 「Java/Go/Python 任一」会被判成命中 1/3，而事实是**完全满足**。
+ * 分数被压到一半以下还会顺带触发 `core_stack_below_half` 封顶 ——
+ * 于是一个本该排在最前面的岗位掉到了列表底部。
+ *
+ * 三类的语义：
+ *   - `all`   必须都会。每项各占分母 1
+ *   - `anyOf` 组内会一个就算满足。**每组只占分母 1**
+ *   - `nice`  加分项。**不进分母**，只加封顶的一点点
+ */
+export interface TechRequirements {
+  all: string[];
+  anyOf: string[][];
+  nice: string[];
+}
+
+/** 「任选其一」的句式。放在句子里任何位置都算 —— 中文里它可前可后。 */
+const ANY_OF_RE =
+  /(至少(掌握|会|熟悉|精通)?[一二三1-3]\s*(门|种|项|个)|任(选)?(一|其一)|其中之一|之一|任意一(门|种|项|个)|one of|either|any of|at least one)/i;
+
+/** 加分项句式。注意「者优先」「优先考虑」在中文 JD 里几乎总在句尾。 */
+const NICE_RE =
+  /(优先|加分|更佳|是(个)?加分项|nice[- ]to[- ]have|a plus|preferred|bonus)/i;
+
+/** 按句切分。中文 JD 的换行本身就是分隔符，比标点还可靠。 */
+function sentences(jd: string): string[] {
+  return jd
+    .split(/[\n\r；;。]+|(?<=[)\]])\s*(?=[0-9]+[.、)])/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+export function parseTechRequirements(jd: string, extra: string[] = []): TechRequirements {
+  const all = new Set<string>();
+  const anyOf: string[][] = [];
+  const nice = new Set<string>();
+
+  for (const sent of sentences(jd)) {
+    const hits = parseTechStack(sent, extra).value ?? [];
+    if (hits.length === 0) continue;
+    if (NICE_RE.test(sent)) {
+      for (const h of hits) nice.add(h);
+      continue;
+    }
+    // 一组「任选」至少要有两个候选才有意义 —— 「至少掌握一门 Java」就是必需。
+    if (hits.length > 1 && ANY_OF_RE.test(sent)) {
+      anyOf.push([...new Set(hits)].sort());
+      continue;
+    }
+    for (const h of hits) all.add(h);
+  }
+
+  // 同一个词既进了必需又进了某个任选组时，必需赢 —— 它在别处被单独要求过。
+  const inAll = (t2: string): boolean => all.has(t2);
+  const groups = anyOf
+    .map((g) => g.filter((t2) => !inAll(t2)))
+    .filter((g) => g.length > 1);
+
+  // 加分项里出现过的必需词不再算加分 —— 否则同一个词两头拿分。
+  for (const a of all) nice.delete(a);
+  for (const g of groups) for (const t2 of g) nice.delete(t2);
+
+  return { all: [...all].sort(), anyOf: groups, nice: [...nice].sort() };
+}
+
 // ── 远程 / 城市 ────────────────────────────────────────────────────────────
 
 export function parseRemote(jd: string): Tristate<string> {
@@ -391,6 +465,8 @@ export interface ParsedAttrs {
   exp_years_min: Tristate<number>;
   work_schedule: Tristate<string>;
   tech_stack: Tristate<string[]>;
+  /** 拆成必需 / 任选 / 加分。扁平的 tech_stack 保留，兼容旧数据与去重 */
+  tech_requirements: Tristate<TechRequirements>;
   remote: Tristate<string>;
   outsourcing: Tristate<number>;
 }
@@ -410,6 +486,7 @@ export function parseJob(input: ParseJobInput): {
 } {
   const jd = input.jdText;
   const out = parseOutsourcing(jd, input.companyName);
+  const flatTech = parseTechStack(jd, input.extraTech ?? []);
   return {
     salary: parseSalary(input.salaryRaw ?? ''),
     outsourcingSignals: out.signals,
@@ -417,7 +494,17 @@ export function parseJob(input: ParseJobInput): {
       education: parseEducation(jd),
       exp_years_min: parseExperience(jd),
       work_schedule: parseSchedule(jd),
-      tech_stack: parseTechStack(jd, input.extraTech ?? []),
+      tech_stack: flatTech,
+      tech_requirements: (() => {
+        const r = parseTechRequirements(jd, input.extraTech ?? []);
+        const n = r.all.length + r.anyOf.length + r.nice.length;
+        // **source 必须是 JD 原文的一段**，不能是自己拼的摘要：
+        // 打分层会做子串校验（§6.4 机制②），拼出来的句子会让整个维度作废。
+        // 复用扁平解析的出处 —— 它指向第一个技术词出现的位置，是真的原文。
+        return n === 0 || !flatTech.source
+          ? UNKNOWN<TechRequirements>()
+          : t(r, 'explicit_jd', flatTech.source);
+      })(),
       remote: parseRemote(jd),
       outsourcing:
         out.likelihood === null
@@ -449,8 +536,15 @@ const UNKNOWN_TRI: Tristate<never> = { value: null, confidence: 'unknown', sourc
  * 历史数据、只填了部分字段的采集器、schema 演进 —— 都会让 attrs 缺键。
  * 缺键时返回 unknown，而不是让打分在 `undefined.confidence` 上崩掉。
  */
-export function attr<T>(attrs: StoredAttrs | undefined, key: AttrKey): Tristate<T> {
-  const v = attrs?.[key] as Tristate<T> | undefined;
+/**
+ * 读一个三态字段。
+ *
+ * key 的类型不限于 ATTR_KEYS：`tech_requirements` 这类**派生字段**也存在
+ * attrs 里，但**不进 ATTR_KEYS** —— coverage 数的是「JD 披露了几个维度」，
+ * 而它和 tech_stack 来自同一次披露，算两次就是虚报置信度。
+ */
+export function attr<T>(attrs: StoredAttrs | undefined, key: AttrKey | keyof StoredAttrs): Tristate<T> {
+  const v = attrs?.[key as keyof StoredAttrs] as Tristate<T> | undefined;
   return v && typeof v === 'object' && 'confidence' in v ? v : (UNKNOWN_TRI as Tristate<T>);
 }
 

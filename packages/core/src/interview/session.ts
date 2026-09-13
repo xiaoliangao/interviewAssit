@@ -1,6 +1,8 @@
 import type { ResponsibilityLevel, VerificationStatus } from '@assit/contract';
 import type { Db } from '../db/index.js';
+import { setClaimField, type ClaimEventSource } from '../facts/claims-write.js';
 import { newId } from '../util/hash.js';
+import { todayLocal } from '../util/paths.js';
 
 /**
  * 面试会话与**那条反向边**（DESIGN §8.2 / §2.3）。
@@ -125,21 +127,29 @@ export function recordAnswer(db: Db, input: AnswerInput): ReverseEdgeEffect[] {
     | undefined;
   if (!claim) return [];
 
-  const source = kind === 'real' ? 'real_interview' : 'mock_interview';
+  const source: ClaimEventSource = kind === 'real' ? 'real_interview' : 'mock_interview';
   const effects: ReverseEdgeEffect[] = [];
 
+  /**
+   * **必须走 setClaimField**（DESIGN §11.4）。
+   *
+   * 这里原本是直接 `UPDATE claims` —— 只写进了 SQLite，而 `syncFacts`
+   * 每次都拿文件覆盖 claims 表，于是降级会被下一次 `assit sync` 静默抹掉。
+   * 这个系统唯一的闭环，被一条日常命令冲掉了。
+   * 文件是真源：写不进真源就不算发生，所以写文件失败会抛错而不是降级成「只写库」。
+   */
   const write = (
     field: ReverseEdgeEffect['field'],
     from: string,
     to: string,
     note: string,
   ): void => {
-    db.prepare(`UPDATE claims SET ${field} = ? WHERE id = ?`).run(to, turn.claim_id);
-    db.prepare(
-      `INSERT INTO claim_events (claim_id, field, old_value, new_value, source, evidence_ref, note)
-       VALUES (?,?,?,?,?,?,?)`,
-    ).run(turn.claim_id, field, from, to, source, input.turnId, note);
-    effects.push({ claimId: turn.claim_id!, field, from, to, reason: note });
+    const changed = setClaimField(db, turn.claim_id!, field, to, {
+      source,
+      evidenceRef: input.turnId,
+      note,
+    });
+    if (changed) effects.push({ claimId: turn.claim_id!, field, from, to, reason: note });
   };
 
   if (input.verdict === 'failed' && kind === 'real') {
@@ -159,11 +169,12 @@ export function recordAnswer(db: Db, input: AnswerInput): ReverseEdgeEffect[] {
         input.verdict === 'failed' ? '模拟面试里答不上来' : '答得不踏实，还不能拿出去讲');
     }
   } else if (input.verdict === 'solid') {
-    db.prepare("UPDATE claims SET last_verified = date('now') WHERE id = ?").run(turn.claim_id);
-    db.prepare(
-      `INSERT INTO claim_events (claim_id, field, old_value, new_value, source, evidence_ref, note)
-       VALUES (?, 'last_verified', NULL, date('now'), ?, ?, ?)`,
-    ).run(turn.claim_id, source, input.turnId, '被追问且答得住');
+    // 同样走真源。「这条主张最近被验证过」也是会被 sync 覆盖的字段。
+    setClaimField(db, turn.claim_id, 'last_verified', todayLocal(), {
+      source,
+      evidenceRef: input.turnId,
+      note: '被追问且答得住',
+    });
   }
 
   return effects;
