@@ -1,5 +1,5 @@
 import type { Db } from '../db/index.js';
-import { APPLICATION_EVENT_TYPES, logApplicationEvent } from '../apply/index.js';
+import { APPLICATION_EVENT_TYPES, logApplicationEvent, projectStatus } from '../apply/index.js';
 
 /**
  * 投递事件：三条写入路（邮件提议 / 手动 / 扩展）共用的读写。
@@ -40,6 +40,10 @@ export interface EventRow {
   source: string;
   confirmed: boolean;
   occurredAt: string;
+  /** 进库时间。和发生时间分开：前者是审计，后者是事实 */
+  recordedAt: string | null;
+  /** 驳回时间。**行留着** —— 去重证据在这里，「为什么没有这条」也在这里 */
+  rejectedAt: string | null;
   detail: string | null;
 }
 
@@ -47,12 +51,13 @@ export interface EventRow {
 export function listEvents(db: Db, applicationId: string): EventRow[] {
   const rows = db
     .prepare(
-      `SELECT id, event_type, source, confirmed_by_user, occurred_at, detail
+      `SELECT id, event_type, source, confirmed_by_user, occurred_at, recorded_at, rejected_at, detail
          FROM application_events WHERE application_id = ? ORDER BY occurred_at, id`,
     )
     .all(applicationId) as {
-    id: number; event_type: string; source: string;
-    confirmed_by_user: number; occurred_at: string; detail: string | null;
+    id: number; event_type: string; source: string; confirmed_by_user: number;
+    occurred_at: string; recorded_at: string | null; rejected_at: string | null;
+    detail: string | null;
   }[];
   return rows.map((r) => ({
     id: r.id,
@@ -60,6 +65,8 @@ export function listEvents(db: Db, applicationId: string): EventRow[] {
     source: r.source,
     confirmed: r.confirmed_by_user === 1,
     occurredAt: r.occurred_at,
+    recordedAt: r.recorded_at,
+    rejectedAt: r.rejected_at,
     detail: r.detail,
   }));
 }
@@ -77,27 +84,37 @@ export interface ConfirmResult {
  */
 export function confirmEvent(db: Db, eventId: number): ConfirmResult {
   const ev = db
-    .prepare('SELECT application_id, event_type FROM application_events WHERE id = ?')
-    .get(eventId) as { application_id: string; event_type: string } | undefined;
+    .prepare('SELECT application_id, event_type, confirmed_by_user c FROM application_events WHERE id = ?')
+    .get(eventId) as { application_id: string; event_type: string; c: number } | undefined;
   if (!ev) throw new Error(`找不到事件 ${eventId}`);
+  // 幂等：重复确认同一条不产生第二次影响
   db.transaction(() => {
-    db.prepare('UPDATE application_events SET confirmed_by_user = 1 WHERE id = ?').run(eventId);
-    db.prepare('UPDATE applications SET status = ? WHERE id = ?').run(ev.event_type, ev.application_id);
+    db.prepare('UPDATE application_events SET confirmed_by_user = 1, rejected_at = NULL WHERE id = ?')
+      .run(eventId);
+    // **按发生时间归约，不是把状态设成这次确认的类型**（R04）：
+    // 补确认一封更早的邮件不该让「我现在走到哪了」倒退。
+    projectStatus(db, ev.application_id);
   })();
   return { applicationId: ev.application_id, type: ev.event_type };
 }
 
 /**
- * 驳回一条提议：删掉它。
+ * 驳回一条提议：**软删除**（code-review R05）。
  *
- * 不做成「标记为已驳回」，因为一条被驳回的邮件提议没有历史价值 ——
- * 它说的是「模型猜错了」，而下次扫同一封信会按 message-id 去重跳过。
- * 真正要留痕的是**主张**的状态变更，那边是只增不改的事件表。
+ * 原来是物理删除，而去重证据（message-id）恰好只存在这一行里 ——
+ * 于是同一封信再扫一次又会写回来：你驳回的东西自己长回来，
+ * 而且看不出为什么。留着这一行，去重继续成立，
+ * 「我当时为什么不要这条」也还查得到。
+ *
+ * 已确认的事件驳回不了：那是你亲手点过的事，要改用撤销语义的新事件。
  */
-export function rejectEvent(db: Db, eventId: number): boolean {
+export function rejectEvent(db: Db, eventId: number, at = new Date()): boolean {
   const r = db
-    .prepare('DELETE FROM application_events WHERE id = ? AND confirmed_by_user = 0')
-    .run(eventId);
+    .prepare(
+      `UPDATE application_events SET rejected_at = ?
+        WHERE id = ? AND confirmed_by_user = 0 AND rejected_at IS NULL`,
+    )
+    .run(at.toISOString(), eventId);
   return r.changes > 0;
 }
 

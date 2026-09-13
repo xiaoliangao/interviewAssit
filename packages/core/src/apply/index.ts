@@ -262,7 +262,8 @@ export function pipeline(db: Db, limit = 200): PipelineRow[] {
       `SELECT a.id, a.channel, a.sent_at, a.status, c.canonical_name company, j.title_raw title,
               s.final_score,
               (SELECT COUNT(*) FROM application_events e
-                WHERE e.application_id = a.id AND e.confirmed_by_user = 0) unconfirmed
+                WHERE e.application_id = a.id AND e.confirmed_by_user = 0
+                  AND e.rejected_at IS NULL) unconfirmed
          FROM applications a
          JOIN companies c ON c.id = a.company_id
          JOIN postings p ON p.id = a.posting_id
@@ -276,7 +277,8 @@ export function pipeline(db: Db, limit = 200): PipelineRow[] {
     const last = db
       .prepare(
         `SELECT event_type, occurred_at, confirmed_by_user FROM application_events
-          WHERE application_id = ? ORDER BY occurred_at DESC LIMIT 1`,
+          WHERE application_id = ? AND rejected_at IS NULL
+          ORDER BY occurred_at DESC, id DESC LIMIT 1`,
       )
       .get(r.id) as any;
     return {
@@ -432,7 +434,30 @@ export function logApplicationEvent(
     applicationId, input.type, input.source, input.evidenceRef ?? null,
     input.confirmed ? 1 : 0, input.occurredAt ?? new Date().toISOString(), input.detail ?? null,
   );
-  if (input.confirmed) {
-    db.prepare('UPDATE applications SET status = ? WHERE id = ?').run(input.type, applicationId);
-  }
+  if (input.confirmed) projectStatus(db, applicationId);
+}
+
+/**
+ * 由**已确认事件**按发生时间归约出当前状态（code-review R04）。
+ *
+ * 不是「取最大阶段」：撤回、Offer 后拒绝、重新开启都是有明确语义的事件，
+ * 用阶段大小排序会把「9-12 主动撤回」盖成「9-10 拿到 offer」。
+ * 也不是「最后写入的那条」：补确认一封 9-5 的旧约面邮件是很正常的动作，
+ * 它不该改变「我现在走到哪了」。
+ *
+ * 排序键是 `(occurred_at, id)`：同一时刻的两条事件要有稳定次序，
+ * 否则同样的数据在两次查询里可能给出不同的状态。
+ */
+export function projectStatus(db: Db, applicationId: string): string {
+  const row = db
+    .prepare(
+      `SELECT event_type FROM application_events
+        WHERE application_id = ? AND confirmed_by_user = 1 AND rejected_at IS NULL
+        ORDER BY occurred_at DESC, id DESC LIMIT 1`,
+    )
+    .get(applicationId) as { event_type: string } | undefined;
+  // 一条已确认事件都没有时回到 'sent' —— 投递本身就是第一个事实
+  const status = row?.event_type ?? 'sent';
+  db.prepare('UPDATE applications SET status = ? WHERE id = ?').run(status, applicationId);
+  return status;
 }
