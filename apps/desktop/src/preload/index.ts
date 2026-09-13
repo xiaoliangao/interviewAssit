@@ -65,6 +65,8 @@ const api = {
     invoke<ReverseEdgeEffect[]>('iv:answer', input),
   ivAnalyze: (sessionId: string, redo: boolean) =>
     invoke<{ analyzed: string[]; skipped: { turnId: string; reason: string }[] }>('iv:analyze', sessionId, redo),
+  ivMarkPublic: (turnId: string) => invoke<string>('iv:mark-public', turnId),
+  ivUnmarkPublic: (turnId: string) => invoke<boolean>('iv:unmark-public', turnId),
   ivWriteup: (sessionId: string, publicOnly: boolean) =>
     invoke<SavedWriteup>('iv:writeup', sessionId, publicOnly),
 
@@ -696,6 +698,8 @@ export interface TurnRow {
   claimBoundary: string | null;
   claimLevel: string | null;
   visibility: 'public' | 'private' | 'nda';
+  /** 人工审阅并同意公开的时间。没有它就不进任何公开导出 */
+  publicReviewedAt: string | null;
 }
 
 export interface ReverseEdgeEffect {

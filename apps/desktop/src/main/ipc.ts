@@ -44,6 +44,8 @@ import {
   liveRecordings,
   loadFactsOrThrow,
   loadSources,
+  markTurnPublic,
+  unmarkTurnPublic,
   openDb,
   listFieldRequests,
   pipeline,
@@ -592,6 +594,10 @@ export function registerIpc(): void {
   handle('iv:analyze', (sessionId: string, redo: boolean) =>
     analyzeSession(getDb(), sessionId, { redo }),
   );
+  // 公开导出的唯一入口：逐轮审阅。**新内容一律 private** —— 不挂主张
+  // 也不等于可公开，那正是最容易脱口而出内部信息的一类回答（R11）。
+  handle('iv:mark-public', (turnId: string) => markTurnPublic(getDb(), turnId));
+  handle('iv:unmark-public', (turnId: string) => { unmarkTurnPublic(getDb(), turnId); return true; });
   handle('iv:writeup', (sessionId: string, publicOnly: boolean) =>
     saveWriteup(getDb(), sessionId, { publicOnly }),
   );

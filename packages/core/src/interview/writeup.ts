@@ -39,14 +39,41 @@ export interface TurnRow {
   claimFact: string | null;
   claimBoundary: string | null;
   claimLevel: string | null;
-  /** 不挂主张的（八股题）算 public —— 它不含任何雇主信息 */
+  /**
+   * 这一轮内容的敏感级。
+   *
+   * **不挂主张不等于可公开**（code-review R11）：一场真实面试里最容易
+   * 脱口而出公司内部信息的，恰恰是那些没挂主张的自由回答。
+   * 所以它是 turn 自己的一列，默认 private，并和主张的级别取最高。
+   */
   visibility: Visibility;
+  /** 人工审阅过、同意进公开面经的时间。没有它就不进任何 publicOnly 导出 */
+  publicReviewedAt: string | null;
+}
+
+/**
+ * 组合载荷取**所有来源的最高敏感级**。
+ *
+ * `VIS_RANK` 是 public < private < nda，所以「public 主张 + 私密回答」
+ * 的结果是 private —— 挂了一条可公开的主张，不会把这一轮的自由回答漂白。
+ */
+function highest(...levels: (string | null | undefined)[]): Visibility {
+  // 从 public 起算，取最高的一档。**「默认 private」是写入时的事**
+  // （addTurn 里定），不是读的时候再兜一次底 ——
+  // 在这里兜底会把一轮已经审阅通过的 public 内容又读成 private。
+  let out: Visibility = 'public';
+  for (const l of levels) {
+    const v = l as Visibility | null | undefined;
+    if (v && VIS_RANK[v] > VIS_RANK[out]) out = v;
+  }
+  return out;
 }
 
 export function sessionTurns(db: Db, sessionId: string): TurnRow[] {
   const rows = db
     .prepare(
-      `SELECT t.*, c.source_fact, c.boundary, c.responsibility_level, c.visibility
+      `SELECT t.*, c.source_fact, c.boundary, c.responsibility_level,
+              c.visibility AS claim_visibility
          FROM interview_turns t LEFT JOIN claims c ON c.id = t.claim_id
         WHERE t.session_id = ? ORDER BY t.seq`,
     )
@@ -63,7 +90,8 @@ export function sessionTurns(db: Db, sessionId: string): TurnRow[] {
     claimFact: r.source_fact ?? null,
     claimBoundary: r.boundary ?? null,
     claimLevel: r.responsibility_level ?? null,
-    visibility: (r.visibility as Visibility) ?? 'public',
+    visibility: highest(r.visibility ?? 'private', r.claim_visibility),
+    publicReviewedAt: r.public_reviewed_at ?? null,
   }));
 }
 
@@ -165,7 +193,8 @@ export async function analyzeTurn(
 function sessionTurnById(db: Db, turnId: string): TurnRow | null {
   const r = db
     .prepare(
-      `SELECT t.*, c.source_fact, c.boundary, c.responsibility_level, c.visibility
+      `SELECT t.*, c.source_fact, c.boundary, c.responsibility_level,
+              c.visibility AS claim_visibility
          FROM interview_turns t LEFT JOIN claims c ON c.id = t.claim_id
         WHERE t.id = ?`,
     )
@@ -176,7 +205,8 @@ function sessionTurnById(db: Db, turnId: string): TurnRow | null {
     answer: r.answer, verdict: r.verdict, modelFeedback: r.model_feedback,
     claimId: r.claim_id, claimFact: r.source_fact ?? null, claimBoundary: r.boundary ?? null,
     claimLevel: r.responsibility_level ?? null,
-    visibility: (r.visibility as Visibility) ?? 'public',
+    visibility: highest(r.visibility ?? 'private', r.claim_visibility),
+    publicReviewedAt: r.public_reviewed_at ?? null,
   };
 }
 
@@ -272,7 +302,12 @@ function parseFeedback(raw: string | null): TurnAnalysis | null {
 export function buildWriteup(db: Db, sessionId: string, opts: WriteupOptions = {}): Writeup {
   const s = sessionSummary(db, sessionId);
   const all = sessionTurns(db, sessionId);
-  const kept = opts.publicOnly ? all.filter((t) => t.visibility === 'public') : all;
+  // 公开导出是**单独审阅过的派生副本**，不是「级别恰好是 public 的那些」。
+  // 一轮问答要进公开面经，必须有人看过并明确点过同意（public_reviewed_at）；
+  // 没有这个证据就不带 —— 缺主张、文本短、看起来无害，都不构成同意。
+  const kept = opts.publicOnly
+    ? all.filter((t) => t.visibility === 'public' && t.publicReviewedAt !== null)
+    : all;
 
   let maxVis: Visibility = 'public';
   for (const t of kept) if (VIS_RANK[t.visibility] > VIS_RANK[maxVis]) maxVis = t.visibility;
@@ -296,7 +331,7 @@ export function buildWriteup(db: Db, sessionId: string, opts: WriteupOptions = {
 
   if (opts.publicOnly) {
     L.push(
-      `> 这是**可公开版本**：只保留了 public 的内容，挡下 ${all.length - kept.length} 轮。` +
+      `> 这是**可公开版本**：只保留你逐轮审阅并同意公开的内容，挡下 ${all.length - kept.length} 轮。` +
         '发出去之前仍然自己再看一遍 —— 哪些算敏感，最终只有你知道。',
     );
   } else if (maxVis !== 'public') {
@@ -403,4 +438,58 @@ export function saveWriteup(db: Db, sessionId: string, opts: WriteupOptions = {}
   );
   fs.writeFileSync(file, `${w.markdown}\n`, 'utf8');
   return { ...w, file };
+}
+
+// ── 公开审阅 ──────────────────────────────────────────────────────────────
+
+export class NotPubliclyShareable extends Error {
+  constructor(turnId: string, vis: Visibility) {
+    super(
+      `这一轮挂着一条 ${vis} 级的主张，不能标成可公开（${turnId}）。\n` +
+        '  先改主张的敏感级，或者把这一轮改挂到别处 —— ' +
+        '公开副本是审阅出来的，不是把级别调低调出来的。',
+    );
+    this.name = 'NotPubliclyShareable';
+  }
+}
+
+/**
+ * 把一轮问答标成「我看过，可以进公开面经」。
+ *
+ * 这是**一次明确的人工动作**，而且是公开导出的唯一入口：
+ * 新内容一律 private，靠这一下审阅才变成 public 并留下时间戳。
+ * 你本人点这一下，就是「这段话里没有雇主内部信息」的那个判断 ——
+ * 没有任何自动规则能替你做它。
+ *
+ * **但挂着 private/nda 主张的轮次点不动**：那条主张的敏感级是
+ * 独立于这次审阅的事实约束，不能被一次点击绕过。
+ */
+export function markTurnPublic(db: Db, turnId: string, at = new Date()): string {
+  const t = sessionTurnById(db, turnId);
+  if (!t) throw new Error(`找不到这一轮：${turnId}`);
+  if (t.claimId) {
+    const cv = (db.prepare('SELECT visibility v FROM claims WHERE id = ?').get(t.claimId) as
+      | { v: Visibility }
+      | undefined)?.v;
+    if (cv && cv !== 'public') throw new NotPubliclyShareable(turnId, cv);
+  }
+  db.prepare('UPDATE interview_turns SET visibility = ?, public_reviewed_at = ? WHERE id = ?')
+    .run('public', at.toISOString(), turnId);
+  return at.toISOString();
+}
+
+/** 撤回公开许可。内容历史不可变，**当前授权可撤销** —— 这是两件事。 */
+export function unmarkTurnPublic(db: Db, turnId: string): void {
+  db.prepare('UPDATE interview_turns SET public_reviewed_at = NULL WHERE id = ?').run(turnId);
+}
+
+/**
+ * 改一轮问答的敏感级。
+ *
+ * 调高随时可以；**调低会同时撤掉公开许可** —— 级别变了，之前那次审阅
+ * 是针对旧内容做的，不能顺延。
+ */
+export function setTurnVisibility(db: Db, turnId: string, v: Visibility): void {
+  db.prepare('UPDATE interview_turns SET visibility = ?, public_reviewed_at = NULL WHERE id = ?')
+    .run(v, turnId);
 }

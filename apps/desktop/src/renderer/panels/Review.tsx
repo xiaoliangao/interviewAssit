@@ -189,7 +189,7 @@ export function Review(): JSX.Element {
                 生成面经
               </button>
               <button disabled={busy !== ''}
-                title="非 public 的内容整轮挡掉 —— 人是真的会把面经发出去的"
+                title="只带你逐轮标过「可公开」的那些 —— 人是真的会把面经发出去的"
                 onClick={() => {
                   setBusy('wu');
                   void window.assit.ivWriteup(openId, true)
@@ -211,7 +211,7 @@ export function Review(): JSX.Element {
                 {writeup.maxVisibility !== 'public' && (
                   <p className="faint" style={{ margin: '6px 0 0' }}>
                     ⚠️ 里面有 <b>{writeup.maxVisibility}</b> 级内容，<b>不要直接发到牛客/脉脉</b>。
-                    要发就用可公开版 —— 它把非 public 的部分整轮挡掉。
+                    要发就先逐轮标「可公开」，再生成可公开版。
                   </p>
                 )}
                 <div className="jd" style={{ marginTop: 10 }}>{writeup.markdown}</div>
@@ -243,7 +243,8 @@ export function Review(): JSX.Element {
               </button>
             </div>
             <p className="faint">
-              挂上主张，这道题的成败才会回到账本。不挂的就是普通八股题 —— 照样能进面经，只是没有反向边。
+              挂上主张，这道题的成败才会回到账本。<b>所有回答默认都算私密</b> ——
+              要进公开面经得逐轮标「可公开」。
             </p>
 
             {turns.length === 0 ? (
@@ -253,6 +254,22 @@ export function Review(): JSX.Element {
                 <div key={t.id} className="card" style={{ background: 'var(--bg)' }}>
                   <div className="row" style={{ alignItems: 'baseline' }}>
                     <b style={{ flex: 1 }}>{t.seq}. {t.question}</b>
+                    {/* 公开导出的唯一入口。点这一下就是你在说「这段话里没有
+                        雇主内部信息」—— 没有任何自动规则能替你做这个判断 */}
+                    {t.publicReviewedAt ? (
+                      <button className="tag good" title={`已审阅：${t.publicReviewedAt.slice(0, 16).replace('T', ' ')}`}
+                        onClick={() => { void window.assit.ivUnmarkPublic(t.id).then(reloadTurns); }}>
+                        可公开 ✓
+                      </button>
+                    ) : (
+                      <button className="tag" title="标成可以进公开面经。挂着私有主张的轮次点不动"
+                        onClick={() => {
+                          void window.assit.ivMarkPublic(t.id).then(reloadTurns)
+                            .catch((e: Error) => setError(e.message));
+                        }}>
+                        标为可公开
+                      </button>
+                    )}
                     {t.visibility !== 'public' && <span className="tag warn">{t.visibility}</span>}
                     {t.verdict && (
                       <span className={`tag ${VERDICTS.find((v) => v.v === t.verdict)?.cls ?? ''}`}>

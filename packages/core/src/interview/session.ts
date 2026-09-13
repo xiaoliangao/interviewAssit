@@ -50,6 +50,8 @@ export interface AddTurnInput {
   question: string;
   claimId?: string | null;
   questionBasis?: string | null;
+  /** 显式抬高这一轮的敏感级（只升不降：最终取所有来源的最高） */
+  visibility?: 'public' | 'private' | 'nda';
 }
 
 export function addTurn(db: Db, input: AddTurnInput): string {
@@ -58,10 +60,27 @@ export function addTurn(db: Db, input: AddTurnInput): string {
       | { m: number | null }
       | undefined)?.m ?? 0) + 1;
   const id = newId('ivt_');
+  // 敏感级取「会话 × 主张 × 默认 private」三者最高（code-review R11）。
+  // **不挂主张不等于可公开** —— 一场真实面试里最容易脱口而出内部信息的，
+  // 恰恰是那些没挂主张的自由回答。要公开得逐轮审阅，见 markTurnPublic。
+  const sessionVis = (db
+    .prepare('SELECT visibility v FROM interview_sessions WHERE id = ?')
+    .get(input.sessionId) as { v?: string } | undefined)?.v;
+  const claimVis = input.claimId
+    ? (db.prepare('SELECT visibility v FROM claims WHERE id = ?').get(input.claimId) as { v?: string } | undefined)?.v
+    : undefined;
+  const rank: Record<string, number> = { public: 0, private: 1, nda: 2 };
+  const visibility = [sessionVis, claimVis, input.visibility, 'private']
+    .filter((x): x is string => Boolean(x))
+    .reduce((a, b) => ((rank[b] ?? 1) > (rank[a] ?? 1) ? b : a), 'private');
+
   db.prepare(
-    `INSERT INTO interview_turns (id, session_id, seq, claim_id, question, question_basis)
-     VALUES (?,?,?,?,?,?)`,
-  ).run(id, input.sessionId, seq, input.claimId ?? null, input.question, input.questionBasis ?? null);
+    `INSERT INTO interview_turns (id, session_id, seq, claim_id, question, question_basis, visibility)
+     VALUES (?,?,?,?,?,?,?)`,
+  ).run(
+    id, input.sessionId, seq, input.claimId ?? null, input.question,
+    input.questionBasis ?? null, visibility,
+  );
   return id;
 }
 

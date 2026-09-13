@@ -3,8 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  NotPubliclyShareable,
   addTurn,
+  analyzeTurn,
   buildWriteup,
+  markTurnPublic,
+  unmarkTurnPublic,
   openDb,
   parseAnalysis,
   recordAnswer,
@@ -80,13 +84,16 @@ describe('逐答分析的输出解析', () => {
 });
 
 describe('轮次读取', () => {
-  it('挂主张的跟主张的敏感级走，八股题算 public', () => {
+  it('**不挂主张也默认 private**（R11 回归）', () => {
+    // 以前这里判 public：不挂主张 = 不含雇主信息。
+    // 但一场真实面试里最容易脱口而出内部信息的，恰恰是这类自由回答 ——
+    // 而 public 意味着它会被路由到云端模型、会进公开面经。
     const { sid } = seedSession();
     const turns = sessionTurns(db, sid);
     expect(turns[0]!.visibility).toBe('private');
     expect(turns[0]!.claimFact).toContain('库存扣减');
-    expect(turns[1]!.visibility).toBe('public');
     expect(turns[1]!.claimId).toBeNull();
+    expect(turns[1]!.visibility).toBe('private');
   });
 });
 
@@ -127,8 +134,11 @@ describe('成稿', () => {
     expect(w.markdown).toMatch(/不要直接发/);
   });
 
-  it('可公开版本整轮挡掉非 public，并报出挡了几轮', () => {
-    const { sid } = seedSession();
+  it('可公开版本整轮挡掉未审阅的，并报出挡了几轮', () => {
+    const { sid, t2 } = seedSession();
+    // 公开导出的唯一入口是逐轮审阅。这一下点击本身就是
+    //「这段话里没有雇主内部信息」的那个判断
+    markTurnPublic(db, t2);
     const w = buildWriteup(db, sid, { publicOnly: true });
     expect(w.included).toBe(1);
     expect(w.excluded).toBe(1);
@@ -186,5 +196,76 @@ describe('成稿', () => {
     const r = saveWriteup(db, sid);
     expect(path.basename(r.file)).not.toContain('/');
     expect(path.dirname(r.file).endsWith(path.join('out', 'interviews'))).toBe(true);
+  });
+});
+
+describe('面试内容的敏感级是自己的（R11 回归）', () => {
+  it('**不挂主张的回答不走云端**：analyze 的载荷按 private 路由', async () => {
+    const sid = startSession(db, { kind: 'real', label: '某某科技 · 一面' });
+    const t = addTurn(db, { sessionId: sid, question: '讲讲你们内部的调度系统' });
+    recordAnswer(db, { turnId: t, answer: '我们内部的 XX 平台按机房分片……', verdict: 'shaky' });
+
+    // 只有云端 provider 时，private 载荷必须被挡住而不是发出去
+    const cloud = new Map([['api:fake', {
+      spec: { id: 'api:fake', kind: 'api' as const, max_visibility: 'public' as const, model: 'm' },
+      isAvailable: () => true,
+      async complete() { throw new Error('不该被调用到'); },
+    }]]);
+    await expect(
+      analyzeTurn(db, t, {
+        registry: cloud as never,
+        routes: { interview_chat: { provider: 'api:fake', fallback: [] } },
+      }),
+    ).rejects.toThrow(/本地模型|PrivacyBlocked/);
+  });
+
+  it('**没审阅过就不进公开导出**，哪怕它不挂主张', () => {
+    const sid = startSession(db, { kind: 'real', label: 'x' });
+    const t = addTurn(db, { sessionId: sid, question: '八股：MVCC' });
+    recordAnswer(db, { turnId: t, answer: 'INTERNAL_MARKER 我们线上是这么配的', verdict: 'solid' });
+    const w = buildWriteup(db, sid, { publicOnly: true });
+    expect(w.markdown).not.toContain('INTERNAL_MARKER');
+    expect(w.included).toBe(0);
+  });
+
+  it('审阅过的那一轮才出现在公开版里', () => {
+    const sid = startSession(db, { kind: 'real', label: 'x' });
+    const a = addTurn(db, { sessionId: sid, question: '八股：MVCC' });
+    const b = addTurn(db, { sessionId: sid, question: '内部系统怎么分片' });
+    recordAnswer(db, { turnId: a, answer: '多版本并发控制', verdict: 'solid' });
+    recordAnswer(db, { turnId: b, answer: 'INTERNAL_MARKER', verdict: 'solid' });
+    markTurnPublic(db, a);
+    const w = buildWriteup(db, sid, { publicOnly: true });
+    expect(w.markdown).toContain('MVCC');
+    expect(w.markdown).not.toContain('INTERNAL_MARKER');
+    expect(w.excluded).toBe(1);
+  });
+
+  it('挂着 private 主张的轮次，点不成可公开', () => {
+    const sid = startSession(db, { kind: 'real', label: 'x' });
+    seedClaim('c-priv', 'private');
+    const t = addTurn(db, { sessionId: sid, question: '并发超卖', claimId: 'c-priv' });
+    recordAnswer(db, { turnId: t, answer: '用了分布式锁', verdict: 'solid' });
+    expect(() => markTurnPublic(db, t)).toThrow(NotPubliclyShareable);
+  });
+
+  it('撤回公开许可之后又挡住了 —— 授权可撤销，内容历史不动', () => {
+    const sid = startSession(db, { kind: 'real', label: 'x' });
+    const t = addTurn(db, { sessionId: sid, question: '八股：TCP' });
+    recordAnswer(db, { turnId: t, answer: '三次握手', verdict: 'solid' });
+    markTurnPublic(db, t);
+    expect(buildWriteup(db, sid, { publicOnly: true }).included).toBe(1);
+    unmarkTurnPublic(db, t);
+    expect(buildWriteup(db, sid, { publicOnly: true }).included).toBe(0);
+    // 原件还在，只是不再被授权公开
+    expect(buildWriteup(db, sid).markdown).toContain('三次握手');
+  });
+
+  it('主张是 nda 时，这一轮跟着取最高级', () => {
+    const sid = startSession(db, { kind: 'real', label: 'x' });
+    seedClaim('c-nda', 'nda');
+    const t = addTurn(db, { sessionId: sid, question: 'q', claimId: 'c-nda' });
+    recordAnswer(db, { turnId: t, answer: 'a', verdict: 'solid' });
+    expect(sessionTurns(db, sid)[0]!.visibility).toBe('nda');
   });
 });

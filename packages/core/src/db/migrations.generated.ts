@@ -39,4 +39,8 @@ export const MIGRATIONS: Migration[] = [
     name: "0008_first_run.sql",
     sql: "-- 首轮闸门（DESIGN §4.4）\n--\n-- 一个平台的第一次采集是**最容易出事**的一次：城市码对不对、matcher 认不认得\n-- 这版响应、风控会不会直接弹、拿回来的岗位是不是你想要的 —— 全是未验证的。\n-- 而如果第一次就按正常节奏跑，你要么一次拿回 200 条垃圾，要么一次就被标记。\n--\n-- 所以：第一次只允许开一页、只收一条，看完了由人放行。\n--\n-- 放行**只能由人做**，不能「成功一次就自动解」—— 那样它就只是个计数器，\n-- 而闸门的全部意义是「在开大水龙头之前，你真的看了一眼流出来的是什么」。\nALTER TABLE platform_safety_state ADD COLUMN first_run_cleared_at   TEXT;\nALTER TABLE platform_safety_state ADD COLUMN first_run_cleared_note TEXT;\n",
   },
+  {
+    name: "0009_turn_visibility.sql",
+    sql: "-- 面试内容有自己的敏感级（code-review R11）。\n--\n-- 之前：一轮问答的敏感级**借用它挂的那条主张**，没挂主张就判 public。\n-- 后果有两条，都不是理论风险：\n--   1. 不挂主张的自由回答（八股题、随口讲的项目细节）默认 public，\n--      于是 `analyzeTurn` 会把它路由到云端模型；\n--   2. 「可公开版」面经导出会把它整段带出去。\n-- 而一场真实面试里最容易脱口而出公司内部信息的，恰恰是这类没挂主张的回答。\n--\n-- 现在：session 和 turn 各自有 visibility，**新自由文本默认 private**。\n-- 组合载荷取所有来源的最高级（VIS_RANK: public < private < nda），\n-- 所以「public 主张 + 私密回答」的结果是 private，不是 public。\n--\n-- 存量数据一律迁成 private：旧记录没有任何「人工审阅过可以公开」的证据，\n-- 而把没有证据的东西当成可公开，正是这个缺陷本身。\nALTER TABLE interview_sessions ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'\n  CHECK (visibility IN ('public','private','nda'));\n\nALTER TABLE interview_turns ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'\n  CHECK (visibility IN ('public','private','nda'));\n\n-- 公开导出是**单独审阅过的派生副本**，不是原件降级。\n-- 这一列记的是「这一轮被人看过、并且同意它可以出现在公开面经里」。\n-- 没有这个时间戳的轮次，任何 publicOnly 导出都不带它。\nALTER TABLE interview_turns ADD COLUMN public_reviewed_at TEXT;\n\nCREATE INDEX idx_turns_visibility ON interview_turns(visibility);\n",
+  },
 ];
