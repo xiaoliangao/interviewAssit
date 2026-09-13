@@ -62,6 +62,27 @@ export function computeBoundary(mod: ModuleAttribution, attribution: 'git' | 'un
   return `${parts.join('、')}。${mine}。【请改写成一句你能在面试里说出口的话】`;
 }
 
+/**
+ * 这次解读该覆盖哪些模块。
+ *
+ * git 仓库：只解读**归因认定你碰过**的模块 —— 你没改过的代码不该变成
+ * 你的候选主张。
+ *
+ * 压缩包（`source='archive'`）：没有提交历史，`touchedByMe` 恒为 false。
+ * 那不是「你没碰过这些模块」，是**这份材料回答不了这个问题**
+ * （code-review R07）。所以按文件数挑，归因标成 unavailable，
+ * 边界留给人写 —— 补之前它进不了最终简历。
+ *
+ * 放在 core 而不是 CLI 里：桌面端和命令行必须用同一条判定，
+ * 否则「为什么命令行能出候选而界面不能」会变成一个没人查得动的问题。
+ */
+export function proposableModules(scan: RepoScan): ModuleAttribution[] {
+  if (scan.repo.source === 'archive') {
+    return [...scan.modules].sort((a, b) => b.fileCount - a.fileCount);
+  }
+  return scan.modules.filter((m) => m.touchedByMe);
+}
+
 export interface ProposeResult {
   claimFiles: string[];
   worksheetPath: string;

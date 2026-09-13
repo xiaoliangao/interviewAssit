@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import {
   BadArchive, computeBoundary, importArchive, importArchiveRepo, inspect, inspectArchive,
-  repoStatuses, scanRepo, unsafeEntryName,
+  proposableModules, repoStatuses, scanRepo, unsafeEntryName,
 } from '@assit/core';
 import { makeClaim } from './helpers.js';
 
@@ -152,6 +152,8 @@ describe('压缩包也能产出候选主张（code-review R07）', () => {
     expect(scan.modules.every((m) => !m.touchedByMe)).toBe(true);
     // 但模块结构是有的 —— 解读入口按文件数挑得出目标
     expect(scan.modules.length).toBeGreaterThan(0);
+    // **这才是 R07 真正的验收**：解读的候选模块不再是 0
+    expect(proposableModules(scan).length).toBeGreaterThan(0);
     expect(scan.diagnostics.join('')).toContain('不是 git 仓库');
   });
 

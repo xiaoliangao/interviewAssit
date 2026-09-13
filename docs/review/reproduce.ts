@@ -11,7 +11,7 @@ import {
   openDb, ingestPosting, pastedPosting, scoreAllJobs, reparseJobs, queryJobs,
   recordApplication, pipeline, ucApply, generateResume, loadFactsOrThrow,
   setClaimField, scanRepo, applyEventProposals, proposeEvents,
-  startSession, addTurn, recordAnswer, sessionTurns, buildWriteup,
+  startSession, addTurn, recordAnswer, sessionTurns, buildWriteup, proposableModules,
 } from '@assit/core';
 import { seedClaimFile, seedProfileFile } from '../../tests/helpers.js';
 
@@ -83,7 +83,12 @@ try {
   fs.writeFileSync(path.join(archive, 'src', 'index.ts'), 'export function stock() { return 1; }');
   const scan = scanRepo({ full_name: 'archive-demo', local_path: archive, source: 'archive', visibility: 'private', authors: [], exclude: [] });
   const eligible = scan.modules.filter(m => m.touchedByMe).length;
+  // `touchedByMe` 对压缩包按设计恒为 false（没有提交历史就没有归因），
+  // 所以这个探针修复后仍然是 true。修复的口径是 `proposableModules`：
+  // 解读入口不再要求归因，改为按文件数挑，并把归因标成 unavailable。
+  const proposable = proposableModules(scan).length;
   report('R07', scan.graph.files.length > 0 && eligible === 0, { sourceFiles: scan.graph.files.length, eligibleModulesForCliPropose: eligible });
+  report('R07-fixed', proposable === 0, { proposableModules: proposable });
 
   try {
     db.transaction(() => {

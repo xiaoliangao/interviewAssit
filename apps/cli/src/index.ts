@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Command } from 'commander';
 import {
+  proposableModules,
   ghStatus,
   importArchiveRepo,
   listMyRepos,
@@ -660,9 +661,7 @@ program
       // 那不是「你没碰过这些模块」，是这份材料回答不了这个问题 ——
       // 所以按文件数挑模块，归因标成 unavailable，边界留给人写。
       const noGit = repo.source === 'archive';
-      let targets = noGit
-        ? [...scan.modules].sort((a, b) => b.fileCount - a.fileCount)
-        : scan.modules.filter((m) => m.touchedByMe);
+      let targets = proposableModules(scan);
       if (opts.module) targets = targets.filter((m) => m.path === opts.module);
       if (noGit && targets.length > 0) {
         console.log(C.yellow('这是压缩包导入的仓库：没有提交历史，做不了归因。'));
