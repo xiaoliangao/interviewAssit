@@ -18,13 +18,24 @@ import type { Db } from '../db/index.js';
  * 下次 sync 才会对上，而这中间界面显示的是旧值。
  */
 
-/** 会回流到文件的字段。其余字段只能由人编辑文件。 */
-export type WritableClaimField = 'verification_status' | 'responsibility_level' | 'last_verified';
+/**
+ * 会回流到文件的字段。其余字段只能由人编辑文件。
+ *
+ * `candidate_wording` 是人改的（简历里这条怎么写），其余三个多半由系统改
+ * （面试结果、过期 job）。两类都走同一个入口 —— 分两条路的下场是
+ * 其中一条迟早忘了写文件，而那正是反向边被 sync 冲掉的原因。
+ */
+export type WritableClaimField =
+  | 'verification_status'
+  | 'responsibility_level'
+  | 'last_verified'
+  | 'candidate_wording';
 
 export const WRITABLE_CLAIM_FIELDS: WritableClaimField[] = [
   'verification_status',
   'responsibility_level',
   'last_verified',
+  'candidate_wording',
 ];
 
 /**
@@ -102,6 +113,23 @@ export function replaceTopLevelString(text: string, key: string, value: string):
   return null;
 }
 
+/**
+ * 在顶层对象的开头插一个字符串字段。
+ *
+ * 放在开头而不是结尾：结尾要处理「上一个字段有没有逗号」和尾随换行，
+ * 开头只需要跟一个逗号，边界情况少得多。排版由后面的 parse-and-compare 兜底。
+ */
+export function insertTopLevelString(text: string, key: string, value: string): string | null {
+  const open = text.indexOf('{');
+  if (open < 0) return null;
+  const rest = text.slice(open + 1);
+  // 空对象 {} 单独处理：插进去不能带逗号
+  if (/^\s*\}/.test(rest)) {
+    return `${text.slice(0, open + 1)}\n  ${JSON.stringify(key)}: ${JSON.stringify(value)}\n${rest.replace(/^\s*/, '')}`;
+  }
+  return `${text.slice(0, open + 1)}\n  ${JSON.stringify(key)}: ${JSON.stringify(value)},${rest}`;
+}
+
 function findStringEnd(text: string, openQuote: number): number {
   for (let i = openQuote + 1; i < text.length; i++) {
     if (text[i] === '\\') { i++; continue; }
@@ -120,16 +148,33 @@ function findStringEnd(text: string, openQuote: number): number {
 function writeField(file: string, field: string, value: string): void {
   const before = fs.readFileSync(file, 'utf8');
   const beforeObj = JSON.parse(before) as Record<string, unknown>;
-  const after = replaceTopLevelString(before, field, value);
+  let after = replaceTopLevelString(before, field, value);
+  if (after === null && !(field in beforeObj)) {
+    // 文件里压根没有这个字段（比如从没写过 candidate_wording）。
+    // 插一条进去，而不是让「改措辞」报一个要人手动编辑 JSON 的错。
+    after = insertTopLevelString(before, field, value);
+  }
   if (after === null) {
     throw new Error(`文件里找不到顶层字段 "${field}"（或它不是字符串）`);
   }
   const afterObj = JSON.parse(after) as Record<string, unknown>;
   const expected = { ...beforeObj, [field]: value };
-  if (JSON.stringify(afterObj) !== JSON.stringify(expected)) {
+  // 按键排序后再比：新插入的字段落在开头，而展开出来的期望值把它放在末尾 ——
+  // 键的**顺序**不同不代表内容不同，拿它当不一致会把「插入一个新字段」误判成出错。
+  if (canonJson(afterObj) !== canonJson(expected)) {
     throw new Error(`改写后的 JSON 与预期不一致，拒绝写入 —— 这是精确替换出错的信号`);
   }
   fs.writeFileSync(file, after, 'utf8');
+}
+
+/** 键序无关的规范化 JSON，用来做「只改了这一个字段」的比对。 */
+function canonJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonJson).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canonJson(o[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v) ?? 'null';
 }
 
 export interface ClaimEvent {

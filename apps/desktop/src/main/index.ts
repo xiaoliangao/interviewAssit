@@ -160,6 +160,10 @@ function createWindow(): BrowserWindow {
         // 代码仓库卡片：在这之前桌面端根本没有接入仓库的入口
         out.reposCard = Boolean([...document.querySelectorAll('main .card h2')]
           .find(h => h.innerText.trim() === '代码仓库'));
+        // 主张工作台：能确认、能改措辞，但**不能改责任等级**
+        out.claimsCard = Boolean([...document.querySelectorAll('main .card h2')]
+          .find(h => h.innerText.trim() === '主张账本'));
+        out.claimsReadOnlyLevel = document.body.innerText.includes('责任等级在这里只读');
         sniff();
 
         go('投递管线');
@@ -274,7 +278,8 @@ function createWindow(): BrowserWindow {
             log(`ui-check 事实库可编辑控件 ${r.factsInputs} 个 · 必填星标 ${r.factsStars} 个`);
             log(
               `ui-check 技术栈可勾选 ${r.stackPicks} 项 · 必填=${r.stackRequired} ` +
-                `· 代码仓库卡片=${r.reposCard}`,
+                `· 代码仓库卡片=${r.reposCard} · 主张工作台=${r.claimsCard}` +
+                `（责任等级只读=${r.claimsReadOnlyLevel}）`,
             );
             log(`ui-check 路径/命令行泄漏：${(r.leaks as unknown as string[]).join('、') || '无'}`);
             log(`ui-check 投递管线：${String(r.apply)}`);
@@ -302,6 +307,8 @@ function createWindow(): BrowserWindow {
               Number(r.stackPicks) > 40 &&
               String(r.stackRequired) === 'false' &&
               Boolean(r.reposCard) &&
+              Boolean(r.claimsCard) &&
+              Boolean(r.claimsReadOnlyLevel) &&
               Number(r.companies) > 0 &&
               Number(r.practiceConcept) > 5 &&
               Number(r.practiceAlgo) > 5 &&

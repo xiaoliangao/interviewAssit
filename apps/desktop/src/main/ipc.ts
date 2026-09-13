@@ -2,6 +2,7 @@ import { dialog, ipcMain, shell } from 'electron';
 import {
   DEFAULT_PROVIDERS,
   ucApply,
+  ucClaims,
   ucGuard,
   ucIngest,
   ucJobs,
@@ -271,23 +272,15 @@ export function registerIpc(): void {
   handle('facts:read', () => {
     const validation = validateFacts();
     const rubric = readRubricDraft();
-    let claims: { id: string; fact: string; level: string; status: string }[] = [];
-    try {
-      claims = loadFactsOrThrow().claims.map((c) => ({
-        id: c.id, fact: c.source_fact,
-        level: c.responsibility_level, status: c.verification_status,
-      }));
-    } catch {
-      // 档案没填完时 loadFactsOrThrow 会拒绝 —— 那正是这一屏要解决的问题，
-      // 不该因此整页打不开
-    }
+    // 主张不在这里读：工作台有自己的通道（claims:list），而且它读的是索引表 ——
+    // 档案没填完时 loadFactsOrThrow 会拒绝，而那正是这一屏要解决的问题，
+    // 不该因此连主张都看不见。
     return {
       profile: readProfileDraft(),
       profileFile: paths.profile,
       fieldRequests: listFieldRequests(getDb()),
       rubric: rubric.profile,
       rubricFile: rubric.file,
-      claims,
       findings: validation.findings,
       // 技术栈给勾的，不给手打的：手打的「Golang」和 JD 解析认的 `go`
       // 对不上，而界面上完全看不出来
@@ -309,6 +302,20 @@ export function registerIpc(): void {
   // 同步是「文件 → SQLite」。档案不合法时 loadFactsOrThrow 会拒绝，
   // 错误信息直接回到界面上 —— 那正是你要修的东西。
   handle('facts:sync', () => syncFacts(getDb(), loadFactsOrThrow()));
+
+  // ── 主张确认工作台（plan-v2 A1）────────────────────────────────────────
+  //
+  // 改状态一律走 setClaimField：库、事件、文件三者同生共死（§11.4）。
+  // **责任等级不在这里改** —— 它只能由真实面试的结果改，或者在复盘页撤销。
+  handle('claims:list', () => ucClaims.listClaims(getDb()));
+  handle('claims:stats', () => ucClaims.claimStats(getDb()));
+  handle('claims:set-status', (id: string, status: string, note?: string) =>
+    ucClaims.setStatus(getDb(), id, status as never, note),
+  );
+  handle('claims:set-wording', (id: string, wording: string) =>
+    ucClaims.setWording(getDb(), id, wording),
+  );
+  handle('claims:undo', (eventId: number, note?: string) => ucClaims.undo(getDb(), eventId, note));
 
   // ── 代码仓库（DESIGN §5.5）─────────────────────────────────────────────
   //

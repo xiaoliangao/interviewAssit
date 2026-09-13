@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FactsView, FieldRequest, ProfileDraft, RubricDraft } from '../../preload/index.js';
+import { Claims } from './Claims.js';
 import { Repos } from './Repos.js';
 
 /**
@@ -538,31 +539,7 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
 
       <Repos />
 
-      <div className="card">
-        <h2>主张账本 <span className="faint" style={{ fontWeight: 400 }}>（只读）</span></h2>
-        <p className="faint" style={{ marginTop: 0 }}>
-          叙事性资产：你做过什么、做到什么程度。<b>责任等级由面试结果改</b> ——
-          答砸了会自动降级，不由你在表单里随手调（那条边在「面试录音」那一页）。
-        </p>
-        {v.claims.length === 0 ? (
-          <div className="empty">
-            还没有主张。没有主张就生成不了简历 —— 它是简历里每一条 bullet 的出处。
-          </div>
-        ) : (
-          <table>
-            <thead><tr><th>状态</th><th>责任等级</th><th>主张</th></tr></thead>
-            <tbody>
-              {v.claims.map((c) => (
-                <tr key={c.id} style={{ cursor: 'default' }}>
-                  <td><span className={`tag ${c.status === '已确认' ? 'good' : c.status === '不采用' ? '' : 'warn'}`}>{c.status}</span></td>
-                  <td className="muted">{c.level}</td>
-                  <td>{c.fact}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <Claims onChanged={props.onChanged} />
 
       <p className="faint" style={{ margin: '4px 0 20px' }}>
         点「保存」写入本机，点「同步进库」让打分和简历用上新值。数据只在你这台机器上。

@@ -95,6 +95,15 @@ const api = {
   providerTest: (p: ProviderView) => invoke<ConnectionTest>('providers:test', p),
   providerModels: (p: ProviderView) => invoke<{ models: string[]; note: string }>('providers:models', p),
   factsEnsure: (which: string[]) => invoke<{ created: number }>('facts:ensure', which),
+  // 主张确认工作台。**没有改责任等级的通道** —— 那条边只能由面试结果走。
+  claimsList: () => invoke<ClaimRow[]>('claims:list'),
+  claimsStats: () => invoke<ClaimStats>('claims:stats'),
+  claimsSetStatus: (id: string, status: string, note?: string) =>
+    invoke<ClaimFieldChange | null>('claims:set-status', id, status, note),
+  claimsSetWording: (id: string, wording: string) =>
+    invoke<ClaimFieldChange | null>('claims:set-wording', id, wording),
+  claimsUndo: (eventId: number, note?: string) =>
+    invoke<ClaimFieldChange | null>('claims:undo', eventId, note),
   // 代码仓库。单独一条通道 —— 算归因要读整部 git log，不能挂在 facts:read 上。
   reposList: () => invoke<RepoStatus[]>('repos:list'),
   reposAddLocal: (input: { localPath: string; visibility?: string; authors?: string[] }) =>
@@ -419,10 +428,60 @@ export interface FactsView {
   fieldRequests: FieldRequest[];
   rubric: RubricDraft;
   rubricFile: string | null;
-  claims: { id: string; fact: string; level: string; status: string }[];
   findings: Finding[];
   /** 可勾选的技术栈清单。和 JD 解析用的是同一份词表 */
   stackCatalog: { label: string; items: string[] }[];
+}
+
+export interface ClaimEventRow {
+  id: number;
+  field: string;
+  from: string | null;
+  to: string | null;
+  source: string;
+  note: string | null;
+  occurredAt: string;
+}
+
+export interface ClaimRow {
+  id: string;
+  sourceFact: string;
+  wording: string | null;
+  level: string;
+  status: string;
+  boundary: string;
+  visibility: string;
+  lastVerified: string | null;
+  tags: string[];
+  riskNotes: string | null;
+  evidence: {
+    repo: string | null;
+    modules: string[];
+    prs: string[];
+    commits: string[];
+    filesTouched: string[];
+    authorShare: number | null;
+  } | null;
+  details: { key: string; label: string; value: string | null }[];
+  pendingMetrics: string[];
+  sourcePath: string | null;
+  events: ClaimEventRow[];
+}
+
+export interface ClaimStats {
+  total: number;
+  byStatus: Record<string, number>;
+  usable: number;
+  withEvidence: number;
+  noDetails: number;
+}
+
+export interface ClaimFieldChange {
+  claimId: string;
+  field: string;
+  from: string;
+  to: string;
+  file: string;
 }
 
 export interface ReadingRef {
