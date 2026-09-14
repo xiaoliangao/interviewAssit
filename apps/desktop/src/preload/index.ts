@@ -102,8 +102,15 @@ const api = {
   // 生成简历。PDF 由主进程用 Electron 自带的 Chromium 出，不依赖系统 Chrome。
   resumeGenerate: (input: {
     jobId?: string; jdText?: string; targetRole?: string;
-    mode?: 'draft' | 'final'; rewrite?: boolean; max?: number;
+    mode?: 'draft' | 'final'; rewrite?: boolean; max?: number; template?: string;
   }) => invoke<ResumeResult>('resume:generate', input),
+  // 简历模板：十套内置 + 自己导入的
+  templatesList: () => invoke<ResumeTemplate[]>('templates:list'),
+  templatesLatexProbe: () => invoke<LatexProbe>('templates:latex-probe'),
+  // 选文件 + 读 + 导入一步完成。渲染层不经手路径，也就没有「读任意文件」这条通道
+  templatesImportFile: (engine: 'html' | 'latex') =>
+    invoke<ResumeTemplate | null>('templates:import-file', engine),
+  templatesRemove: (id: string) => invoke<boolean>('templates:remove', id),
   resumeVersions: () => invoke<ResumeVersionRow[]>('resume:versions'),
   resumeOpen: (file: string) => invoke<boolean>('resume:open', file),
   // 主张确认工作台。**没有改责任等级的通道** —— 那条边只能由面试结果走。
@@ -480,6 +487,10 @@ export interface ResumeBullet {
 
 export interface ResumeResult {
   resumeVersionId: string;
+  /** 实际用上的模板。可能和请求的不同 —— LaTeX 引擎缺失时会退回 HTML 排版 */
+  templateUsed: string;
+  /** 退回了为什么。选了 LaTeX 却拿到 HTML 排版，人得知道原因 */
+  templateNote?: string;
   bullets: ResumeBullet[];
   violations: { kind: string; claimId?: string; message: string; detail?: string }[];
   htmlPath: string;
@@ -493,6 +504,25 @@ export interface ResumeResult {
   jobId: string | null;
   company: string | null;
   title: string | null;
+}
+
+export interface ResumeTemplate {
+  id: string;
+  name: string;
+  /** 一句话说清它适合谁 */
+  note: string;
+  engine: 'html' | 'latex';
+  /** 参考了谁的版式。没参考别人就是 null */
+  credit: { source: string; url: string; license: string } | null;
+  custom?: boolean;
+}
+
+/** 本机有没有 LaTeX 引擎。没有不是错误 —— HTML 那五套照常能用 */
+export interface LatexProbe {
+  engine: { cmd: string; kind: string; version: string } | null;
+  reason: string | null;
+  /** 照着做就能装上的命令 */
+  install: string[];
 }
 
 export interface ResumeVersionRow {

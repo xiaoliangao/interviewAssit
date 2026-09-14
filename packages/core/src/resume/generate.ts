@@ -9,7 +9,10 @@ import { newId, sha256 } from '../util/hash.js';
 import { ensureDir, paths } from '../util/paths.js';
 import { assertRenderable, type BulletDraft, type RenderMode, type Violation } from './guard.js';
 import { checkLevelOverreach, claimNumberSources, unsupportedNumbers } from './guard.js';
-import { htmlToPdf, renderHtml, type PdfRenderer } from './render.js';
+import { htmlToPdf, type PdfRenderer } from './render.js';
+import { buildDoc } from './doc.js';
+import { compileLatex, probeLatex } from './latex-engine.js';
+import { findTemplate, renderTemplateHtml, renderTemplateLatex } from './templates/index.js';
 import { baselineBullet, droppedMetrics, selectClaims, type ScoredClaim } from './select.js';
 
 export interface GenerateOptions {
@@ -27,11 +30,24 @@ export interface GenerateOptions {
    * 桌面端传 `printToPDF` 的实现 —— 打包后的 .app 不该依赖用户装没装 Chrome。
    */
   pdf?: PdfRenderer;
+  /**
+   * 用哪套模板。不传就是 classic。
+   *
+   * LaTeX 模板需要本机有 tectonic 或 xelatex。**没装不是失败** ——
+   * 会退回同一份内容的 HTML 出 PDF，并在 `templateNote` 里说清为什么退回。
+   * 一份简历不该因为没装 TeX 就生成不出来（同 plan S1.7 那条：
+   * 没有系统 Chrome 也要能出 PDF）。
+   */
+  template?: string;
   now?: Date;
 }
 
 export interface GenerateResult {
   resumeVersionId: string;
+  /** 实际用上的模板。可能和请求的不同（LaTeX 引擎缺失时会退回） */
+  templateUsed: string;
+  /** 退回了为什么。**要说出来** —— 人选了 LaTeX 却拿到 HTML 排版，得知道原因 */
+  templateNote?: string;
   bullets: (BulletDraft & { score: number; matched: string[]; rewritten: boolean })[];
   violations: Violation[];
   htmlPath: string;
@@ -202,15 +218,47 @@ export async function generateResume(
   const versionId = newId('resume-');
   const jd = putArtifact(db, 'jd', 'jd.md', opts.jdText);
 
-  const html = renderHtml(
-    { profile: facts.profile, bullets, targetRole: opts.targetRole, now },
-    { showClaimRefs: mode === 'draft' },
-  );
+  // 内容和外观在这里才合流。`buildDoc` 决定「哪些内容、什么顺序」，
+  // 模板只决定「长什么样」—— 两者的变更频率差一个量级，
+  // 焊在一起的后果是每加一套模板就把内容组装抄一遍。
+  const doc = buildDoc({ profile: facts.profile, bullets, targetRole: opts.targetRole, now });
+  const templateId = opts.template ?? 'classic';
+  const template = findTemplate(templateId);
+  const html = renderTemplateHtml(doc, templateId, { showClaimRefs: mode === 'draft' });
   const htmlPath = path.join(outDir, `${label}.html`);
   fs.writeFileSync(htmlPath, html, 'utf8');
 
   const pdfPath = path.join(outDir, `${label}.pdf`);
-  const pdf = await (opts.pdf ?? htmlToPdf)(html, pdfPath);
+  let pdf: Awaited<ReturnType<PdfRenderer>>;
+  let templateUsed = templateId;
+  let templateNote: string | undefined;
+
+  if (template?.engine === 'latex') {
+    const probe = await probeLatex();
+    if (probe.engine) {
+      const src = renderTemplateLatex(doc, templateId);
+      fs.writeFileSync(path.join(outDir, `${label}.tex`), src, 'utf8');
+      const r = await compileLatex(src, pdfPath, probe.engine);
+      pdf = r.ok
+        ? { ok: true, pdfPath: r.pdfPath }
+        : { ok: false, reason: `LaTeX 编译失败（${r.engine}）：${r.error}` };
+      if (!r.ok) {
+        // 编译失败就退回 HTML。**内容是同一份** —— 退回的是排版，不是内容，
+        // 所以这里不会因为换了引擎而少一条要点。
+        templateUsed = 'classic';
+        templateNote =
+          `${templateId} 编译失败，已退回 HTML 排版出 PDF。${r.error ?? ''}` +
+          (r.logPath ? ` 完整日志：${r.logPath}` : '');
+        pdf = await (opts.pdf ?? htmlToPdf)(html, pdfPath);
+      }
+    } else {
+      templateUsed = 'classic';
+      templateNote = `${templateId} 需要 LaTeX 引擎，本机没有，已退回 HTML 排版。${probe.install[0] ?? ''}`;
+      pdf = await (opts.pdf ?? htmlToPdf)(html, pdfPath);
+    }
+  } else {
+    pdf = await (opts.pdf ?? htmlToPdf)(html, pdfPath);
+  }
 
   let resumeSha256: string | undefined;
   if (pdf.ok) {
@@ -248,6 +296,8 @@ export async function generateResume(
 
   return {
     resumeVersionId: versionId,
+    templateUsed,
+    templateNote,
     bullets: bullets.map((b, i) => ({
       ...b,
       score: picked[i]!.score,

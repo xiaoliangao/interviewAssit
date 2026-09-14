@@ -2,3 +2,8 @@ export * from './guard.js';
 export * from './select.js';
 export * from './render.js';
 export * from './generate.js';
+export * from './doc.js';
+export * from './templates/index.js';
+export * from './templates/html.js';
+export * from './templates/latex.js';
+export * from './latex-engine.js';

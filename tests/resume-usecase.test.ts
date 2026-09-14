@@ -57,8 +57,11 @@ describe('按岗位生成简历', () => {
     expect(calls).toHaveLength(1);
     expect(r.pdfPath).toBe(calls[0]!.out);
     expect(fs.readFileSync(r.pdfPath!, 'utf8')).toContain('%PDF');
-    // 打包后的 .app 不该依赖用户装没装浏览器：这一环必须能换
-    expect(calls[0]!.html).toContain('<div class="page">');
+    // 打包后的 .app 不该依赖用户装没装浏览器：这一环必须能换。
+    // 断言的是骨架类名 —— 它是模板的对外契约（用户导入 CSS 认的就是这些名字），
+    // 改名会悄悄弄坏所有导入的模板，所以值得钉住
+    expect(calls[0]!.html).toContain('class="resume"');
+    expect(calls[0]!.html).toContain('class="r-name"');
   });
 
   it('对照表和 HTML 都落盘了 —— 每条 bullet 要能指回一条主张', async () => {

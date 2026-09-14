@@ -105,6 +105,8 @@ import {
   rubricReview,
   runSource,
   scanRepo,
+  allTemplates,
+  probeLatex,
   skeletonMap,
   explainMap,
   renderMapHtml,
@@ -295,6 +297,7 @@ program
   .option('--draft', '草稿模式：允许「待确认」主张进来，并标出 claim id', false)
   .option('--rewrite', '调模型改写措辞（受责任等级与占位符校验约束）', false)
   .option('--max <n>', '最多选几条主张', '8')
+  .option('--template <id>', '用哪套模板（assit templates 看全部）', 'classic')
   .action(async (opts) => {
     if (!opts.jd && !opts.job) throw new Error('要么 --jd <文件>，要么 --job <岗位 id>');
     const jdText = opts.jd
@@ -313,8 +316,13 @@ program
         mode: opts.draft ? 'draft' : 'final',
         rewrite: Boolean(opts.rewrite),
         max: Number(opts.max),
+        template: opts.template,
       });
       if (r.company) console.log(C.dim(`按存档 JD 生成：${r.company} · ${r.title}`));
+      // 选了 LaTeX 却拿到 HTML 排版，必须说出来 —— 默默换一套排版，
+      // 人会以为这个模板本来就长这样
+      if (r.templateNote) console.log(C.yellow(r.templateNote));
+      else console.log(C.dim(`模板：${r.templateUsed}`));
 
       console.log(C.bold(`选中 ${r.bullets.length} 条主张`));
       r.bullets.forEach((b, i) => {
@@ -640,6 +648,27 @@ program
       console.log(C.dim('  下一步：assit propose --repo <name>（这一步会调模型，受 visibility 拦截）'));
     } finally {
       db.close();
+    }
+  });
+
+program
+  .command('templates')
+  .description('简历模板：十套内置（HTML 五、LaTeX 五）+ 自己导入的')
+  .action(async () => {
+    const tex = await probeLatex();
+    for (const t of allTemplates()) {
+      const eng = t.engine === 'latex' ? C.dim('[LaTeX]') : C.dim('[HTML] ');
+      const warn = t.engine === 'latex' && !tex.engine ? C.yellow(' 会退回 HTML') : '';
+      console.log(`${eng} ${C.bold(t.id.padEnd(12))} ${t.name}${t.custom ? C.green(' 自己导入') : ''}${warn}`);
+      console.log(C.dim(`        ${t.note}`));
+      if (t.credit) console.log(C.dim(`        版式参考 ${t.credit.source}（${t.credit.license}）${t.credit.url}`));
+    }
+    console.log('');
+    if (tex.engine) {
+      console.log(C.dim(`  LaTeX 引擎：${tex.engine.cmd}`));
+    } else {
+      console.log(C.yellow('  本机没有 LaTeX 引擎，那五套会退回 HTML 排版（内容一样，排版没那么讲究）。'));
+      tex.install.forEach((i) => console.log(C.dim(`    ${i}`)));
     }
   });
 

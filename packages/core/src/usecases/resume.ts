@@ -30,6 +30,8 @@ export interface GenerateForJobInput {
   max?: number;
   label?: string;
   pdf?: PdfRenderer;
+  /** 用哪套模板。不传就是 classic */
+  template?: string;
 }
 
 export interface GenerateForJobResult extends GenerateResult {
@@ -91,6 +93,7 @@ export async function generateForJob(db: Db, input: GenerateForJobInput): Promis
     max: input.max,
     label: input.label ?? (company ? `${company}-${title}`.replace(/[/\\:*?"<>|]/g, '_') : undefined),
     pdf: input.pdf,
+    template: input.template,
   });
   return { ...r, jobId: input.jobId ?? null, company, title };
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { TemplatePicker } from './TemplatePicker.js';
 import type { JobDetail, Preflight, ResumeResult } from '../../preload/index.js';
 
 const DIM_LABEL: Record<string, string> = {
@@ -32,7 +33,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
   const [genOpen, setGenOpen] = useState(false);
   const [gen, setGen] = useState<ResumeResult | null>(null);
   const [genBusy, setGenBusy] = useState(false);
-  const [genOpts, setGenOpts] = useState({ mode: 'final' as 'draft' | 'final', rewrite: false, targetRole: '' });
+  const [genOpts, setGenOpts] = useState({ mode: 'final' as 'draft' | 'final', rewrite: false, targetRole: '', template: 'classic' });
 
   useEffect(() => {
     window.assit.jobDetail(props.jobId).then(setD).catch((e: Error) => setError(e.message));
@@ -95,6 +96,10 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                 <p className="faint" style={{ marginTop: 0 }}>
                   按<b>存档的那份 JD</b> 从主张账本里选料 —— 岗位会改 JD，你投的是你看到的这份。
                 </p>
+                <TemplatePicker
+                  value={genOpts.template}
+                  onChange={(t) => setGenOpts({ ...genOpts, template: t })}
+                />
                 <div className="row" style={{ flexWrap: 'wrap' }}>
                   <select value={genOpts.mode}
                     onChange={(e) => setGenOpts({ ...genOpts, mode: e.target.value as 'draft' | 'final' })}>
@@ -118,6 +123,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                           mode: genOpts.mode,
                           rewrite: genOpts.rewrite,
                           targetRole: genOpts.targetRole || undefined,
+                          template: genOpts.template || undefined,
                         })
                         .then(setGen)
                         .catch((e: Error) => setError(e.message))
@@ -156,6 +162,9 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                       )}
                     </div>
                     {gen.pdfError && <p className="err">{gen.pdfError}</p>}
+                    {/* 选了 LaTeX 却拿到 HTML 排版，必须说出来 ——
+                        默默换一套排版，人会以为模板就长这样 */}
+                    {gen.templateNote && <p className="err" style={{ fontSize: 12 }}>{gen.templateNote}</p>}
                     <table style={{ marginTop: 8 }}>
                       <thead><tr><th>段</th><th>要点</th><th>来自</th></tr></thead>
                       <tbody>

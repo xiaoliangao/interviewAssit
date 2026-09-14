@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dialog, ipcMain, nativeTheme, shell } from 'electron';
 import { printToPdf } from './pdf.js';
 import {
@@ -7,6 +7,10 @@ import {
   ucClaims,
   ucRepomap,
   ucResume,
+  allTemplates,
+  importTemplate,
+  removeTemplate,
+  probeLatex,
   ucGuard,
   ucIngest,
   ucJobs,
@@ -350,8 +354,41 @@ export function registerIpc(): void {
   // 而这是整条主链路的最后一步。
   handle('resume:generate', (input: {
     jobId?: string; jdText?: string; targetRole?: string;
-    mode?: 'draft' | 'final'; rewrite?: boolean; max?: number;
+    mode?: 'draft' | 'final'; rewrite?: boolean; max?: number; template?: string;
   }) => ucResume.generateForJob(getDb(), { ...input, pdf: printToPdf }));
+  // ── 简历模板 ──────────────────────────────────────────────────────────
+  //
+  // 十套内置（HTML 五、LaTeX 五）+ 自己导入的。
+  // LaTeX 需要本机有 tectonic / xelatex，**没装不是失败** ——
+  // 界面据此说明白该装什么，生成时会退回 HTML 排版而不是报错。
+  handle('templates:list', () => allTemplates());
+  handle('templates:latex-probe', () => probeLatex());
+  // 选文件、读、导入，**一步在主进程里做完**。
+  // 不开一个「读任意文本文件」的通道给渲染层 —— 那是 plan S0.6 明确要挡的
+  // 「拒绝任意本地路径」。路径从对话框来，到 importTemplate 结束，渲染层碰不到。
+  handle('templates:import-file', async (engine: string) => {
+    const latex = engine === 'latex';
+    const r = await dialog.showOpenDialog({
+      title: latex ? '选择一个 .tex 模板' : '选择一段 CSS',
+      properties: ['openFile'],
+      filters: [{ name: latex ? 'LaTeX' : 'CSS', extensions: [latex ? 'tex' : 'css'] }],
+    });
+    const file = r.canceled ? null : (r.filePaths[0] ?? null);
+    if (!file) return null;
+    const st = statSync(file);
+    // 一份简历模板不该有兆字节。超了多半是选错了文件
+    if (st.size > 512 * 1024) throw new Error(`${(st.size / 1024).toFixed(0)}KB，太大了 —— 模板文件通常几 KB。选错文件了？`);
+    const base = (file.split(/[/\\]/).pop() ?? 'tpl').replace(/\.(tex|css)$/i, '');
+    const id = base.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 39);
+    return importTemplate({
+      id: id || 'tpl',
+      name: base,
+      engine: latex ? 'latex' : 'html',
+      content: readFileSync(file, 'utf8'),
+    });
+  });
+  handle('templates:remove', (id: string) => removeTemplate(id));
+
   handle('resume:versions', () => ucResume.listVersions(getDb()));
   handle('resume:open', async (file: string) => {
     const err = await shell.openPath(file);
