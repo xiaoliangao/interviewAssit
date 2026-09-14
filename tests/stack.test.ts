@@ -34,7 +34,7 @@ function score(jd: string, stack: string[], over: Record<string, unknown> = {}):
 }
 
 describe('可勾选的技术栈清单', () => {
-  it('**清单里的每一项都在 JD 解析的词表里**', () => {
+  it('清单里的每一项都在 JD 解析的词表里', () => {
     // 这条是这份清单存在的全部意义：勾出来的词必须能和 JD 里抽出来的词对上。
     // 清单自己另写一份的话，你会勾到一个解析器根本不认的词 ——
     // 屏幕上填了，分数里算没命中，而且不报错。
@@ -77,7 +77,7 @@ describe('归一：两边都要过，只归一边等于没归一', () => {
     expect(canonTech('Alibaba Cloud')).toBe('阿里云');
   });
 
-  it('**填 Golang 而 JD 写 Go，照样算命中**', () => {
+  it('填 Golang 而 JD 写 Go，照样算命中', () => {
     // 归一之前这里是 0 分，而界面上你明明填了 Golang
     const t = score('任职要求：熟练掌握 Go 语言，熟悉 MySQL。', ['Golang', 'MySQL']);
     const c = t.components.core_stack!;
@@ -95,7 +95,7 @@ describe('归一：两边都要过，只归一边等于没归一', () => {
   });
 });
 
-describe('技术栈是**选填**的（非技术岗位也要能用）', () => {
+describe('技术栈是选填的（非技术岗位也要能用）', () => {
   const jd = '任职要求：熟练掌握 Go，熟悉 MySQL 与 Redis。';
 
   it('没填技术栈时，这一维不适用 —— 不是 0 分', () => {
@@ -107,7 +107,7 @@ describe('技术栈是**选填**的（非技术岗位也要能用）', () => {
     expect(t.unknown_dims).not.toContain('core_stack');
   });
 
-  it('**不触发任何和技术栈有关的封顶**', () => {
+  it('不触发任何和技术栈有关的封顶', () => {
     // 这是没填时最坏的后果：40 分的大头全员归零、全员触发封顶，
     // 所有岗位挤在同一个上限上 —— 看起来在打分，实际上已经不排序了
     const t = score(jd, []);

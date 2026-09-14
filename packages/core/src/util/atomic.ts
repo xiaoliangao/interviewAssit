@@ -4,15 +4,15 @@ import path from 'node:path';
 /**
  * 原子地替换一个文件。
  *
- * `fs.writeFileSync(target, content)` 是**就地覆盖**：它先截断再写，
+ * `fs.writeFileSync(target, content)` 是就地覆盖：它先截断再写，
  * 中间挂掉就留下一个半截文件。而这里存的是事实库 —— 一个被截断的
  * `claims/xxx.json` 意味着那条主张连同它的边界和证据一起没了。
  *
  * 正确的做法只有一条路：同目录临时文件 → fsync → rename → fsync 目录。
- *   - **同目录**：跨文件系统 rename 不是原子的（会退化成拷贝+删除）。
- *   - **先 fsync 文件**：不然 rename 之后断电，你会得到一个长度对、
+ *   - 同目录：跨文件系统 rename 不是原子的（会退化成拷贝+删除）。
+ *   - 先 fsync 文件：不然 rename 之后断电，你会得到一个长度对、
  *     内容是零的文件。
- *   - **再 fsync 目录**：rename 本身也要落盘，否则重启后目录项还是旧的。
+ *   - 再 fsync 目录：rename 本身也要落盘，否则重启后目录项还是旧的。
  */
 
 export function sha256File(file: string): string | null {
@@ -25,7 +25,7 @@ export function sha256File(file: string): string | null {
   }
 }
 
-/** 把内容写进同目录的一个临时文件，fsync 之后返回它的路径。**还没有人看得见它。** */
+/** 把内容写进同目录的一个临时文件，fsync 之后返回它的路径。还没有人看得见它。 */
 export function stageFile(target: string, content: string): string {
   const dir = path.dirname(target);
   fs.mkdirSync(dir, { recursive: true });

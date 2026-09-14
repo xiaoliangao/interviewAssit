@@ -113,7 +113,7 @@ const api = {
   templatesRemove: (id: string) => invoke<boolean>('templates:remove', id),
   resumeVersions: () => invoke<ResumeVersionRow[]>('resume:versions'),
   resumeOpen: (file: string) => invoke<boolean>('resume:open', file),
-  // 主张确认工作台。**没有改责任等级的通道** —— 那条边只能由面试结果走。
+  // 主张确认工作台。没有改责任等级的通道 —— 那条边只能由面试结果走。
   claimsList: () => invoke<ClaimRow[]>('claims:list'),
   claimsStats: () => invoke<ClaimStats>('claims:stats'),
   claimsSetStatus: (id: string, status: string, note?: string) =>
@@ -476,7 +476,7 @@ export interface FactsView {
   findings: Finding[];
   /** 当前职业域。职能、技能清单、有哪些证据来源都从它来 */
   domain: DomainView;
-  /** 已实现的职业域。**当前只有计算机一个** */
+  /** 已实现的职业域。当前只有计算机一个 */
   domains: { id: string; name: string; note: string }[];
   /** 可勾选的技能清单。和 JD 解析用的是同一份词表 */
   stackCatalog: { label: string; items: string[] }[];
@@ -494,7 +494,7 @@ export interface DomainView {
   skillGroups: { label: string; items: string[] }[];
   /** 技能那一栏在界面上叫什么。「技术栈」对设计师说不通 */
   skillLabel: string;
-  /** 这个域能拿出什么样的证据。**codeRepos=false 时整个仓库入口不出现** */
+  /** 这个域能拿出什么样的证据。codeRepos=false 时整个仓库入口不出现 */
   evidence: { codeRepos: boolean; portfolio: boolean; publications: boolean };
   questionKinds: { value: string; label: string; note: string }[];
 }
@@ -617,7 +617,7 @@ export interface ReadingRef {
 export interface TrackExercise {
   id: string;
   task: string;
-  /** 做完之后该能答上来的追问。**这才是练习的目的** */
+  /** 做完之后该能答上来的追问。这才是练习的目的 */
   checks: string[];
   difficulty: 'easy' | 'medium' | 'hard';
 }
@@ -659,13 +659,13 @@ export interface GhRepo {
   imported?: boolean;
 }
 
-/** GitHub 接入的现状。**不含 token 本身**，只说有没有 */
+/** GitHub 接入的现状。不含 token 本身，只说有没有 */
 export interface GhStatus {
   /** gh（凭据不经我们的手）/ pat（存钥匙串）/ anonymous（只列公开）/ none */
   tier: 'gh' | 'pat' | 'anonymous' | 'none';
   available: boolean;
   login: string | null;
-  /** 这一档看得到私有仓库吗。**界面必须说出来** */
+  /** 这一档看得到私有仓库吗。界面必须说出来 */
   canSeePrivate: boolean;
   reason: string | null;
   keychain: 'macos-security' | 'libsecret' | 'none';
@@ -686,12 +686,12 @@ export interface RepoStatus {
   isGit: boolean;
   head: string | null;
   identities: { identity: string; commits: number }[];
-  /** 按当前 authors 命中多少提交。**0 是最重要的那个信号** */
+  /** 按当前 authors 命中多少提交。0 是最重要的那个信号 */
   myCommits: number;
   totalCommits: number;
 }
 
-/** 解读走哪条路。**在人点下去之前就要知道** —— 私有代码被挡下不是故障，但也不该是个惊喜。 */
+/** 解读走哪条路。在人点下去之前就要知道 —— 私有代码被挡下不是故障，但也不该是个惊喜。 */
 export interface RoutePreview {
   ok: boolean;
   provider: string | null;
@@ -710,7 +710,7 @@ export interface ModuleRow {
   myCommits: number;
   myAdded: number;
   myDeleted: number;
-  /** **归因不可用时是 null，不是 0**：0 的意思是「你一行都没写」 */
+  /** 归因不可用时是 null，不是 0：0 的意思是「你一行都没写」 */
   myShare: number | null;
   totalCommits: number;
   otherAuthors: number;
@@ -769,7 +769,7 @@ export interface RepoSession {
   scannedAt: string;
 }
 
-/** 地图这一层会发出去的东西。**payload 是原文，界面要整段摆出来。** */
+/** 地图这一层会发出去的东西。payload 是原文，界面要整段摆出来。 */
 export interface MapPreview {
   fullName: string;
   visibility: string;
@@ -844,7 +844,7 @@ export interface ProviderView {
   kind?: 'api' | 'local';
   maxVisibility?: 'public' | 'private' | 'nda';
   hasKey?: boolean;
-  /** 尾四位。**完整 key 永远不回渲染进程** */
+  /** 尾四位。完整 key 永远不回渲染进程 */
   keyHint?: string | null;
   /** 哪些任务会首选它。空 = 配了但没人用 */
   usedFor?: string[];

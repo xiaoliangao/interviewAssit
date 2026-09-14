@@ -2,7 +2,7 @@ import { TECH_CATALOG } from '../jobs/tech-catalog.js';
 import type { Domain } from './types.js';
 
 /**
- * 计算机 / 软件。**目前唯一实现完整的职业域。**
+ * 计算机 / 软件。目前唯一实现完整的职业域。
  *
  * 这个文件里的东西原本散在四个地方（`jobs/ingest.ts` 的职能表、
  * `jobs/tech-catalog.ts` 的技术清单、`drill/syllabus.ts` 的题型、

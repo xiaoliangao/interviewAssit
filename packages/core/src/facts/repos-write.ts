@@ -13,20 +13,16 @@ import { loadReposOnly } from './validate.js';
 /**
  * 接入自己的代码仓库（DESIGN §5.5）。
  *
- * 在这之前，「把仓库接进来」这件事只能手写 `data/facts/repos.yaml` ——
- * 桌面端里根本没有入口，而打包后的应用连命令行都没有。
- * 结果是项目解析、候选主张、代码证据整条链路在界面上**无从开始**。
- *
  * 三件事在这一层定死：
  *
- * 1. **仍然不做 GitHub OAuth。** 拉私有仓库靠你本机已有的凭据
+ * 1. 仍然不做 GitHub OAuth。 拉私有仓库靠你本机已有的凭据
  *    （`gh` 或 git 的 credential helper），我们不碰、不存、也不转发 token。
  *    带凭据的 URL 直接拒绝 —— repos.yaml 是明文文件，往里写 token
  *    等于把凭据落盘，而这个项目的规矩是凭据只进系统钥匙串。
- * 2. **默认 visibility 是 `private`。** 这个字段决定代码能不能发给云端模型，
+ * 2. 默认 visibility 是 `private`。 这个字段决定代码能不能发给云端模型，
  *    是硬约束不是标签。默认选宽松的那一档，意味着某天有人漏改一次就把
  *    公司代码发出去了 —— 默认必须是安全的那一侧，由人显式放宽。
- * 3. **克隆落在 `data/repos/`，不在 `data/facts/` 里。** facts/ 是不可重建的
+ * 3. 克隆落在 `data/repos/`，不在 `data/facts/` 里。 facts/ 是不可重建的
  *    私人数据，建议单独做成私有 git 仓库；克隆随时能重新拉。
  */
 
@@ -137,7 +133,7 @@ export interface AddRepoInput {
 }
 
 /**
- * 把一个**本地目录**登记进 repos.yaml。
+ * 把一个本地目录登记进 repos.yaml。
  *
  * authors 不填时不去猜：留空写进去，界面会立刻显示「匹配到 0 个提交」。
  * 猜错一个身份比空着更糟 —— 空着你会去填，猜错了你会以为已经配好了，
@@ -229,7 +225,7 @@ export interface CloneResult {
  * 让人再配一遍 token 是最容易让人放弃的一步。没有 gh 就回退到 `git clone`，
  * 由 git 自己的 credential helper 处理。
  *
- * **完整克隆，不做 shallow。** 归因靠 `git log --numstat` 走全部历史，
+ * 完整克隆，不做 shallow。 归因靠 `git log --numstat` 走全部历史，
  * `--depth 1` 会让「我在这个仓库里做过什么」变成「我最后一次提交做了什么」。
  */
 export async function cloneRepo(
@@ -268,7 +264,7 @@ export async function cloneRepo(
         ...process.env,
         GIT_TERMINAL_PROMPT: '0',
         GIT_ASKPASS: 'echo',
-        // token 走环境变量，**不进 argv 也不进 URL**：
+        // token 走环境变量，不进 argv 也不进 URL：
         // 进 URL 会被 git clone 写进 .git/config 永久留在磁盘上，
         // 进 argv 则同机任何进程 ps 一下就能看到。
         ...(via === 'git' && auth ? auth : {}),
@@ -325,7 +321,7 @@ export interface RepoStatus {
   head: string | null;
   /** 仓库里最活跃的几个 git 身份，用来提示 authors 该填什么 */
   identities: { identity: string; commits: number }[];
-  /** 按当前 authors 命中多少提交。**0 是最重要的一个信号** */
+  /** 按当前 authors 命中多少提交。0 是最重要的一个信号 */
   myCommits: number;
   totalCommits: number;
 }
@@ -381,7 +377,7 @@ export async function repoStatuses(opts: { maxCommits?: number } = {}): Promise<
 /**
  * 导入一个压缩包并登记成仓库。
  *
- * **`authors` 永远是空的，而且不该填** —— 压缩包没有提交历史，
+ * `authors` 永远是空的，而且不该填 —— 压缩包没有提交历史，
  * 归因这件事从源头上就不成立。界面要把「不可归因」写出来，
  * 而不是显示一个永远是 0 的匹配数让人以为是自己填错了。
  */

@@ -29,7 +29,7 @@ export function readTheme(): ThemeChoice {
 
 export function applyTheme(choice: ThemeChoice): void {
   const root = document.documentElement;
-  // 跟随系统时**不写属性** —— 让 prefers-color-scheme 说了算。
+  // 跟随系统时不写属性 —— 让 prefers-color-scheme 说了算。
   // 写一个 data-theme="system" 会让 CSS 那边多一条永远要维护的分支。
   if (choice === 'system') root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', choice);

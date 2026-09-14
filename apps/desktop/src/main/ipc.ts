@@ -113,7 +113,7 @@ import {
  * 主进程直接 import core，没有 sidecar、没有本地 HTTP 服务。
  *
  * core 不知道自己跑在哪：它不 import Electron，也不起服务。
- * 这一层只做三件事 —— 开库、把调用转给 core、把异常转成结构化结果。
+ * 这一层只做三件事：开库、把调用转给 core、把异常转成结构化结果。
  * 任何领域逻辑写到这里都是错的，那会让 CLI 和 UI 的行为开始分叉。
  */
 
@@ -138,8 +138,7 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
  * 每个 handler 都包一层。
  *
  * 不包的话，rubric 文件没配好这类再正常不过的情况会变成渲染进程里
- * 一个没人接的 rejected promise —— 界面卡在 loading，控制台里什么也没有。
- * 错误是要显示给人看的，不是要吞掉的。
+ * 一个没人接的 rejected promise：界面卡在 loading，控制台里什么也没有。
  */
 function handle<T>(channel: string, fn: (...args: any[]) => T | Promise<T>): void {
   ipcMain.handle(channel, async (_e, ...args) => {
@@ -243,7 +242,7 @@ export function registerIpc(): void {
   // ── 面试录音（DESIGN §8.5）─────────────────────────────────────────────
   //
   // 采集在渲染进程（getDisplayMedia / getUserMedia 是 Web API），
-  // 落盘在主进程。PCM 分片经 IPC 过来，**不经过任何模型、不出本机**。
+  // 落盘在主进程。PCM 分片经 IPC 过来，不经过任何模型、不出本机。
 
   handle('rec:start', (input: { label: string; jobId?: string | null; sources?: string }) =>
     // 同意时间戳在主进程盖章，不接受渲染层传进来的值 ——
@@ -310,7 +309,7 @@ export function registerIpc(): void {
 
   // ── 事实库（DESIGN §5）───────────────────────────────────────────────
   //
-  // 写的是 data/facts/*.yaml，**不是 SQLite**。文件是真源 ——
+  // 写的是 data/facts/*.yaml，不是 SQLite。文件是真源 ——
   // 一旦分叉你就有两份档案，而且永远说不清哪份是对的。
   handle('facts:read', () => {
     const validation = validateFacts();
@@ -357,7 +356,7 @@ export function registerIpc(): void {
 
   // ── 生成简历（DESIGN §5.6 / plan-v2 A2）────────────────────────────────
   //
-  // PDF 走 Electron 自带的 Chromium（printToPDF），**不拉系统 Chrome**：
+  // PDF 走 Electron 自带的 Chromium（printToPDF），不拉系统 Chrome：
   // 打包成 .app 发给一台没装 Chrome 的机器，拼路径那条路就断了，
   // 而这是整条主链路的最后一步。
   handle('resume:generate', (input: {
@@ -367,11 +366,11 @@ export function registerIpc(): void {
   // ── 简历模板 ──────────────────────────────────────────────────────────
   //
   // 十套内置（HTML 五、LaTeX 五）+ 自己导入的。
-  // LaTeX 需要本机有 tectonic / xelatex，**没装不是失败** ——
+  // LaTeX 需要本机有 tectonic / xelatex，没装不是失败 ——
   // 界面据此说明白该装什么，生成时会退回 HTML 排版而不是报错。
   handle('templates:list', () => allTemplates());
   handle('templates:latex-probe', () => probeLatex());
-  // 选文件、读、导入，**一步在主进程里做完**。
+  // 选文件、读、导入，一步在主进程里做完。
   // 不开一个「读任意文本文件」的通道给渲染层 —— 那是 plan S0.6 明确要挡的
   // 「拒绝任意本地路径」。路径从对话框来，到 importTemplate 结束，渲染层碰不到。
   handle('templates:import-file', async (engine: string) => {
@@ -407,7 +406,7 @@ export function registerIpc(): void {
   // ── 主张确认工作台（plan-v2 A1）────────────────────────────────────────
   //
   // 改状态一律走 setClaimField：库、事件、文件三者同生共死（§11.4）。
-  // **责任等级不在这里改** —— 它只能由真实面试的结果改，或者在复盘页撤销。
+  // 责任等级不在这里改 —— 它只能由真实面试的结果改，或者在复盘页撤销。
   handle('claims:list', () => ucClaims.listClaims(getDb()));
   handle('claims:stats', () => ucClaims.claimStats(getDb()));
   handle('claims:set-status', (id: string, status: string, note?: string) =>
@@ -432,7 +431,7 @@ export function registerIpc(): void {
 
   // ── 代码仓库（DESIGN §5.5）─────────────────────────────────────────────
   //
-  // 单独一条通道，**不塞进 facts:read**：算归因要读整部 git log，
+  // 单独一条通道，不塞进 facts:read：算归因要读整部 git log，
   // 一个大仓库能读上几秒。放进 facts:read 的后果是整个事实库页面跟着卡住。
   //
   // 这里不做 GitHub OAuth：私有仓库靠你本机已有的凭据（gh / git credential helper），
@@ -455,10 +454,10 @@ export function registerIpc(): void {
     const rows = await listMyRepos(100, { profileGithub: profileGithub() });
     return rows.map((r) => ({ ...r, imported: mine.has(r.fullName) }));
   });
-  // token 只进钥匙串。**这个通道只收不发** —— 没有任何一条 IPC 能把它读回来。
+  // token 只进钥匙串。这个通道只收不发 —— 没有任何一条 IPC 能把它读回来。
   handle('repos:gh-save-token', (t: string) => ghSaveToken(t));
   handle('repos:gh-forget-token', () => ghForgetToken());
-  // 压缩包：没有提交历史 → **做不了归因**，只能出结构和解读。
+  // 压缩包：没有提交历史 → 做不了归因，只能出结构和解读。
   handle('repos:import-archive', async (input: { file: string; name?: string; visibility?: string }) => {
     const r = await runTask('import-archive', (signal) =>
       importArchiveRepo(input.file, {
@@ -476,7 +475,7 @@ export function registerIpc(): void {
       authors: input.authors,
     }),
   );
-  // 克隆要跑很久（完整历史，归因要用）。**它必须真的是异步的**：
+  // 克隆要跑很久（完整历史，归因要用）。它必须真的是异步的：
   // 原来写的是 `Promise.resolve(cloneRepo(...))`，而同步函数在 Promise
   // 被创建之前就跑完了 —— 主进程照样卡住，界面上那句「克隆中」
   // 只是渲染进程还在动（code-review R10）。
@@ -504,7 +503,7 @@ export function registerIpc(): void {
   // 三个通道而不是一个「一键解析」，因为中间那步要调模型：六个模块可能跑几分钟，
   // 做成黑盒就既看不到进度也喊不了停。渲染层驱动循环，每个模块一次往返。
   //
-  // 取消的语义要说准：它在**下一个模块开始前**生效，杀不掉已经发出去的那次请求。
+  // 取消的语义要说准：它在下一个模块开始前生效，杀不掉已经发出去的那次请求。
   // 界面上就是这么写的，不写成「立即停止」。
   handle('repomap:scan', (fullName: string, opts?: { minShare?: number; minCommits?: number; maxCommits?: number }) =>
     runTask('repo-scan', () => ucRepomap.scan(getDb(), fullName, opts ?? {})),
@@ -522,7 +521,7 @@ export function registerIpc(): void {
   // 地图的载荷是结构摘要（路径、模块名、import 边），不含一行文件内容 ——
   // 所以它有自己的敏感级 `map_visibility`，可以单独放宽而不动 code_analysis。
   //
-  // `repomap:map-preview` 存在的唯一理由是：**放宽之前得让人看见要发什么。**
+  // `repomap:map-preview` 存在的唯一理由是：放宽之前得让人看见要发什么。
   // 「相信我，只有结构」和「这就是全文，你自己看」是两回事。
   handle('repomap:map-preview', (fullName: string) => ucRepomap.mapPreview(fullName));
   handle('repomap:map', (fullName: string, skeletonOnly?: boolean) =>
@@ -581,9 +580,8 @@ export function registerIpc(): void {
 
   // ── 设置：模型接入点 ───────────────────────────────────────────────────
   //
-  // 这一页只做一件事：把 API 配起来。原来那版还铺了任务路由表、隐私约束清单、
-  // 版本号 —— 都是**只能看不能改**的东西，堆在设置页里，让唯一需要操作的那件事
-  // （填 key）淹在一堆解释文字中间。解释挪到它该在的地方，这里留操作。
+  // 这一页只做一件事：把 API 配起来。只能看不能改的东西（路由表、隐私约束、
+  // 版本号）不往这里堆，否则唯一需要操作的那件事会淹在解释文字中间。
   handle('settings:read', async () => {
     let entries: ProviderEntry[] = [];
     let configError: string | null = null;
@@ -705,7 +703,7 @@ export function registerIpc(): void {
 
   // ── 技术学习路线（DESIGN §9.6）─────────────────────────────────────────
   //
-  // 路线里只有指针和我自己写的练习题面，**没有任何第三方站点的内容**：
+  // 路线里只有指针和我自己写的练习题面，没有任何第三方站点的内容：
   // JavaGuide / 卡码笔记 / 廖雪峰都是有版权的，抄进来既违规又会立刻过时。
   handle('tracks:board', () => trackBoard(getDb(), ucExtraTech()));
   handle('tracks:add-exercise', (trackId: string, stageId: string, exerciseId: string) =>
@@ -716,9 +714,7 @@ export function registerIpc(): void {
   );
 
   // ── 面试复盘（DESIGN §8.6）────────────────────────────────────────────
-  // 面完当天你记得最清楚，一周后就只剩「那场不太行」。
-  // 这一套以前只有命令行 —— 而它恰好是整个系统唯一的闭环，
-  // 一个只能在终端里走的闭环，对着应用用的人等于不存在。
+  // 面完当天你记得最清楚，一周后就只剩「那场不太行」，所以入口要好按。
   handle('iv:sessions', () => listSessions(getDb()));
   handle('iv:start', (input: { kind: string; label: string; jobId?: string | null; recordingId?: string | null }) => {
     if (!input.label?.trim()) throw new Error('给这场面试起个名字，如「某某科技 · 后端一面」');
@@ -735,7 +731,7 @@ export function registerIpc(): void {
   handle('iv:analyze', (sessionId: string, redo: boolean) =>
     analyzeSession(getDb(), sessionId, { redo }),
   );
-  // 公开导出的唯一入口：逐轮审阅。**新内容一律 private** —— 不挂主张
+  // 公开导出的唯一入口：逐轮审阅。新内容一律 private —— 不挂主张
   // 也不等于可公开，那正是最容易脱口而出内部信息的一类回答（R11）。
   handle('iv:mark-public', (turnId: string) => markTurnPublic(getDb(), turnId));
   handle('iv:unmark-public', (turnId: string) => { unmarkTurnPublic(getDb(), turnId); return true; });

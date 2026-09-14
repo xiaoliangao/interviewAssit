@@ -7,7 +7,7 @@ import { ensureDir, paths } from '../util/paths.js';
 /**
  * 档案与 rubric 的可编辑视图（DESIGN §5.1 / §12.2）。
  *
- * **文件仍然是真源。** 这一层只是让桌面端能改它，而不是把真源搬进 SQLite ——
+ * 文件仍然是真源。 这一层只是让桌面端能改它，而不是把真源搬进 SQLite ——
  * 一旦分叉，你就有两份档案，而且永远说不清哪份是对的。
  *
  * 写回用 `YAML.parseDocument` 保留注释：那个文件里每一段上面都写着
@@ -52,7 +52,7 @@ export function readProfileDraft(file = paths.profile): ProfileDraft {
 
 export interface SaveResult {
   file: string;
-  /** 保存前先校验。**不合法照样存** —— 半填的档案是正常中间状态，
+  /** 保存前先校验。不合法照样存 —— 半填的档案是正常中间状态，
    *  但要把问题原样带回去显示，而不是悄悄存下一个坏文件 */
   issues: { path: string; message: string }[];
 }
@@ -124,7 +124,7 @@ export function readRubricDraft(): { file: string | null; profile: RubricDraft }
 /**
  * 只写 `profile` 这一段。
  *
- * weights / hard_gates / caps 刻意不放进表单：它们是**规则**，
+ * weights / hard_gates / caps 刻意不放进表单：它们是规则，
  * 改它们要理解「未知不计入分母」「封顶不是扣分」这些语义，
  * 而那些语义写在 rubric 文件的注释里 —— 在编辑器里看着注释改才对。
  * 表单只管「你是谁、你要什么」这一半。

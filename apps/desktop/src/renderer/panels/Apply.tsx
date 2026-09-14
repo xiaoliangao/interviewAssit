@@ -4,7 +4,7 @@ import type { AppSnapshot, FunnelBucket, PipelineRow } from '../../preload/index
 /**
  * 投递管线（DESIGN §7.1）。
  *
- * 这一屏刻意**不能从这里投递**。它记录你已经投出去的那一次，并把当时
+ * 这一屏刻意不能从这里投递。它记录你已经投出去的那一次，并把当时
  * 发出的四份东西冻结下来。一个「点一下就投」的按钮会让这个工具变成
  * 另一种东西 —— 那条线在 §13.1。
  */
@@ -45,7 +45,7 @@ export function Apply(): JSX.Element {
         <span className="muted">{rows ? `${rows.length} 条` : ''}</span>
       </div>
       <p className="sub">
-        这一屏不能投递 —— 它记录你已经投出去的那一次，并冻结当时发出的简历、JD、话术和表单。
+        这一屏不投递，只记录你已经投出去的那一次，把当时发出的简历、JD、话术和表单冻结下来。
       </p>
 
       {error && <p className="err">{error}</p>}
@@ -97,7 +97,7 @@ export function Apply(): JSX.Element {
           </table>
         )}
         <p className="faint" style={{ marginBottom: 0 }}>
-          样本少于 5 不给比率：<b>3 投 1 回不是 33%，是「还不知道」</b>——
+          样本少于 5 不给比率。<b>3 投 1 回不是 33%，是「还不知道」</b>，
           而那个数字会让你真的据此改策略。
         </p>
       </div>
@@ -109,7 +109,7 @@ export function Apply(): JSX.Element {
         ) : rows.length === 0 ? (
           <div className="empty">
             还没有投递记录。<b>在岗位池里点开一个岗位 → 「我已投递」</b>，
-            当时发出的简历、JD、话术、表单会被一起冻结下来。
+            当时发出的简历、JD、话术、表单会一起冻结。
           </div>
         ) : (
           <table>
@@ -119,7 +119,7 @@ export function Apply(): JSX.Element {
                 <th className="num">天前</th>
                 <th className="num">分数</th>
                 <th>状态</th>
-                <th>公司 · 职位</th>
+                <th>公司与职位</th>
                 <th>渠道</th>
               </tr>
             </thead>
@@ -150,7 +150,7 @@ export function Apply(): JSX.Element {
         <div className="drawer-backdrop" onClick={() => setOpenId(null)}>
           <div className="drawer" onClick={(e) => e.stopPropagation()}>
             <div className="row">
-              <h2 style={{ flex: 1 }}>当时发出去的东西</h2>
+              <h2 style={{ flex: 1 }}>这次投递的存档</h2>
               <button onClick={() => setOpenId(null)}>关闭</button>
             </div>
             {!snap ? (

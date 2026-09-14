@@ -5,25 +5,25 @@ import { addQuestion, type AddQuestionResult } from './index.js';
  * 技术学习路线（DESIGN §9.6）。
  *
  * 和 `syllabus.ts` 的分工：提纲回答「面试会考哪些块」，路线回答
- * **「这门技术我该按什么顺序学，每一段该练什么」**。前者是横切的考点清单，
+ * 「这门技术我该按什么顺序学，每一段该练什么」。前者是横切的考点清单，
  * 后者是纵向的一条路 —— 你不会按「计算机网络 → 操作系统」的顺序学 Go。
  *
  * 三条边界：
  *
- * 1. **只存指针，不存内容。** 下面每条 `reading` 都是一个链接。
+ * 1. 只存指针，不存内容。 下面每条 `reading` 都是一个链接。
  *    JavaGuide、卡码笔记、廖雪峰这些站的内容都是有版权的（多数明确写着
  *    非商业 / 禁止转载），把它们抄进仓库既违规又会立刻过时。
  *    链接指过去，内容永远是最新的那一份，而且作者拿到他该拿的流量。
  *
- * 2. **练习题面是自己写的，而且明说它不是面经真题。** `syllabus.ts` 里那条
+ * 2. 练习题面是自己写的，而且明说它不是面经真题。 `syllabus.ts` 里那条
  *    「我不能凭空造一批『标准题』塞进你的库里」同样适用：这里的 `exercises`
- *    是**练习任务**（写一段代码并能答出 checks 里的追问），入库时
+ *    是练习任务（写一段代码并能答出 checks 里的追问），入库时
  *    `kind='coding'`、`source_ref='track:...'`，和真实面经在库里分得清清楚楚。
  *
- * 3. **路线会过时，所以它是一份能直接改的数据。** 不写进任何判断逻辑里。
+ * 3. 路线会过时，所以它是一份能直接改的数据。 不写进任何判断逻辑里。
  *
  * `checks` 那一栏是这份路线真正的价值所在：它不是「做完这道题」，
- * 是**「做完之后你能不能答上这三个追问」**。面试问的从来不是你写没写过，
+ * 是「做完之后你能不能答上这三个追问」。面试问的从来不是你写没写过，
  * 是你为什么这么写 —— 这和 §8.2 项目深挖是同一个形状。
  */
 
@@ -38,7 +38,7 @@ export interface TrackExercise {
   id: string;
   /** 任务。一句话说清要写出什么东西 */
   task: string;
-  /** 做完之后该能答上来的追问。**这才是练习的目的** */
+  /** 做完之后该能答上来的追问。这才是练习的目的 */
   checks: string[];
   difficulty: 'easy' | 'medium' | 'hard';
 }
@@ -667,7 +667,7 @@ export const TRACKS: Track[] = [
 /**
  * 按你勾的技术栈排序：勾过的排前面。
  *
- * **不隐藏没勾的。** 「我该不该学 Go」本身常常就是你打开这一页的原因，
+ * 不隐藏没勾的。 「我该不该学 Go」本身常常就是你打开这一页的原因，
  * 按勾选过滤掉会让这一页永远只能确认你已经知道的事。
  */
 export function tracksFor(stack: string[]): Track[] {
@@ -721,7 +721,7 @@ export interface TrackProgress {
 /**
  * 一条路线的进度。
  *
- * 口径和练习页一致：**「这一段你一道题都没有」才是最有信息量的数字**，
+ * 口径和练习页一致：「这一段你一道题都没有」才是最有信息量的数字，
  * 所以 `inLibrary=0` 要显示出来，而不是把空的段折叠掉。
  */
 export function trackProgress(db: Db, trackId: string, stack: string[] = [], now = new Date()): TrackProgress {
@@ -774,11 +774,11 @@ export function trackProgress(db: Db, trackId: string, stack: string[] = [], now
  * 把一条代码练习加进题库。
  *
  * `kind='coding'`、`source_ref='track:<track>/<stage>#<exercise>'` ——
- * 入库之后它和一道真实面经题在库里**必须分得清**：
+ * 入库之后它和一道真实面经题在库里必须分得清：
  * 前者是我出的练习，后者是有人真的拿它筛过你，复习优先级不一样。
  *
  * checks 写进 `answer_standard`：练习的目的不是「写出来」，
- * 是**写完之后能答上这几个追问**。没有它，这道练习做完就散了。
+ * 是写完之后能答上这几个追问。没有它，这道练习做完就散了。
  */
 export function addExerciseToLibrary(db: Db, trackId: string, stageId: string, exerciseId: string): AddQuestionResult {
   const { track, stage } = findStage(trackId, stageId);
@@ -799,7 +799,7 @@ export function addExerciseToLibrary(db: Db, trackId: string, stageId: string, e
 /**
  * 把一个知识点加进题库当八股题。
  *
- * **它不是面经原题，是提纲条目。** 所以 `credibility='unverified'`、
+ * 它不是面经原题，是提纲条目。 所以 `credibility='unverified'`、
  * `source_ref` 指回路线 —— 你以后看到它时要知道这是我列的考点，
  * 不是某家公司真的问过的话。
  */

@@ -60,12 +60,12 @@ export function Drill(): JSX.Element {
   return (
     <>
       <div className="page-head">
-        <h1>题库 & 复习</h1>
+        <h1>题库与复习</h1>
         {board && <span className="muted">今天到期 {board.dueNow} / 共 {board.total}</span>}
         <div className="spacer" />
         <button onClick={() => setAdding(true)}>加一道题</button>
       </div>
-      <p className="sub">真实面试答错的题排最前，而且重复得更密 —— 那是有人真的拿它筛过你。</p>
+      <p className="sub">真实面试答错的题排最前，重复得也更密。那是有人真的拿它筛过你。</p>
 
       {error && <p className="err">{error}</p>}
 
@@ -131,7 +131,7 @@ export function Drill(): JSX.Element {
           <div className="drawer" onClick={(e) => e.stopPropagation()}>
             <div className="row"><h2 style={{ flex: 1 }}>加一道题</h2><button onClick={() => setAdding(false)}>关闭</button></div>
             <p className="faint">
-              <b>来源必填</b> —— 大厂真题和不知哪抄来的题，复习优先级不一样。
+              <b>来源必填</b>。大厂真题和不知哪抄来的题，复习优先级不一样；
               没有来源的题进了库就再也分不清。
             </p>
             <textarea rows={5} style={{ width: '100%' }} placeholder="题目"

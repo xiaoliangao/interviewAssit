@@ -6,7 +6,7 @@
  *
  *   - `--remote-debugging-port`：要带 flag 重启 Chrome（关掉用户所有标签页），
  *     而新版 Chrome 已禁止对默认用户目录开远程调试 —— 桌面端不成立
- *   - **MV3 扩展 + `chrome.debugger.attach`**：挂到用户正在用的 Chrome 上，
+ *   - MV3 扩展 + `chrome.debugger.attach`：挂到用户正在用的 Chrome 上，
  *     不重启、不换 profile、不碰凭据 ← 现在走这条
  *
  * 换桥不该动 `SiteMatcher`，更不该动打分和入库。所以边界画在这里。
@@ -35,7 +35,7 @@ export interface OpenOptions {
 /**
  * 页面上一个可交互元素。`ref`（`@e1`）由 `snapshot` 产出。
  *
- * 为什么用 `@e` 而不是让模型吐 CSS selector：selector 是模型**猜**的，
+ * 为什么用 `@e` 而不是让模型吐 CSS selector：selector 是模型猜的，
  * `@e` 是页面上真实存在的那个元素。代价是 ref 只在最近一次 snapshot 内有效，
  * 页面一变就要重抓 —— 而这恰恰是对的：页面变了还照着旧坐标点下去，
  * 是填表工具最危险的失败方式。
@@ -57,7 +57,7 @@ export interface ElementRef {
 
 export interface BrowserBridge {
   readonly name: string;
-  /** 桥是否可用。**不可用要给出可执行的下一步**，不是一句「失败」 */
+  /** 桥是否可用。不可用要给出可执行的下一步，不是一句「失败」 */
   health(): Promise<{ ok: boolean; detail: string }>;
   tabs(): Promise<BridgeTab[]>;
   open(url: string, opts?: OpenOptions): Promise<BridgeTab>;
@@ -66,11 +66,11 @@ export interface BrowserBridge {
   /** 取回旁听到的响应。urlFilter 用来只要岗位接口那几条 */
   capturedResponses(tabId: string, urlFilter: string): Promise<CapturedResponse[]>;
   stopCapture(tabId: string): Promise<void>;
-  /** 在页面里执行 JS。滚动加载靠它 —— 但**不用它发请求** */
+  /** 在页面里执行 JS。滚动加载靠它 —— 但不用它发请求 */
   exec(tabId: string, js: string): Promise<unknown>;
   /** 抽出页面上可交互的元素，带 `@e` 引用 */
   snapshot(tabId: string, limit?: number): Promise<ElementRef[]>;
-  /** 往一个元素里写值。**不提交** */
+  /** 往一个元素里写值。不提交 */
   fill(tabId: string, ref: string, value: string): Promise<void>;
   /** 上传文件。用 DataTransfer 而不是 CDP setFileInputFiles —— 见 forms/fill.ts */
   uploadFile(tabId: string, ref: string, filePath: string): Promise<void>;

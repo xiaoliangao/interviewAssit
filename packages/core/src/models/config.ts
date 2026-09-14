@@ -10,12 +10,12 @@ import type { ProviderKind, ProviderSpec } from './types.js';
 /**
  * 用户自己配的模型接入点（DESIGN §10.1）。
  *
- * 只支持两种协议，因为**几乎所有能用的服务都在这两种里**：
+ * 只支持两种协议，因为几乎所有能用的服务都在这两种里：
  *   - `openai`    —— OpenAI / DeepSeek / Kimi / 通义 / 智谱 / vLLM / LM Studio / Ollama 的兼容口
  *   - `anthropic` —— Anthropic 官方口
  * 再加第三种协议的收益远小于维护成本。
  *
- * **key 不在这个文件里**，在系统钥匙串（account = `model:<id>`）。
+ * key 不在这个文件里，在系统钥匙串（account = `model:<id>`）。
  * 这个 YAML 会被备份、被同步到云盘、在你发日志给别人排查时一起出去。
  */
 
@@ -62,12 +62,12 @@ export function normalizeBaseUrl(raw: string): string {
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '0.0.0.0', '[::1]']);
 
 /**
- * 这个接入点能处理到哪个敏感级 —— **从 URL 推导，不给开关**。
+ * 这个接入点能处理到哪个敏感级 —— 从 URL 推导，不给开关。
  *
  * 和 DEFAULT_PROVIDERS 里硬编码 max_visibility 是同一条规则的延伸：
  * 上限不是偏好，是事实。字节出没出这台机器，URL 已经回答了。
  *
- * 只认**字面量回环地址**。刻意不做 DNS 解析、不认 LAN 段：
+ * 只认字面量回环地址。刻意不做 DNS 解析、不认 LAN 段：
  *   - `http://192.168.1.9:11434` 是同事的机器，数据确实离开了你这台
  *   - 一个解析到 127.0.0.1 的域名今天是本机，改一条 DNS 记录就不是了
  * 判断标准必须是看一眼就能复核的，否则「它是本地的」会变成一句没人验证过的话。
@@ -113,7 +113,7 @@ export function readProviderConfig(file = providersFile()): ProviderConfig {
   if (!raw) return structuredClone(EMPTY_CONFIG);
   const parsed = ProviderConfig.safeParse(raw);
   if (!parsed.success) {
-    // 坏配置**不静默吞掉**。上一次 rubric 的教训就是这个：
+    // 坏配置不静默吞掉。上一次 rubric 的教训就是这个：
     // 一个读不出来的配置被当成「没有配置」，界面上一切正常，只是什么都不工作。
     throw new Error(
       `模型配置读不了：${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('；')}`,
@@ -136,7 +136,7 @@ export function saveProviderConfig(cfg: ProviderConfig, file = providersFile()):
 }
 
 /**
- * 存 key。**存不进钥匙串就报错，不退化成写文件。**
+ * 存 key。存不进钥匙串就报错，不退化成写文件。
  * 空字符串等于「删掉这个 key」，不是「存一个空 key」。
  */
 export function saveProviderKey(id: string, key: string): void {
@@ -156,7 +156,7 @@ export function forgetProvider(id: string): void {
   deletePassword(keyAccount(id));
 }
 
-/** key 只用来显示「配没配」和尾四位，**完整 key 永远不回渲染进程**。 */
+/** key 只用来显示「配没配」和尾四位，完整 key 永远不回渲染进程。 */
 export function keyHint(key: string | null): string | null {
   if (!key) return null;
   return key.length <= 8 ? '••••' : `${key.slice(0, 3)}…${key.slice(-4)}`;

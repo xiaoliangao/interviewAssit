@@ -8,7 +8,7 @@ import type { PdfResult } from '@assit/core';
  * 用 Electron 自带的 Chromium 出 PDF（DESIGN §5.6）。
  *
  * 之前只有一条路：拼 `/Applications/Google Chrome.app/...` 去拉系统 Chrome。
- * 在开发机上没问题，**打包给一台没装 Chrome 的机器就出不了 PDF** ——
+ * 在开发机上没问题，打包给一台没装 Chrome 的机器就出不了 PDF ——
  * 而那是整条主链路的最后一步：简历生成到最后一步告诉你「没找到 Chrome」，
  * 等于这个应用的核心功能取决于用户装没装另一个浏览器。
  *
@@ -16,11 +16,11 @@ import type { PdfResult } from '@assit/core';
  *
  * 几个不显然的点：
  *
- * - **走临时文件 + `loadFile`，不走 `data:` URL。** data: URL 有长度上限，
+ * - 走临时文件 + `loadFile`，不走 `data:` URL。 data: URL 有长度上限，
  *   而且相对路径资源会失效 —— 简历模板里将来会有图片和字体。
- * - **`javascript: false`。** 这个窗口只用来排版一份我们自己生成的 HTML，
+ * - `javascript: false`。 这个窗口只用来排版一份我们自己生成的 HTML，
  *   不需要脚本；关掉它就少一整类风险。
- * - **窗口一定要销毁。** 忘了销毁的隐藏窗口会一直占着进程，
+ * - 窗口一定要销毁。 忘了销毁的隐藏窗口会一直占着进程，
  *   生成十次简历就是十个看不见的 Chromium。
  */
 export async function printToPdf(html: string, outPdf: string): Promise<PdfResult> {

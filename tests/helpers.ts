@@ -51,7 +51,7 @@ export function registryOf(...specs: (ProviderSpec & { available?: boolean })[])
 }
 
 /**
- * 造一条**带真源文件**的主张。
+ * 造一条带真源文件的主张。
  *
  * 直接 INSERT INTO claims 而不写文件的做法在 setClaimField 之后不再成立 ——
  * 那正是它要挡的：一条没有真源文件的主张，状态改了也存不住（DESIGN §11.4）。

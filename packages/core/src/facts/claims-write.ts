@@ -5,17 +5,17 @@ import { sha256File, stageFile } from '../util/atomic.js';
 import { publishOp } from '../db/file-ops.js';
 
 /**
- * 改主张状态的**唯一入口**（DESIGN §11.4）。
+ * 改主张状态的唯一入口（DESIGN §11.4）。
  *
  * 为什么要收口：`recordAnswer` 曾经只写 SQLite，而 `syncFacts` 每次都拿文件
  * 覆盖 `claims` 表 —— 于是真实面试答砸导致的降级，会被下一次 `assit sync`
- * 静默抹掉。**这个系统唯一的闭环，被一条日常命令冲掉了。**
+ * 静默抹掉。这个系统唯一的闭环，被一条日常命令冲掉了。
  *
  * 根因不是某一行代码写错，是「谁是真源」在这类数据上没有答案。
  * 答案写在 DESIGN §11.4：`data/facts/` 的文件是真源，SQLite 是索引。
- * 所以改状态必须**同时改文件**，而且：
+ * 所以改状态必须同时改文件，而且：
  *
- *   **写文件失败就回滚并抛错 —— 写不进真源就不算发生。**
+ *   写文件失败就回滚并抛错 —— 写不进真源就不算发生。
  *
  * 反过来（先写文件再写库）也不行：那样文件改了、库没改，
  * 下次 sync 才会对上，而这中间界面显示的是旧值。
@@ -42,7 +42,7 @@ export const WRITABLE_CLAIM_FIELDS: WritableClaimField[] = [
 ];
 
 /**
- * 事件来源。**这个联合类型必须和 `claim_events.source` 的 CHECK 约束一字不差**
+ * 事件来源。这个联合类型必须和 `claim_events.source` 的 CHECK 约束一字不差
  * —— schema 是权威，类型只是它在 TS 里的影子。多写一个值的后果是运行时
  * `CHECK constraint failed`，而那时事务已经在回滚路径上了。
  *
@@ -68,7 +68,7 @@ export class ClaimFileUnwritable extends Error {
 }
 
 /**
- * 把 JSON 文本里某个**顶层**字符串字段替换掉，其余字节一个不动。
+ * 把 JSON 文本里某个顶层字符串字段替换掉，其余字节一个不动。
  *
  * 不用 `JSON.parse` + `JSON.stringify(obj, null, 2)` 重写：claims/*.json 里
  * 字段之间有空行、还有人写的注释式排版，整体重写会把一次改一个字段变成
@@ -142,7 +142,7 @@ function findStringEnd(text: string, openQuote: number): number {
 }
 
 /**
- * 写文件，并**验证这次外科手术只动了那一个字段**。
+ * 写文件，并验证这次外科手术只动了那一个字段。
  *
  * 这一步是上面那个字符串替换的安全网：解析改写后的 JSON，
  * 和「原对象只改这一个字段」逐字段比对，不一致就拒绝写。
@@ -163,7 +163,7 @@ function nextContent(file: string, field: string, value: string): string {
   const afterObj = JSON.parse(after) as Record<string, unknown>;
   const expected = { ...beforeObj, [field]: value };
   // 按键排序后再比：新插入的字段落在开头，而展开出来的期望值把它放在末尾 ——
-  // 键的**顺序**不同不代表内容不同，拿它当不一致会把「插入一个新字段」误判成出错。
+  // 键的顺序不同不代表内容不同，拿它当不一致会把「插入一个新字段」误判成出错。
   if (canonJson(afterObj) !== canonJson(expected)) {
     throw new Error(`改写后的 JSON 与预期不一致，拒绝写入 —— 这是精确替换出错的信号`);
   }
@@ -240,7 +240,7 @@ export function setClaimField(
 
   const from = row.cur ?? '';
 
-  // **不允许在调用方自己的事务里跑**（code-review R08）。
+  // 不允许在调用方自己的事务里跑（code-review R08）。
   // 「在同一个回调里」不等于「在同一个事务里」：文件写不进 SQLite 的
   // 事务，外层一回滚就只回滚一半 —— 数据库回到旧值，JSON 已经是新值。
   // 与其假装能一起回滚，不如在这里挡住。
@@ -260,7 +260,7 @@ export function setClaimField(
   const opId = newId('op-');
 
   // ② 提交：业务改动和这次文件操作的 prepared 记录写在同一个事务里。
-  //    **唯一的提交决议就在这一刻产生。**
+  //    唯一的提交决议就在这一刻产生。
   try {
     db.transaction(() => {
       db.prepare(`UPDATE claims SET ${field} = ? WHERE id = ?`).run(value, claimId);
@@ -286,7 +286,7 @@ export function setClaimField(
 }
 
 /**
- * 撤销一条事件：**新增一条反向事件，不是删掉旧的**（DESIGN §11.4）。
+ * 撤销一条事件：新增一条反向事件，不是删掉旧的（DESIGN §11.4）。
  *
  * 事件表只增不改。「这条主张被降过级又被撤回」本身是要能查的历史 ——
  * 尤其当你在下一场面试前想起「上次我是不是把这条改回来过」。
@@ -329,7 +329,7 @@ export interface StaleFileWarning {
  * 这是 `setClaimField` 的安全网：万一哪天又有人绕开它直接写了 DB，
  * 至少 sync 不会把结果静默冲掉，而是报出来让人决定。
  *
- * 判据：该字段最近一条事件由系统写入，且发生时间**晚于文件的 mtime**
+ * 判据：该字段最近一条事件由系统写入，且发生时间晚于文件的 mtime
  * —— 也就是「库里这个值来自面试，而文件此后没被人动过」。
  */
 export function staleFileFields(

@@ -26,7 +26,7 @@ export interface PasteResult {
 /**
  * 通道 0：粘贴一份 JD 入库。
  *
- * 零风险、覆盖一切平台，而且走的下游处理和采集器**完全一样** ——
+ * 零风险、覆盖一切平台，而且走的下游处理和采集器完全一样 ——
  * 这一点很重要：它意味着「手动粘的岗位」不是二等公民，打分、去重、
  * 简历生成对它一视同仁。
  */
@@ -44,7 +44,7 @@ export interface CollectOptions {
 /**
  * 跑采集源。
  *
- * **单源失败不中断其他源** —— 采集器坏掉是常态不是意外：一个站改版了，
+ * 单源失败不中断其他源 —— 采集器坏掉是常态不是意外：一个站改版了，
  * 不该让今天别的源一条都采不到。
  */
 export async function collect(db: Db, opts: CollectOptions = {}): Promise<SourceRunResult[]> {

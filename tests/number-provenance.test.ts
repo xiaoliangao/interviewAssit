@@ -32,7 +32,7 @@ describe('数值 token 的提取与归一', () => {
     expect(numericTokens('吞吐提升三倍')).toContain('3');
   });
 
-  it('**「一些」「一起」不是数字** —— 误杀会把人挡在生成简历之外', () => {
+  it('「一些」「一起」不是数字 —— 误杀会把人挡在生成简历之外', () => {
     expect(numericTokens('做了一些事')).toEqual([]);
     expect(numericTokens('和另一位同事一起完成')).toEqual([]);
   });
@@ -57,7 +57,7 @@ describe('出处比对', () => {
     expect(unsupportedNumbers('压测 5k QPS', claimNumberSources(claim))).toEqual([]);
   });
 
-  it('**凭空多出来的百分比被抓住**', () => {
+  it('凭空多出来的百分比被抓住', () => {
     expect(unsupportedNumbers('延迟降低 80%', claimNumberSources(claim))).toEqual(['80']);
   });
 
@@ -120,7 +120,7 @@ describe('端到端：假模型编一个 80%，最终稿不许出去', () => {
     routes: { resume_rewrite: { provider: 'api:fake', fallback: [] } },
   });
 
-  it('**编出来的数字不会进 PDF，改写整条回退**', async () => {
+  it('编出来的数字不会进 PDF，改写整条回退', async () => {
     let rendered = '';
     const r = await generateResume(db, loadFactsOrThrow(), {
       jdText: '负责订单库存服务，熟悉 Go',

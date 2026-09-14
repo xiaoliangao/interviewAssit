@@ -10,24 +10,24 @@ import { LATEX_STYLES, renderLatex, tex as texOf } from './latex.js';
  *
  * ## 为什么是重写而不是 vendor
  *
- * awesome-resume-for-chinese 那份清单查下来，**几个最出名的没有 LICENSE**
+ * awesome-resume-for-chinese 那份清单查下来，几个最出名的没有 LICENSE
  * （CyC2018/Markdown-Resume 3.4k★、OrangeX4 的 Typst 版 956★、
  * liweitianux 849★、xriley/Orbit-Theme 820★ …）。没写许可不等于随便用，
  * 默认是保留所有权利，所以它们一律不进这个仓库。
  *
  * 剩下 MIT / Apache-2.0 的那些也没有直接 vendor，理由不是许可，是形态：
- * 简历模板是**文档**不是库 —— 每份 `.tex` / `.html` 都绑着自己写死的内容
+ * 简历模板是文档不是库 —— 每份 `.tex` / `.html` 都绑着自己写死的内容
  * 和一套宏。要用它就得重写成吃 `ResumeDoc` 的形状，那时候留下的已经不是
  * 原文件，而是一个既背着许可义务、又会随上游漂移的复制品。
  *
- * 所以这里是**参考版式重写**，每一套注明参考来源和它的许可。
+ * 所以这里是参考版式重写，每一套注明参考来源和它的许可。
  * 版式取舍（双栏怎么分、小标题怎么排、留多少白）本身不受版权保护。
  *
  * ## LaTeX 是可选增强，不是默认
  *
  * 中文 LaTeX 要 XeLaTeX + ctex + 中文字体。这个项目已经立过规矩
  * （plan S1.7）：没有系统 Chrome 也要能出 PDF。同一条规矩在这里就是
- * **没装 TeX 也要能出简历** —— 所以 HTML 五套是地板，LaTeX 五套是天花板。
+ * 没装 TeX 也要能出简历 —— 所以 HTML 五套是地板，LaTeX 五套是天花板。
  */
 
 export interface TemplateCredit {
@@ -40,7 +40,7 @@ export interface TemplateCredit {
 export interface ResumeTemplate {
   id: string;
   name: string;
-  /** 一句话说清它适合谁。**选模板的人要的是这句，不是"现代简约大气"** */
+  /** 一句话说清它适合谁。选模板的人要的是这句，不是"现代简约大气" */
   note: string;
   engine: 'html' | 'latex';
   credit: TemplateCredit | null;
@@ -155,7 +155,7 @@ export class BadTemplate extends Error {}
 /**
  * 导入一套自己的模板。
  *
- * **HTML 模板导入的是 CSS，不是 HTML。** 这不是偷懒，是刻意的：
+ * HTML 模板导入的是 CSS，不是 HTML。 这不是偷懒，是刻意的：
  * 骨架（哪些内容、什么顺序、占位符怎么标）由 `doc.ts` 和 `html.ts` 定，
  * 让用户换掉整个 HTML 生成器意味着他能绕开「待补占位符要显眼」
  * 这类闸门 —— 而那正是防止一份没写完的简历被发出去的东西。

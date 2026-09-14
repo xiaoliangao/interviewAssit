@@ -9,10 +9,10 @@ import { PasteJob } from './PasteJob.js';
  *
  * 两个刻意的设计：
  *
- * 1. **排序不乘置信度。** coverage 低只打标记、可筛选，但不偷偷压排名 ——
+ * 1. 排序不乘置信度。 coverage 低只打标记、可筛选，但不偷偷压排名 ——
  *    那等价于对 unknown 记负分，和「未知保持未知」自相矛盾。
  *    要不要因为「这家披露得少」少看它一眼，是你的判断。
- * 2. **采集源健康度就摆在这一页，不藏进设置。** 采集器坏掉是常态不是异常，
+ * 2. 采集源健康度就摆在这一页，不藏进设置。 采集器坏掉是常态不是异常，
  *    你需要一眼看到「某个源已经 5 天没抓到东西了」。
  */
 export function JobPool(props: { onChanged: () => void }): JSX.Element {
@@ -169,7 +169,7 @@ export function JobPool(props: { onChanged: () => void }): JSX.Element {
             {lastRun.map((r) =>
               r.ok
                 ? `${r.sourceId}：抓 ${r.fetched}、入库 ${r.ingested}、新增 ${r.newJobs}`
-                : `${r.sourceId}：失败 — ${r.error}`,
+                : `${r.sourceId}：失败（${r.error}）`,
             ).join('　')}
           </p>
         )}
@@ -186,8 +186,7 @@ export function JobPool(props: { onChanged: () => void }): JSX.Element {
           (sources.length === 0 ? (
             <p className="faint" style={{ margin: 0 }}>
               还没有自动采集源。BOSS / 前程无忧这类要登录的平台不走自动采集，
-              用「粘贴岗位」贴进来 —— 下游处理完全一样。
-              下游处理完全一样。
+              用「粘贴岗位」贴进来，下游处理完全一样。
             </p>
           ) : (
             <table>

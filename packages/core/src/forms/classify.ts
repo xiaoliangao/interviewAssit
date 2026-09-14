@@ -3,11 +3,11 @@ import type { ElementRef } from '../collectors/bridge/types.js';
 /**
  * 表单字段分类（DESIGN §7.2）。
  *
- * **三类字段区别对待，这是整个功能的骨架：**
+ * 三类字段区别对待，这是整个功能的骨架：
  *
- *   registry  登记字段（姓名/手机/学历/公司全称/证书）→ 从档案照抄，**不过模型**
+ *   registry  登记字段（姓名/手机/学历/公司全称/证书）→ 从档案照抄，不过模型
  *   narrative 叙事字段（自我评价/项目描述）          → 调模型改写，先展示后写入
- *   decision  决策字段（期望薪资/到岗时间/能否 996）  → **永远不自动填**
+ *   decision  决策字段（期望薪资/到岗时间/能否 996）  → 永远不自动填
  *
  * 分错的后果不对称：把 decision 错分成 registry，工具就替你做了一个
  * 只有你能做的决定；把 registry 错分成 narrative，你的手机号会被模型改写。
@@ -23,7 +23,7 @@ export interface FieldMatch {
   profileKey: string | null;
   /** 0–1。低于阈值不自动填 —— 见 MIN_CONFIDENCE */
   confidence: number;
-  /** 凭什么这么判的。**必须能说出来**，否则出错时没法查 */
+  /** 凭什么这么判的。必须能说出来，否则出错时没法查 */
   evidence: string;
 }
 
@@ -40,7 +40,7 @@ interface Rule {
 }
 
 /**
- * 顺序即优先级：**decision 排在最前**。
+ * 顺序即优先级：decision 排在最前。
  *
  * 「期望城市」既像 city（registry）又像决策。它是决策 ——
  * 你现在住哪和你愿意去哪是两件事，而工具只知道前者。

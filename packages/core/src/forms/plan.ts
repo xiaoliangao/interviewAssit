@@ -6,15 +6,15 @@ import { classifyField, fieldText, MIN_CONFIDENCE, type FieldClass, type FieldMa
 /**
  * 填表计划（DESIGN §7.2）。
  *
- * **计划和执行分两步**，中间那步是人看一眼。这不是 UI 便利，
+ * 计划和执行分两步，中间那步是人看一眼。这不是 UI 便利，
  * 是这个功能的安全模型：叙事字段的改写必须先展示、决策字段必须人填、
- * 而**永远不点提交**。一个「一键填完并提交」的实现是另一种产品。
+ * 而永远不点提交。一个「一键填完并提交」的实现是另一种产品。
  */
 
 export type PlanAction =
   /** 直接从档案照抄。不过模型 */
   | 'copy'
-  /** 模型改写，**先展示后写入** */
+  /** 模型改写，先展示后写入 */
   | 'rewrite'
   /** 高亮出来让人填。工具不碰 */
   | 'ask_user'
@@ -68,7 +68,7 @@ export function loadFieldMap(db: Db, domain: string): Map<string, LearnedMapping
 }
 
 /**
- * 人工纠正之后记住。**按域名记，不按页面** ——
+ * 人工纠正之后记住。按域名记，不按页面 ——
  * 同一个招聘系统的不同岗位页字段是一样的，第一次填慢，第二次就快了。
  */
 export function learnField(
@@ -92,7 +92,7 @@ export function selectorOf(el: ElementRef): string {
 }
 
 export interface PlanOptions {
-  /** 档案里的登记字段。**原样照抄，不经过任何模型** */
+  /** 档案里的登记字段。原样照抄，不经过任何模型 */
   profileFields: Record<string, string>;
   /** 简历 PDF 路径，用于 type=file */
   resumePath?: string;
@@ -135,7 +135,7 @@ export function planForm(
       value = opts.resumePath ?? null;
     } else if (m.fieldClass === 'decision') {
       // 永不自动填。即使档案里有 preferences，那也只是默认值 ——
-      // 它随岗位而变，而这个工具不知道你对**这一家**怎么想。
+      // 它随岗位而变，而这个工具不知道你对这一家怎么想。
       action = 'ask_user';
     } else if (m.fieldClass === 'registry' && m.confidence >= MIN_CONFIDENCE && m.profileKey) {
       const v = opts.profileFields[m.profileKey];

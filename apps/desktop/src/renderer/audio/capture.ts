@@ -50,7 +50,7 @@ async function openMic(): Promise<MediaStream> {
 }
 
 async function openSystem(): Promise<MediaStream> {
-  // ① Chromium 里系统/标签页声音只能经 getDisplayMedia 拿到，而它**必须**同时要视频。
+  // ① Chromium 里系统/标签页声音只能经 getDisplayMedia 拿到，而它必须同时要视频。
   //    所以要了视频，再立刻把视频轨停掉 —— 这是唯一的路子，不是绕路。
   //    视频轨不停掉的话，整场面试都在后台编码一路屏幕流，白烧 CPU。
   const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });

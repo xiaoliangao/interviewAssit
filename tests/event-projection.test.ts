@@ -43,7 +43,7 @@ afterEach(() => {
 const status = (): string => pipeline(db).find((a) => a.id === appId)!.status;
 
 describe('状态按发生时间归约，不是「最后写入的那条」', () => {
-  it('**补确认一封更早的约面邮件，不会让 offer 倒退**（R04）', () => {
+  it('补确认一封更早的约面邮件，不会让 offer 倒退（R04）', () => {
     ucApply.addEvent(db, { applicationId: appId, type: 'offer', occurredAt: '2026-09-10T00:00:00Z' });
     ucApply.addEvent(db, {
       applicationId: appId, type: 'interview',
@@ -63,7 +63,7 @@ describe('状态按发生时间归约，不是「最后写入的那条」', () =
     expect(status()).toBe('offer');
   });
 
-  it('**不是「取最大阶段」**：offer 之后撤回就是撤回', () => {
+  it('不是「取最大阶段」：offer 之后撤回就是撤回', () => {
     ucApply.addEvent(db, { applicationId: appId, type: 'offer', occurredAt: '2026-09-10T00:00:00Z' });
     ucApply.addEvent(db, { applicationId: appId, type: 'withdrawn', occurredAt: '2026-09-12T00:00:00Z' });
     expect(status()).toBe('withdrawn');
@@ -104,7 +104,7 @@ describe('驳回是软删除，被驳回的提议不会自己长回来', () => {
     messageId: 'mail-1', subject: '面试邀请', from: 'hr@example.com', date: '2026-09-08T00:00:00Z',
   };
 
-  it('**驳回后重放同一封信，不会再写一条**（R05）', () => {
+  it('驳回后重放同一封信，不会再写一条（R05）', () => {
     const proposals = proposeEvents(db, [mail]);
     expect(applyEventProposals(db, proposals).written).toBe(1);
 

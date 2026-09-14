@@ -4,14 +4,14 @@ import { IsoDate } from './common.js';
 /**
  * 雇主注册表（`vendor/employer-registry/*.yaml`，进 git）。
  *
- * 回答一个问题：**「这家公司的岗位，我该走哪条路去拿？」**
+ * 回答一个问题：「这家公司的岗位，我该走哪条路去拿？」
  *
  * 它和 `sources.yaml` 的区别很重要：
- * - 注册表是**共享的、可版本化的事实**——哪家用哪个系统，token 是什么。几个月变一次。
- * - `sources.yaml` 是**你自己的订阅**——你想采哪几家、关键词是什么。随时改。
+ * - 注册表是共享的、可版本化的事实——哪家用哪个系统，token 是什么。几个月变一次。
+ * - `sources.yaml` 是你自己的订阅——你想采哪几家、关键词是什么。随时改。
  *
  * 分开是因为风险等级不同。注册表里存的是采集器接下来要去请求的 URL，
- * 更新它是一个**供应链入口**：被污染的条目会让采集器去打攻击者的服务器，
+ * 更新它是一个供应链入口：被污染的条目会让采集器去打攻击者的服务器，
  * 抓回来的东西还会以可信来源的身份进岗位池、进打分、进简历。
  * 所以 `assit registry sync` 必须是「拉取 → 显示 diff → 人工 apply」，
  * 上游钉 commit sha，绝不静默写入。
@@ -22,7 +22,7 @@ export const EmployerStatus = z.enum([
   'ok',
   /** 接口通，但要在 sources.yaml 里显式开 browser_ua（见 sources.ts） */
   'needs_browser_ua',
-  /** 公开接口要凭据/签名 → 降级到通道 B。**不逆向** */
+  /** 公开接口要凭据/签名 → 降级到通道 B。不逆向 */
   'needs_cdp',
   /** 官网 URL 可达，但采集路径还没试过 —— 这是初版收录的默认状态 */
   'unverified',
@@ -35,7 +35,7 @@ export const EmployerEntry = z
   .object({
     id: z.string().regex(/^[a-z0-9-]+$/, 'id 只能是小写字母、数字、连字符'),
     name: z.string().min(1),
-    /** 招聘主页。**这是人去看的入口**，不一定是接口地址 */
+    /** 招聘主页。这是人去看的入口，不一定是接口地址 */
     homepage: z.string().url(),
     region: z.enum(['cn', 'global']).default('cn'),
     channel: z.enum(['ats', 'api', 'cdp', 'manual', 'unknown']).default('unknown'),
@@ -50,7 +50,7 @@ export const EmployerEntry = z
     adapter: z.enum(['tencent', 'bytedance']).optional(),
     status: EmployerStatus.default('unverified'),
     /**
-     * 最后一次**真的打通**的日期。不是「最后一次编辑这行」的日期。
+     * 最后一次真的打通的日期。不是「最后一次编辑这行」的日期。
      *
      * 一个三个月没验证过的条目和一个已知坏掉的条目，在决策上是同一回事 ——
      * 所以这个字段由 `assit sources doctor` 回写，不手填。

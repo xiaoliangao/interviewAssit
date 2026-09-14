@@ -5,15 +5,12 @@ import type { ExplainRow, MapPreview, MapView, ModuleRow, ScanView } from '../..
 /**
  * 项目解析：扫描 → 选模块 → 解读 → 候选主张，外加一张代码地图。
  *
- * 在这之前这整条链路**只有命令行能走** —— 桌面端能把仓库接进来，
- * 接完就断了，而打包后的应用连终端都没有。
- *
  * 这一屏刻意把三件容易被含糊过去的事摆在明处：
  *
- *   - **解读会发给谁。** 在人点下去之前就说，而不是跑到一半报「被隐私规则挡了」。
- *   - **地图要发出去的原文。** 放宽敏感级的前提是看得见要发什么；
+ *   - 解读会发给谁。 在人点下去之前就说，而不是跑到一半报「被隐私规则挡了」。
+ *   - 地图要发出去的原文。 放宽敏感级的前提是看得见要发什么；
  *     「相信我，只有结构」和「这就是全文，你自己看」是两回事。
- *   - **占比是空的还是 0。** 压缩包算不出归因，那一栏显示「—」而不是 0% ——
+ *   - 占比是空的还是 0。 压缩包算不出归因，那一栏显示「—」而不是 0% ——
  *     0% 的意思是「你一行都没写」，而真相是这份材料回答不了这个问题。
  */
 
@@ -64,7 +61,7 @@ export function RepoScan(props: { fullName: string; onClaims?: () => void }): JS
     const list = [...picked];
     for (const [i, mod] of list.entries()) {
       if (cancelled.current) {
-        setMsg(`已停在第 ${i} 个。已经解读完的那些照样能用 —— 直接生成候选主张就行。`);
+        setMsg(`已停在第 ${i} 个。已经解读完的那些照样能用，直接生成候选主张就行。`);
         break;
       }
       setBusy(`解读 ${mod}（${i + 1}/${list.length}）…`);
@@ -86,7 +83,7 @@ export function RepoScan(props: { fullName: string; onClaims?: () => void }): JS
       const r = await window.assit.repomapPropose(props.fullName);
       setMsg(
         `生成了 ${r.proposed} 条候选主张，状态都是「待确认」，进不了最终 PDF。` +
-          (r.boundaryTodo ? '压缩包算不出归因，每条的「边界」都要你自己补 —— 补之前它进不了最终简历。' : ''),
+          (r.boundaryTodo ? '压缩包算不出归因，每条的「边界」要你自己补，补之前它进不了最终简历。' : ''),
       );
     } catch (e) {
       setErr((e as Error).message);
@@ -150,7 +147,7 @@ export function RepoScan(props: { fullName: string; onClaims?: () => void }): JS
         </b>
         <span className="faint">
           {scan.attribution === 'unavailable' ? (
-            <span className="tag warn">压缩包 · 归因不可用</span>
+            <span className="tag warn">压缩包，无归因</span>
           ) : (
             <>
               归因 <b>{scan.myCommits}</b> / {scan.totalCommits} 个提交是你的
@@ -311,8 +308,8 @@ export function RepoScan(props: { fullName: string; onClaims?: () => void }): JS
 　{mapPre.payloadBytes} 字节
             </p>
             <p className="faint" style={{ margin: '0 0 6px' }}>
-              下面是<b>会原样发出去的全部内容</b>。没有函数体、没有签名、没有注释 ——
-              但路径和模块名本身也可能带着内部代号，自己看过再发。
+              下面是<b>会原样发出去的全部内容</b>：没有函数体、没有签名、没有注释。
+              但路径和模块名本身可能带着内部代号，自己看过再发。
             </p>
             <pre className="jd" style={{ maxHeight: 220, overflow: 'auto', fontSize: 11 }}>
               {mapPre.payload}
@@ -330,22 +327,22 @@ export function RepoScan(props: { fullName: string; onClaims?: () => void }): JS
         {map && (
           <div style={{ marginTop: 8 }}>
             <p className="muted" style={{ margin: '0 0 4px' }}>
-              {map.nodes} 个模块 · {map.edges} 条依赖
+              {map.nodes} 个模块，{map.edges} 条依赖
               {map.explained ? (
                 <>
-                  {' · '}解读自 <b>{map.provider}</b>
-                  {map.cacheHit && ' · 命中缓存'}
+                  {'，'}解读自 <b>{map.provider}</b>
+                  {map.cacheHit && '，命中缓存'}
                   {map.repaired && <span className="tag warn" style={{ marginLeft: 4 }}>跑过一轮修复</span>}
                 </>
               ) : (
                 <span className="tag" style={{ marginLeft: 6 }}>
-                  骨架图 · 没调模型
+                  骨架图，没调模型
                 </span>
               )}
             </p>
             {map.unidentified.length > 0 && (
               <p className="faint" style={{ margin: '0 0 4px' }}>
-                {map.unidentified.length} 个模块没能识别职责。看不出来就是看不出来 ——
+                {map.unidentified.length} 个模块没能识别职责，没有编一个填上去。
                 结构和归因照样是真的，缺的只是一句「它是干什么的」。
               </p>
             )}

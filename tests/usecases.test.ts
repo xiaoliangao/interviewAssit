@@ -35,7 +35,7 @@ describe('上下文：没配 rubric 不该拦住任何事', () => {
     expect(targetRoles()).toEqual([]);
   });
 
-  it('**rubricInfo 把加载失败变成一条消息，而不是吞掉**', () => {
+  it('rubricInfo 把加载失败变成一条消息，而不是吞掉', () => {
     // 吞掉的后果是所有岗位静默地没有分数，而界面看起来一切正常
     const r = rubricInfo();
     expect(r.version).toBeNull();
@@ -152,7 +152,7 @@ describe('平台闸门的全景只有一处 SQL', () => {
     expect(ucGuard.board(db)).toEqual([]);
   });
 
-  it('**全局锁默认不混进平台清单**', () => {
+  it('全局锁默认不混进平台清单', () => {
     // 两个壳以前各抄了一份这段 SQL，一份过滤了 `*` 一份没有 ——
     // 这就是重复迟早长歪的样子
     db.prepare("INSERT INTO platform_access_events (platform, stage) VALUES ('boss','list')").run();
@@ -163,7 +163,7 @@ describe('平台闸门的全景只有一处 SQL', () => {
 });
 
 describe('桌面端的分层不许破', () => {
-  it('**渲染层不能从 preload 引值，只能引类型**', () => {
+  it('渲染层不能从 preload 引值，只能引类型', () => {
     // preload 跑在 Node 侧（它 import 了 electron）。渲染层把它当值引进来，
     // bundle 里会拖进 `__dirname`，整页白屏 —— 而 TypeScript 一声不吭。
     // 这条踩过一次：JobPool 引了 preload 的 roleLabel。

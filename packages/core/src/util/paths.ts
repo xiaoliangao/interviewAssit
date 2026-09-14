@@ -5,7 +5,7 @@ import fs from 'node:fs';
 /**
  * 数据根目录。优先级：`ASSIT_DATA_DIR` → 仓库下的 `data/` → `~/.assit-interview/data`。
  *
- * 三层的理由是 **CLI 和桌面端必须看到同一个库**。不然你会
+ * 三层的理由是 CLI 和桌面端必须看到同一个库。不然你会
  * `assit collect` 采了 200 个岗位，打开应用发现一个都没有 —— 而这种不一致
  * 极难自己想明白（两边都「正常工作」，只是各看各的）。
  *
@@ -40,7 +40,7 @@ export function userConfigFile(): string {
  * 打包后的应用怎么找到你的数据。
  *
  * 它的 cwd 是 `/`，推不出任何仓库路径。解决办法是一个指针文件，
- * 而不是把数据搬走 —— **搬动用户的数据目录不该是安装一个应用的副作用**。
+ * 而不是把数据搬走 —— 搬动用户的数据目录不该是安装一个应用的副作用。
  * 指针是可逆的：删掉文件就回到默认位置，数据一个字节都没动过。
  */
 export function readDataPointer(): string | null {
@@ -66,7 +66,7 @@ export function writeDataPointer(dir: string): string {
 /**
  * 雇主注册表目录（`vendor/employer-registry/`）。
  *
- * 它和 data/ 不同：**注册表进 git、随代码分发**，是共享事实而不是你的私人数据。
+ * 它和 data/ 不同：注册表进 git、随代码分发，是共享事实而不是你的私人数据。
  * 所以不能挂在 ASSIT_DATA_DIR 下面。从 cwd 往上找，Electron 里由主进程显式设环境变量。
  */
 export function registryDir(): string {
@@ -94,13 +94,13 @@ export const paths = {
   /**
    * `assit repo add <github 地址>` 克隆下来的仓库落在这里。
    *
-   * 刻意**不**放进 facts/：facts/ 是不可重建的私人数据（建议单独做私有 git 仓库），
+   * 刻意不放进 facts/：facts/ 是不可重建的私人数据（建议单独做私有 git 仓库），
    * 而这些克隆随时能从远端再拉一份。混在一起会让那个私有仓库变成几个 GB。
    */
   get clonesDir() { return path.join(dataDir(), 'repos'); },
   get rubricDir() { return path.join(dataDir(), 'facts', 'rubric'); },
   get out() { return path.join(dataDir(), 'out'); },
-  /** 模型接入点配置。**不含 key** —— key 在系统钥匙串。 */
+  /** 模型接入点配置。不含 key —— key 在系统钥匙串。 */
   get providers() { return path.join(dataDir(), 'config', 'providers.yaml'); },
   get registry() { return registryDir(); },
 };
@@ -113,7 +113,7 @@ export function ensureDir(p: string): string {
 /**
  * 本地时区的 YYYY-MM-DD。
  *
- * **不要用 `toISOString().slice(0,10)`** —— 那是 UTC 日期。
+ * 不要用 `toISOString().slice(0,10)` —— 那是 UTC 日期。
  * 在 UTC+8，凌晨到早上 8 点之间它会给出「昨天」，
  * 于是 `verified_at` 显示成前一天，而这个字段的全部意义就是回答
  * 「这条还新不新」。一个会偶尔差一天的日期字段，比没有更糟。

@@ -5,15 +5,13 @@ import { RepoScan } from './RepoScan.js';
 /**
  * 代码仓库接入（DESIGN §5.5）。
  *
- * 在这之前，桌面端**根本没有接入仓库的入口** —— 唯一的办法是手写
- * `data/facts/repos.yaml`，而打包后的应用连命令行都没有。
- * 项目解析、候选主张、代码证据整条链路因此在界面上无从开始。
+ * 接一个仓库是「项目解析 → 候选主张 → 代码证据」这条链路的第一步。
  *
  * 这一屏刻意把两件事摆在最显眼的位置：
  *
- *   - **归因命中数。** authors 填错的后果是扫描「成功」、没有任何报错、
+ *   - 归因命中数。 authors 填错的后果是扫描「成功」、没有任何报错、
  *     一条候选主张都出不来。「按你填的身份匹配到 0 个提交」必须自己跳出来。
- *   - **visibility。** 它决定这个仓库的代码能不能发给云端模型，是硬约束不是标签。
+ *   - visibility。 它决定这个仓库的代码能不能发给云端模型，是硬约束不是标签。
  *     默认 private，放宽是一次明确的点击。
  */
 
@@ -238,7 +236,7 @@ export function Repos(props: { onClaims?: () => void } = {}): JSX.Element {
             <div key={r.full_name} className="repo">
               <div className="row">
                 <b>{r.full_name}</b>
-                {r.source === 'archive' && <span className="tag warn">压缩包 · 不可归因</span>}
+                {r.source === 'archive' && <span className="tag warn">压缩包，无归因</span>}
                 {!r.exists && <span className="tag bad">路径不存在</span>}
                 {r.exists && !r.isGit && r.source !== 'archive' && <span className="tag bad">不是 git 仓库</span>}
                 <div className="spacer" />

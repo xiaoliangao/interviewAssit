@@ -2,7 +2,7 @@ import type { JobSource, Posting } from '@assit/contract';
 import type { CapturedResponse } from './bridge/types.js';
 
 /**
- * 通道 B · CDP 被动捕获（DESIGN §4.2 / §4.3）—— **接口先定下来，实现在 M2。**
+ * 通道 B · CDP 被动捕获（DESIGN §4.2 / §4.3）—— 接口先定下来，实现在 M2。
  *
  * 这个文件现在不干活。它存在的理由是：内核和 matcher 的边界画在哪，
  * 决定了第二个平台是「再写一遍」还是「填一个表」。先把这条线画死，
@@ -15,7 +15,7 @@ import type { CapturedResponse } from './bridge/types.js';
  * 每平台（一小块，就是下面这个 SiteMatcher）：
  *   旁听哪些 URL、搜索页怎么拼、响应 JSON 怎么翻成 Posting、风控码是哪些
  *
- * **零注入。** 工具不发任何请求，只读页面自己发出的那些。
+ * 零注入。 工具不发任何请求，只读页面自己发出的那些。
  * 原因见 DESIGN §4.2：注入的 XHR 与页面自身请求特征不同，会被识别为异常环境。
  * 顺带解决了另外两件事 —— BOSS 的字体混淆是渲染层的，接口返回本来就是明文；
  * 51job 的 acw_sc__v2 / 瑞数动态参数 / HMAC 签名由页面 JS 自己算好，
@@ -35,7 +35,7 @@ export interface RiskVerdict {
 }
 
 /**
- * 风控判定：**码表 + message 关键字兜底，两个都要。**
+ * 风控判定：码表 + message 关键字兜底，两个都要。
  *
  * 只认码表的话，平台加一个新码就会被当成「登录失败」，于是你去反复重登 ——
  * 那恰恰是被限流时最糟的反应。关键字兜底是为了在码表过期时仍然能停下来。
@@ -60,7 +60,7 @@ export interface SiteMatcher {
   matches(url: string): boolean;
   /**
    * 响应 → Posting。
-   * **认不出来要抛异常，不许返回空数组。** 静默产出半截数据比显式失败难查得多。
+   * 认不出来要抛异常，不许返回空数组。 静默产出半截数据比显式失败难查得多。
    */
   parse(res: CapturedResponse): Posting[];
   /** 该平台已知的风控码 */

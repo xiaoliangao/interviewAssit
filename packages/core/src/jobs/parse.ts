@@ -3,7 +3,7 @@ import type { Confidence, Tristate } from '@assit/contract';
 /**
  * JD 的三态解析（DESIGN §6.1 / §6.2）。
  *
- * 贯穿这个文件的一条规则：**推不出来就是 unknown，不填默认值。**
+ * 贯穿这个文件的一条规则：推不出来就是 unknown，不填默认值。
  *
  * 最容易犯的错是「JD 没写学历要求 → 默认不限」。真实情况是国内 JD 大量回避
  * 大小周、加班、外包这些信息，而回避本身就是信号。把 unknown 当成「否」，
@@ -154,7 +154,7 @@ export function parseEducation(jd: string): Tristate<string> {
     const m = jd.match(re);
     if (m?.index !== undefined) return t(deg, 'explicit_jd', excerpt(jd, m.index));
   }
-  // 未写就是未知，**不要默认「不限」**。国内 JD 不写学历，
+  // 未写就是未知，不要默认「不限」。国内 JD 不写学历，
   // 既可能是真不限，也可能是 HR 在筛简历时才卡 —— 这两件事对你完全不同。
   return UNKNOWN<string>();
 }
@@ -269,7 +269,7 @@ const ALIAS: Record<string, string> = {
   'tencent cloud': '腾讯云', 'huawei cloud': '华为云',
 };
 
-/** 归一技术词。JD 侧和用户侧**必须都过这一道**，只归一一边等于没归一。 */
+/** 归一技术词。JD 侧和用户侧必须都过这一道，只归一一边等于没归一。 */
 export function canonTech(term: string): string {
   const k = term.toLowerCase();
   return ALIAS[k] ?? k;
@@ -284,7 +284,7 @@ const canon = canonTech;
  * 后果比看起来严重：一个 HR 总监岗的 JD 里出现一次「go」，
  * core_stack 就会算成「要求 1 项、命中 1 项」= 满分，
  * 然后这个岗位带着 80 分排在你真正想投的后端岗前面。
- * 这类假阳性比漏检危险得多，因为它是**系统性**的，而且看起来完全合理。
+ * 这类假阳性比漏检危险得多，因为它是系统性的，而且看起来完全合理。
  */
 const AMBIGUOUS_TERMS = new Set([
   'go', 'rust', 'swift', 'ruby', 'dart', 'spark', 'hive', 'pulsar', 'nats',
@@ -292,7 +292,7 @@ const AMBIGUOUS_TERMS = new Set([
 ]);
 
 /**
- * 出现这些词，说明附近在**点名一项技术**，而不是在用英文的日常义。
+ * 出现这些词，说明附近在点名一项技术，而不是在用英文的日常义。
  *
  * 刻意不收 `experience` / `skills` / `knowledge` / `经验` / `开发` 这类裸词：
  * 每份 JD 都有它们，收进来等于这道检查恒真、等于没做。
@@ -386,19 +386,19 @@ export function parseTechStack(jd: string, extra: string[] = []): Tristate<strin
  *
  * 扁平列表表达不了国内 JD 最常见的那种句式：
  *
- *   「熟悉 Java / Go / Python **中至少一门**」
- *   「了解 Kafka、RocketMQ **之一**」
- *   「有 K8s 经验者**优先**」
+ *   「熟悉 Java / Go / Python 中至少一门」
+ *   「了解 Kafka、RocketMQ 之一」
+ *   「有 K8s 经验者优先」
  *
  * 当成「三项全要」来算的结果是系统性压分：一个只写 Go 的人面对
- * 「Java/Go/Python 任一」会被判成命中 1/3，而事实是**完全满足**。
+ * 「Java/Go/Python 任一」会被判成命中 1/3，而事实是完全满足。
  * 分数被压到一半以下还会顺带触发 `core_stack_below_half` 封顶 ——
  * 于是一个本该排在最前面的岗位掉到了列表底部。
  *
  * 三类的语义：
  *   - `all`   必须都会。每项各占分母 1
- *   - `anyOf` 组内会一个就算满足。**每组只占分母 1**
- *   - `nice`  加分项。**不进分母**，只加封顶的一点点
+ *   - `anyOf` 组内会一个就算满足。每组只占分母 1
+ *   - `nice`  加分项。不进分母，只加封顶的一点点
  */
 export interface TechRequirements {
   all: string[];
@@ -469,7 +469,7 @@ export function parseRemote(jd: string): Tristate<string> {
  * 招聘类型：实习 / 校招 / 社招。
  *
  * 为什么要单独抽：一个在读学生看到的「3-5 年经验」岗位不是「差几年」，
- * 是**根本不该出现在列表里**；反过来一个工作五年的人翻到「2027 届毕业生」
+ * 是根本不该出现在列表里；反过来一个工作五年的人翻到「2027 届毕业生」
  * 也一样。这两种错配靠「经验年限」那一维表达不出来 ——
  * 它算出来只是扣几分，而事实是直接出局。
  *
@@ -535,7 +535,7 @@ export function parseJob(input: ParseJobInput): {
       tech_requirements: (() => {
         const r = parseTechRequirements(jd, input.extraTech ?? []);
         const n = r.all.length + r.anyOf.length + r.nice.length;
-        // **source 必须是 JD 原文的一段**，不能是自己拼的摘要：
+        // source 必须是 JD 原文的一段，不能是自己拼的摘要：
         // 打分层会做子串校验（§6.4 机制②），拼出来的句子会让整个维度作废。
         // 复用扁平解析的出处 —— 它指向第一个技术词出现的位置，是真的原文。
         return n === 0 || !flatTech.source
@@ -554,7 +554,7 @@ export function parseJob(input: ParseJobInput): {
 export const ATTR_KEYS = [
   'education', 'exp_years_min', 'work_schedule', 'tech_stack', 'remote', 'outsourcing',
 ] as const;
-// hire_type 刻意**不在**这里：coverage 数的是「可打分的维度披露了几个」，
+// hire_type 刻意不在这里：coverage 数的是「可打分的维度披露了几个」，
 // 而招聘类型是一道闸门（对不上直接沉底），不是一个会加减分的维度。
 export type AttrKey = (typeof ATTR_KEYS)[number];
 
@@ -578,8 +578,8 @@ const UNKNOWN_TRI: Tristate<never> = { value: null, confidence: 'unknown', sourc
 /**
  * 读一个三态字段。
  *
- * key 的类型不限于 ATTR_KEYS：`tech_requirements` 这类**派生字段**也存在
- * attrs 里，但**不进 ATTR_KEYS** —— coverage 数的是「JD 披露了几个维度」，
+ * key 的类型不限于 ATTR_KEYS：`tech_requirements` 这类派生字段也存在
+ * attrs 里，但不进 ATTR_KEYS —— coverage 数的是「JD 披露了几个维度」，
  * 而它和 tech_stack 来自同一次披露，算两次就是虚报置信度。
  */
 export function attr<T>(attrs: StoredAttrs | undefined, key: AttrKey | keyof StoredAttrs): Tristate<T> {

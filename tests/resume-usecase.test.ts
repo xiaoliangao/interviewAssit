@@ -42,7 +42,7 @@ function seedJob(): string {
 }
 
 describe('按岗位生成简历', () => {
-  it('用的是**存档的那份 JD**，不是现去线上取', async () => {
+  it('用的是存档的那份 JD，不是现去线上取', async () => {
     const jobId = seedJob();
     const r = await ucResume.generateForJob(db, { jobId, mode: 'draft', pdf: fakePdf });
     expect(r.company).toBe('某某科技');
@@ -51,7 +51,7 @@ describe('按岗位生成简历', () => {
     expect(r.jdSha256).toHaveLength(64);
   });
 
-  it('PDF 渲染器是传进去的，**不会去找系统 Chrome**', async () => {
+  it('PDF 渲染器是传进去的，不会去找系统 Chrome', async () => {
     const jobId = seedJob();
     const r = await ucResume.generateForJob(db, { jobId, mode: 'draft', pdf: fakePdf });
     expect(calls).toHaveLength(1);

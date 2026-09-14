@@ -15,14 +15,14 @@ import { bossMatcher, job51Matcher } from './matchers.js';
 import type { CollectResult } from './platforms.js';
 
 /**
- * 通道 B 的内核（DESIGN §4.2）—— **平台无关**。
+ * 通道 B 的内核（DESIGN §4.2）—— 平台无关。
  *
  * 一份内核 + 每平台一个 matcher。BOSS 和 51job 的区别只在
  * 「旁听哪个 URL、JSON 怎么翻」，其余全在这里：
  *
  *   导航真实搜索页 → 滚动加载 → 旁听页面自己的响应 → 节奏 → 风控 → 归一化
  *
- * **零注入。** 工具不发任何请求。原因是 boss-zhipin-scraper issue #53 的教训：
+ * 零注入。 工具不发任何请求。原因是 boss-zhipin-scraper issue #53 的教训：
  * 程序注入的 XHR 与页面自身请求特征不同，会被识别为异常环境（code 37）。
  * 顺带解决了另外两件事 —— BOSS 的字体混淆是渲染层的，接口返回本来就是明文；
  * 51job 的 acw_sc__v2 / 瑞数参数 / HMAC 签名由页面 JS 自己算好。
@@ -36,7 +36,7 @@ export const SITE_MATCHERS: Partial<Record<CdpSite, SiteMatcher>> = {
 export interface CdpRunOptions {
   bridge?: BrowserBridge;
   budget?: Budget;
-  /** 列表页之间的随机停顿。节奏是防线的一部分，但**不能替代「停」** */
+  /** 列表页之间的随机停顿。节奏是防线的一部分，但不能替代「停」 */
   paceMs?: [number, number];
   /** 每个关键词滚几屏 */
   scrolls?: number;
@@ -98,7 +98,7 @@ export async function collectViaCdp(
 
   outer: for (const kw of keywords) {
     for (const city of cities) {
-      // **先记账再开页。** 反过来的话，崩在半路那次不算数，
+      // 先记账再开页。 反过来的话，崩在半路那次不算数，
       // 于是「崩溃 → 重试」循环能完整绕开预算。
       try {
         reserve(db, source.site, { stage: 'list', action: 'search', budget: opts.budget });
@@ -129,7 +129,7 @@ export async function collectViaCdp(
 
           const verdict = m.risk(res);
           if (verdict.blocked) {
-            // 命中即停并上锁。**绝不尝试绕过。**
+            // 命中即停并上锁。绝不尝试绕过。
             trip(db, source.site, verdict.code ? 'code_37' : 'rate_limited', verdict.reason ?? '未知');
             throw new RiskTripped(m.label, verdict.reason ?? '未知');
           }

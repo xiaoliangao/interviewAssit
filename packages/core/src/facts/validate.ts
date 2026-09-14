@@ -51,7 +51,7 @@ const TEMPLATE_COMPANIES = ['杭州某某科技有限公司', '某某大学'];
  * rubric 里的模板值。
  *
  * 和 profile 的模板检测是同一个道理，但后果不同：profile 的模板值会印在简历上，
- * rubric 的模板值会**悄悄地把分数算成别人的**。一份按「5 年 Go / 月薪 45k / 杭州上海」
+ * rubric 的模板值会悄悄地把分数算成别人的。一份按「5 年 Go / 月薪 45k / 杭州上海」
  * 算出来的 82 分，对一个 2 年前端来说毫无意义 —— 而界面上它看起来和真分数一模一样。
  */
 const TEMPLATE_RUBRIC: { path: string; value: unknown; hint: string }[] = [
@@ -342,10 +342,10 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
   // ---------- rubric ----------
   //
   // 以前这里什么都不查，后果是：rubric 文件和契约漂移之后，
-  // **所有岗位静默地打不出分**，而 `assit validate` 说「通过」。
+  // 所有岗位静默地打不出分，而 `assit validate` 说「通过」。
   // 唯一的线索是界面角落一个横幅 —— 一个你会看一眼然后忘掉的横幅。
   //
-  // 但 rubric 坏掉**不该拦住简历生成**：打分和简历是两件独立的事，
+  // 但 rubric 坏掉不该拦住简历生成：打分和简历是两件独立的事，
   // 你没配打分规则照样该能从事实库产出一份简历。所以 `facts` 能不能用
   // 只看事实库自己，rubric 的问题进 findings、进退出码，不进这道闸。
   const factsOk = !findings.some((f) => f.severity === 'error');
@@ -366,7 +366,7 @@ function sameValue(a: unknown, b: unknown): boolean {
  * 校验 rubric：能不能解析 + 是不是还留着模板值。
  *
  * 刻意不 import scoring/rubric.ts 的 loadRubric —— 那个函数解析失败就抛，
- * 而这里要的是**把问题变成一条 finding**，和档案的问题排在同一张清单上。
+ * 而这里要的是把问题变成一条 finding，和档案的问题排在同一张清单上。
  * 一个人能记住的只有一张清单。
  */
 export function validateRubricFile(): Finding[] {

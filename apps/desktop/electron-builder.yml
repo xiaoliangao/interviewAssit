@@ -1,6 +1,6 @@
 # 打包配置。目标是「双击能开」，不是「上架」。
 appId: dev.assit.interview
-productName: Assit 求职助手
+productName: 知履
 directories:
   output: release
   buildResources: build

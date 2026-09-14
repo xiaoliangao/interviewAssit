@@ -6,12 +6,12 @@ import { newId } from '../util/hash.js';
 /**
  * 投递记录与快照（DESIGN §7.1）。
  *
- * 一条投递要冻结四份内容寻址的东西：**当时发出的简历 / 当时的 JD /
- * 当时的话术 / 当时填的表**。存 hash 不存副本，所以同一份简历投 50 家
+ * 一条投递要冻结四份内容寻址的东西：当时发出的简历 / 当时的 JD /
+ * 当时的话术 / 当时填的表。存 hash 不存副本，所以同一份简历投 50 家
  * 只占一份空间，但每条投递都能精确还原。
  *
  * 为什么 JD 必须存副本：一个月后 HR 约你面试，JD 早改了。
- * 面试准备要基于**你投递时看到的那份**。
+ * 面试准备要基于你投递时看到的那份。
  */
 
 export interface PreflightInput {
@@ -58,7 +58,7 @@ export class NotConfirmed extends Error {
 }
 
 /**
- * 投递前的检查。**只读，不写任何东西。**
+ * 投递前的检查。只读，不写任何东西。
  *
  * 分成 preflight / record 两步，是因为中间那一步是人看一眼再点确认。
  */
@@ -114,7 +114,7 @@ export interface RecordInput {
   postingId: string;
   /** 走哪个渠道投的：chat / form / email / external */
   channel: string;
-  /** 实际发出去的那个 PDF 的字节。**不是「当前版本的简历」** */
+  /** 实际发出去的那个 PDF 的字节。不是「当前版本的简历」 */
   resumePdf: Buffer;
   /** 实际发出的话术 */
   greeting?: string;
@@ -123,7 +123,7 @@ export interface RecordInput {
   formDomain?: string;
   formUrl?: string;
   /**
-   * 人工确认位。**必须显式传 true。**
+   * 人工确认位。必须显式传 true。
    * 默认值会让「忘了传」和「确认过」变成同一件事。
    */
   confirmedByUser: boolean;
@@ -315,11 +315,11 @@ export interface FunnelBucket {
  *
  * 两处刻意的取舍：
  *
- * **`rejected` 算回复。** 回复率问的是「我到底有没有听到回音」，
+ * `rejected` 算回复。 回复率问的是「我到底有没有听到回音」，
  * 而一封拒信就是回音。把它排除掉的话，收到 10 封拒信会显示 0% 回复率 ——
  * 那个数字会让你以为简历没人看，于是去改简历，而真正的问题在选岗。
  *
- * **`acknowledged` 不算回复。** 它通常是 ATS 的自动回执（「我们已收到您的申请」），
+ * `acknowledged` 不算回复。 它通常是 ATS 的自动回执（「我们已收到您的申请」），
  * 没有任何人看过。算进去会把回复率抬到接近 100%，这个指标就废了。
  */
 const REPLY_EVENTS = new Set([
@@ -331,7 +331,7 @@ const MIN_DENOM = 5;
 /**
  * 三维度漏斗：按分数段 / 渠道 / 职能族看「投出去之后发生了什么」。
  *
- * **样本少于 5 就不给比率。** 3 投 1 回显示成 33% 会让人真的据此改策略，
+ * 样本少于 5 就不给比率。 3 投 1 回显示成 33% 会让人真的据此改策略，
  * 而那个数字里没有任何信息 —— 这是求职数据最容易骗自己的地方。
  */
 export function funnel(db: Db, dimension: 'score' | 'channel' | 'role'): FunnelBucket[] {
@@ -387,8 +387,8 @@ export function funnel(db: Db, dimension: 'score' | 'channel' | 'role'): FunnelB
 /**
  * 投递事件的封闭词表。
  *
- * 必须封闭，因为 `logApplicationEvent` 在 `confirmed` 时会把它**直接写进
- * `applications.status`** —— 一个拼错的类型会造出一个谁也查不到的状态，
+ * 必须封闭，因为 `logApplicationEvent` 在 `confirmed` 时会把它直接写进
+ * `applications.status` —— 一个拼错的类型会造出一个谁也查不到的状态，
  * 而漏斗按状态聚合，于是那条投递从此在统计里消失。
  *
  * 顺序就是漏斗的顺序。`withdrawn` 是终态但不算失败 —— 你自己撤的。
@@ -439,7 +439,7 @@ export function logApplicationEvent(
 }
 
 /**
- * 由**已确认事件**按发生时间归约出当前状态（code-review R04）。
+ * 由已确认事件按发生时间归约出当前状态（code-review R04）。
  *
  * 不是「取最大阶段」：撤回、Offer 后拒绝、重新开启都是有明确语义的事件，
  * 用阶段大小排序会把「9-12 主动撤回」盖成「9-10 拿到 offer」。

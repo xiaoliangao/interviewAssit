@@ -10,7 +10,7 @@ import { paths, todayLocal } from '../util/paths.js';
 /**
  * 逐条验证雇主注册表（DESIGN §4.1.1）。
  *
- * 一条必须守住的区分：**「主页能打开」不等于「能采到岗位」。**
+ * 一条必须守住的区分：「主页能打开」不等于「能采到岗位」。
  *
  * 前者只说明公司还在招人页面还在，后者才是这个注册表存在的意义。
  * 如果 doctor 把「主页 200」洗成 `status: ok`，那 26 个 `unverified`
@@ -46,7 +46,7 @@ export interface DoctorOptions {
   /**
    * 来自用户 `sources.yaml` 的每源设置（目前只有 browser_ua）。
    *
-   * doctor **不替用户决定要不要伪装 UA**。没有配置就用诚实 UA 去打，
+   * doctor 不替用户决定要不要伪装 UA。没有配置就用诚实 UA 去打，
    * 打不通就如实记 `needs_browser_ua` —— 那正是最准确的观测：
    * 「用我们如实声明的 UA，这家采不到」。
    * 用户在自己的配置里开了，doctor 才跟着开，这样验的才是他真实的采集路径。
@@ -121,7 +121,7 @@ async function probeHomepage(e: EmployerEntry, opts: DoctorOptions): Promise<Pro
       fetchImpl: opts.fetchImpl,
       headers: { accept: 'text/html,*/*' },
     });
-    // 注意：ok 只表示主页活着。**不写 status，也不写 verified_at** ——
+    // 注意：ok 只表示主页活着。不写 status，也不写 verified_at ——
     // 把「网站在」洗成「能采」是这个功能最容易犯的错。
     return { ...base, ok: true, status: null, ms: Date.now() - t0, detail: `主页 ${r.status}` };
   } catch (err) {
@@ -155,21 +155,21 @@ export interface WriteBackResult {
 }
 
 /**
- * 把探测结果写回 YAML，**保留注释**。
+ * 把探测结果写回 YAML，保留注释。
  *
  * 注释不是装饰：那个文件里写着「httservice 返回 illegal-visit」这类
  * 为什么走这条通道的理由。用 `YAML.stringify(parse(x))` 会把它们全抹掉，
  * 下一个人（三个月后的你）就只剩一堆没有来由的 `needs_cdp`。
  */
 /**
- * 把探测结果写回 YAML，**保留注释，并且只动改了的那几行**。
+ * 把探测结果写回 YAML，保留注释，并且只动改了的那几行。
  *
  * 两件事都不能省：
  *
- * 1. **注释。** 那个文件里写着「httservice 返回 illegal-visit」这类
+ * 1. 注释。 那个文件里写着「httservice 返回 illegal-visit」这类
  *    为什么走这条通道的理由。`YAML.stringify(YAML.parse(x))` 会把它们全抹掉，
  *    三个月后就只剩一堆没有来由的 `needs_cdp`。
- * 2. **其余字节原样不动。** 直接把整个 Document 重新序列化会重排缩进、
+ * 2. 其余字节原样不动。 直接把整个 Document 重新序列化会重排缩进、
  *    把手工对齐的一行流式条目折成多行 —— 一次只改了一个字段的 doctor 运行
  *    会产出 30 行 diff。那种工具没人会愿意天天跑。
  *
@@ -207,7 +207,7 @@ export function writeBackRegistry(
         updated.push({ id, from: before, to: r.status });
         touched = true;
       }
-      // verified_at 只在**真跑了采集并成功**时更新。主页可达不是验证。
+      // verified_at 只在真跑了采集并成功时更新。主页可达不是验证。
       //
       // 状态没变但日期变了同样要落盘 —— 否则「上次验证是三个月前」会永远
       // 停在三个月前，而这个字段的全部意义就是回答「这条还新不新」。

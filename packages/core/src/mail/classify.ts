@@ -1,7 +1,7 @@
 /**
  * 邮件筛选与脱敏（DESIGN §7.3 / §13.6）。
  *
- * 一条原则贯穿全文：**先用确定性规则把无关邮件挡在外面，再让模型看剩下的。**
+ * 一条原则贯穿全文：先用确定性规则把无关邮件挡在外面，再让模型看剩下的。
  *
  * 不是为了省 token。邮箱里有银行流水、医疗、家人的信 ——
  * 一个「把所有新邮件喂给模型分类」的实现，等于把整个邮箱交出去。
@@ -77,7 +77,7 @@ export function shouldInspect(h: MailHeader, opts: FilterOptions = {}): FilterRe
 /**
  * 正文脱敏。
  *
- * 邮件正文经常带着**别人的**联系方式（HR 的手机、其他候选人被抄送）。
+ * 邮件正文经常带着别人的联系方式（HR 的手机、其他候选人被抄送）。
  * 那不是你的信息，不该出现在任何模型的上下文里。
  */
 export function redactMailBody(body: string): { text: string; removed: string[] } {

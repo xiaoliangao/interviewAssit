@@ -16,7 +16,7 @@ import type { ModuleAttribution, RepoScan } from './intersect.js';
  *
  * 为什么不直接生成「已确认」的主张：因为模型不知道你当时为什么那么做。
  * 它能看出你改了 lock.go，看不出你是被压测数据逼着改的还是拍脑袋改的 ——
- * 而后者恰恰是面试官真正要问的。这一步的产物是**待办**，不是成品。
+ * 而后者恰恰是面试官真正要问的。这一步的产物是待办，不是成品。
  */
 
 function slug(s: string): string {
@@ -34,7 +34,7 @@ function slug(s: string): string {
  */
 export function computeBoundary(mod: ModuleAttribution, attribution: 'git' | 'unavailable' = 'git'): string {
   if (attribution === 'unavailable') {
-    // 压缩包没有提交历史（code-review R07）。这里**不能填 0%，也不能填 100%**：
+    // 压缩包没有提交历史（code-review R07）。这里不能填 0%，也不能填 100%：
     // 前者是「你什么都没做」，后者是「整包都是你的」，两个都是编的。
     // 归因不可用就明说不可用，边界留给人写 —— 这条主张要进最终简历，
     // 必须先有人把这句话补上（resume 的闸门会拦）。
@@ -65,11 +65,11 @@ export function computeBoundary(mod: ModuleAttribution, attribution: 'git' | 'un
 /**
  * 这次解读该覆盖哪些模块。
  *
- * git 仓库：只解读**归因认定你碰过**的模块 —— 你没改过的代码不该变成
+ * git 仓库：只解读归因认定你碰过的模块 —— 你没改过的代码不该变成
  * 你的候选主张。
  *
  * 压缩包（`source='archive'`）：没有提交历史，`touchedByMe` 恒为 false。
- * 那不是「你没碰过这些模块」，是**这份材料回答不了这个问题**
+ * 那不是「你没碰过这些模块」，是这份材料回答不了这个问题
  * （code-review R07）。所以按文件数挑，归因标成 unavailable，
  * 边界留给人写 —— 补之前它进不了最终简历。
  *
@@ -149,7 +149,7 @@ export function proposeClaims(
           commits,
           files_touched: d.evidence_files,
           modules: [mod.path],
-          // 归因不可用时**不写 loc / 占比** —— 0 会被读成「你一行都没写」，
+          // 归因不可用时不写 loc / 占比 —— 0 会被读成「你一行都没写」，
           // 而事实是「这份材料回答不了这个问题」。少一个字段比一个假数字好。
           ...(attribution === 'git'
             ? {

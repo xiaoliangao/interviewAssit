@@ -9,11 +9,11 @@ import { run } from '../util/proc.js';
  * ## 为什么不把 LaTeX 当默认
  *
  * 中文 LaTeX 要 XeLaTeX + ctex + 中文字体，一套完整 TeXLive 是几个 GB。
- * 而这个项目已经立过一条规矩（plan S1.7）：**没有系统 Chrome 也要能出 PDF。**
+ * 而这个项目已经立过一条规矩（plan S1.7）：没有系统 Chrome 也要能出 PDF。
  * 同一条规矩在这里就是：没装 TeX 也要能出简历。
  *
  * 所以 LaTeX 是可选增强：装了就有五套排版更讲究的模板，没装则
- * HTML 那五套照常工作，而且**明说该装什么**，不是甩一个 TeX 报错。
+ * HTML 那五套照常工作，而且明说该装什么，不是甩一个 TeX 报错。
  *
  * ## 优先 tectonic
  *
@@ -30,7 +30,7 @@ export interface LatexEngine {
 
 export interface EngineProbe {
   engine: LatexEngine | null;
-  /** 没有引擎时，告诉人该装什么。**要能直接照着做** */
+  /** 没有引擎时，告诉人该装什么。要能直接照着做 */
   reason: string | null;
   install: string[];
 }
@@ -66,7 +66,7 @@ export async function probeLatex(signal?: AbortSignal): Promise<EngineProbe> {
 export interface LatexResult {
   ok: boolean;
   pdfPath?: string;
-  /** 编译失败时的可读原因。**TeX 的日志有几百行，这里只挑出真正那几行** */
+  /** 编译失败时的可读原因。TeX 的日志有几百行，这里只挑出真正那几行 */
   error?: string;
   engine?: string;
   /** 完整日志的落盘位置，排查用 */
@@ -142,7 +142,7 @@ export async function compileLatex(
     const logFile = path.join(dir, 'resume.log');
     const log = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : `${last.stdout}\n${last.stderr}`;
 
-    // **以产物为准，不以退出码为准。** xelatex 在 nonstopmode 下经常
+    // 以产物为准，不以退出码为准。 xelatex 在 nonstopmode 下经常
     // 报一堆 warning 然后正常退出，也经常吐出一个能用的 PDF 却返回非 0。
     if (!fs.existsSync(produced)) {
       const lp = opts.logPath ?? `${outPdf}.log`;

@@ -53,7 +53,7 @@ export function defaultRegistry(): Map<string, Provider> {
 /**
  * 内置 + 用户配置。
  *
- * 用户的排在后面，所以**同 id 会覆盖内置的** —— 这是有意的：
+ * 用户的排在后面，所以同 id 会覆盖内置的 —— 这是有意的：
  * 你把自己的 `anthropic` 指到一个中转地址，就是想让所有走 anthropic 的调用都走那里。
  */
 export function buildRegistry(cfg: ProviderConfig = readProviderConfig()): Map<string, Provider> {
@@ -73,7 +73,7 @@ export function buildRegistry(cfg: ProviderConfig = readProviderConfig()): Map<s
  */
 export const DEFAULT_ROUTES: Record<Task, { provider: string; fallback: string[] }> = {
   code_analysis: { provider: 'local:ollama', fallback: ['api:anthropic'] },
-  // code_map 的载荷是**结构摘要**：路径、模块名、import 边，没有一行文件内容。
+  // code_map 的载荷是结构摘要：路径、模块名、import 边，没有一行文件内容。
   // 这和 code_analysis 发脱敏源码不是一回事，所以它单独一条路由 ——
   // 但默认仍然本地优先，放宽是逐仓库的一次明确勾选，不是默认值。
   code_map: { provider: 'local:ollama', fallback: ['api:anthropic'] },
@@ -90,7 +90,7 @@ const LOCAL_FIRST: Task[] = ['code_analysis', 'code_map', 'email_classify'];
 /**
  * 把用户配置插进路由表。
  *
- * 配了却用不上的接入点是个摆设，所以用户配的**排在内置的前面**；
+ * 配了却用不上的接入点是个摆设，所以用户配的排在内置的前面；
  * 组内保持用户在配置里的顺序 —— 那是他自己排的，别猜。
  *
  * 没填模型名的跳过：它连「测试连接」都过不了，排进链里只会让第一跳固定失败。

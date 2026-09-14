@@ -8,7 +8,7 @@ import { paths } from '../util/paths.js';
  * 雇主注册表的读取与展开（DESIGN §4.1.1）。
  *
  * 注册表回答「这家公司该走哪条路」，`sources.yaml` 回答「我想采哪几家」。
- * 两者刻意分开：前者是共享事实、几个月变一次、**是供应链入口**；
+ * 两者刻意分开：前者是共享事实、几个月变一次、是供应链入口；
  * 后者是你的私人订阅、随时改。
  */
 
@@ -58,7 +58,7 @@ export interface ToSourcesOptions {
 /**
  * 注册表条目 → `sources.yaml` 条目。
  *
- * **不直接写文件。** 生成的 YAML 打到终端，由你决定粘不粘 ——
+ * 不直接写文件。 生成的 YAML 打到终端，由你决定粘不粘 ——
  * 采集哪几家是你的订阅，不是注册表替你决定的事。
  */
 export function registryToSources(

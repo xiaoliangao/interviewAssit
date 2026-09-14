@@ -8,11 +8,11 @@ import { run } from '../util/proc.js';
  *
  * | 档 | 需要什么 | 我们持有的凭据 | 看得到私有仓库 |
  * |---|---|---|---|
- * | `gh` | 本机装了 `gh` 并登录过 | **零** | 是 |
+ * | `gh` | 本机装了 `gh` 并登录过 | 零 | 是 |
  * | `pat` | 你建一个 token 粘进来 | token 在钥匙串 | 是 |
  * | `anonymous` | 档案里填了 GitHub 地址 | 零 | 否 |
  *
- * **`gh` 优先不是因为它更方便，是因为它更安全**：token 留在 gh 那边，
+ * `gh` 优先不是因为它更方便，是因为它更安全：token 留在 gh 那边，
  * 这个应用连碰都不碰。有 gh 却去用 PAT，等于白白多保管一份凭据。
  *
  * ## 不做 OAuth
@@ -24,7 +24,7 @@ import { run } from '../util/proc.js';
  *
  * ## token 只进钥匙串
  *
- * 钥匙串不可用时**拒绝保存**，不退化成明文文件（同 `util/keychain.ts`）。
+ * 钥匙串不可用时拒绝保存，不退化成明文文件（同 `util/keychain.ts`）。
  * 也不写进 `repos.yaml`、不进数据库、不进日志、不出现在任何错误信息里 ——
  * 带凭据的仓库地址（`https://user:token@…`）同样一律拒绝，理由是一样的：
  * 那个文件会被备份、被同步到云盘、在你打包日志找人排查时一起出去。
@@ -50,20 +50,20 @@ export interface GhStatus {
   tier: GhTier;
   available: boolean;
   login: string | null;
-  /** 这一档看得到私有仓库吗。**界面要说出来** —— 只列出公开仓库时，
+  /** 这一档看得到私有仓库吗。界面要说出来 —— 只列出公开仓库时，
    *  人会以为自己那个私有项目不见了 */
   canSeePrivate: boolean;
   /** 用不了的原因，能用时为 null。是给人看的，不是错误码 */
   reason: string | null;
   /** 钥匙串能不能用。决定「粘一个 PAT」这条路通不通 */
   keychain: KeychainBackend;
-  /** 钥匙串里已经有 token 了吗。**不返回 token 本身** */
+  /** 钥匙串里已经有 token 了吗。不返回 token 本身 */
   hasToken: boolean;
   /** 匿名档剩余的调用次数（GitHub 匿名限流 60/小时） */
   rateRemaining: number | null;
 }
 
-// ── token 的存取。**只进钥匙串** ──────────────────────────────────────────
+// ── token 的存取。只进钥匙串 ──────────────────────────────────────────
 
 export class BadToken extends Error {}
 
@@ -109,7 +109,7 @@ export function forgetToken(): boolean {
   return deletePassword(PAT_ACCOUNT);
 }
 
-/** 钥匙串里有没有。**刻意不导出读取 token 的函数** —— 它只在这个文件里用。 */
+/** 钥匙串里有没有。刻意不导出读取 token 的函数 —— 它只在这个文件里用。 */
 export function hasToken(): boolean {
   return getPassword(PAT_ACCOUNT) !== null;
 }
@@ -151,7 +151,7 @@ export function setFetcher(f: Fetcher | null): void {
 /**
  * 调一次 GitHub API。
  *
- * **错误信息里绝不回显 token**：这个函数的返回值会一路走到界面和日志上。
+ * 错误信息里绝不回显 token：这个函数的返回值会一路走到界面和日志上。
  */
 async function apiJson<T>(path: string, pat: string | null): Promise<ApiOk<T> | ApiErr> {
   const headers: Record<string, string> = {
@@ -375,7 +375,7 @@ export async function listMyRepos(limit = 100, opts: GhStatusOptions = {}): Prom
 /**
  * 克隆私有仓库时给 git 用的凭据。
  *
- * **token 走环境变量，不走 argv，也不进 URL。**
+ * token 走环境变量，不走 argv，也不进 URL。
  *
  *   - 进 URL（`https://x:token@github.com/…`）的话，`git clone` 会把它写进
  *     `.git/config`，于是一个明文 token 永久留在磁盘上。这正是我们拒绝

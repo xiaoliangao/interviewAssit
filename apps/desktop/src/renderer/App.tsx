@@ -23,7 +23,7 @@ type PanelId =
 /**
  * 侧栏分两段，不是把七八个平级项排成一列。
  *
- * 分段的依据是**你在哪个阶段用它**，不是功能相似度：
+ * 分段的依据是你在哪个阶段用它，不是功能相似度：
  *   投递 —— 找岗位、记投递、备好简历。目标是「今天投出去几份」。
  *   面试 —— 平时练、每天复习、当天录音、面完复盘。目标是「下一场别栽在同一个地方」。
  * 「今日」不属于任何一段，它是每天的入口。
@@ -155,7 +155,7 @@ export function App(): JSX.Element {
         {panel === 'jobs' && <JobPool key={`j${reloadKey}`} onChanged={refreshAll} />}
         {/*
           面试录音刻意不带 key={reloadKey}：其它面板重挂一次只是重新查一遍库，
-          这一个重挂会**把正在进行的录音打断**。
+          这一个重挂会把正在进行的录音打断。
         */}
         {panel === 'apply' && <Apply key={`a${reloadKey}`} />}
         {panel === 'interview' && <Interview onRecordingChange={setRecording} />}

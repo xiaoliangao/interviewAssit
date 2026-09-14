@@ -7,12 +7,12 @@ import { complete } from '../models/index.js';
  * 项目深挖（DESIGN §8.2）。
  *
  * 这是必须自建的一块：通用面试题工具问不出「你这条主张说主导了库存扣减重构，
- * 那当时怎么处理并发下的超卖」。而**恰恰是这种问题能暴露一条主张是不是真的**。
+ * 那当时怎么处理并发下的超卖」。而恰恰是这种问题能暴露一条主张是不是真的。
  *
  * 三步，顺序不能换：
  *   1. 从 claim 的 code_evidence 取真实 diff（本地 `git show`，不调模型）
  *   2. 按 claim 的 visibility 走路由 —— private/nda 只能本地模型
- *   3. 模型只负责**出题**，不负责判断你答得对不对
+ *   3. 模型只负责出题，不负责判断你答得对不对
  */
 
 export interface ProbeContext {
@@ -78,7 +78,7 @@ export function gatherProbeContext(
 
 export interface ProbeQuestion {
   question: string;
-  /** 出题依据：哪个 commit、哪段改动。**没有依据的追问不该被问出来** */
+  /** 出题依据：哪个 commit、哪段改动。没有依据的追问不该被问出来 */
   basis: string;
 }
 
@@ -111,7 +111,7 @@ export async function generateProbes(
   const r = await complete(
     {
       task: 'interview_chat',
-      // **按 claim 的 visibility 走路由。** private/nda 的代码只能本地模型 ——
+      // 按 claim 的 visibility 走路由。 private/nda 的代码只能本地模型 ——
       // 这不是配置项，是 route() 里的硬拦截。
       visibility: ctx.visibility,
       system: SYSTEM.replace('{{level}}', ctx.level).replace('{{boundary}}', ctx.boundary),
@@ -136,7 +136,7 @@ export function parseProbes(text: string): ProbeQuestion[] {
 
   return (parsed as any[])
     .filter((q) => typeof q?.question === 'string' && q.question.trim())
-    // **没有 basis 的问题直接丢掉。** 一个指不回具体改动的追问，
+    // 没有 basis 的问题直接丢掉。 一个指不回具体改动的追问，
     // 和网上那些八股题没有区别 —— 而那正是这个功能要避免的。
     .filter((q) => typeof q?.basis === 'string' && q.basis.trim())
     .map((q) => ({ question: String(q.question).trim(), basis: String(q.basis).trim() }));

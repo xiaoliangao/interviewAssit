@@ -4,7 +4,7 @@ import { APPLICATION_EVENT_TYPES, logApplicationEvent, projectStatus } from '../
 /**
  * 投递事件：三条写入路（邮件提议 / 手动 / 扩展）共用的读写。
  *
- * 一条不能松的规矩在这里体现：**未确认的事件不改投递状态、不进漏斗。**
+ * 一条不能松的规矩在这里体现：未确认的事件不改投递状态、不进漏斗。
  * 邮件分类一定会误判，而「一封『很遗憾』可能是另一个岗位的」。
  * 所以 `confirmed` 是显式参数，而不是某个默认值顺手带出来的。
  */
@@ -42,12 +42,12 @@ export interface EventRow {
   occurredAt: string;
   /** 进库时间。和发生时间分开：前者是审计，后者是事实 */
   recordedAt: string | null;
-  /** 驳回时间。**行留着** —— 去重证据在这里，「为什么没有这条」也在这里 */
+  /** 驳回时间。行留着 —— 去重证据在这里，「为什么没有这条」也在这里 */
   rejectedAt: string | null;
   detail: string | null;
 }
 
-/** 一条投递的时间线。**未确认的也要列出来** —— 藏起来等于替人做了决定。 */
+/** 一条投递的时间线。未确认的也要列出来 —— 藏起来等于替人做了决定。 */
 export function listEvents(db: Db, applicationId: string): EventRow[] {
   const rows = db
     .prepare(
@@ -91,7 +91,7 @@ export function confirmEvent(db: Db, eventId: number): ConfirmResult {
   db.transaction(() => {
     db.prepare('UPDATE application_events SET confirmed_by_user = 1, rejected_at = NULL WHERE id = ?')
       .run(eventId);
-    // **按发生时间归约，不是把状态设成这次确认的类型**（R04）：
+    // 按发生时间归约，不是把状态设成这次确认的类型（R04）：
     // 补确认一封更早的邮件不该让「我现在走到哪了」倒退。
     projectStatus(db, ev.application_id);
   })();
@@ -99,7 +99,7 @@ export function confirmEvent(db: Db, eventId: number): ConfirmResult {
 }
 
 /**
- * 驳回一条提议：**软删除**（code-review R05）。
+ * 驳回一条提议：软删除（code-review R05）。
  *
  * 原来是物理删除，而去重证据（message-id）恰好只存在这一行里 ——
  * 于是同一封信再扫一次又会写回来：你驳回的东西自己长回来，

@@ -5,10 +5,10 @@ import { newId } from '../util/hash.js';
 import { todayLocal } from '../util/paths.js';
 
 /**
- * 面试会话与**那条反向边**（DESIGN §8.2 / §2.3）。
+ * 面试会话与那条反向边（DESIGN §8.2 / §2.3）。
  *
  * 这是整个系统唯一的闭环：简历里的一条主张 → 被追问 → 答不上来 →
- * **账本里它降级** → 下一份简历不再那样写。
+ * 账本里它降级 → 下一份简历不再那样写。
  *
  * 没有这条边，前面所有东西只是一个花哨的岗位筛选器。
  */
@@ -16,7 +16,7 @@ import { todayLocal } from '../util/paths.js';
 export type SessionKind = 'mock' | 'real' | 'drill';
 
 /**
- * 自评四档。**由人填，不是模型判的。**
+ * 自评四档。由人填，不是模型判的。
  *
  * 模型可以给意见，但「我到底答上来没有」只有你知道 ——
  * 让模型判定会同时产生两种错误：把你答得好的判砸（于是降级了一条真主张），
@@ -61,7 +61,7 @@ export function addTurn(db: Db, input: AddTurnInput): string {
       | undefined)?.m ?? 0) + 1;
   const id = newId('ivt_');
   // 敏感级取「会话 × 主张 × 默认 private」三者最高（code-review R11）。
-  // **不挂主张不等于可公开** —— 一场真实面试里最容易脱口而出内部信息的，
+  // 不挂主张不等于可公开 —— 一场真实面试里最容易脱口而出内部信息的，
   // 恰恰是那些没挂主张的自由回答。要公开得逐轮审阅，见 markTurnPublic。
   const sessionVis = (db
     .prepare('SELECT visibility v FROM interview_sessions WHERE id = ?')
@@ -113,13 +113,13 @@ export interface ReverseEdgeEffect {
  * 记录一次作答，并在需要时走反向边。
  *
  * 分档的理由：
- * - `failed` + 真实面试 → 直接**降责任等级**。真实面试里答不上来，
+ * - `failed` + 真实面试 → 直接降责任等级。真实面试里答不上来，
  *   是关于这条主张最强的证据，比任何自评都硬
  * - `failed` + 模拟面试 → 转「待确认」。模拟里答砸可能只是没准备，
  *   不该因此改写一条可能是真的经历
  * - `shaky` → 转「待确认」。它不是错，是「还不能拿出去讲」
- * - `solid` → 更新 last_verified。**一条经常被追问且答得住的主张，
- *   比一条从没被问过的主张可信**
+ * - `solid` → 更新 last_verified。一条经常被追问且答得住的主张，
+ *   比一条从没被问过的主张可信
  */
 export function recordAnswer(db: Db, input: AnswerInput): ReverseEdgeEffect[] {
   db.prepare(
@@ -150,7 +150,7 @@ export function recordAnswer(db: Db, input: AnswerInput): ReverseEdgeEffect[] {
   const effects: ReverseEdgeEffect[] = [];
 
   /**
-   * **必须走 setClaimField**（DESIGN §11.4）。
+   * 必须走 setClaimField（DESIGN §11.4）。
    *
    * 这里原本是直接 `UPDATE claims` —— 只写进了 SQLite，而 `syncFacts`
    * 每次都拿文件覆盖 claims 表，于是降级会被下一次 `assit sync` 静默抹掉。

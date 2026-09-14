@@ -3,17 +3,17 @@ import { BROWSER_UA, fetchJson, type FetchOptions } from './_shared/http.js';
 import type { CollectOptions, CollectResult } from './platforms.js';
 
 /**
- * 国内大厂自建招聘站的**公开**接口（DESIGN §4.1 通道 A2）。
+ * 国内大厂自建招聘站的公开接口（DESIGN §4.1 通道 A2）。
  *
  * 这些站不用 Greenhouse，各建各的。但其中一部分的搜索接口完全公开：
  * 无需登录、无需凭据、无需签名。对这几家来说，写一个薄适配器远比
  * 接管浏览器划算 —— 零风控、可无人值守轮询、JD 是全文。
  *
- * **加一家 = 加一个函数 + registry 里一行。** 不要把不同站的参数往同一个
+ * 加一家 = 加一个函数 + registry 里一行。 不要把不同站的参数往同一个
  * 配置结构里塞，各站的分页、城市码、字段命名毫无共性，强行统一只会得到
  * 一堆 if。
  *
- * 打不通的（百度 illegal-visit、网易 500、美团/京东/小米 SSR）**不在这里硬试**，
+ * 打不通的（百度 illegal-visit、网易 500、美团/京东/小米 SSR）不在这里硬试，
  * 它们在 registry 里标 `needs_cdp`，等通道 B。逆向签名不是这个项目做的事。
  */
 
@@ -37,7 +37,7 @@ function push(
   });
 }
 
-/** 「两年以上工作经验」→ 2。认不出来就返回 null，**不猜**。 */
+/** 「两年以上工作经验」→ 2。认不出来就返回 null，不猜。 */
 const CN_NUM: Record<string, number> = {
   零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10,
 };
@@ -74,7 +74,7 @@ function net(opts: PortalOptions): FetchOptions {
 // careers.tencent.com/tencentcareer/api/post/Query —— 公开 GET，零凭据。
 // 实测（2026-09-12）连 timestamp 参数都可以不带。
 //
-// 唯一的麻烦：列表只给 Responsibility（岗位职责），**不给 Requirement（任职要求）**。
+// 唯一的麻烦：列表只给 Responsibility（岗位职责），不给 Requirement（任职要求）。
 // 而任职要求才是打分真正要看的那一半（技术栈、年限都在里面）。
 // 所以必须逐条打一次详情接口。串行 + 间隔，别并发。
 
@@ -134,7 +134,7 @@ export async function collectTencent(opts: PortalOptions = {}): Promise<CollectR
         const req = (detail?.Data?.Requirement ?? '').trim();
         // 只有职责没有要求的岗位照收，但 JD 会明显偏短 —— coverage 会如实反映这件事，
         // 不用在这里兜底编一段。
-        // 所属产品 / BG 放进 JD 抬头，**不拼进 title**。
+        // 所属产品 / BG 放进 JD 抬头，不拼进 title。
         // 拼进去会出两个问题：① 职能分类器把 ProductName 里的词当成职位词 ——
         // 实测「NQF-手游小程序 · QQ 经典农场服务器开发工程师」因为「小程序」
         // 被判成 frontend，而它是个服务器岗；② title 进 identity_key 参与去重，
@@ -185,7 +185,7 @@ export async function collectTencent(opts: PortalOptions = {}): Promise<CollectR
 // ── 字节跳动 ───────────────────────────────────────────────────────────────
 //
 // jobs.bytedance.com/api/v1/search/job/posts —— 公开 POST，零凭据，
-// 而且**列表就直出 JD 全文**（description + requirement），不用翻详情。
+// 而且列表就直出 JD 全文（description + requirement），不用翻详情。
 //
 // 一个坑：对非浏览器 UA 直接返回 405（实测确认是 UA，与 Referer 无关）。
 // 所以需要 sources.yaml 里显式 browser_ua: true —— 见那里的注释。

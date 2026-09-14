@@ -37,7 +37,7 @@ describe('工作台读得出一条主张的全部决策依据', () => {
     expect(ucClaims.listClaims(db).map((c) => c.id)).toEqual(['claim-b-001', 'claim-a-001']);
   });
 
-  it('复核清单里空的那几项**明确标出来**，不是悄悄不显示', () => {
+  it('复核清单里空的那几项明确标出来，不是悄悄不显示', () => {
     seedClaimFile(db, dir, { id: 'claim-a-001' });
     const c = ucClaims.listClaims(db)[0]!;
     expect(c.details.map((d) => d.key)).toEqual(['decision', 'difficulty', 'verification', 'result']);
@@ -72,7 +72,7 @@ describe('确认与不采用', () => {
     expect(() => ucClaims.setStatus(db, id, '大概确认' as never)).toThrow(/状态只能是/);
   });
 
-  it('**改完再 sync，改动不会被冲掉**', () => {
+  it('改完再 sync，改动不会被冲掉', () => {
     const { id } = seedClaimFile(db, dir, { id: 'claim-a-001', verification_status: '待确认' });
     ucClaims.setStatus(db, id, '已确认', 'ok');
     syncFacts(db, loadFactsOrThrow());
@@ -128,7 +128,7 @@ describe('撤销', () => {
 });
 
 describe('责任等级不在这一层', () => {
-  it('**工作台没有改责任等级的函数**', () => {
+  it('工作台没有改责任等级的函数', () => {
     // 这条断言守的是一条设计边界，不是实现细节：责任等级只能由
     // 真实面试的结果改（答砸了自动降级），或者在复盘页撤销那次降级。
     // 这里开一个口子，等于把整个系统唯一的反向边变成一个随手调的标签。

@@ -39,7 +39,7 @@ export function normalizeCompany(raw: string): string {
 /**
  * 岗位身份键。
  *
- * 第一个参数是**已经解析过的 company_id**，不是平台上抓到的原始公司名 ——
+ * 第一个参数是已经解析过的 company_id，不是平台上抓到的原始公司名 ——
  * 公司归并靠 resolveCompany() 的别名表 + 一次人工确认，靠字符串规则做不到
  * （「杭州某某科技有限公司」和「某某科技」没有任何可靠规则能归到一起）。
  * 采集器不许自己拼这个 key。

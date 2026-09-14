@@ -17,7 +17,7 @@ export interface SyncReport {
    *
    * 正常情况下这里恒为空 —— `setClaimField` 会同时写文件。
    * 一旦非空，说明有代码绕开了它直接写库（DESIGN §11.4）。
-   * **报出来而不是静默覆盖**：那些值来自真实面试，比文件里的旧值更可信。
+   * 报出来而不是静默覆盖：那些值来自真实面试，比文件里的旧值更可信。
    */
   staleFiles: StaleFileWarning[];
 }
@@ -136,7 +136,7 @@ export function syncFacts(db: Db, facts: FactBase): SyncReport {
         continue;
       }
       // 安全网（DESIGN §11.4）：库里这个值如果来自面试、而文件此后没人动过，
-      // 就**不要用文件覆盖它** —— 面试结果比一份没跟上的文件可信。
+      // 就不要用文件覆盖它 —— 面试结果比一份没跟上的文件可信。
       // 正常路径下这里恒为空，因为 setClaimField 会同时写文件。
       const stale = staleFileFields(db, c.id, row.source_path, prev as any, row as any);
       for (const w of stale) {

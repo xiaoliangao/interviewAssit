@@ -8,7 +8,7 @@ import { normalizeStack } from '../jobs/tech-catalog.js';
 
 /**
  * 三段式打分（DESIGN §6.3）：
- *   1) 硬门槛 gate  → pass / fail / unknown。fail **不淘汰**，标 hard_gaps 并沉底
+ *   1) 硬门槛 gate  → pass / fail / unknown。fail 不淘汰，标 hard_gaps 并沉底
  *   2) 加权 rubric  → 每项带证据
  *   3) 封顶规则 caps → 例如缺核心技术栈时 final_score 不超过 55
  *
@@ -43,7 +43,7 @@ export interface ScoreTrace {
   components: Partial<Record<ScoreDimension, Component>>;
   unknown_dims: ScoreDimension[];
   /**
-   * **不适用**的维度 —— 和 unknown 不是一回事。
+   * 不适用的维度 —— 和 unknown 不是一回事。
    *
    * unknown 是「这个岗位没披露，所以评不了」；na 是「这一维对你根本不成立」，
    * 典型情形是你没填技术栈（非技术岗位、或者还没填）。两者都不进分母，
@@ -125,7 +125,7 @@ export function detectInjection(jdText: string): string[] {
 /**
  * 技术栈匹配。
  *
- * **「任选其一」必须算一项，不是 N 项。** 「Java / Go / Python 至少一门」
+ * 「任选其一」必须算一项，不是 N 项。 「Java / Go / Python 至少一门」
  * 当成三项全要来算，会让一个只写 Go 的人得 1/3 分 —— 而事实是完全满足。
  * 这个句式在国内 JD 里极常见，按全要算是系统性压分，还会顺带触发
  * `core_stack_below_half` 封顶，把本该排最前的岗位打到列表底部。
@@ -354,7 +354,7 @@ export function scoreJob(input: ScoreInput): ScoreTrace {
   };
 
   /**
-   * 技术栈是**选填**的 —— 这个工具要能给非技术岗位用。
+   * 技术栈是选填的 —— 这个工具要能给非技术岗位用。
    *
    * 但「没填」不能顺着原来的路走：一个空集合会让每个岗位的 core_stack
    * 都算成命中 0 项，于是 40 分的大头全员归零、`core_stack_zero` 全员触发，
@@ -467,7 +467,7 @@ export function scoreJob(input: ScoreInput): ScoreTrace {
 /**
  * 列表排序。
  *
- * **不乘 coverage。** `final_score × coverage` 看着合理，实际等价于对 unknown
+ * 不乘 coverage。 `final_score × coverage` 看着合理，实际等价于对 unknown
  * 记负分，和「未知保持未知」自相矛盾。低置信度在 UI 上打标记、做筛选，
  * 但不偷偷改排序 —— 要不要因为「这家披露得少」而少看它一眼，是你的判断。
  *

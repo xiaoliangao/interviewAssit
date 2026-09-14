@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 describe('JD 变了，分数必须跟着变（R02）', () => {
-  it('**普通 score 就会重算，不需要 --force**', () => {
+  it('普通 score 就会重算，不需要 --force', () => {
     const job = ingestPosting(db, posting('熟悉 Go'));
     const before = scoreAllJobs(db, loaded, V)[0]!.trace.final_score;
     expect(before).toBe(100);
@@ -95,7 +95,7 @@ describe('JD 变了，分数必须跟着变（R02）', () => {
 });
 
 describe('重算不动已经投递的历史分数（R03）', () => {
-  it('**投递管线里那条记录的分数不变**', () => {
+  it('投递管线里那条记录的分数不变', () => {
     const job = ingestPosting(db, posting('熟悉 Go'));
     const before = scoreAllJobs(db, loaded, V)[0]!.trace.final_score;
     const app = recordApplication(db, {

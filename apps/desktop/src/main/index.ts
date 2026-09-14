@@ -32,7 +32,7 @@ function bootstrapEnv(): void {
     if (!process.env.ASSIT_REGISTRY_DIR) {
       process.env.ASSIT_REGISTRY_DIR = path.join(res, 'employer-registry');
     }
-    // **数据目录不在这里定死。** 交给 core 的 dataDir() 去解析，
+    // 数据目录不在这里定死。 交给 core 的 dataDir() 去解析，
     // 它会先看 ~/.assit-interview/config.json 的指针 —— 否则
     // 「用 CLI 采的岗位在应用里看不到」这个问题就没法修。
     return;
@@ -125,7 +125,7 @@ function createWindow(): BrowserWindow {
         // （这段是写在模板字符串里的 JS，不能出现反引号。）
         const leaks = new Set();
         const sniff = () => {
-          // .path 里是**你自己仓库的位置** —— 那是用户数据，不是开发者视角的泄漏。
+          // .path 里是你自己仓库的位置 —— 那是用户数据，不是开发者视角的泄漏。
           // 看不到是哪个 checkout，你就分不清接进来的是哪一份代码。
           const clone = document.body.cloneNode(true);
           clone.querySelectorAll('.path').forEach((n) => n.remove());
@@ -173,14 +173,14 @@ function createWindow(): BrowserWindow {
         out.factsStars = document.querySelectorAll('main .req').length;
         // 技术栈要是可勾的 —— 手打的「Golang」和 JD 解析认的 go 对不上，而且不报错
         out.stackPicks = document.querySelectorAll('main .pick').length;
-        // 而且它**不是必填**：这个工具要能给非技术岗位用
+        // 而且它不是必填：这个工具要能给非技术岗位用
         const stackCell = [...document.querySelectorAll('main .flabel')]
           .find(td => td.textContent.includes('我的技术栈'));
         out.stackRequired = stackCell ? Boolean(stackCell.querySelector('.req')) : null;
-        // 代码仓库卡片：在这之前桌面端根本没有接入仓库的入口
+        // 代码仓库卡片：整条代码证据链路的入口
         out.reposCard = Boolean([...document.querySelectorAll('main .card h2')]
           .find(h => h.innerText.trim() === '代码仓库'));
-        // 主张工作台：能确认、能改措辞，但**不能改责任等级**
+        // 主张工作台：能确认、能改措辞，但不能改责任等级
         out.claimsCard = Boolean([...document.querySelectorAll('main .card h2')]
           .find(h => h.innerText.trim() === '主张账本'));
         out.claimsReadOnlyLevel = document.body.innerText.includes('责任等级在这里只读');
@@ -188,7 +188,7 @@ function createWindow(): BrowserWindow {
         // 折叠：默认只展开「基本信息」，其余收起。
         out.folds = [...document.querySelectorAll('main .fold')].length;
         out.foldsOpen = [...document.querySelectorAll('main .fold.open')].length;
-        // **收起来的块，内容必须还在 DOM 里。** 用条件渲染的话子树会被卸载，
+        // 收起来的块，内容必须还在 DOM 里。用条件渲染的话子树会被卸载，
         // 于是「收起再展开，我刚填的没了」—— 一个很难让人相信是折叠导致的 bug。
         const shut = [...document.querySelectorAll('main .fold:not(.open) .fold-body')];
         out.hiddenKeepsDom = shut.length > 0 && shut.every(b => b.querySelector('input, select, button, table'));
@@ -307,7 +307,7 @@ function createWindow(): BrowserWindow {
         }
         out.ipcBad = Object.entries(out.ipc).filter(([, v]) => v !== 'ok').map(([k, v]) => k + ': ' + v);
 
-        // 复盘是整个系统唯一的闭环，以前只有命令行能走。
+        // 复盘是整个系统唯一的闭环，这一屏空了等于闭环断了。
         go('复盘');
         await sleep(1200);
         out.review = [...document.querySelectorAll('main h1, main .sub, main .empty')]
@@ -384,7 +384,8 @@ function createWindow(): BrowserWindow {
               Boolean(r.practiceTabsDiffer) &&
               String(r.reviewDrawer) === '记一场面试' &&
               String(r.reviewKinds).includes('真实面试') &&
-              String(r.practiceDrawer).startsWith('加一道题 · ') &&
+              // 只认「标题里带着是哪一块」，分隔符怎么写是文案的事
+              /^加一道题[：:]\s*\S/.test(String(r.practiceDrawer)) &&
               (r.ipcBad as unknown as string[]).length === 0 &&
               (r.leaks as unknown as string[]).length === 0 &&
               Boolean(r.hasConsent) &&
@@ -510,7 +511,7 @@ async function shots(win: BrowserWindow, dark: boolean): Promise<void> {
 }
 
 /**
- * `--pdf-check`：证明**不装 Chrome 也能出 PDF**。
+ * `--pdf-check`：证明不装 Chrome 也能出 PDF。
  *
  * 这是 plan-v2 A2 的验收条件，而它没法靠 --ui-check 顺带验到：
  * 那条路要先有一份填好的事实库。这里直接把渲染这一环单拎出来跑 ——

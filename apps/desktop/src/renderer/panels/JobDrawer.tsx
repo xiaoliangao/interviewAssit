@@ -28,8 +28,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
   const [override, setOverride] = useState(false);
   const [applied, setApplied] = useState<string | null>(null);
 
-  // 生成简历（plan-v2 A2）。以前这一步只有命令行能走 ——
-  // 而它是整条主链路的最后一步。
+  // 生成简历（plan-v2 A2）：整条主链路的最后一步。
   const [genOpen, setGenOpen] = useState(false);
   const [gen, setGen] = useState<ResumeResult | null>(null);
   const [genBusy, setGenBusy] = useState(false);
@@ -94,7 +93,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
               <div className="card">
                 <h2>生成简历</h2>
                 <p className="faint" style={{ marginTop: 0 }}>
-                  按<b>存档的那份 JD</b> 从主张账本里选料 —— 岗位会改 JD，你投的是你看到的这份。
+                  按<b>存档的那份 JD</b> 从主张账本里选料。岗位会改 JD，而你投的是你看到的这份。
                 </p>
                 <TemplatePicker
                   value={genOpts.template}
@@ -236,7 +235,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                         {resumePath ? '换一份简历' : '选择实际发出的简历 PDF'}
                       </button>
                       <span className="faint">
-                        {resumePath ? resumePath.split('/').pop() : '必选 —— 没有快照的投递记录三个月后什么也还原不出来'}
+                        {resumePath ? resumePath.split('/').pop() : '必选。没有快照的投递记录，三个月后什么也还原不出来'}
                       </span>
                     </div>
                     <textarea
@@ -294,7 +293,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                   {t.caps.filter((c) => c !== t.capped_by).length > 0 && (
                     <p className="faint" style={{ marginBottom: 0 }}>
                       触发但未影响分数：{t.caps.filter((c) => c !== t.capped_by).join('、')}
-                      　—— 条件确实成立，只是分数本来就更低
+                      　条件确实成立，只是分数本来就更低
                     </p>
                   )}
                 </div>
@@ -330,7 +329,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                       <span className="val faint">—</span>
                       <span className="faint">
                         你没填{DIM_LABEL[dim] ?? dim}，这一维不参与打分
-                        {dim === 'core_stack' && <>（在「事实库 &amp; 简历 → 求职意向」里填）</>}
+                        {dim === 'core_stack' && <>（在「简历 → 求职意向」里填）</>}
                       </span>
                     </div>
                   ))}
@@ -340,7 +339,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                   <div className="card">
                     <h2>硬门槛</h2>
                     <p className="faint" style={{ marginTop: 0 }}>
-                      没过不淘汰，只沉底 —— JD 的门槛常常是虚标的。
+                      没过不淘汰，只沉底。JD 的门槛常常是虚标的。
                     </p>
                     {t.gates.map((g) => (
                       <div key={g.key} className="comp">
@@ -365,7 +364,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                     <h2>JD 里检出可疑指令性文本</h2>
                     <p className="mono">{t.injection_flags.join(' / ')}</p>
                     <p className="muted" style={{ marginBottom: 0 }}>
-                      已打标但**没有**改分数。自动降分反而会被用来攻击竞品岗位的排序。
+                      已打标，但<b>没有</b>改分数。自动降分反而会被用来攻击竞品岗位的排序。
                     </p>
                   </div>
                 )}
@@ -385,7 +384,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
               ))}
               {d.jdVersions > 1 && (
                 <p className="faint" style={{ marginBottom: 0 }}>
-                  这个岗位的 JD 改过 {d.jdVersions - 1} 次。每一版都存档了 —— 改动本身是个信号。
+                  这个岗位的 JD 改过 {d.jdVersions - 1} 次，每一版都存档了。改动本身是个信号。
                 </p>
               )}
             </div>

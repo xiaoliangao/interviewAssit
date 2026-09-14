@@ -13,7 +13,7 @@ export * from './tracks.js';
  * 题库与复习（DESIGN §9）。
  *
  * 两条硬约束写在表上而不是代码里（0001_init.sql）：
- *   - `source_ref` NOT NULL：**没有来源的题不入库**
+ *   - `source_ref` NOT NULL：没有来源的题不入库
  *   - `credibility` 独立于 `source_type`：「一个人在牛客发的帖」和
  *     「我自己面完记下来的」都是真实来源，但可信度差着量级
  */
@@ -252,7 +252,7 @@ export function drillBoard(db: Db, now = new Date()): DrillBoard {
 /**
  * 把一段面经原文拆成题目。
  *
- * **不自动入库。** 返回候选，由人勾选 —— 模型拆题会把
+ * 不自动入库。 返回候选，由人勾选 —— 模型拆题会把
  * 「面试官人很好」这种句子也拆成一道题，而那种噪音进了库就很难清。
  */
 export interface SplitCandidate {

@@ -76,7 +76,7 @@ describe('逐答分析的输出解析', () => {
     expect(parseAnalysis('{"missed":["a","","  "],"better":"","followups":[]}').missed).toEqual(['a']);
   });
 
-  it('解析结果里**没有 verdict 这一栏** —— 判定由人填', () => {
+  it('解析结果里没有 verdict 这一栏 —— 判定由人填', () => {
     const a = parseAnalysis('{"missed":[],"better":"","followups":[],"verdict":"failed","score":3}');
     expect(a).not.toHaveProperty('verdict');
     expect(a).not.toHaveProperty('score');
@@ -84,7 +84,7 @@ describe('逐答分析的输出解析', () => {
 });
 
 describe('轮次读取', () => {
-  it('**不挂主张也默认 private**（R11 回归）', () => {
+  it('不挂主张也默认 private（R11 回归）', () => {
     // 以前这里判 public：不挂主张 = 不含雇主信息。
     // 但一场真实面试里最容易脱口而出内部信息的，恰恰是这类自由回答 ——
     // 而 public 意味着它会被路由到云端模型、会进公开面经。
@@ -200,7 +200,7 @@ describe('成稿', () => {
 });
 
 describe('面试内容的敏感级是自己的（R11 回归）', () => {
-  it('**不挂主张的回答不走云端**：analyze 的载荷按 private 路由', async () => {
+  it('不挂主张的回答不走云端：analyze 的载荷按 private 路由', async () => {
     const sid = startSession(db, { kind: 'real', label: '某某科技 · 一面' });
     const t = addTurn(db, { sessionId: sid, question: '讲讲你们内部的调度系统' });
     recordAnswer(db, { turnId: t, answer: '我们内部的 XX 平台按机房分片……', verdict: 'shaky' });
@@ -219,7 +219,7 @@ describe('面试内容的敏感级是自己的（R11 回归）', () => {
     ).rejects.toThrow(/本地模型|PrivacyBlocked/);
   });
 
-  it('**没审阅过就不进公开导出**，哪怕它不挂主张', () => {
+  it('没审阅过就不进公开导出，哪怕它不挂主张', () => {
     const sid = startSession(db, { kind: 'real', label: 'x' });
     const t = addTurn(db, { sessionId: sid, question: '八股：MVCC' });
     recordAnswer(db, { turnId: t, answer: 'INTERNAL_MARKER 我们线上是这么配的', verdict: 'solid' });

@@ -47,7 +47,7 @@ export interface JobFilter {
   hideHardGaps?: boolean;
   limit?: number;
   offset?: number;
-  /** 只看这个时间之后首次出现的。**在 SQL 里过滤** —— 先取一页再按日期筛
+  /** 只看这个时间之后首次出现的。在 SQL 里过滤 —— 先取一页再按日期筛
    *  会让「今日新增」在前一页全是老岗位时显示成 0（同 R06 那类错误） */
   firstSeenSince?: string;
 }
@@ -128,7 +128,7 @@ export function queryJobs(db: Db, v: Versions, filter: JobFilter = {}): JobRow[]
     where.push('(c.canonical_name LIKE @search OR j.title_raw LIKE @search)');
     params.search = `%${filter.search}%`;
   }
-  // 平台和硬缺口以前是**取完一页之后**在 JS 里过滤的（code-review R06）。
+  // 平台和硬缺口以前是取完一页之后在 JS 里过滤的（code-review R06）。
   // 后果：筛「BOSS」+ limit=1 时，如果第一页那一条来自 51job，就返回空 ——
   // 你会以为没有 BOSS 的岗位。分页必须在筛选之后发生，
   // 否则 limit 越小，漏得越多。
@@ -151,7 +151,7 @@ export function queryJobs(db: Db, v: Versions, filter: JobFilter = {}): JobRow[]
   const sql =
     BASE_SELECT +
     (where.length ? ` WHERE ${where.join(' AND ')}` : '') +
-    // 排序刻意**不乘 coverage**：final_score × coverage 看着合理，实际等价于
+    // 排序刻意不乘 coverage：final_score × coverage 看着合理，实际等价于
     // 对 unknown 记负分，和「未知保持未知」自相矛盾。
     // 硬门槛没过的沉底但不消失 —— JD 的门槛常常是虚标的。
     `
@@ -211,7 +211,7 @@ export function jobDetail(db: Db, v: Versions, jobId: string): JobDetail | null 
 
   return {
     ...toRow(row),
-    // 记录投递要的是**具体哪一次挂牌**，不是 job —— 同一个岗位可能在
+    // 记录投递要的是具体哪一次挂牌，不是 job —— 同一个岗位可能在
     // 两个平台各挂一次，而你只投了其中一个。取最近采到的那条。
     postingId: postings[0]?.postingId ?? null,
     applyChannel: postings[0]?.applyChannel ?? null,
@@ -354,7 +354,7 @@ export function unignoreJob(db: Db, jobId: string): void {
 // ── 按渠道 → 公司分组 ──────────────────────────────────────────────────────
 
 /**
- * 投递渠道。**用 `apply_channel` 而不是 `platform` 分组。**
+ * 投递渠道。用 `apply_channel` 而不是 `platform` 分组。
  *
  * 因为决定「这个岗位怎么投」的不是它从哪采来的，而是投出去要做什么动作：
  * BOSS 是打招呼聊天，网申是填一张表。这两件事在你的日程上完全不同 ——

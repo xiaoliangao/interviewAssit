@@ -6,7 +6,7 @@ import type { AppContext, ConnectionTest, ProviderView, SettingsView } from '../
  * 设置 —— 就一件事：把模型 API 配起来。
  *
  * 上一版这里还铺着任务路由表、隐私约束清单、版本号。全都只能看不能改，
- * 结果是**唯一需要你动手的那件事（填 key）淹在一堆解释文字中间**。
+ * 结果是唯一需要你动手的那件事（填 key）淹在一堆解释文字中间。
  * 解释挪到它该在的地方（各面板的说明、DESIGN），这一页只留操作。
  *
  * 两条不做成开关的东西仍然在，但缩成一行提示：
@@ -94,7 +94,7 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
         <div className="spacer" />
         <button onClick={load}>刷新</button>
       </div>
-      <p className="sub">配模型 API。改简历、拆 JD、出追问都要用它 —— 不配也能用，只是那几处会停在「没有可用模型」。</p>
+      <p className="sub">配模型 API。改简历、拆 JD、出追问都要用它。不配也能用，只是那几处会停在「没有可用模型」。</p>
 
       {error && <p className="err">{error}</p>}
       {s?.configError && <div className="card bad"><b>配置文件读不了</b><div className="faint">{s.configError}</div></div>}
@@ -155,7 +155,7 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
                   </td>
                   <td>
                     <span className={`tag ${p.kind === 'local' ? 'good' : ''}`}>
-                      {p.kind === 'local' ? '本机 · 可处理 nda' : '云端 · 只能 public'}
+                      {p.kind === 'local' ? '本机，可处理 nda' : '云端，只能 public'}
                     </span>
                   </td>
                   <td className="faint">
@@ -226,7 +226,7 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
               <input
                 type="password"
                 value={key ?? ''}
-                placeholder={editing.hasKey ? `已配（${editing.keyHint}）—— 留空就不动它` : '粘贴 key'}
+                placeholder={editing.hasKey ? `已配（${editing.keyHint}），留空就不动它` : '粘贴 key'}
                 onChange={(e) => setKey(e.target.value)}
               />
 
@@ -276,7 +276,7 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
               </button>
               <button
                 disabled={busy !== '' || dirty}
-                title={dirty ? '先保存 —— 测试要拿钥匙串里的 key' : ''}
+                title={dirty ? '先保存，测试要拿钥匙串里的 key' : ''}
                 onClick={() => {
                   setBusy('test');
                   setTest(null);
@@ -301,7 +301,7 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
               )}
             </div>
             <p className="faint" style={{ marginBottom: 0 }}>
-              「测试连接」会<b>真发一次生成请求</b>，不是只探一下模型列表 ——
+              「测试连接」会<b>真发一次生成请求</b>，不是只探一下模型列表。
               有些中转的模型列表是写死的，key 错了照样返回 200。
             </p>
           </div>
@@ -309,10 +309,7 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
       )}
 
       {s && s.builtins.some((b) => b.available) && (
-        <Fold id="set-builtin" title="另外还探到这些" hint="环境里本来就有的接入点，不用配">
-          <p className="faint" style={{ marginTop: 0 }}>
-            环境里本来就有的，不用配。它们排在你配的接入点后面。
-          </p>
+        <Fold id="set-builtin" title="环境里现成的" hint="不用配，排在你自己配的后面">
           {s.builtins.filter((b) => b.available).map((b) => (
             <div key={b.id} className="comp">
               <span className="name"><code>{b.id}</code></span>
@@ -329,13 +326,13 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
         <p className="faint" style={{ marginTop: 0 }}>
           所有数据都在<b>你这台机器上</b>：岗位、档案、投递快照、面试录音、题库。
           没有账号，没有同步，没有服务端。面试录音的转写<b>只走本机模型</b>，
-          连「可选开启云端」的开关都不提供 —— 录音里有对方的声音。
+          连「可选开启云端」的开关都不提供：录音里有对方的声音。
         </p>
         {s && (
           <p style={{ marginBottom: 0 }}>
             <button onClick={() => void window.assit.reveal(s.dbPath)}>在访达中显示</button>
             <span className="faint" style={{ marginLeft: 8 }}>
-              要备份就整个文件夹拷走 —— 这是这个工具里唯一不可重建的东西。
+              要备份就整个文件夹拷走。这是这个工具里唯一不可重建的东西。
             </span>
           </p>
         )}

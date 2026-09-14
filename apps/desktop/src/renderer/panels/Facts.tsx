@@ -7,11 +7,11 @@ import { Repos } from './Repos.js';
 /**
  * 事实库 & 简历 —— 照网申简历的样子排（DESIGN §5.2）。
  *
- * 为什么长得像网申表单而不是「配置页」：这份档案的**唯一用途**就是
+ * 为什么长得像网申表单而不是「配置页」：这份档案的唯一用途就是
  * 被照抄进网申表单和简历。长得一样，你填的时候就知道它会出现在哪。
  *
  * 两条边界体现在界面上：
- *   - 登记字段（上半屏）**永不经过改写模型**，所以是朴素输入框，必填标 *
+ *   - 登记字段（上半屏）永不经过改写模型，所以是朴素输入框，必填标 *
  *   - 主张（下半屏）是叙事资产，这里只读 —— 责任等级由面试结果改，
  *     不由你在表单里随手调（反向边在 §8.2）
  */
@@ -69,7 +69,7 @@ function Chips(props: { value: string[]; onChange: (v: string[]) => void; placeh
 /**
  * 技术栈：勾，不是打字。
  *
- * 手打的后果是**沉默的错配** —— 你写「Golang」，JD 解析把它归一成 `go`，
+ * 手打的后果是沉默的错配 —— 你写「Golang」，JD 解析把它归一成 `go`，
  * 两边对不上，屏幕上你明明填了，分数里却算没命中，而且不报错。
  * 清单和 JD 解析用的是同一份词表，勾出来的一定能对上。
  *
@@ -351,7 +351,7 @@ export function Facts(props: { onChanged: () => void; jumpToMissing?: number }):
 
   // 从侧栏那个「N 项必填还没写」跳过来：展开对应的块，滚到第一项并聚焦。
   //
-  // **目标从 findings 里取**，也就是侧栏那个数字的同一个来源。
+  // 目标从 findings 里取，也就是侧栏那个数字的同一个来源。
   // 第一版是另写一套「哪些算必填」的判断，结果两边对不上：侧栏说缺 1 项，
   // 跳转算出来"什么都不缺"，于是点了没反应。同一个问题有两套答案时，
   // 迟早会有一套是错的。
@@ -439,7 +439,7 @@ export function Facts(props: { onChanged: () => void; jumpToMissing?: number }):
   if (!profile || !v) {
     return (
       <>
-        <div className="page-head"><h1>事实库 & 简历</h1></div>
+        <div className="page-head"><h1>事实库与简历</h1></div>
         {error ? <p className="err">{error}</p> : <p className="spin">读取中…</p>}
       </>
     );
@@ -456,7 +456,7 @@ export function Facts(props: { onChanged: () => void; jumpToMissing?: number }):
   return (
     <>
       <div className="page-head">
-        <h1>事实库 & 简历</h1>
+        <h1>事实库与简历</h1>
         <span className="muted">完整度 {Math.min(100, Math.round((filledCount / totalish) * 100))}%</span>
         {dirty && <span className="tag warn">未保存</span>}
         <div className="spacer" />

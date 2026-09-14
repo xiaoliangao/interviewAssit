@@ -7,7 +7,7 @@ import { guardStatus, type GuardStatus } from '../guard/access.js';
  * 「有哪些平台」这个问题只有数据库知道 —— 它是访问记录和锁状态的并集，
  * 不是一张写死的枚举表（枚举表会漏掉你刚配的那个站）。
  * 这段 SQL 以前在 CLI 和 IPC 里各抄了一份，两份还不一样：
- * IPC 过滤掉了 `*`，CLI 没有。**这就是重复迟早会长歪的样子。**
+ * IPC 过滤掉了 `*`，CLI 没有。这就是重复迟早会长歪的样子。
  */
 
 export interface PlatformGuard extends GuardStatus {

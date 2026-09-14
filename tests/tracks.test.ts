@@ -52,7 +52,7 @@ describe('路线数据本身要站得住', () => {
     }
   });
 
-  it('**每条练习都带追问** —— 练习的目的不是写出来，是答得上', () => {
+  it('每条练习都带追问 —— 练习的目的不是写出来，是答得上', () => {
     for (const t of TRACKS) {
       for (const s of t.stages) {
         for (const e of s.exercises) {
@@ -63,7 +63,7 @@ describe('路线数据本身要站得住', () => {
     }
   });
 
-  it('推荐阅读全是 https 链接，**没有把别人的正文抄进来**', () => {
+  it('推荐阅读全是 https 链接，没有把别人的正文抄进来', () => {
     // 这些站的内容都有版权（多数写明非商业 / 禁止转载）。
     // 这条测试锁的是「只存指针」这个边界。
     for (const t of TRACKS) {
@@ -88,7 +88,7 @@ describe('按技术栈排序，但不隐藏', () => {
     expect(tracksFor(['redis'])[0]!.id).toBe('redis');
   });
 
-  it('**没勾的照样列出来**', () => {
+  it('没勾的照样列出来', () => {
     // 「我该不该学 Go」本身常常就是你打开这一页的原因
     const ids = tracksFor(['python']).map((t) => t.id);
     expect(ids).toContain('go');
@@ -115,7 +115,7 @@ describe('加进题库', () => {
     expect(q.answer_standard).toContain('channel 由谁关闭');
   });
 
-  it('要点进库是 concept，而且**标明它只是提纲条目**', () => {
+  it('要点进库是 concept，而且标明它只是提纲条目', () => {
     const r = addPointToLibrary(db, 'redis', 'redis-cache', 0);
     const q = db.prepare('SELECT * FROM questions WHERE id=?').get(r.id) as any;
     expect(q.kind).toBe('concept');

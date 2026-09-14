@@ -111,7 +111,7 @@ describe('敏感级：地图可以单独放宽，但放不宽到仓库之上', (
     expect(mapVisibility({ visibility: 'public', map_visibility: 'public' })).toBe('public');
   });
 
-  it('**但调不松到仓库之上** —— 否则它就是绕开 visibility 的后门', () => {
+  it('但调不松到仓库之上 —— 否则它就是绕开 visibility 的后门', () => {
     // 一个 public 的仓库把地图标成 nda：那是收紧，不该被拒
     expect(mapVisibility({ visibility: 'public', map_visibility: 'nda' })).toBe('public');
     // 真正要挡的是反过来：nda 仓库想让地图按 private 走

@@ -31,7 +31,7 @@ export function PasteJob(props: { onClose: () => void; onDone: () => void }): JS
       setDone(
         r.outcome === 'new_job' ? '已入库，是个新岗位'
           : r.outcome === 'unchanged' ? '这个岗位已经在池子里了，没有变化'
-          : r.outcome === 'jd_changed' ? '这个岗位在池子里，但 JD 变了 —— 已存新版本'
+          : r.outcome === 'jd_changed' ? '这个岗位在池子里，但 JD 变了，已存为新版本'
           : '已更新已有岗位',
       );
       props.onDone();
@@ -50,7 +50,7 @@ export function PasteJob(props: { onClose: () => void; onDone: () => void }): JS
           <button onClick={props.onClose}>关闭</button>
         </div>
         <p className="faint">
-          在招聘网站上全选复制 JD，粘到下面就行。<b>只有正文是必填</b> ——
+          在招聘网站上全选复制 JD，粘到下面就行。<b>只有正文是必填</b>，
           公司和职位留空也能进，解析器会尽量从正文里认。
         </p>
 
@@ -87,7 +87,7 @@ export function PasteJob(props: { onClose: () => void; onDone: () => void }): JS
               <button className="primary" disabled={busy || !jdText.trim()} onClick={() => void submit()}>
                 {busy ? '入库中…' : '入库'}
               </button>
-              <span className="faint">同一份 JD 粘两次不会重复入库 —— 按内容去重。</span>
+              <span className="faint">同一份 JD 粘两次不会重复入库，按内容去重。</span>
             </div>
           </>
         )}

@@ -11,14 +11,14 @@ import { DEFAULT_WAV_FORMAT, WavWriter, type WavFormat } from './wav.js';
  *
  * 这一层刻意不碰任何音频采集 API —— 采集只能在渲染进程做
  * （`getDisplayMedia` / `getUserMedia` 是 Web API），core 不 import Electron。
- * 这里只负责：**同意闸门、落盘、入库、保留期**。
+ * 这里只负责：同意闸门、落盘、入库、保留期。
  *
  * 落盘分两段，因为内容寻址要整份内容才能算哈希：
  *
  *   录制中 → data/recordings/<id>.wav（staging，边录边写）
  *   停止后 → 算 sha256 → 搬进 artifacts/<前两位>/<hash>/interview.wav
  *
- * 好处不只是哈希：staging 目录里剩下的文件就是**没正常收尾的录音**，
+ * 好处不只是哈希：staging 目录里剩下的文件就是没正常收尾的录音，
  * 下次启动一眼看得见，不用去猜。
  */
 
@@ -28,7 +28,7 @@ export interface StartRecordingInput {
   label: string;
   jobId?: string | null;
   /**
-   * 用户在**这一场**确认了知情同意。
+   * 用户在这一场确认了知情同意。
    *
    * 故意不接受布尔值：这里要的是一个时间戳，将来要能回答
    * 「那场录音，我是什么时候确认的同意」。
@@ -237,7 +237,7 @@ export function setRecordingJob(db: Db, id: string, jobId: string | null): void 
 }
 
 /**
- * 删音频，**但保留那一行**。
+ * 删音频，但保留那一行。
  *
  * 行里剩下的是「哪天、哪个岗位、录了多久」—— 不含任何音频内容，
  * 却正是复盘时唯一还需要的东西。整行删掉等于把自己的面试历史也删了。
@@ -282,7 +282,7 @@ export function pruneRecordings(db: Db, now = new Date()): PruneResult {
  * 收拾上次没正常收尾的录音。
  *
  * 应用启动时跑。因为 WavWriter 每 5 秒回填一次长度，
- * 崩溃留下的 staging 文件通常是**能播的**，只是尾巴少几秒 ——
+ * 崩溃留下的 staging 文件通常是能播的，只是尾巴少几秒 ——
  * 所以这里的正确处理是把它入库，而不是删掉。
  * 面试录音不可重来，宁可留一份少几秒的。
  */

@@ -37,7 +37,7 @@ describe('JD 的招聘类型', () => {
     expect(parseHireType('要求 3 年以上后端开发经验').value).toBe('社招');
   });
 
-  it('**没写就是未知，不猜**', () => {
+  it('没写就是未知，不猜', () => {
     // 大多数 JD 不写招聘类型。按「对不上」处理会误伤一大片
     expect(parseHireType('负责订单系统的开发与维护。熟悉 Go。').confidence).toBe('unknown');
   });
@@ -57,7 +57,7 @@ describe('实习 / 校招 改的是打分口径，不是标签', () => {
     expect(t.components.experience).toBeUndefined();
   });
 
-  it('**年限硬门槛也不再亮红灯**', () => {
+  it('年限硬门槛也不再亮红灯', () => {
     // 判 fail 的话每个岗位都会挂一条红色硬缺口并全员沉底 ——
     // 一个对所有选项都亮红灯的指示灯，等于没有指示灯
     const t = score(jd, { seeking: '校招' });
@@ -123,7 +123,7 @@ describe('省市：下拉要能对上存量写法', () => {
     expect(splitRegion('北京')).toMatchObject({ province: '北京', city: '' });
   });
 
-  it('**拆不出来就原样留着，不猜**', () => {
+  it('拆不出来就原样留着，不猜', () => {
     // 猜错一个籍贯，它会被原样照抄进要核对身份证的表单
     expect(splitRegion('火星')).toMatchObject({ province: '', city: '', raw: '火星' });
   });

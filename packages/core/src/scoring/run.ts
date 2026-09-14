@@ -8,14 +8,14 @@ import { scoreJob, sortKey, type ScoreTrace } from './score.js';
 /**
  * 对库里的岗位打分并落库。
  *
- * **一次评分是一条不可变记录。** 唯一键是 (job_id, input_sha256) ——
+ * 一次评分是一条不可变记录。 唯一键是 (job_id, input_sha256) ——
  * 指纹覆盖参与评分的全部输入：选定挂牌的 JD、实际属性、公司信号、
  * 城市薪资、rubric 内容、profile 版本、解析器与算法版本。
  *
  * 两条后果，都是审查里实打实踩到的：
  *   - 改了 JD 再普通 `score`，指纹不同 → 重算，而不是命中旧缓存（R02）。
  *     旧键只有三元组，于是界面上那个 100 分是对着一份已经不存在的 JD 算的。
- *   - 重算是**新增一行**，不是覆盖（R03）。`applications.score_id` 指着
+ *   - 重算是新增一行，不是覆盖（R03）。`applications.score_id` 指着
  *     投递当时那一行，它永远不动 —— 历史不该被现在的规则改写。
  *
  * 「当前分数」= 该 job 在当前 profile/rubric 下最新的那一行。
@@ -55,7 +55,7 @@ export function scoreAllJobs(db: Db, loaded: LoadedRubric, opts: ScoreRunOptions
     .all(...(opts.jobId ? [opts.jobId] : [])) as any[];
 
   const out: ScoredJob[] = [];
-  // **只追加，不覆盖**（code-review R03）。原来是 ON CONFLICT DO UPDATE，
+  // 只追加，不覆盖（code-review R03）。原来是 ON CONFLICT DO UPDATE，
   // 而 `applications.score_id` 指着那一行 —— 于是「改了 JD 之后重算」
   // 会把三个月前那次投递当时的分数一起改掉：历史被现在的规则改写。
   const insert = db.prepare(
@@ -79,7 +79,7 @@ export function scoreAllJobs(db: Db, loaded: LoadedRubric, opts: ScoreRunOptions
 
     // 输入指纹（code-review R02）。参与评分的每一样东西都进去：
     // 选定挂牌的 JD、实际属性、公司信号、城市与薪资、rubric 内容、
-    // profile 版本、解析器与算法版本。**任何一样变了就是另一次评分**，
+    // profile 版本、解析器与算法版本。任何一样变了就是另一次评分，
     // 不是同一次评分的新值 —— 旧的缓存键只有三元组，改了 JD 也照样命中。
     const fingerprint = sha256(
       JSON.stringify({

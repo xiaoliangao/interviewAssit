@@ -17,12 +17,12 @@ import { coverage, parseJob, type ParsedAttrs, type StoredAttrs } from './parse.
  * 职能族。投递去重用的是它，不是职位名 —— 你可能想投同一家的后端和 SRE。
  * 打分时它还是一道闸：不是你那一行的岗位要沉底（见 rubric.profile.target_roles）。
  *
- * **顺序即优先级**，而且分两段：
+ * 顺序即优先级，而且分两段：
  *
- * 1. 先判**职能词**（manager / designer）。一个标题同时有职能和领域两个维度，
+ * 1. 先判职能词（manager / designer）。一个标题同时有职能和领域两个维度，
  *    「Infrastructure Product Manager」的领域是基础设施、职能是产品经理 ——
  *    它是个 PM 岗，不是 SRE 岗。领域词排前面会把它判错。
- * 2. 再判**领域词**，具体的在前、泛化的在后。
+ * 2. 再判领域词，具体的在前、泛化的在后。
  *    「Software Engineer, Frontend Platform」要先被 frontend 接住，
  *    否则会被最后那条泛化规则吞掉。
  */
@@ -45,7 +45,7 @@ const ROLE_FAMILIES: [RegExp, string][] = [
   // 不加这个词，「后台开发工程师」会掉进最后的 swe 兜底 —— 真实数据里这是个大洞。
   // 放在 frontend 之后是安全的：「后台管理系统前端开发」已经先被 frontend 接走了。
   [/(后端|后台|服务端|backend|back[- ]end|server[- ]side|java|golang|\bgo\b|python|服务器开发)/i, 'backend'],
-  // ── 非技术职能：排在领域判定**之后** ──
+  // ── 非技术职能：排在领域判定之后 ──
   // 放前面会把「Data Scientist, Finance」判成 other —— 那里的 Finance 是
   // 领域限定词而不是职能。放这里既能接住「Director, People Partners」
   // （所有领域规则都不匹配后才轮到它），又不会误伤带业务后缀的技术岗。
@@ -66,7 +66,7 @@ export function roleFamily(title: string): string {
  * 职能族的中文名。
  *
  * 内部值保持英文（它是 `jobs.role_family` 的取值，改了要迁移数据），
- * **但界面上不该出现 `fullstack` / `sre` 这种东西** —— 那是给写代码的人看的，
+ * 但界面上不该出现 `fullstack` / `sre` 这种东西 —— 那是给写代码的人看的，
  * 不是给正在挑岗位的人看的。这张表只管显示。
  */
 export const ROLE_LABELS: Record<string, string> = {
@@ -332,7 +332,7 @@ export interface PasteInput {
  * 从一段粘贴的文本构造 Posting。
  *
  * 这条通道零风险、零维护、覆盖一切平台 —— 包括 BOSS。
- * 它的存在意味着：**浏览器扩展做出来之前，所有平台的岗位就都能进岗位池了。**
+ * 它的存在意味着：浏览器扩展做出来之前，所有平台的岗位就都能进岗位池了。
  * 手动复制一次 JD 的成本，远低于为此写一个会被反爬打断的采集器。
  */
 export function pastedPosting(input: PasteInput): Posting {

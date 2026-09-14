@@ -36,7 +36,7 @@ export interface FetchOptions {
    * 覆盖 User-Agent。
    *
    * 默认值（见下面的 USER_AGENT）是如实声明。个别自建招聘站对非浏览器 UA
-   * 直接返回 405 —— 那种情况下要不要改 UA 是**用户的一次显式选择**，
+   * 直接返回 405 —— 那种情况下要不要改 UA 是用户的一次显式选择，
    * 由上层从配置里读出来传进来，采集器自己不做这个决定。
    */
   userAgent?: string;

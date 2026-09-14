@@ -2,7 +2,7 @@ import type { BrowserBridge } from '../collectors/bridge/types.js';
 import type { FormPlan, PlannedField } from './plan.js';
 
 /**
- * 执行一份**已经被人看过**的填表计划。
+ * 执行一份已经被人看过的填表计划。
  *
  * 这个函数里没有提交。不是「默认不提交」，是根本没有那条代码路径 ——
  * 一旦允许自动提交，这个工具的性质就变了（DESIGN §7.2 红线一）。
@@ -24,7 +24,7 @@ export interface FormFillInput {
   plan: FormPlan;
   /**
    * 人已经确认过的叙事文本：ref → 最终文本。
-   * 计划里 action=rewrite 的字段，**必须**在这里有值才会被写入。
+   * 计划里 action=rewrite 的字段，必须在这里有值才会被写入。
    */
   approvedNarratives?: Record<string, string>;
   /** 只填这几个 ref。人在 UI 上取消勾选的不填 */

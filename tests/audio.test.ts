@@ -33,7 +33,7 @@ function pcm(samples: number, value = 0x1234): Buffer {
 }
 
 describe('WAV 头：逐字节锁住', () => {
-  // 这段里全是 36 / 8 / 16 这类偏移量常数。写错了播放器通常**不报错**，
+  // 这段里全是 36 / 8 / 16 这类偏移量常数。写错了播放器通常不报错，
   // 只是播出噪音或长度显示不对 —— 所以只能靠逐字段断言。
   it('16kHz 单声道 PCM16 的标准头', () => {
     const h = wavHeader(DEFAULT_WAV_FORMAT, 32_000);

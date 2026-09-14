@@ -77,7 +77,7 @@ describe('仓库地址：人手边有什么就认什么', () => {
     expect(r.cloneUrl).toBe('https://git.company.cn/infra/gateway.git');
   });
 
-  it('**地址里带 token 的直接拒绝**', () => {
+  it('地址里带 token 的直接拒绝', () => {
     // repos.yaml 是明文文件。往里写 token 等于把凭据落盘，
     // 而这个项目的规矩是凭据只进系统钥匙串。
     expect(() => parseRepoRef('https://user:ghp_xxx@github.com/org/name.git')).toThrow(BadRepoRef);

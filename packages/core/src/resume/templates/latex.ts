@@ -9,7 +9,7 @@ import { splitPlaceholders, type ResumeBullet, type ResumeDoc } from '../doc.js'
  * 全是活字符，而它们坏掉的方式不一样：
  *
  *   - `%` 是注释符。`吞吐提升 50% 且延迟下降` 编译出来是「吞吐提升 50」，
- *     **后半句人间蒸发，编译器一声不吭**。
+ *     后半句人间蒸发，编译器一声不吭。
  *   - `&` 在表格外是错误（会报错，至少你知道）。
  *   - `_` 变成下标：`user_id` 印成 `userid` 的 i 是下标。
  *   - `\` 开头被当成命令，通常报一个跟真实原因毫无关系的错。
@@ -28,7 +28,7 @@ import { splitPlaceholders, type ResumeBullet, type ResumeDoc } from '../doc.js'
 /**
  * LaTeX 里的活字符。
  *
- * **必须单遍扫描，不能顺序 replace。** 顺序做法有一个很隐蔽的坑：
+ * 必须单遍扫描，不能顺序 replace。 顺序做法有一个很隐蔽的坑：
  * `\` 要换成 `\textbackslash{}`，而这个替换结果里带着 `{` 和 `}`，
  * 后面那两条规则会把它们再转义一次，最后得到 `\textbackslash\{\}` ——
  * 印出来是字面的 `\{}`，不是反斜杠。写这个文件时我就踩了一次，
@@ -188,19 +188,19 @@ function entriesTex(doc: ResumeDoc, only?: (title: string) => boolean): string {
 }
 
 /**
- * 中文字体链。**这三十行是为了让 PDF 能被机器读出来。**
+ * 中文字体链。这三十行是为了让 PDF 能被机器读出来。
  *
  * ctex 在 macOS 上的默认搭配是「正文 STSong + 加粗 STHeiti」，而 STHeiti
  * 是老字体，XeTeX 建不出它的 ToUnicode CMap（tectonic 会警告
- * `Creating ToUnicode CMap failed`）。后果：**PDF 看着完全正常，
- * 但 `pdftotext` 提取出来的加粗中文是乱码** —— 姓名、每一个小标题、
+ * `Creating ToUnicode CMap failed`）。后果：PDF 看着完全正常，
+ * 但 `pdftotext` 提取出来的加粗中文是乱码 —— 姓名、每一个小标题、
  * 每一个公司名，全是乱码。
  *
  * 这件事的代价不在观感上：ATS 读的就是提取出来的文本。一份名字提不出来的
  * 简历，在关键词筛选那一关直接消失，而你永远不会知道原因 ——
  * 你手里那份看起来好好的。
  *
- * 所以这里按可用性挑一套**真正有粗体、且能建出 ToUnicode 的**字体，
+ * 所以这里按可用性挑一套真正有粗体、且能建出 ToUnicode 的字体，
  * 挑不到才退回 ctex 默认。`\IfFontExistsTF` 来自 fontspec，
  * 在三个平台上都能用，所以这条链是可移植的。
  */
@@ -221,7 +221,7 @@ function fontChain(serif: boolean): string {
   // 兜底是 \relax（什么也不做）= 用 ctex 的默认字体。此时加粗中文可能
   // 提取成乱码，但至少编得出来 —— 编不出来比提取不了更糟。
   //
-  // **不要把这段说明写进生成的 .tex。** 行中的 `%` 会吃掉本行剩余内容，
+  // 不要把这段说明写进生成的 .tex。 行中的 `%` 会吃掉本行剩余内容，
   // 包括后面那一串闭合花括号；上一版就是这么写的，能编译纯属下一行
   // 恰好也是注释。生成的代码里不该有散文。
   let expr = '\\relax';

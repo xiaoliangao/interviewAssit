@@ -4,15 +4,15 @@ import type { TrackView } from '../../preload/index.js';
 /**
  * 技术学习路线（DESIGN §9.6）。
  *
- * 和「八股 / 算法」两个提纲的分工：提纲是横切的考点清单，路线是**纵向的一条路** ——
+ * 和「八股 / 算法」两个提纲的分工：提纲是横切的考点清单，路线是纵向的一条路 ——
  * 你不会按「计算机网络 → 操作系统」的顺序学 Go。
  *
  * 这一页上只有三样东西，每一样都刻意不是别的：
  *
- *   - **要点**：这一段要搞明白的事。点一下进题库变成一道八股题
- *   - **推荐阅读**：链接。**内容不进这个仓库** —— JavaGuide、卡码笔记、廖雪峰
+ *   - 要点：这一段要搞明白的事。点一下进题库变成一道八股题
+ *   - 推荐阅读：链接。内容不进这个仓库 —— JavaGuide、卡码笔记、廖雪峰
  *     都是有版权的站，抄进来既违规又会立刻过时，链接过去反而永远是最新的
- *   - **代码练习**：我写的练习任务，附带「做完之后该能答上来的追问」。
+ *   - 代码练习：我写的练习任务，附带「做完之后该能答上来的追问」。
  *     那几条追问才是重点 —— 面试问的从来不是你写没写过，是你为什么这么写
  */
 
@@ -44,7 +44,7 @@ export function Tracks(props: {
         {tracks.map((t) => (
           <button key={t.id} className={t.id === cur.id ? 'primary' : ''} onClick={() => setPick(t.id)}>
             {t.label}
-            {/* 勾过的技术栈排前面并标出来，但没勾的**不隐藏** ——
+            {/* 勾过的技术栈排前面并标出来，但没勾的不隐藏 ——
                 「我该不该学 Go」本身常常就是你打开这一页的原因 */}
             {t.mine && <span className="faint"> ✓</span>}
             {t.due > 0 && <span className="nav-badge">{t.due}</span>}
@@ -72,7 +72,7 @@ export function Tracks(props: {
               {s.inLibrary === 0 ? '题库里还没有这一段' : `题库 ${s.inLibrary} 题（练习 ${s.coding}）`}
             </span>
             {s.inLibrary > 0 && (
-              <button onClick={() => props.onPractice(s.topic, `${s.topic} · 练这段`)}>练这段</button>
+              <button onClick={() => props.onPractice(s.topic, `${s.topic} 这一段`)}>练这段</button>
             )}
           </div>
 

@@ -15,7 +15,7 @@ const run = promisify(execFile);
  * 用 [agent-browser-cli](https://github.com/sleepinginsummer/agent-browser-cli)
  * 当桥（MIT，见 vendor/THIRD_PARTY_NOTICES.md）。
  *
- * 它是**运行期外部工具**，不是 npm 依赖 —— 所以 lockfile 挡不住版本漂移。
+ * 它是运行期外部工具，不是 npm 依赖 —— 所以 lockfile 挡不住版本漂移。
  * 对策是每个命令的输出都过一遍形状检查，对不上就显式报错说
  * 「这个版本对不上」，而不是让 undefined 一路流进岗位池。
  */

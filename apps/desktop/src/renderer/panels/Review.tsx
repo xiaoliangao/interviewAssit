@@ -11,19 +11,17 @@ import type {
  * 面试复盘（DESIGN §8.2 / §8.6）。
  *
  * 这一屏是整个系统唯一的闭环所在：
- *   简历上一条主张 → 被追问 → 答不上来 → **账本里它降级** → 下一份简历不再那样写。
+ *   简历上一条主张 → 被追问 → 答不上来 → 账本里它降级 → 下一份简历不再那样写。
  *
- * 以前它只有命令行。一个只能在终端里走的闭环，对着应用用的人等于不存在 ——
- * 而这恰好是这个工具区别于一个岗位筛选器的地方。
  *
  * 流程刻意是「面完之后手打」，不是「实时记录」：面试当下不该有一个
  * 正在解析你对话的东西在跑（§8.5）。你记得的那几道题，就是最该复盘的那几道。
  */
 
 const VERDICTS: { v: string; label: string; hint: string; cls: string }[] = [
-  { v: 'solid', label: '答住了', hint: '被追问且答得住 —— 这条主张的可信度反而上升了', cls: 'good' },
+  { v: 'solid', label: '答住了', hint: '被追问也答得住，这条主张的可信度反而上升', cls: 'good' },
   { v: 'shaky', label: '答得不踏实', hint: '不是错，是「还不能拿出去讲」→ 转待确认', cls: 'warn' },
-  { v: 'failed', label: '没答上来', hint: '真实面试里这条会**降责任等级**', cls: 'bad' },
+  { v: 'failed', label: '没答上来', hint: '真实面试里这条会降责任等级', cls: 'bad' },
   { v: 'skipped', label: '跳过了', hint: '没问到 / 没答', cls: '' },
 ];
 
@@ -90,7 +88,7 @@ export function Review(): JSX.Element {
         <button className="primary" onClick={() => setCreating(true)}>记一场面试</button>
       </div>
       <p className="sub">
-        趁还记得把题打进来、自评一次 —— 答不上来的主张会在账本里降级，
+        趁还记得把题打进来，自评一次。答不上来的主张会在账本里降级，
         <b>下一份简历不会再那样写</b>。
       </p>
 
@@ -119,7 +117,7 @@ export function Review(): JSX.Element {
           ) : sessions.length === 0 ? (
             <div className="empty">
               还没有记过面试。面完一场，点右上角<b>「记一场面试」</b>，
-              把记得的题打进来 —— 这比事后凭印象写面经准得多。
+              把记得的题打进来。这比事后凭印象写面经准得多。
             </div>
           ) : (
             <table>
@@ -189,7 +187,7 @@ export function Review(): JSX.Element {
                 生成面经
               </button>
               <button disabled={busy !== ''}
-                title="只带你逐轮标过「可公开」的那些 —— 人是真的会把面经发出去的"
+                title="只带你逐轮标过「可公开」的那些。人是真的会把面经发出去"
                 onClick={() => {
                   setBusy('wu');
                   void window.assit.ivWriteup(openId, true)
@@ -243,7 +241,7 @@ export function Review(): JSX.Element {
               </button>
             </div>
             <p className="faint">
-              挂上主张，这道题的成败才会回到账本。<b>所有回答默认都算私密</b> ——
+              挂上主张，这道题的成败才会回到账本。<b>所有回答默认都算私密</b>，
               要进公开面经得逐轮标「可公开」。
             </p>
 
@@ -327,7 +325,7 @@ export function Review(): JSX.Element {
                 value={nl.label} onChange={(e) => setNl({ ...nl, label: e.target.value })} />
             </div>
             <p className="faint">
-              <b>类型不是标签，它改变后果。</b>真实面试里答不上来会直接降责任等级 ——
+              <b>类型不是标签，它改变后果。</b>真实面试里答不上来会直接降责任等级：
               那是关于一条主张最强的证据。模拟里答砸只转「待确认」：那可能只是没准备，
               不该因此改写一段可能是真的经历。
             </p>

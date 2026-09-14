@@ -29,7 +29,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assit-cw-'));
   process.env.ASSIT_DATA_DIR = dir;
   db = openDb();
-  // loadFactsOrThrow 要求档案存在、主张 id 合法、且**不能是模板值**
+  // loadFactsOrThrow 要求档案存在、主张 id 合法、且不能是模板值
   // （模板值本身就是校验错误）。这组测试跑的是真实的「文件 ↔ 库」往返，
   // 所以造一个真能通过校验的事实库，而不是绕过校验。
   seedProfileFile(dir);
@@ -144,7 +144,7 @@ describe('反向边现在扛得住 sync（P0 回归）', () => {
     expect(onDisk.verification_status).toBe('待确认');
   });
 
-  it('**再跑一次 sync，降级不会被冲掉**', () => {
+  it('再跑一次 sync，降级不会被冲掉', () => {
     const id = failInRealInterview();
     // 这就是以前那条会抹掉降级的日常命令
     syncFacts(db, loadFactsOrThrow());
@@ -215,7 +215,7 @@ describe('撤销 = 新增反向事件，不是删掉旧的', () => {
 });
 
 describe('文件与数据库的提交协议（code-review R08）', () => {
-  it('**外层事务里改主张直接拒绝**，而不是只回滚一半', () => {
+  it('外层事务里改主张直接拒绝，而不是只回滚一半', () => {
     const { id, file } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
     const before = JSON.parse(fs.readFileSync(file, 'utf8')).verification_status;
 
@@ -268,7 +268,7 @@ describe('文件与数据库的提交协议（code-review R08）', () => {
     expect(openFileOps(db)).toHaveLength(0);
   });
 
-  it('**外面有人手改过：保留冲突，不覆盖**', () => {
+  it('外面有人手改过：保留冲突，不覆盖', () => {
     const { file } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
     const staged = stageFile(file, '{"id":"claim-inv-001"}');
     db.prepare(

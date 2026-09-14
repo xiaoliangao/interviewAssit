@@ -33,7 +33,7 @@ export interface GenerateOptions {
   /**
    * 用哪套模板。不传就是 classic。
    *
-   * LaTeX 模板需要本机有 tectonic 或 xelatex。**没装不是失败** ——
+   * LaTeX 模板需要本机有 tectonic 或 xelatex。没装不是失败 ——
    * 会退回同一份内容的 HTML 出 PDF，并在 `templateNote` 里说清为什么退回。
    * 一份简历不该因为没装 TeX 就生成不出来（同 plan S1.7 那条：
    * 没有系统 Chrome 也要能出 PDF）。
@@ -46,7 +46,7 @@ export interface GenerateResult {
   resumeVersionId: string;
   /** 实际用上的模板。可能和请求的不同（LaTeX 引擎缺失时会退回） */
   templateUsed: string;
-  /** 退回了为什么。**要说出来** —— 人选了 LaTeX 却拿到 HTML 排版，得知道原因 */
+  /** 退回了为什么。要说出来 —— 人选了 LaTeX 却拿到 HTML 排版，得知道原因 */
   templateNote?: string;
   bullets: (BulletDraft & { score: number; matched: string[]; rewritten: boolean })[];
   violations: Violation[];
@@ -243,7 +243,7 @@ export async function generateResume(
         ? { ok: true, pdfPath: r.pdfPath }
         : { ok: false, reason: `LaTeX 编译失败（${r.engine}）：${r.error}` };
       if (!r.ok) {
-        // 编译失败就退回 HTML。**内容是同一份** —— 退回的是排版，不是内容，
+        // 编译失败就退回 HTML。内容是同一份 —— 退回的是排版，不是内容，
         // 所以这里不会因为换了引擎而少一条要点。
         templateUsed = 'classic';
         templateNote =

@@ -11,7 +11,7 @@ import { paths } from '../util/paths.js';
  * 内核是平台无关的，这里只放「这个平台长什么样」：
  * 旁听哪个 URL、响应 JSON 怎么翻成 Posting、风控码是哪些。
  *
- * 一条硬规矩：**认不出来要抛异常，不许返回空数组。**
+ * 一条硬规矩：认不出来要抛异常，不许返回空数组。
  * 静默产出半截数据比显式失败难查得多 —— 你要等到某天发现
  * 「这批岗位怎么都没有薪资」才会想起来。
  */
@@ -37,7 +37,7 @@ function pushPosting(raw: unknown, out: Posting[], site: string, url: string): v
 // ── BOSS 直聘 ──────────────────────────────────────────────────────────────
 //
 // 旁听 /wapi/zpgeek/search/joblist.json —— 页面自己发的那一个。
-// 薪资在接口返回里是明文：字体混淆是**渲染层**的防护，
+// 薪资在接口返回里是明文：字体混淆是渲染层的防护，
 // 读响应既不用解字体，也不算破解什么（数据早就送到用户自己的浏览器里了）。
 
 interface BossJob {
@@ -99,7 +99,7 @@ export const bossMatcher: SiteMatcher = {
   label: 'BOSS 直聘',
   searchUrl(keyword, city) {
     const p = new URLSearchParams({ query: keyword });
-    // 城市要码不要名。查不到就**不带这个参数** —— 把「杭州」原样塞进去
+    // 城市要码不要名。查不到就不带这个参数 —— 把「杭州」原样塞进去
     // 会得到一个静默的全国结果，那比报错难发现得多。
     const code = bossCityCode(city);
     if (code) p.set('city', code);
@@ -174,7 +174,7 @@ export const bossMatcher: SiteMatcher = {
 // ── 51job（前程无忧）──────────────────────────────────────────────────────
 //
 // 它的接口要 acw_sc__v2（阿里云 WAF 的 JS cookie）+ 瑞数系动态参数 +
-// HMAC 签名头，全部由页面混淆 JS 现算。被动捕获**根本不需要面对这个**：
+// HMAC 签名头，全部由页面混淆 JS 现算。被动捕获根本不需要面对这个：
 // 浏览器自己执行了那段 JS，我只读已经回到页面里的响应。
 
 interface JobItem {

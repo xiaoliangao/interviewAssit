@@ -17,12 +17,12 @@ import { sessionSummary, type SessionKind, type Verdict } from './session.js';
  *
  * 两条边界，都不是措辞问题：
  *
- * **模型不判你答得怎么样。** `verdict` 由人填（见 session.ts 的说明）。
+ * 模型不判你答得怎么样。 `verdict` 由人填（见 session.ts 的说明）。
  * 模型只补「漏了什么、下次怎么讲、对方接下来会追什么」。
  * 让模型判定会同时产生两种错误：把答得好的判砸（于是降级了一条真主张），
  * 和把糊弄过去的判过（于是那条主张继续留在简历上）。后者更贵。
  *
- * **模型不替你编经历。** 它给的是讲法建议，不是你说过的话 ——
+ * 模型不替你编经历。 它给的是讲法建议，不是你说过的话 ——
  * 所以在成稿里它永远单独成块、标着「模型建议」，绝不和你的原话混排。
  * 这是 §13.7 那条防线在这里的形态：靠版式隔离，不靠提示词自觉。
  */
@@ -42,7 +42,7 @@ export interface TurnRow {
   /**
    * 这一轮内容的敏感级。
    *
-   * **不挂主张不等于可公开**（code-review R11）：一场真实面试里最容易
+   * 不挂主张不等于可公开（code-review R11）：一场真实面试里最容易
    * 脱口而出公司内部信息的，恰恰是那些没挂主张的自由回答。
    * 所以它是 turn 自己的一列，默认 private，并和主张的级别取最高。
    */
@@ -52,13 +52,13 @@ export interface TurnRow {
 }
 
 /**
- * 组合载荷取**所有来源的最高敏感级**。
+ * 组合载荷取所有来源的最高敏感级。
  *
  * `VIS_RANK` 是 public < private < nda，所以「public 主张 + 私密回答」
  * 的结果是 private —— 挂了一条可公开的主张，不会把这一轮的自由回答漂白。
  */
 function highest(...levels: (string | null | undefined)[]): Visibility {
-  // 从 public 起算，取最高的一档。**「默认 private」是写入时的事**
+  // 从 public 起算，取最高的一档。「默认 private」是写入时的事
   // （addTurn 里定），不是读的时候再兜一次底 ——
   // 在这里兜底会把一轮已经审阅通过的 public 内容又读成 private。
   let out: Visibility = 'public';
@@ -100,7 +100,7 @@ export function sessionTurns(db: Db, sessionId: string): TurnRow[] {
 export interface TurnAnalysis {
   /** 这次回答漏掉的关键点 */
   missed: string[];
-  /** 下次该怎么组织这个回答。**是讲法建议，不是替你编经历** */
+  /** 下次该怎么组织这个回答。是讲法建议，不是替你编经历 */
   better: string;
   /** 对方接下来大概率会追什么 —— 这几条直接能进题库 */
   followups: string[];
@@ -153,7 +153,7 @@ export class NotAnswered extends Error {
 /**
  * 分析一轮作答。
  *
- * **按这一轮挂的主张的 visibility 走路由** —— private/nda 的内容只能本地模型。
+ * 按这一轮挂的主张的 visibility 走路由 —— private/nda 的内容只能本地模型。
  * 不挂主张的八股题算 public：它不含任何雇主信息。
  */
 export async function analyzeTurn(
@@ -212,7 +212,7 @@ function sessionTurnById(db: Db, turnId: string): TurnRow | null {
 
 export interface AnalyzeSessionResult {
   analyzed: string[];
-  /** 跳过的和原因。**不静默跳过** —— 「怎么少了两道」要有答案 */
+  /** 跳过的和原因。不静默跳过 —— 「怎么少了两道」要有答案 */
   skipped: { turnId: string; reason: string }[];
 }
 
@@ -261,7 +261,7 @@ export interface WriteupOptions {
   /**
    * 只保留 public 的内容。
    *
-   * 这个开关存在的理由很具体：**人是真的会把面经发出去的**，
+   * 这个开关存在的理由很具体：人是真的会把面经发出去的，
    * 而一份完整面经里混着你雇主的架构细节。到那一刻再去手删，一定会漏。
    */
   publicOnly?: boolean;
@@ -271,7 +271,7 @@ export interface Writeup {
   markdown: string;
   /** 写进去的轮次 */
   included: number;
-  /** 因为 publicOnly 被挡下的轮次数。**只报数，不报内容** */
+  /** 因为 publicOnly 被挡下的轮次数。只报数，不报内容 */
   excluded: number;
   /** 稿子里出现过的最高敏感级 */
   maxVisibility: Visibility;
@@ -295,14 +295,14 @@ function parseFeedback(raw: string | null): TurnAnalysis | null {
 /**
  * 生成面经。
  *
- * **问题和回答是账本里的原始记录，不是模型写的。** 模型只贡献
+ * 问题和回答是账本里的原始记录，不是模型写的。 模型只贡献
  * 「漏了什么 / 下次怎么讲 / 对方会追什么」那三块，而且单独成块、明着标出来。
  * 混排的话，两周后你会分不清哪句是你当时真说过的。
  */
 export function buildWriteup(db: Db, sessionId: string, opts: WriteupOptions = {}): Writeup {
   const s = sessionSummary(db, sessionId);
   const all = sessionTurns(db, sessionId);
-  // 公开导出是**单独审阅过的派生副本**，不是「级别恰好是 public 的那些」。
+  // 公开导出是单独审阅过的派生副本，不是「级别恰好是 public 的那些」。
   // 一轮问答要进公开面经，必须有人看过并明确点过同意（public_reviewed_at）；
   // 没有这个证据就不带 —— 缺主张、文本短、看起来无害，都不构成同意。
   const kept = opts.publicOnly
@@ -456,12 +456,12 @@ export class NotPubliclyShareable extends Error {
 /**
  * 把一轮问答标成「我看过，可以进公开面经」。
  *
- * 这是**一次明确的人工动作**，而且是公开导出的唯一入口：
+ * 这是一次明确的人工动作，而且是公开导出的唯一入口：
  * 新内容一律 private，靠这一下审阅才变成 public 并留下时间戳。
  * 你本人点这一下，就是「这段话里没有雇主内部信息」的那个判断 ——
  * 没有任何自动规则能替你做它。
  *
- * **但挂着 private/nda 主张的轮次点不动**：那条主张的敏感级是
+ * 但挂着 private/nda 主张的轮次点不动：那条主张的敏感级是
  * 独立于这次审阅的事实约束，不能被一次点击绕过。
  */
 export function markTurnPublic(db: Db, turnId: string, at = new Date()): string {
@@ -486,7 +486,7 @@ export function unmarkTurnPublic(db: Db, turnId: string): void {
 /**
  * 改一轮问答的敏感级。
  *
- * 调高随时可以；**调低会同时撤掉公开许可** —— 级别变了，之前那次审阅
+ * 调高随时可以；调低会同时撤掉公开许可 —— 级别变了，之前那次审阅
  * 是针对旧内容做的，不能顺延。
  */
 export function setTurnVisibility(db: Db, turnId: string, v: Visibility): void {

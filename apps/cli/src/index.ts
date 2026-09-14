@@ -233,7 +233,7 @@ program
   .command('providers')
   .description('探测可用的模型 provider，并显示各自能处理的最高敏感级')
   .action(async () => {
-    // 用户在桌面端配的接入点也要列出来，而且路由表必须是**实际生效的那份** ——
+    // 用户在桌面端配的接入点也要列出来，而且路由表必须是实际生效的那份 ——
     // 这里打印 DEFAULT_ROUTES、应用里跑 routesWithConfig，是两个都「正常工作」
     // 但各说各话的界面，那种不一致最难自己想明白。
     let cfg: ProviderEntry[] = [];
@@ -389,8 +389,7 @@ function pickRepos(name?: string) {
 /**
  * `assit repo ...` —— 把自己的仓库接进来。
  *
- * 在这之前，唯一的入口是手写 repos.yaml；桌面端里干脆没有入口。
- * 而「接一个仓库」是候选主张、代码证据、项目图谱这一整条链路的第一步。
+ * 「接一个仓库」是候选主张、代码证据、项目图谱这一整条链路的第一步。
  */
 const repo = program.command('repo').description('管理要解析的代码仓库');
 
@@ -444,7 +443,7 @@ repo
       console.log(ghForgetToken() ? C.green('✓ 已从钥匙串删除') : C.dim('钥匙串里本来就没有'));
       return;
     }
-    // 从 stdin 读，**不做成命令行参数** —— argv 会进 shell 历史，
+    // 从 stdin 读，不做成命令行参数 —— argv 会进 shell 历史，
     // 也会被同机任何进程 ps 看到
     if (process.stdin.isTTY) {
       console.log(C.dim('把 token 贴进来然后回车（不会回显在历史里）：'));
@@ -570,7 +569,7 @@ program
 /**
  * `assit track` —— 技术学习路线。
  *
- * 只有指针和我自己写的练习题面，**第三方站点的内容一个字都不进这个仓库**。
+ * 只有指针和我自己写的练习题面，第三方站点的内容一个字都不进这个仓库。
  */
 const track = program.command('track').description('技术学习路线（Go / Java / Python / MySQL / Redis）');
 
@@ -898,7 +897,7 @@ program
 
     const db = openDb();
     try {
-      // 技术词表的扩展来自 rubric 的 profile.stack，**不是 claim tags**。
+      // 技术词表的扩展来自 rubric 的 profile.stack，不是 claim tags。
       // claim tags 是自由文本，里面混着「高并发」「订单」这种业务概念；
       // 把它们当技术词会污染 JD 的要求列表，进而虚增分母、压低匹配分。
       // rubric stack 是你显式维护的一份「我的技术栈」，正好适合干这个。
@@ -1982,7 +1981,7 @@ program
       if (action === 'add') {
         if (!appId) throw new Error('用法：assit event add <投递ID> --type interview');
         if (!o.type) throw new Error(`--type 必填：${APPLICATION_EVENT_TYPES.join(' / ')}`);
-        // **默认已确认。** 邮件解析出来的东西要人点过才算数，
+        // 默认已确认。 邮件解析出来的东西要人点过才算数，
         // 但你在命令行里亲手敲下的这一条，敲下去本身就是那次确认。
         ucApply.addEvent(db, {
           applicationId: appId,

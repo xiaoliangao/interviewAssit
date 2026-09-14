@@ -5,13 +5,13 @@ import { run } from '../util/proc.js';
  *
  * 这一层也不调模型。`git log --numstat` 就是答案本身。
  *
- * **全部是异步的**，理由和 `util/proc.ts` 里写的是同一条（code-review R10）：
+ * 全部是异步的，理由和 `util/proc.ts` 里写的是同一条（code-review R10）：
  * 这些函数会在 Electron 主进程里被调用，而读一个几年历史的仓库的 `git log`
  * 要好几秒。同步跑法期间窗口整个不响应 —— 包括面试录音那条走 IPC 的分片落盘。
  * 原来这里是 `execFileSync`，那次审查只修到 clone/gh/archive，漏了归因本身，
  * 而归因恰恰是最慢的那个。
  *
- * 一个贯穿全项目的约束在这里第一次落地：**行数不等于贡献。**
+ * 一个贯穿全项目的约束在这里第一次落地：行数不等于贡献。
  * `loc` 和 `share` 只用来给候选排序，绝不用来自动判定 responsibility_level。
  * 一个 20 行的并发 bug 修复可能比 2000 行模板代码重要得多，而 git 看不出这个差别。
  */

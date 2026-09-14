@@ -8,14 +8,14 @@ import { paths } from '../util/paths.js';
 /**
  * 注册表同步（DESIGN §4.1.1）。
  *
- * **这是这个项目里唯一一处供应链入口。**
+ * 这是这个项目里唯一一处供应链入口。
  *
  * 注册表条目里存的是采集器接下来要去请求的 URL。一个被污染的条目 =
- * 让你的采集器去打攻击者的服务器，抓回来的东西还会**以可信来源的身份**
+ * 让你的采集器去打攻击者的服务器，抓回来的东西还会以可信来源的身份
  * 进岗位池 → 进打分 → 进简历。所以这里的规矩比别处都严：
  *
  *   1. 上游钉 commit sha，不跟 HEAD
- *   2. 拉下来先算 diff，**只返回不落盘**
+ *   2. 拉下来先算 diff，只返回不落盘
  *   3. 落盘要单独一次调用，由人在看过 diff 之后显式触发
  *   4. 本地手改过的条目默认不覆盖 —— 你写的 `needs_cdp` 理由比上游的猜测值钱
  */
@@ -23,7 +23,7 @@ import { paths } from '../util/paths.js';
 export interface SyncSource {
   /** owner/repo */
   repo: string;
-  /** **必须**是 commit sha，不接受分支名 */
+  /** 必须是 commit sha，不接受分支名 */
   commit: string;
   /** 仓库内路径 */
   filePath: string;
@@ -76,7 +76,7 @@ function eq(a: unknown, b: unknown): boolean {
 }
 
 /**
- * 拉上游并算出差异。**不写任何文件。**
+ * 拉上游并算出差异。不写任何文件。
  *
  * 分成 plan / apply 两步不是为了优雅，是因为中间那一步是人看 diff ——
  * 一个会自动写入的同步命令等于没有这道防线。
@@ -123,7 +123,7 @@ export async function planRegistrySync(
     changes.push({ kind: 'update', id: up.id, fields, locallyEdited });
   }
 
-  // 上游删掉的**不自动删本地**。只列出来 —— 本地可能是你自己加的一家。
+  // 上游删掉的不自动删本地。只列出来 —— 本地可能是你自己加的一家。
   const upIds = new Set(parsed.data.employers.map((e) => e.id));
   for (const cur of local) {
     if (!upIds.has(cur.id)) {
@@ -158,7 +158,7 @@ export interface ApplyResult {
 /**
  * 应用一份已经被人看过的 plan。
  *
- * 上游来的条目落到**单独一个文件**（默认 `upstream.yaml`），不和手写的混在一起。
+ * 上游来的条目落到单独一个文件（默认 `upstream.yaml`），不和手写的混在一起。
  * 这样「哪些是我自己判断的、哪些是别人给的」永远一眼可分，
  * 下次同步也不会把你的手写注释卷进去。
  */

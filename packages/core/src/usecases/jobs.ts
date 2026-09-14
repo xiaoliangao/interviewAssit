@@ -6,7 +6,7 @@ import { scoreAllJobs, type ScoredJob } from '../scoring/run.js';
 import { unignoreJob } from '../jobs/query.js';
 
 /**
- * 忽略一个岗位，并把**当时的分数**一起记下来。
+ * 忽略一个岗位，并把当时的分数一起记下来。
  *
  * 为什么要记当时的分数：`rubric-review` 靠「高分却被忽略」找出你的 rubric
  * 和真实偏好的偏差。事后再查分数是查不到的 —— 那时 rubric 可能已经改过，

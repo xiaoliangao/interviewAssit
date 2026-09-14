@@ -4,12 +4,10 @@ import type { ClaimRow, ClaimStats } from '../../preload/index.js';
 /**
  * 主张确认工作台（plan-v2 A1）。
  *
- * 在这之前这一屏是只读的三列表格：`propose` 扫出来的候选主张
- * **没有任何确认入口**，要改状态得去手写 `data/facts/claims/*.json`。
- * 于是「扫仓库 → 出候选 → 确认 → 进简历」这条链路卡在倒数第二步，
- * 而那一步恰好是简历里每一条 bullet 的准入闸门。
+ * 「扫仓库 → 出候选 → 确认 → 进简历」的倒数第二步，
+ * 也是简历里每一条 bullet 的准入闸门。
  *
- * 一条边界，写死在界面上：**责任等级只读。**
+ * 一条边界，写死在界面上：责任等级只读。
  *
  * 「参与 / 负责模块 / 主导方案或交付」是简历上最容易膨胀、
  * 也最容易在面试里被戳破的一栏。它只能由真实面试的结果改（答砸了自动降级），
@@ -64,7 +62,7 @@ export function Claims(props: { onChanged?: () => void }): JSX.Element {
         <div className="row" style={{ alignItems: 'baseline' }}>
           <span className={`tag ${STATUS_TAG[c.status] ?? ''}`}>{c.status}</span>
           {/* 只读，而且说明白为什么只读 */}
-          <span className="tag" title="只能由真实面试的结果改 —— 答砸了自动降级，在「复盘」里可撤销">
+          <span className="tag" title="只能由真实面试的结果改：答砸了自动降级，在「复盘」里可撤销">
             {c.level}
           </span>
           <span className="tag" title={VIS_HINT[c.visibility]}>{c.visibility}</span>
@@ -92,7 +90,7 @@ export function Claims(props: { onChanged?: () => void }): JSX.Element {
                   '措辞已写回文件',
                 )}
               >保存措辞</button>
-              <span className="faint">保存会同时写回 claims 文件 —— 文件是真源。</span>
+              <span className="faint">同时写回 claims 文件。文件是真源。</span>
             </div>
 
             <h3 className="glabel" style={{ margin: '12px 0 2px' }}>边界（团队成果 vs 我的贡献）</h3>
@@ -125,7 +123,7 @@ export function Claims(props: { onChanged?: () => void }): JSX.Element {
             </ul>
             {c.pendingMetrics.length > 0 && (
               <p className="faint" style={{ margin: '4px 0 0' }}>
-                指标里还标着「待补」：{c.pendingMetrics.join('、')} —— 这些数字进简历前要核实。
+                指标里还标着「待补」：{c.pendingMetrics.join('、')}。这些数字进简历前要核实。
               </p>
             )}
             {c.riskNotes && <p className="faint">风险备注：{c.riskNotes}</p>}
@@ -210,7 +208,7 @@ export function Claims(props: { onChanged?: () => void }): JSX.Element {
           {pending.length > 0 && (
             <>
               <h3 className="glabel" style={{ margin: '10px 0 6px' }}>
-                待确认 {pending.length} 条 —— <b>确认过的才能进最终简历</b>
+                待确认 {pending.length} 条。<b>确认过的才能进最终简历</b>
               </h3>
               {pending.map(card)}
             </>

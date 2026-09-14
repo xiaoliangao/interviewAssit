@@ -18,19 +18,17 @@ import { paths } from '../util/paths.js';
 /**
  * 项目解析的编排层（plan S1.1）。
  *
- * 这条链路——扫结构 → 求交归因 → 解读 → 出候选主张——在这之前**只有命令行能走**。
- * 桌面端能把仓库接进来，接完就断了：打包后的应用没有终端，
- * 于是「代码证据」这一整块在界面上无从开始。
+ * 一条链路：扫结构 → 求交归因 → 解读 → 出候选主张。
  *
  * ## 为什么这里有状态
  *
- * 界面必须**逐个模块**地推进：一次解读要调一次模型，六个模块可能跑几分钟，
+ * 界面必须逐个模块地推进：一次解读要调一次模型，六个模块可能跑几分钟，
  * 做成一个「请稍候」的黑盒是不可接受的——看不到进度，也就没法中途喊停。
  * 而逐个推进意味着 scan 的结果要活过多次调用。
  *
  * 不重扫的理由不止是「省几秒 git log」，更是正确性：模块边界是从当前工作区
  * 算出来的，中途文件变了会切出不同的模块，那么后一半候选主张引用的模块
- * 跟前一半根本不是同一张图。**一次解读必须绑定在一次扫描上。**
+ * 跟前一半根本不是同一张图。一次解读必须绑定在一次扫描上。
  *
  * ## 为什么放在 core 而不是 IPC 里
  *
@@ -43,7 +41,7 @@ import { paths } from '../util/paths.js';
 
 interface Session {
   scan: RepoScan;
-  /** 扫描发生的时刻。**不随解读推进** —— 界面要显示的是「这些数字是什么时候算的」 */
+  /** 扫描发生的时刻。不随解读推进 —— 界面要显示的是「这些数字是什么时候算的」 */
   scannedAt: number;
   /** 最后一次活动。TTL 按它算：还在解读的会话不该被判过期 */
   at: number;
@@ -89,7 +87,7 @@ export interface ModuleRow {
   myDeleted: number;
   /**
    * 我的改动占该模块的比例（0–1）。
-   * **归因不可用时是 null，不是 0** —— 0 的意思是「你一行都没写」，
+   * 归因不可用时是 null，不是 0 —— 0 的意思是「你一行都没写」，
    * 而压缩包的真相是「这份材料回答不了这个问题」（code-review R07）。
    */
   myShare: number | null;
@@ -113,7 +111,7 @@ export interface RoutePreview {
   provider: string | null;
   model: string | null;
   kind: string | null;
-  /** 走不通的原因。**在人点下去之前就要说** */
+  /** 走不通的原因。在人点下去之前就要说 */
   reason: string | null;
   /** 是不是被隐私规则挡的 —— 这决定了提示该说「装个本地模型」还是「填 key」 */
   privacy: boolean;
@@ -176,7 +174,7 @@ function entryOf(fullName: string) {
 }
 
 /**
- * 解读走得通吗。**在人点下去之前问，而不是跑到一半报错。**
+ * 解读走得通吗。在人点下去之前问，而不是跑到一半报错。
  *
  * 私有代码被挡下不是故障，是这套东西存在的理由之一；但让人点了「解读」
  * 等半分钟才看到「被隐私规则挡了」，等于把一条设计约束变成一次事故体验。
@@ -238,7 +236,7 @@ export interface ScanOpts {
   maxCommits?: number;
 }
 
-/** 第一步：结构 + 归因 + 求交。**不调模型**，所以随便扫。 */
+/** 第一步：结构 + 归因 + 求交。不调模型，所以随便扫。 */
 export async function scan(db: Db, fullName: string, opts: ScanOpts = {}): Promise<ScanView> {
   const repo = entryOf(fullName);
   const s = await scanRepo(repo, {
@@ -271,7 +269,7 @@ export async function scan(db: Db, fullName: string, opts: ScanOpts = {}): Promi
 }
 
 /**
- * 第二步：解读一个模块。**一次一个，因为界面要看得见进度。**
+ * 第二步：解读一个模块。一次一个，因为界面要看得见进度。
  *
  * 失败不写进 session：重试一次就好，不该留下一个半截结果
  * 让后面的 propose 以为这个模块已经解读过了。
@@ -307,7 +305,7 @@ export async function explain(
 /**
  * 第三步：把解读结果落成「待确认」的候选主张 + 一份复核清单。
  *
- * 用的是这次扫描里**已经解读完**的那些模块 —— 中途取消过也照样能走到这一步，
+ * 用的是这次扫描里已经解读完的那些模块 —— 中途取消过也照样能走到这一步，
  * 解读过的不该因为后面几个没跑完就作废。
  */
 export function propose(db: Db, fullName: string, opts: { force?: boolean } = {}): ProposeView {
@@ -356,7 +354,7 @@ export interface MapPreview {
   moduleCount: number;
   edgeCount: number;
   /**
-   * **会原样发出去的那段文本。**
+   * 会原样发出去的那段文本。
    *
    * 摆出来给人看过再发，是这一层放宽敏感级的前提条件。
    * 「相信我，只有结构」和「这就是全文，你自己看」是两回事。
@@ -397,7 +395,7 @@ export interface MapView {
   repaired: boolean;
   provider: string | null;
   cacheHit: boolean;
-  /** 没能识别的模块。**摆出来，不要藏** */
+  /** 没能识别的模块。摆出来，不要藏 */
   unidentified: string[];
   /** 被校验器丢掉的东西：模型想说但拿不出证据的那些 */
   dropped: { nodes: string[]; edges: string[]; sources: string[] };
@@ -415,7 +413,7 @@ function slug(s: string): string {
 /**
  * 某个仓库的地图落在哪。
  *
- * **由仓库名算出来，而不是让调用方传路径。** 壳只需要传 full_name，
+ * 由仓库名算出来，而不是让调用方传路径。 壳只需要传 full_name，
  * 于是「打开地图」这个动作天然打不开别的文件 —— 不必再去校验一个
  * 任意路径参数是否越界（plan S0.6）。
  */

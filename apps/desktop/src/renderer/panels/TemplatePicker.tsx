@@ -8,7 +8,7 @@ import type { LatexProbe, ResumeTemplate } from '../../preload/index.js';
  * 选模板的人真正要判断的是「投这家公司用哪套不失分」，
  * 而形容词回答不了这个问题。
  *
- * LaTeX 那五套需要本机有 tectonic / xelatex。**没装不是错误，是一种状态** ——
+ * LaTeX 那五套需要本机有 tectonic / xelatex。没装不是错误，是一种状态 ——
  * 所以这里把该装什么写出来，并且照样让人选：生成时会退回 HTML 排版，
  * 内容一模一样，只是排版没那么讲究，而结果里会说清为什么退回。
  */
@@ -53,12 +53,12 @@ export function TemplatePicker(props: {
       <div className="row">
         <span className="faint">模板</span>
         <select value={props.value} onChange={(e) => props.onChange(e.target.value)}>
-          <optgroup label="HTML · 不需要额外安装">
+          <optgroup label="HTML（不用装东西）">
             {(list ?? []).filter((t) => t.engine === 'html').map((t) => (
               <option key={t.id} value={t.id}>{t.name}{t.custom ? '（自己导入）' : ''}</option>
             ))}
           </optgroup>
-          <optgroup label={texMissing ? 'LaTeX · 本机没有引擎，会退回 HTML 排版' : 'LaTeX · 排版更讲究'}>
+          <optgroup label={texMissing ? 'LaTeX（本机没有引擎，会退回 HTML）' : 'LaTeX（排版更讲究）'}>
             {(list ?? []).filter((t) => t.engine === 'latex').map((t) => (
               <option key={t.id} value={t.id}>{t.name}{t.custom ? '（自己导入）' : ''}</option>
             ))}

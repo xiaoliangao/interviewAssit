@@ -3,16 +3,16 @@ import { getPassword } from '../util/keychain.js';
 import { redactMailBody, shouldInspect, type FilterOptions, type MailHeader } from './classify.js';
 
 /**
- * IMAP **只读**收信（DESIGN §7.3）。
+ * IMAP 只读收信（DESIGN §7.3）。
  *
  * 三条约束，都不是可配置项：
  *
- * 1. **只读。** 不标已读、不移动、不删除。这是别人也在用的邮箱，
+ * 1. 只读。 不标已读、不移动、不删除。这是别人也在用的邮箱，
  *    一个把未读标成已读的工具会让你错过真正重要的信。
- * 2. **先过白名单再取正文。** 只对 `shouldInspect` 放行的那几封拉 body。
+ * 2. 先过白名单再取正文。 只对 `shouldInspect` 放行的那几封拉 body。
  *    邮箱里有银行流水、医疗、家人的信 —— 一个「把所有新邮件喂给模型」
  *    的实现等于把整个邮箱交出去。
- * 3. **正文脱敏后才可能进模型。** 邮件里常带着 HR 的手机、被抄送的
+ * 3. 正文脱敏后才可能进模型。 邮件里常带着 HR 的手机、被抄送的
  *    其他候选人 —— 那不是你的信息。
  */
 
@@ -122,7 +122,7 @@ export async function fetchRecent(acct: MailAccount, opts: MailFetchOptions = {}
     const uids = await client.search({ since });
     if (!uids || uids.length === 0) return { seen: 0, kept: 0, mails: [], skippedReasons: {} };
 
-    // 先只拉 envelope。**正文要等白名单放行之后再取** ——
+    // 先只拉 envelope。正文要等白名单放行之后再取 ——
     // 这一步就是那条「不把整个邮箱交出去」的边界。
     const heads = new Map<number, MailHeader>();
     for await (const m of client.fetch({ uid: uids.join(',') }, { envelope: true, uid: true })) {

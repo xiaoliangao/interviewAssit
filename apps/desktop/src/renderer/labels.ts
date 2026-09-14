@@ -1,7 +1,7 @@
 /**
  * 界面上的中文标签。
  *
- * **不从 preload 里 import 值** —— preload 跑在 Node 侧（它 import 了 electron），
+ * 不从 preload 里 import 值 —— preload 跑在 Node 侧（它 import 了 electron），
  * 渲染层把它当值引进来会在 bundle 里拖进 `__dirname`，整页白屏。
  * 只能 `import type`。所以这份映射在渲染层单独放一份。
  */

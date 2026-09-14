@@ -5,17 +5,17 @@ import { CATEGORY_TO_EVENT, classifyBySubject, type MailCategory } from './class
 /**
  * 邮件 → 投递事件的提议（DESIGN §7.3）。
  *
- * 这一层以前不存在，后果很具体：`application_events` **没有任何写入方**，
+ * 这一层以前不存在，后果很具体：`application_events` 没有任何写入方，
  * 于是投递管线的后半段、日历、漏斗全部空转 —— 表和函数都在，
  * `logApplicationEvent` 零调用，`mail scan --apply` 声明了这个选项却从不读它。
  *
  * 三条不能动的规矩：
  *
- * 1. **写入的事件一律 `confirmed_by_user = 0`。** 邮件分类一定会误判，
+ * 1. 写入的事件一律 `confirmed_by_user = 0`。 邮件分类一定会误判，
  *    而「一封『很遗憾』可能是另一个岗位的」。未确认的事件不改投递状态、不进漏斗。
- * 2. **匹配不上就不写。** 宁可少一条提议，也不要往一条无关的投递上挂事件 ——
+ * 2. 匹配不上就不写。 宁可少一条提议，也不要往一条无关的投递上挂事件 ——
  *    你之后看到的将是一个自信的错误答案。
- * 3. **歧义要带出来，不能藏。** 同一家公司投过两个岗时，事件挂在哪一条上
+ * 3. 歧义要带出来，不能藏。 同一家公司投过两个岗时，事件挂在哪一条上
  *    是个猜测；猜测必须写进 `detail`，让确认的人看得见。
  */
 
@@ -37,7 +37,7 @@ export interface EventProposal {
   /** 同域下有几条候选投递。>1 表示这次挂载是个猜测 */
   candidates: number;
   company: string | null;
-  /** 不能写入时的原因。**空字符串表示可以写** */
+  /** 不能写入时的原因。空字符串表示可以写 */
   blocked: string;
 }
 
@@ -122,7 +122,7 @@ export interface ApplyProposalsResult {
 /**
  * 把可写的提议落进 `application_events`。
  *
- * 每一条都 `confirmed = false`：**不改投递状态、不进漏斗**，
+ * 每一条都 `confirmed = false`：不改投递状态、不进漏斗，
  * 等你在投递管线里点过才算数。
  */
 export function applyEventProposals(db: Db, proposals: EventProposal[]): ApplyProposalsResult {

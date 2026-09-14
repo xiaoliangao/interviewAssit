@@ -4,7 +4,7 @@ import { z } from 'zod';
  * 代码地图的类型化中间表示（IR）。
  *
  * 形状借自 archify（MIT，见 THIRD_PARTY_NOTICES）：一份 schema 校验过的
- * 类型化 IR，加一个会给出**可执行修法**的校验器。这两样凑在一起才有用 ——
+ * 类型化 IR，加一个会给出可执行修法的校验器。这两样凑在一起才有用 ——
  * 回给模型一句「格式错误」它只会换个花样再错一遍，回给它
  * 「节点 X 不在扫描结果里，可用的是 A/B/C」它下一轮就对了。
  *
@@ -12,12 +12,12 @@ import { z } from 'zod';
  *
  * archify 里拓扑是 agent 写的。这里不行。
  *
- * 模块划分和 import 边是**算得出来的事实**（`analyzeStructure`）。让模型
+ * 模块划分和 import 边是算得出来的事实（`analyzeStructure`）。让模型
  * 再画一遍，得到的是一张每次都不一样、而且没法核验的图 —— 拿它去面试，
  * 讲到第二层就会被问穿。所以：
  *
- *   **节点和边一律来自扫描。模型只能贴标签、分类、分层、排序。**
- *   **它加不进一个框，也连不出一条线。**
+ *   节点和边一律来自扫描。模型只能贴标签、分类、分层、排序。
+ *   它加不进一个框，也连不出一条线。
  *
  * 校验器会逐个核对，这不是提示词里的一句请求，是代码里的一道闸门。
  */
@@ -55,7 +55,7 @@ export const MAP_NODE_LABEL: Record<MapNodeKind, string> = {
 /**
  * 一条源码引用。
  *
- * 校验时会拿它去**钉死的那个 commit** 上核对（`git cat-file`），
+ * 校验时会拿它去钉死的那个 commit 上核对（`git cat-file`），
  * 而不是核对当前工作区 —— 图上写的是「那一版长这样」，
  * 而工作区随时在变。行号也要核：指向一个 200 行文件的第 500 行，
  * 在面试里被点开就是当场社死。
@@ -69,7 +69,7 @@ export const MapSource = z.object({
 export type MapSource = z.infer<typeof MapSource>;
 
 export const MapNode = z.object({
-  /** 就是模块路径。**必须是扫描结果里的那一个**，模型编不出新的 */
+  /** 就是模块路径。必须是扫描结果里的那一个，模型编不出新的 */
   id: z.string().min(1),
   label: z.string().min(1),
   /** 一句话说清它是干什么的。推不出来就留 null，别编 */
@@ -82,7 +82,7 @@ export const MapNode = z.object({
   // ── 以下由扫描填，模型给的一律丢弃 ──────────────────────────────
   /** 归因认定你碰过 */
   mine: z.boolean(),
-  /** 你的改动占比。**归因不可用时是 null，不是 0** */
+  /** 你的改动占比。归因不可用时是 null，不是 0 */
   myShare: z.number().min(0).max(1).nullable(),
   fileCount: z.number().int().nonnegative(),
   languages: z.array(z.string()).default([]),
@@ -118,7 +118,7 @@ export const CodeMap = z.object({
   generated_at: z.string(),
   nodes: z.array(MapNode).min(1),
   edges: z.array(MapEdge).default([]),
-  /** 模型没能分类的模块。**摆出来，不要藏** */
+  /** 模型没能分类的模块。摆出来，不要藏 */
   unidentified: z.array(z.string()).default([]),
 });
 export type CodeMap = z.infer<typeof CodeMap>;

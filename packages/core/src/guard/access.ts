@@ -9,10 +9,10 @@ import { todayLocal } from '../util/paths.js';
  *
  * 两条不能动的规矩：
  *
- * 1. **记账在开页之前。** 先 `reserve` 再导航。反过来的话，崩在半路的那次
+ * 1. 记账在开页之前。 先 `reserve` 再导航。反过来的话，崩在半路的那次
  *    不算数，于是「崩溃 → 重试」的循环能完整绕开预算 —— 而那恰好是
  *    出问题时最常见的模式。
- * 2. **命中风控立刻上锁，且默认只能手动解。** 「等一小时自动重试」
+ * 2. 命中风控立刻上锁，且默认只能手动解。 「等一小时自动重试」
  *    正是最该避免的行为：对方刚告诉你它注意到你了。
  */
 
@@ -81,7 +81,7 @@ function toState(r: SafetyRow | undefined, platform: string): LockState {
   if (!r) {
     return { platform, locked: false, reason: null, kind: null, lockedAt: null, unlockAfter: null, hits: 0 };
   }
-  // unlock_after 到点了就当没锁。注意**不清库** —— 锁过这件事本身是历史，
+  // unlock_after 到点了就当没锁。注意不清库 —— 锁过这件事本身是历史，
   // hits 一直累加，让「这个平台今年被风控过 5 次」可查。
   const expired = r.unlock_after !== null && r.unlock_after <= new Date().toISOString();
   return {
@@ -112,7 +112,7 @@ export function effectiveLock(db: Db, platform: string): LockState | null {
 // 一个平台的第一次采集是最容易出事的一次：城市码对不对、matcher 认不认得
 // 这版响应、风控会不会直接弹 —— 全是未验证的。所以第一次只开一页、只收一条。
 
-/** 首轮只准开这么多页 / 收这么多条。**是 1，不是「少一点」。** */
+/** 首轮只准开这么多页 / 收这么多条。是 1，不是「少一点」。 */
 export const FIRST_RUN_PAGES = 1;
 export const FIRST_RUN_POSTINGS = 1;
 
@@ -153,7 +153,7 @@ export class FirstRunNotReviewed extends Error {
 }
 
 /**
- * 放行首轮。**只能由人调用**，而且要求确实跑过。
+ * 放行首轮。只能由人调用，而且要求确实跑过。
  *
  * 刻意不做成「成功一次就自动解」：那样它只是个计数器。
  * 闸门的全部意义是「在开大水龙头之前，你真的看了一眼流出来的是什么」。
@@ -201,12 +201,12 @@ export interface ReserveInput {
   stage?: string;
   action?: string;
   budget?: Budget;
-  /** 跳过首轮闸门。**只有闸门自己的自检会用**，采集路径永远不传 */
+  /** 跳过首轮闸门。只有闸门自己的自检会用，采集路径永远不传 */
   skipFirstRun?: boolean;
 }
 
 /**
- * 申请开一页。**必须在真的导航之前调用。**
+ * 申请开一页。必须在真的导航之前调用。
  *
  * 通过就已经记了一笔账；后面无论成功、失败还是进程被杀，这一页都算用过了。
  */
@@ -267,11 +267,11 @@ export function record(db: Db, platform: string, outcome: string, detail?: strin
 export interface TripOptions {
   /** 锁全局而不是单平台。只在信号明显跨平台时用（比如整个网络被标记） */
   global?: boolean;
-  /** 自动解锁时间。**默认不设** —— 风控命中就该人来看一眼 */
+  /** 自动解锁时间。默认不设 —— 风控命中就该人来看一眼 */
   unlockAfter?: string;
 }
 
-/** 命中风控：立刻上锁。**绝不尝试绕过。** */
+/** 命中风控：立刻上锁。绝不尝试绕过。 */
 export function trip(
   db: Db,
   platform: string,

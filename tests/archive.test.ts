@@ -88,7 +88,7 @@ describe('写盘之前就把话说清楚（code-review R09）', () => {
     expect(unsafeEntryName('a..b/c')).toBeNull();
   });
 
-  it('**低额度夹具：超限时一个字节都没落盘**', async () => {
+  it('低额度夹具：超限时一个字节都没落盘', async () => {
     // 不制造真的大文件：用一个条目数极多的小包触发同一条判定路径
     const src = path.join(dir, 'src', 'many');
     fs.mkdirSync(src, { recursive: true });
@@ -138,7 +138,7 @@ describe('写盘之前就把话说清楚（code-review R09）', () => {
 });
 
 describe('压缩包也能产出候选主张（code-review R07）', () => {
-  it('**没有 git 时按文件数挑模块，而不是一个都挑不出来**', async () => {
+  it('没有 git 时按文件数挑模块，而不是一个都挑不出来', async () => {
     const zip = makeZip('svc', {
       'src/inventory/deduct.ts': 'export function deduct() { return 1; }\nimport { lock } from "../lock";\n',
       'src/lock.ts': 'export function lock() {}',
@@ -152,7 +152,7 @@ describe('压缩包也能产出候选主张（code-review R07）', () => {
     expect(scan.modules.every((m) => !m.touchedByMe)).toBe(true);
     // 但模块结构是有的 —— 解读入口按文件数挑得出目标
     expect(scan.modules.length).toBeGreaterThan(0);
-    // **这才是 R07 真正的验收**：解读的候选模块不再是 0
+    // 这才是 R07 真正的验收：解读的候选模块不再是 0
     expect(proposableModules(scan).length).toBeGreaterThan(0);
     expect(scan.diagnostics.join('')).toContain('不是 git 仓库');
   });
@@ -170,7 +170,7 @@ describe('压缩包也能产出候选主张（code-review R07）', () => {
     expect(b).toContain('【');
   });
 
-  it('**边界没补就进不了最终简历**', () => {
+  it('边界没补就进不了最终简历', () => {
     const claim = makeClaim({
       id: 'claim-arch-001',
       boundary: '模块共 4 个文件。【请写清楚：这个模块里哪部分是你做的】',
@@ -193,7 +193,7 @@ describe('压缩包也能产出候选主张（code-review R07）', () => {
 });
 
 describe('长操作不阻塞调用方（code-review R10）', () => {
-  it('**导入期间事件循环仍然在转**', async () => {
+  it('导入期间事件循环仍然在转', async () => {
     const zip = makeZip('busy', { 'a.go': 'x'.repeat(2000), 'b/c.go': 'y' });
     let ticks = 0;
     const timer = setInterval(() => { ticks += 1; }, 1);

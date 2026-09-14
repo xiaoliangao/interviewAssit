@@ -5,7 +5,7 @@ import type { RepoScan } from './intersect.js';
 import { mapPayload, skeletonMap, validateMap } from './map.js';
 
 /**
- * 代码地图的解读层：**唯一调模型的一步**，而且它能做的事被限得很死。
+ * 代码地图的解读层：唯一调模型的一步，而且它能做的事被限得很死。
  *
  * 模型拿到的是结构摘要（路径、模块名、import 边），要回答的只有一件事：
  * 「每个模块是干什么的、在哪一层」。它给不出新的模块，也连不出新的边 ——
@@ -94,7 +94,7 @@ function repairPrompt(diags: MapDiagnostic[]): string {
 /**
  * 地图这一层用哪个敏感级。
  *
- * `map_visibility` 只能**单独放宽地图**，而且永远不会比仓库本身更宽松 ——
+ * `map_visibility` 只能单独放宽地图，而且永远不会比仓库本身更宽松 ——
  * 没有这个下限的话，它就成了一个能绕开 `visibility` 的后门，
  * 而 `visibility` 是这套东西里最不该有后门的那个字段。
  */

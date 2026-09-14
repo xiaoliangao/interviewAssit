@@ -603,7 +603,7 @@ describe('筛选发生在分页之前（code-review R06）', () => {
     ).run('s-b', b.jobId, 'p', 'r', 50, 50, 0.8, '{"hard_gaps":[]}');
   }
 
-  it('**筛 BOSS + limit=1 不会因为第一页是别的平台而返回空**', () => {
+  it('筛 BOSS + limit=1 不会因为第一页是别的平台而返回空', () => {
     const db = openDb();
     try {
       seedTwo(db);

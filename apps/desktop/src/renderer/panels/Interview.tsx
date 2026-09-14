@@ -138,7 +138,7 @@ export function Interview(props: { onRecordingChange: (on: boolean) => void }): 
                   <div className="meter-fill" style={{ width: `${Math.round(level * 100)}%` }} />
                 </div>
                 <div className="faint">
-                  {level < 0.02 ? '几乎没有声音 —— 确认一下音源选对了' : '有信号'}
+                  {level < 0.02 ? '几乎没有声音，确认一下音源选对了' : '有信号'}
                 </div>
               </div>
               <div className="spacer" />
@@ -182,7 +182,7 @@ export function Interview(props: { onRecordingChange: (on: boolean) => void }): 
             </div>
 
             {/*
-              同意确认**每场都要点一次**，刻意没有「记住我的选择」。
+              同意确认每场都要点一次，刻意没有「记住我的选择」。
               对方每场都不一样，上一场同意了不代表这一场。
             */}
             <label className="consent">

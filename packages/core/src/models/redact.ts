@@ -118,12 +118,12 @@ export function redactCode(source: string): { text: string; removed: string[] } 
 }
 
 /**
- * `signatures` 和 `summary` **只对源码有意义**。
+ * `signatures` 和 `summary` 只对源码有意义。
  *
  * 踩过一次，代价很大：`complete()` 曾对任何非 public 载荷默认用 `signatures`，
  * 于是一段中文面试问答进去，出来是 `    … (5 行实现已省略)` —— 因为中文句子
  * 不匹配 SIGNATURE_RE / CONTROL_RE / COMMENT_RE 里的任何一条，整段被当成
- * 「函数体」删掉了。**而且不报错**：模型收到一句废话，然后返回一堆没用的东西。
+ * 「函数体」删掉了。而且不报错：模型收到一句废话，然后返回一堆没用的东西。
  *
  * 根因是两件事混了：路由层管「发给谁」（max_visibility 硬拦截），
  * 脱敏管「发出去的内容里有没有密钥形态」。拿行级删除去兜隐私边界，

@@ -14,7 +14,7 @@ import { Tracks } from './Tracks.js';
  * 结果回流到同一张复习表 —— 两套互不知情的记录会让「我到底会不会这道题」
  * 有两个答案，那比没有记录更糟。
  *
- * 这一页在库是空的时候也有用：它显示的是**大纲对照下你缺哪一块**。
+ * 这一页在库是空的时候也有用：它显示的是大纲对照下你缺哪一块。
  * 「今天到期 0 题」没有信息量，「MySQL 这 9 个考点你一道题都没有」有。
  */
 
@@ -35,7 +35,7 @@ const GRADES: Record<Kind, { g: number; label: string; hint: string }[]> = {
     { g: 2, label: '看了提示才写出来', hint: '重复次数归零' },
     { g: 0, label: '直接看题解', hint: '重复次数归零，且难度画像下调' },
   ],
-  // 代码练习的口径不是「写没写出来」，是**写完之后追问答不答得上** ——
+  // 代码练习的口径不是「写没写出来」，是写完之后追问答不答得上 ——
   // 面试问的从来不是你写没写过，是你为什么这么写。
   coding: [
     { g: 5, label: '写出来了，追问也答得上', hint: '这才算这一段过了' },
@@ -266,7 +266,7 @@ export function Practice(): JSX.Element {
       <div className="spacer" />
       {view === 'outline' && board && board.total > 0 && (
         <>
-          <button onClick={() => start(null, kind === 'concept' ? '八股 · 全部' : '算法 · 全部')}>练全部</button>
+          <button onClick={() => start(null, kind === 'concept' ? '全部八股题' : '全部算法题')}>练全部</button>
           <button onClick={() => start(null, '只练错过的', true)}>只练错过的</button>
         </>
       )}
@@ -282,9 +282,9 @@ export function Practice(): JSX.Element {
       </div>
       <div className="faint" style={{ margin: '4px 0 8px' }}>
         {t.total === 0 ? (
-          off ? '0 题' : <>这块<b>一道题都没有</b>{t.points.length > 0 && <> · 提纲里有 {t.points.length} 个考点</>}</>
+          off ? '0 题' : <>这块<b>一道题都没有</b>{t.points.length > 0 && <>，提纲里有 {t.points.length} 个考点</>}</>
         ) : (
-          <>{t.total} 题 · 稳 {t.solid} · 弱 {t.weak}</>
+          <>{t.total} 题，稳 {t.solid}，弱 {t.weak}</>
         )}
       </div>
       {t.points.length > 0 && (
@@ -295,7 +295,7 @@ export function Practice(): JSX.Element {
       )}
       <div className="row" style={{ marginTop: 8 }}>
         {t.total > 0 && (
-          <button onClick={() => start(t.topic, `${t.topic} · 专项`)}>练这块</button>
+          <button onClick={() => start(t.topic, `${t.topic} 专项`)}>练这块</button>
         )}
         <button onClick={() => addTo(t.topic)}>加题</button>
       </div>
@@ -306,10 +306,10 @@ export function Practice(): JSX.Element {
     <>
       <div className="page-head">
         <h1>练习</h1>
-        {board && <span className="muted">{board.total} 题 · 今天到期 {board.due}</span>}
+        {board && <span className="muted">{board.total} 题，今天到期 {board.due}</span>}
       </div>
       <p className="sub">
-        你自己挑一块练，不管到不到期。「题库 &amp; 复习」那边是系统说了算。
+        你自己挑一块练，不管到不到期。「题库」那边是系统说了算。
       </p>
 
       {tabs}
@@ -330,8 +330,8 @@ export function Practice(): JSX.Element {
             <div className="card warn">
               <b>{kind === 'concept' ? '八股' : '算法'}题库还是空的。</b>
               <div className="faint" style={{ marginTop: 4 }}>
-                下面是提纲，不是题目。挑一块点「加题」，把你面到的、看到的录进来 ——
-                <b>真实面试碰到的优先</b>，它们复习得更密。
+                下面是提纲，不是题目。挑一块点「加题」，把你面到的、看到的录进来，
+                <b>真实面试碰到的优先</b>：它们复习得更密。
               </div>
             </div>
           )}
@@ -342,7 +342,7 @@ export function Practice(): JSX.Element {
             <>
               <h2 style={{ fontSize: 13, margin: '20px 0 8px' }}>提纲之外</h2>
               <p className="faint" style={{ marginTop: 0 }}>
-                你自己录的分类。不并进「其它」—— 这里常常是你简历上的主线。
+                你自己录的分类，不并进「其它」。这里常常是你简历上的主线。
               </p>
               <div className="topic-grid">{board.offSyllabus.map((t) => card(t, true))}</div>
             </>
@@ -354,11 +354,11 @@ export function Practice(): JSX.Element {
         <div className="drawer-backdrop" onClick={() => setAdding(null)}>
           <div className="drawer" onClick={(e) => e.stopPropagation()}>
             <div className="row">
-              <h2 style={{ flex: 1 }}>加一道题 · {adding.topic}</h2>
+              <h2 style={{ flex: 1 }}>加一道题：{adding.topic}</h2>
               <button onClick={() => setAdding(null)}>关闭</button>
             </div>
             <p className="faint">
-              <b>来源必填</b> —— 大厂真题和不知哪抄来的题，复习优先级不一样。
+              <b>来源必填</b>。大厂真题和不知哪抄来的题，复习优先级不一样。
             </p>
             <textarea rows={5} style={{ width: '100%' }} placeholder="题目"
               value={nq.content} onChange={(e) => setNq({ ...nq, content: e.target.value })} />

@@ -3,13 +3,13 @@ import { execFileSync } from 'node:child_process';
 /**
  * 所有凭据只进系统钥匙串（DESIGN §13.5）—— 邮箱密码、模型 API key。
  *
- * **不进 SQLite，不进配置文件，不进环境变量。**
+ * 不进 SQLite，不进配置文件，不进环境变量。
  * 理由不是洁癖：`data/` 虽然 gitignore 了，但它会被备份、会被同步到云盘、
  * 会在你打包日志发给别人排查问题时一起出去。一个明文邮箱密码在那里面
  * 是迟早的事故。
  *
  * macOS 用 `security`，Linux 用 `secret-tool`（libsecret）。
- * 两个都没有就**拒绝保存**，不退化成明文文件。
+ * 两个都没有就拒绝保存，不退化成明文文件。
  */
 
 const SERVICE = 'assit-interview';
@@ -57,7 +57,7 @@ export function setPassword(account: string, password: string, runner: KeychainR
   const backend = detectBackend(runner);
   if (backend === 'none') throw new NoKeychain();
   if (backend === 'macos-security') {
-    // -U 覆盖已有项；-w - 从 stdin 读密码，**不放进 argv**
+    // -U 覆盖已有项；-w - 从 stdin 读密码，不放进 argv
     // （argv 在 ps 里对同机所有进程可见）
     runner.run('security', ['add-generic-password', '-a', account, '-s', SERVICE, '-U', '-w'], password);
   } else {

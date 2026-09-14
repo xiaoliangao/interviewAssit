@@ -25,7 +25,7 @@ import type { RepoScan } from './intersect.js';
  *
  * 模型只动第三行。它给的 id 不在扫描结果里 → 丢弃；它连出一条扫描里没有的边
  * → 丢弃；它引用一个不存在于那一版仓库的文件 → 丢弃。丢掉的东西会进
- * `unidentified` 或诊断里**摆出来**，不会悄悄消失 ——
+ * `unidentified` 或诊断里摆出来，不会悄悄消失 ——
  * 你得知道模型想说什么却拿不出证据。
  *
  * ## 为什么证据要钉在 commit 上
@@ -35,7 +35,7 @@ import type { RepoScan } from './intersect.js';
  * 所以核的是 `git cat-file -t <sha>:<path>`（做法借自 archify，MIT）。
  */
 
-// ── 要发给模型的东西。**只有结构，没有一行代码内容** ──────────────────────
+// ── 要发给模型的东西。只有结构，没有一行代码内容 ──────────────────────
 
 export interface MapPayload {
   /** 原样发出去的文本。界面上要能把它整段给人看过再发 */
@@ -51,7 +51,7 @@ export interface MapPayload {
 /**
  * 拼出给模型看的结构摘要。
  *
- * **这里面不含任何文件内容** —— 没有函数体，没有签名，没有注释。
+ * 这里面不含任何文件内容 —— 没有函数体，没有签名，没有注释。
  * 只有路径、模块名、语言、import 边。这和 `explain.ts` 发的脱敏源码
  * 是两个量级的载荷，也是「地图这一层可以放宽敏感级」的全部依据。
  *
@@ -108,7 +108,7 @@ export function mapPayload(scan: RepoScan): MapPayload {
  *
  * 模型不可用、被隐私规则挡下、或者你就是不想用 —— 都还有这张。
  * 它少的只是「这块叫什么、属于哪一层」，模块、边、归因一个不少。
- * **一张能用的图不该以模型可用为前提。**
+ * 一张能用的图不该以模型可用为前提。
  */
 export function skeletonMap(scan: RepoScan, opts: { title?: string; now?: Date } = {}): CodeMap {
   const noGit = scan.repo.source === 'archive';
@@ -143,7 +143,7 @@ export function skeletonMap(scan: RepoScan, opts: { title?: string; now?: Date }
 }
 
 /**
- * 纯靠路径名猜一个类型。**只是骨架图的默认值**，猜不出就是 unknown。
+ * 纯靠路径名猜一个类型。只是骨架图的默认值，猜不出就是 unknown。
  *
  * 模型给的会覆盖它。但模型没跑、或者没说到这个模块的时候，
  * `internal/handler` 显示成「接口层」比显示成「未识别」有用，
@@ -152,11 +152,11 @@ export function skeletonMap(scan: RepoScan, opts: { title?: string; now?: Date }
 export function guessKind(p: string): MapNodeKind {
   // 两条规矩，都是被真实仓库打出来的：
   //
-  // 1. **只看末尾一两段，不看整条路径。** 一个放在 `packages/core/` 下面的项目，
+  // 1. 只看末尾一两段，不看整条路径。 一个放在 `packages/core/` 下面的项目，
   //    每个模块路径里都有 "core"，整条匹配会把它们全判成「业务逻辑」——
   //    27 个框 15 个同色的图比没有图更浪费时间，因为你会以为它说了点什么。
   //
-  // 2. **按词匹配，不按子串。** `interview` 里有 `view`，`internal` 里有 `intern`。
+  // 2. 按词匹配，不按子串。 `interview` 里有 `view`，`internal` 里有 `intern`。
   //    子串匹配会把面试模块判成前端，而这种错误在图上完全看不出来 ——
   //    它只是一个颜色，你不会去质疑它。
   const segs = p.toLowerCase().split('/').filter((x) => x && x !== '(root)');
@@ -207,7 +207,7 @@ export function unsafeSourcePath(p: string): string | null {
 export interface MapValidateResult {
   map: CodeMap | null;
   diagnostics: MapDiagnostic[];
-  /** 被丢掉的东西。**要摆给人看** */
+  /** 被丢掉的东西。要摆给人看 */
   dropped: { nodes: string[]; edges: string[]; sources: string[] };
 }
 
@@ -224,7 +224,7 @@ function bad(
 /**
  * 拿扫描结果核对一份模型草稿，产出一张能用的图。
  *
- * 不合格的部分**逐条丢掉并记下来**，而不是整份拒绝：模型把八个模块里的
+ * 不合格的部分逐条丢掉并记下来，而不是整份拒绝：模型把八个模块里的
  * 六个说对了，没有理由因为另外两个编了就把六个也扔掉。整份拒绝还会逼出
  * 一个更糟的习惯 —— 重试到它「过」为止。
  *
@@ -323,7 +323,7 @@ export async function validateMap(
     });
   }
 
-  // 模型漏掉的模块补回来。**不能让一个模块因为模型没提就从图上消失** ——
+  // 模型漏掉的模块补回来。不能让一个模块因为模型没提就从图上消失 ——
   // 那会得到一张残缺、但看起来很完整的架构图，比没有图更糟。
   const unidentified: string[] = [];
   for (const n of skeleton.nodes) {
