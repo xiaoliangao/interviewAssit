@@ -16,8 +16,8 @@ import {
   ucJobs,
   versions as ucVersions,
   PROVINCES,
-  ROLE_CHOICES,
-  TECH_CATALOG,
+  domainOf,
+  allDomains,
   addExerciseToLibrary,
   addPointToLibrary,
   trackBoard,
@@ -316,6 +316,7 @@ export function registerIpc(): void {
     // 主张不在这里读：工作台有自己的通道（claims:list），而且它读的是索引表 ——
     // 档案没填完时 loadFactsOrThrow 会拒绝，而那正是这一屏要解决的问题，
     // 不该因此连主张都看不见。
+    const dom = domainOf(rubric.profile?.domain);
     return {
       profile: readProfileDraft(),
       profileFile: paths.profile,
@@ -323,11 +324,16 @@ export function registerIpc(): void {
       rubric: rubric.profile,
       rubricFile: rubric.file,
       findings: validation.findings,
-      // 技术栈给勾的，不给手打的：手打的「Golang」和 JD 解析认的 `go`
+      // 职能族、技能清单、有哪些证据来源，一律从职业域取，不再写死 ——
+      // 写死的后果是加一个非计算机职业要去十几个地方各加一个分支，
+      // 而漏掉的那一处不报错，只会让会计看到一个「后端开发」的选项。
+      domain: { ...dom, skillGroups: dom.skillGroups },
+      domains: allDomains().map((d) => ({ id: d.id, name: d.name, note: d.note })),
+      // 技能给勾的，不给手打的：手打的「Golang」和 JD 解析认的 `go`
       // 对不上，而界面上完全看不出来
-      stackCatalog: TECH_CATALOG,
+      stackCatalog: dom.skillGroups,
       // 职能族显示中文，存英文（它是 jobs.role_family 的取值）
-      roleChoices: ROLE_CHOICES,
+      roleChoices: dom.roles,
       provinces: PROVINCES,
     };
   });

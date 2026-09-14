@@ -180,6 +180,30 @@ function createWindow(): BrowserWindow {
         out.claimsCard = Boolean([...document.querySelectorAll('main .card h2')]
           .find(h => h.innerText.trim() === '主张账本'));
         out.claimsReadOnlyLevel = document.body.innerText.includes('责任等级在这里只读');
+
+        // 折叠：默认只展开「基本信息」，其余收起。
+        out.folds = [...document.querySelectorAll('main .fold')].length;
+        out.foldsOpen = [...document.querySelectorAll('main .fold.open')].length;
+        // **收起来的块，内容必须还在 DOM 里。** 用条件渲染的话子树会被卸载，
+        // 于是「收起再展开，我刚填的没了」—— 一个很难让人相信是折叠导致的 bug。
+        const shut = [...document.querySelectorAll('main .fold:not(.open) .fold-body')];
+        out.hiddenKeepsDom = shut.length > 0 && shut.every(b => b.querySelector('input, select, button, table'));
+        // 折叠头收起时是唯一的线索，所以标题和提示都要在
+        out.foldHints = [...document.querySelectorAll('main .fold-head')]
+          .every(h => h.querySelector('.fold-title') && h.innerText.trim().length > 4);
+
+        // 职业方向：这个工具默认是给写代码的人用的，但骨架跟职业无关。
+        // 当前只实现了计算机，选项要能看见 —— 藏起来假装没这回事，
+        // 会让别的职业的人填了半天才发现全是技术岗。
+        const intent = [...document.querySelectorAll('main .fold-head')]
+          .find(h => h.innerText.includes('求职意向'));
+        intent && intent.click();
+        await sleep(300);
+        const domCell = [...document.querySelectorAll('main .flabel')]
+          .find(td => td.textContent.includes('职业方向'));
+        out.domainPicker = domCell
+          ? [...domCell.closest('tr').querySelectorAll('.pick')].map(b => b.innerText).join(' / ')
+          : '(缺)';
         sniff();
 
         go('投递管线');
@@ -292,6 +316,10 @@ function createWindow(): BrowserWindow {
             log(`ui-check 设置：${String(r.settings)}`);
             log(`ui-check 事实库：${String(r.facts)}`);
             log(`ui-check 事实库可编辑控件 ${r.factsInputs} 个 · 必填星标 ${r.factsStars} 个`);
+            log(
+              `ui-check 折叠 ${r.folds} 块（展开 ${r.foldsOpen}）· 收起仍在 DOM=${r.hiddenKeepsDom} · 头部信息完整=${r.foldHints}`,
+            );
+            log(`ui-check 职业方向：${String(r.domainPicker)}`);
             log(
               `ui-check 技术栈可勾选 ${r.stackPicks} 项 · 必填=${r.stackRequired} ` +
                 `· 代码仓库卡片=${r.reposCard} · 主张工作台=${r.claimsCard}` +

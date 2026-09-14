@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FactsView, FieldRequest, ProfileDraft, RubricDraft } from '../../preload/index.js';
 import { Claims } from './Claims.js';
+import { Fold } from '../Fold.js';
 import { Repos } from './Repos.js';
 
 /**
@@ -470,8 +471,7 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
         </div>
       )}
 
-      <div className="card">
-        <h2>基本信息</h2>
+      <Fold id="facts-basic" title="基本信息" hint="姓名、联系方式、出生年月、籍贯 —— 会被原样照抄进网申表单" defaultOpen>
         <table className="formtable">
           <tbody>
             {BASIC.map((f) => (
@@ -485,11 +485,10 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
             ))}
           </tbody>
         </table>
-      </div>
+      </Fold>
 
-      <div className="card">
+      <Fold id="facts-edu" title="教育经历" hint="学校、学历、专业、起止年月" badge={<Star />}>
         <div className="row">
-          <h2 style={{ margin: 0 }}>教育经历<Star /></h2>
           <div className="spacer" />
           <button onClick={() => addRec('education', { school: '', degree: '本科', major: '', start_at: '', end_at: null })}>
             + 添加
@@ -519,11 +518,10 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
           ))
         )}
         <p className="faint" style={{ marginBottom: 0 }}>「统招」在国内表单里是独立字段，如实填。</p>
-      </div>
+      </Fold>
 
-      <div className="card">
+      <Fold id="facts-work" title="工作与实习" hint="两者分开填 —— 网申也是两张表" badge={<Star />}>
         <div className="row">
-          <h2 style={{ margin: 0 }}>工作与实习<Star /></h2>
           <div className="spacer" />
           <button onClick={() => addRec('employment', { company: '', title: '', kind: '实习', start_at: '', end_at: null, is_current: false })}>
             + 实习
@@ -562,11 +560,10 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
           ))
         )}
         <p className="faint" style={{ marginBottom: 0 }}>公司写全称，表单和背调用的是全称。</p>
-      </div>
+      </Fold>
 
-      <div className="card">
+      <Fold id="facts-cert" title="证书与语言" hint="过期的不会进简历">
         <div className="row">
-          <h2 style={{ margin: 0 }}>证书与语言</h2>
           <div className="spacer" />
           <button onClick={() => addRec('certificate', { name: '', issued_at: '', expires_at: null })}>+ 证书</button>
           <button onClick={() => addRec('language', { language: '', exam: '', score: '' })}>+ 语言</button>
@@ -600,13 +597,9 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
         <p className="faint" style={{ marginBottom: 0 }}>
           过期证书会被渲染层<b>直接剔除</b>，不是警告一下照样印上去。
         </p>
-      </div>
+      </Fold>
 
-      <div className="card">
-        <h2>求职意向</h2>
-        <p className="faint" style={{ marginTop: 0 }}>
-          既进网申表单，也是打分的依据。
-        </p>
+      <Fold id="facts-intent" title="求职意向" hint="既进网申表单，也是打分的依据">
         <table className="formtable">
           <tbody>
             <tr style={{ cursor: 'default' }}>
@@ -628,7 +621,31 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
               </td>
             </tr>
             <tr style={{ cursor: 'default' }}>
-              <td className="flabel">我的技术栈</td>
+              <td className="flabel">职业方向</td>
+              <td>
+                <div className="row" style={{ gap: 6 }}>
+                  {(v.domains ?? []).map((d) => (
+                    <button
+                      key={d.id}
+                      className={(rubric.domain ?? 'swe') === d.id ? 'pick on' : 'pick'}
+                      onClick={() => { setRubric((r) => ({ ...r, domain: d.id })); setDirty(true); }}
+                      title={d.note}
+                    >{d.name}</button>
+                  ))}
+                </div>
+                <div className="faint">
+                  {/* 只有一个实现时，与其藏起来假装没这回事，不如说清楚现状 ——
+                      不然选了别的职业的人会以为这工具能用，填了半天才发现全是技术岗 */}
+                  它决定职能选项、技能清单、以及能拿出什么样的证据。
+                  {(v.domains ?? []).length <= 1 && (
+                    <> <b>目前只实现了计算机</b>——骨架（打分、主张账本、闸门）与职业无关，
+                    换一个域要补的是职能表和技能清单。</>
+                  )}
+                </div>
+              </td>
+            </tr>
+            <tr style={{ cursor: 'default' }}>
+              <td className="flabel">我的{v.domain?.skillLabel ?? '技术栈'}</td>
               <td>
                 <StackPicker
                   value={rubric.stack ?? []}
@@ -722,13 +739,26 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
         <p className="faint" style={{ marginBottom: 0 }}>
           权重、硬门槛、封顶规则不在这里 —— 改它们等于改「什么样的岗位算好」，要在 rubric 文件里改。
         </p>
-      </div>
+      </Fold>
 
-      {/* 主张工作台就在下面 —— 解读完直接滚过去确认，不用换面板 */}
-      <Repos onClaims={() => document.getElementById('claims-anchor')?.scrollIntoView({ behavior: 'smooth' })} />
+      {/* 代码仓库只对能拿出 git 归因的职业域出现。
+          对会计、设计、运营，「接一个仓库」这句话本身就没有意义 ——
+          与其摆一个他们永远用不上的入口，不如不出现。 */}
+      {v.domain?.evidence?.codeRepos && (
+        <Fold
+          id="facts-repos"
+          title="代码仓库"
+          hint="主张的证据从这里来。接进来之后可以扫描、解读、出代码地图"
+        >
+          {/* 主张工作台就在下面 —— 解读完直接滚过去确认，不用换面板 */}
+          <Repos onClaims={() => document.getElementById('claims-anchor')?.scrollIntoView({ behavior: 'smooth' })} />
+        </Fold>
+      )}
 
       <div id="claims-anchor">
-        <Claims onChanged={props.onChanged} />
+        <Fold id="facts-claims" title="主张账本" hint="简历上的每一句都要能指回这里的一条" defaultOpen>
+          <Claims onChanged={props.onChanged} />
+        </Fold>
       </div>
 
       <p className="faint" style={{ margin: '4px 0 20px' }}>

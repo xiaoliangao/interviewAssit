@@ -412,3 +412,23 @@ textarea {
 .repo .path { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
 .repo .attrib { font-size: 12px; margin-top: 6px; }
 .repo .attrib.zero { color: var(--bad); }
+
+/* ── 折叠块 ────────────────────────────────────────────────────────────
+   收起来的时候只剩标题那一行，所以那一行要自己说清里面是什么：
+   标题 + 一句提示 + 一个角标。三样都没有的折叠块等于一个抽奖。 */
+.fold {
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--surface); margin-bottom: 8px; overflow: hidden;
+}
+.fold-head {
+  display: flex; align-items: baseline; gap: 8px; width: 100%;
+  padding: 9px 12px; background: none; border: 0; cursor: pointer;
+  text-align: left; font: inherit; color: var(--ink);
+}
+.fold-head:hover { background: var(--surface-2); }
+.fold.open .fold-head { border-bottom: 1px solid var(--rule); }
+.fold-title { font-weight: 600; font-size: 13px; }
+.fold-hint { color: var(--ink-3); font-size: 12px; }
+.fold-body { padding: 12px; }
+/* 折叠块里再套 card 会叠两层边框，去掉里层的 */
+.fold-body > .card { border: 0; padding: 0; margin: 0; background: none; }

@@ -426,6 +426,8 @@ export interface ProfileDraft {
 }
 
 export interface RubricDraft {
+  /** 职业方向。决定职能选项、技能清单、证据来源。当前只实现了 'swe' */
+  domain?: string;
   /** 实习 / 校招 / 社招。改的是打分口径，不是标签 */
   seeking?: '实习' | '校招' | '社招';
   degree?: string;
@@ -469,11 +471,29 @@ export interface FactsView {
   rubric: RubricDraft;
   rubricFile: string | null;
   findings: Finding[];
-  /** 可勾选的技术栈清单。和 JD 解析用的是同一份词表 */
+  /** 当前职业域。职能、技能清单、有哪些证据来源都从它来 */
+  domain: DomainView;
+  /** 已实现的职业域。**当前只有计算机一个** */
+  domains: { id: string; name: string; note: string }[];
+  /** 可勾选的技能清单。和 JD 解析用的是同一份词表 */
   stackCatalog: { label: string; items: string[] }[];
   /** 职能：显示中文，存英文 */
   roleChoices: { value: string; label: string }[];
   provinces: { name: string; cities: string[] }[];
+}
+
+export interface DomainView {
+  id: string;
+  name: string;
+  note: string;
+  roles: { value: string; label: string }[];
+  roleLabels: Record<string, string>;
+  skillGroups: { label: string; items: string[] }[];
+  /** 技能那一栏在界面上叫什么。「技术栈」对设计师说不通 */
+  skillLabel: string;
+  /** 这个域能拿出什么样的证据。**codeRepos=false 时整个仓库入口不出现** */
+  evidence: { codeRepos: boolean; portfolio: boolean; publications: boolean };
+  questionKinds: { value: string; label: string; note: string }[];
 }
 
 export interface ResumeBullet {

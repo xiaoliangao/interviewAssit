@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Fold } from '../Fold.js';
 import type { ExplainRow, MapPreview, MapView, ModuleRow, ScanView } from '../../preload/index.js';
 
 /**
@@ -278,11 +279,15 @@ export function RepoScan(props: { fullName: string; onClaims?: () => void }): JS
       {msg && <p className="muted">{msg}</p>}
       {err && <p className="err">{err}</p>}
 
-      {/* ── 代码地图 ───────────────────────────────────────────────── */}
-      <div className="card" style={{ background: 'var(--surface-2)', marginTop: 14 }}>
+      {/* ── 代码地图 ─────────────────────────────────────────────────
+          折起来：多数时候你进这一屏是为了出候选主张，地图是顺带的。
+          默认铺开会让下面那张模块表被挤出视野。 */}
+      <Fold
+        id="repo-map"
+        title="代码地图"
+        hint="模块、依赖、归因画成一张图。自包含 HTML，双击就开"
+      >
         <div className="row">
-          <b>代码地图</b>
-          <span className="faint">模块、依赖、归因画成一张图。自包含 HTML，双击就开。</span>
           <div className="spacer" />
           <button disabled={!!busy} onClick={() => void buildMap(true)}>
             只要骨架图（不调模型）
@@ -356,7 +361,7 @@ export function RepoScan(props: { fullName: string; onClaims?: () => void }): JS
             <button onClick={() => void window.assit.repomapOpenMap(props.fullName)}>打开地图</button>
           </div>
         )}
-      </div>
+      </Fold>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Fold } from '../Fold.js';
 import type { AppContext, ConnectionTest, ProviderView, SettingsView } from '../../preload/index.js';
 
 /**
@@ -308,8 +309,7 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
       )}
 
       {s && s.builtins.some((b) => b.available) && (
-        <div className="card">
-          <h2>另外还探到这些</h2>
+        <Fold id="set-builtin" title="另外还探到这些" hint="环境里本来就有的接入点，不用配">
           <p className="faint" style={{ marginTop: 0 }}>
             环境里本来就有的，不用配。它们排在你配的接入点后面。
           </p>
@@ -322,11 +322,10 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
               </span>
             </div>
           ))}
-        </div>
+        </Fold>
       )}
 
-      <div className="card">
-        <h2>数据</h2>
+      <Fold id="set-data" title="数据" hint="都在你这台机器上：没有账号、没有同步、没有服务端">
         <p className="faint" style={{ marginTop: 0 }}>
           所有数据都在<b>你这台机器上</b>：岗位、档案、投递快照、面试录音、题库。
           没有账号，没有同步，没有服务端。面试录音的转写<b>只走本机模型</b>，
@@ -340,7 +339,7 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
             </span>
           </p>
         )}
-      </div>
+      </Fold>
 
       {props.ctx?.rubricError && (
         <div className="card bad">
