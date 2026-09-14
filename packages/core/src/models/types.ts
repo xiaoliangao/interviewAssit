@@ -1,6 +1,15 @@
 import type { Visibility } from '@assit/contract';
 
-export type ProviderKind = 'api' | 'cli' | 'local';
+/**
+ * 接入点的种类。
+ *
+ * 没有 `cli`：曾经支持过探测本机的 `claude` / `codex` 命令行并当成一个
+ * 接入点，但它是个坏抽象 —— 它跑在本机，读起来像"本地"，实际上把内容
+ * 发到云端，和 `api:*` 没有区别；而它的模型、版本、计费、留存策略
+ * 都在我们的视野之外，`max_visibility` 之外的任何判断都无从做起。
+ * 要走云端就明确配一个 API 接入点。
+ */
+export type ProviderKind = 'api' | 'local';
 
 /** 调模型的场景。路由按任务走，不是全局选一个模型（DESIGN §10.2）。 */
 export type Task =

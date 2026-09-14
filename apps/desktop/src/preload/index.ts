@@ -841,7 +841,7 @@ export interface ProviderView {
   enabled: boolean;
   /** 路由表里的 id（api:xxx / local:xxx），由 base_url 推导 */
   routeId?: string;
-  kind?: 'api' | 'local' | 'cli';
+  kind?: 'api' | 'local';
   maxVisibility?: 'public' | 'private' | 'nda';
   hasKey?: boolean;
   /** 尾四位。**完整 key 永远不回渲染进程** */

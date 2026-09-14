@@ -255,9 +255,7 @@ program
       note:
         spec.max_visibility === 'nda'
           ? '内容不出本机'
-          : spec.kind === 'cli'
-            ? '注意：CLI 同样把内容发到云端'
-            : `需要 ${spec.credential_ref ?? 'API key'}`,
+          : `需要 ${spec.credential_ref ?? 'API key'}`,
     }));
     for (const e of cfg) {
       const spec = providerSpecOf(e);

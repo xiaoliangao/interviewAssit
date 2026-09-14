@@ -134,16 +134,20 @@ function createWindow(): BrowserWindow {
             if (t.includes(k)) leaks.add(k);
           });
         };
+        // 找不到就抛。之前是 b && b.click()，于是侧栏标签一改名，
+        // 所有导航静默失效，截出来的每一张都是当前这一页 —— 而检查照样"通过"。
         const go = (name) => {
-          const b = [...document.querySelectorAll('.nav-item')].find(x => x.textContent.includes(name));
-          b && b.click();
+          const b = [...document.querySelectorAll('.nav-item')]
+            .find(x => x.querySelector('.nav-label')?.textContent.trim() === name);
+          if (!b) throw new Error('侧栏没有这一项：' + name);
+          b.click();
         };
         const out = {};
         await sleep(1200);
         const main = () => document.querySelector('main')?.innerText ?? document.body.innerText;
         out.today = main();
 
-        go('岗位池');
+        go('岗位');
         await sleep(1500);
         out.jobs = main();
         sniff();
@@ -162,7 +166,7 @@ function createWindow(): BrowserWindow {
         out.settings = [...document.querySelectorAll('main .card h2')].map(h => h.innerText).join(' / ');
         sniff();
 
-        go('事实库');
+        go('简历');
         await sleep(1200);
         out.facts = [...document.querySelectorAll('main .card h2')].map(h => h.innerText).join(' / ');
         out.factsInputs = document.querySelectorAll('main input, main select').length;
@@ -192,6 +196,23 @@ function createWindow(): BrowserWindow {
         out.foldHints = [...document.querySelectorAll('main .fold-head')]
           .every(h => h.querySelector('.fold-title') && h.innerText.trim().length > 4);
 
+        // 侧栏那个「N 项必填还没写」要能跳到具体那一项，而不只是切到这一页。
+        // 只把人扔到这一页，他还得自己在十几个字段里找是哪一个。
+        const todo = document.querySelector('.sidebar-foot .todo');
+        if (todo) {
+          todo.click();
+          await sleep(500);
+          // 缺的可能是某个字段，也可能是整段经历 —— 两种都算跳到位
+          const jumped = document.querySelector('main .field.jump, main .fold.jump');
+          out.jumpField = jumped
+            ? (jumped.getAttribute('data-field') ?? jumped.id)
+            : '(没跳)';
+          out.jumpFocused = Boolean(jumped && jumped.contains(document.activeElement));
+        } else {
+          out.jumpField = '(必填都填完了，无从验证)';
+          out.jumpFocused = null;
+        }
+
         // 职业方向：这个工具默认是给写代码的人用的，但骨架跟职业无关。
         // 当前只实现了计算机，选项要能看见 —— 藏起来假装没这回事，
         // 会让别的职业的人填了半天才发现全是技术岗。
@@ -206,7 +227,7 @@ function createWindow(): BrowserWindow {
           : '(缺)';
         sniff();
 
-        go('投递管线');
+        go('投递');
         await sleep(1200);
         out.apply = [...document.querySelectorAll('main .card h2')].map(h => h.innerText).join(' / ');
 
@@ -248,7 +269,7 @@ function createWindow(): BrowserWindow {
         await sleep(300);
         sniff();
 
-        go('面试录音');
+        go('录音');
         await sleep(1200);
         // rubric 报错横幅也在 main 里且很长，取尾部才看得到面板正文
         out.interview = main().slice(-700);
@@ -320,6 +341,7 @@ function createWindow(): BrowserWindow {
               `ui-check 折叠 ${r.folds} 块（展开 ${r.foldsOpen}）· 收起仍在 DOM=${r.hiddenKeepsDom} · 头部信息完整=${r.foldHints}`,
             );
             log(`ui-check 职业方向：${String(r.domainPicker)}`);
+            log(`ui-check 必填跳转：${String(r.jumpField)} · 已聚焦=${r.jumpFocused}`);
             log(
               `ui-check 技术栈可勾选 ${r.stackPicks} 项 · 必填=${r.stackRequired} ` +
                 `· 代码仓库卡片=${r.reposCard} · 主张工作台=${r.claimsCard}` +
@@ -466,14 +488,17 @@ async function shots(win: BrowserWindow, dark: boolean): Promise<void> {
   const pathp = await import('node:path');
   const dir = pathp.join(process.env.ASSIT_DATA_DIR ?? '.', 'out', 'shots');
   fsp.mkdirSync(dir, { recursive: true });
-  const panels = ['今日', '岗位池', '事实库', '练习', '题库', '复盘', '设置'];
+  const panels = ['今日', '岗位', '投递', '简历', '练习', '题库', '复盘', '设置'];
   const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
   await wait(1500);
   for (const name of panels) {
+    // 同 --ui-check：按标签精确匹配并在找不到时抛错。
+    // 匹配不上却静默继续，会截出一叠内容相同、文件名不同的图。
     await win.webContents.executeJavaScript(
       `(() => { const b = [...document.querySelectorAll('.nav-item')]
-          .find(x => x.textContent.includes(${JSON.stringify(name)}));
-        b && b.click(); return true; })()`,
+          .find(x => x.querySelector('.nav-label')?.textContent.trim() === ${JSON.stringify(name)});
+        if (!b) throw new Error('侧栏没有这一项：' + ${JSON.stringify(name)});
+        b.click(); return true; })()`,
     );
     await wait(900);
     const img = await win.webContents.capturePage();

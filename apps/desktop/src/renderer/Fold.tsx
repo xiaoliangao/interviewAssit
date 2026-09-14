@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 /**
  * 可折叠的一块。
@@ -36,6 +36,18 @@ function remember(id: string, open: boolean): void {
   }
 }
 
+const OPEN_EVENT = 'assit:fold-open';
+
+/**
+ * 从外面展开某一块，用在「跳到这个字段」这类跨组件的场景。
+ * 走事件而不是层层传 prop：折叠块散在好几个面板里，为一个偶发的跳转
+ * 给每一层加一个参数不值得。
+ */
+export function openFold(id: string): void {
+  remember(id, true);
+  window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: { id } }));
+}
+
 export function Fold(props: {
   /** localStorage 的键。**改名等于把用户收起来的状态清空**，别随手改 */
   id: string;
@@ -45,9 +57,19 @@ export function Fold(props: {
   /** 右上角的计数 / 状态角标。收起来时也看得见 */
   badge?: ReactNode;
   defaultOpen?: boolean;
+  /** 跳转过来时高亮整块。用在「这一整段还没填」的场景 */
+  highlight?: boolean;
   children: ReactNode;
 }): JSX.Element {
   const [open, setOpen] = useState(() => remembered(props.id, props.defaultOpen ?? false));
+
+  useEffect(() => {
+    const on = (e: Event): void => {
+      if ((e as CustomEvent<{ id: string }>).detail?.id === props.id) setOpen(true);
+    };
+    window.addEventListener(OPEN_EVENT, on);
+    return () => window.removeEventListener(OPEN_EVENT, on);
+  }, [props.id]);
   const toggle = useCallback(() => {
     setOpen((v) => {
       remember(props.id, !v);
@@ -56,7 +78,10 @@ export function Fold(props: {
   }, [props.id]);
 
   return (
-    <section className={open ? 'fold open' : 'fold'}>
+    <section
+      id={props.id}
+      className={`fold${open ? ' open' : ''}${props.highlight ? ' jump' : ''}`}
+    >
       <button className="fold-head" onClick={toggle} aria-expanded={open}>
         <span className="caret">{open ? '▾' : '▸'}</span>
         <span className="fold-title">{props.title}</span>

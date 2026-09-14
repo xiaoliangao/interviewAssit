@@ -10,7 +10,8 @@ import {
 import { registryOf } from './helpers.js';
 
 const API = { id: 'api:anthropic', kind: 'api', max_visibility: 'public', model: 'm-api' } as const;
-const CLI = { id: 'cli:claude', kind: 'cli', max_visibility: 'public', model: 'm-cli' } as const;
+// 第二个云端接入点。用来验「链上全是云端时会怎样」
+const API2 = { id: 'api:other', kind: 'api', max_visibility: 'public', model: 'm-api2' } as const;
 const LOCAL = { id: 'local:ollama', kind: 'local', max_visibility: 'nda', model: 'm-local' } as const;
 
 /**
@@ -20,23 +21,27 @@ const LOCAL = { id: 'local:ollama', kind: 'local', max_visibility: 'nda', model:
  * 靠用户在设置页选对模型是不够的 —— 人会忘，赶时间时尤其会忘。
  */
 describe('路由守门：visibility 是闸门，不是提示', () => {
-  it('cli:* 的敏感级上限和 api:* 相同 —— 它同样把内容发到云端', () => {
-    // 把 CLI 当「本地」是这个系统最容易犯的错误：claude / codex / gemini
-    // 都要联网，隐私边界跟直接调 API 没有区别
+  it('只有本机接入点能处理 public 以上的载荷', () => {
     for (const spec of DEFAULT_PROVIDERS) {
-      if (spec.kind === 'cli' || spec.kind === 'api') {
-        expect(spec.max_visibility, `${spec.id} 不该能处理 public 以上`).toBe('public');
-      }
       if (spec.kind === 'local') expect(spec.max_visibility).toBe('nda');
+      else expect(spec.max_visibility, `${spec.id} 不该能处理 public 以上`).toBe('public');
     }
   });
 
+  it('不存在命令行接入点', () => {
+    // 曾经支持探测本机的 claude / codex 命令行。它是个坏抽象：
+    // 跑在本机、读起来像"本地"，实际上把内容发到云端；而它的模型、版本、
+    // 计费、留存策略都在视野之外。要走云端就明确配一个 API 接入点。
+    expect(DEFAULT_PROVIDERS.every((p) => p.kind !== ('cli' as never))).toBe(true);
+    expect(DEFAULT_PROVIDERS.some((p) => p.id.startsWith('cli:'))).toBe(false);
+  });
+
   it('只有云端 provider 时，private 载荷抛 PrivacyBlocked', async () => {
-    const registry = registryOf(API, CLI);
+    const registry = registryOf(API, API2);
     await expect(
       route('code_analysis', 'private', {
         registry,
-        routes: { code_analysis: { provider: 'api:anthropic', fallback: ['cli:claude'] } },
+        routes: { code_analysis: { provider: 'api:anthropic', fallback: ['api:other'] } },
       }),
     ).rejects.toBeInstanceOf(PrivacyBlocked);
   });
@@ -52,35 +57,35 @@ describe('路由守门：visibility 是闸门，不是提示', () => {
   });
 
   it('报错信息要能行动：说清楚谁挡了、该去配什么', async () => {
-    const registry = registryOf(API, CLI);
+    const registry = registryOf(API, API2);
     try {
       await route('code_analysis', 'private', {
         registry,
-        routes: { code_analysis: { provider: 'api:anthropic', fallback: ['cli:claude'] } },
+        routes: { code_analysis: { provider: 'api:anthropic', fallback: ['api:other'] } },
       });
       expect.unreachable('应该抛 PrivacyBlocked');
     } catch (e) {
       const err = e as PrivacyBlocked;
-      expect(err.rejected.map((r) => r.id).sort()).toEqual(['api:anthropic', 'cli:claude']);
+      expect(err.rejected.map((r) => r.id).sort()).toEqual(['api:anthropic', 'api:other']);
       expect(err.message).toContain('本地模型');
     }
   });
 
   it('降级链跳过不合格的 provider，而不是「降级到弱模型」', async () => {
     // 首选是云端且载荷是 private -> 不是退而求其次用它，是直接跳过
-    const registry = registryOf(API, CLI, LOCAL);
+    const registry = registryOf(API, API2, LOCAL);
     const d = await route('code_analysis', 'private', {
       registry,
       routes: {
-        code_analysis: { provider: 'api:anthropic', fallback: ['cli:claude', 'local:ollama'] },
+        code_analysis: { provider: 'api:anthropic', fallback: ['api:other', 'local:ollama'] },
       },
     });
     expect(d.provider.spec.id).toBe('local:ollama');
-    expect(d.skippedForPrivacy.map((s) => s.id)).toEqual(['api:anthropic', 'cli:claude']);
+    expect(d.skippedForPrivacy.map((s) => s.id)).toEqual(['api:anthropic', 'api:other']);
   });
 
   it('public 载荷正常走首选，不会被无谓地推到本地模型', async () => {
-    const registry = registryOf(API, CLI, LOCAL);
+    const registry = registryOf(API, API2, LOCAL);
     const d = await route('jd_extract', 'public', {
       registry,
       routes: { jd_extract: { provider: 'api:anthropic', fallback: ['local:ollama'] } },
@@ -90,12 +95,12 @@ describe('路由守门：visibility 是闸门，不是提示', () => {
   });
 
   it('不可用的 provider 顺着降级链往下走', async () => {
-    const registry = registryOf({ ...API, available: false }, CLI);
+    const registry = registryOf({ ...API, available: false }, API2);
     const d = await route('jd_extract', 'public', {
       registry,
-      routes: { jd_extract: { provider: 'api:anthropic', fallback: ['cli:claude'] } },
+      routes: { jd_extract: { provider: 'api:anthropic', fallback: ['api:other'] } },
     });
-    expect(d.provider.spec.id).toBe('cli:claude');
+    expect(d.provider.spec.id).toBe('api:other');
     expect(d.skippedForAvailability).toEqual(['api:anthropic']);
   });
 

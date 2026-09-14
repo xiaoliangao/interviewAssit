@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AppContext } from '../preload/index.js';
 import { ThemeSwitch } from './Theme.js';
+import {
+  IconApply, IconDrill, IconFacts, IconInterview, IconJobs,
+  IconPractice, IconReview, IconSettings, IconToday,
+} from './icons.js';
 import { Apply } from './panels/Apply.js';
 import { Drill } from './panels/Drill.js';
 import { Facts } from './panels/Facts.js';
@@ -34,6 +38,8 @@ export function App(): JSX.Element {
   const [alerts, setAlerts] = useState(0);
   const [recording, setRecording] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  // 每点一次加一，Facts 据此重新跳转（同一项连点两次也要响应）
+  const [jumpToMissing, setJumpToMissing] = useState(0);
 
   const loadCtx = useCallback(() => {
     window.assit
@@ -49,9 +55,15 @@ export function App(): JSX.Element {
 
   const refreshAll = useCallback(() => setReloadKey((k) => k + 1), []);
 
-  const item = (id: PanelId, label: string, badge?: JSX.Element | null): JSX.Element => (
+  const item = (
+    id: PanelId,
+    label: string,
+    Icon: (p: { className?: string }) => JSX.Element,
+    badge?: JSX.Element | null,
+  ): JSX.Element => (
     <button className={`nav-item ${panel === id ? 'active' : ''}`} onClick={() => setPanel(id)}>
-      <span>{label}</span>
+      <Icon className="nav-icon" />
+      <span className="nav-label">{label}</span>
       {badge}
     </button>
   );
@@ -59,27 +71,23 @@ export function App(): JSX.Element {
   return (
     <div className="app">
       <aside className="sidebar">
+        <div className="brand">知履 <span>ZhiLV</span></div>
         <nav>
-          {item('today', '今日', alerts > 0 ? <span className="nav-badge">{alerts}</span> : null)}
+          {item('today', '今日', IconToday, alerts > 0 ? <span className="nav-badge">{alerts}</span> : null)}
 
           <div className="nav-section">投递</div>
-          {item('jobs', '岗位池')}
-          {item('apply', '投递管线')}
-          {item(
-            'facts',
-            '事实库 & 简历',
-            ctx && !ctx.factsOk ? <span className="nav-badge">{ctx.factsErrors}</span> : null,
-          )}
+          {item('jobs', '岗位', IconJobs)}
+          {item('apply', '投递', IconApply)}
+          {item('facts', '简历', IconFacts,
+            ctx && !ctx.factsOk ? <span className="nav-badge">{ctx.factsErrors}</span> : null)}
 
           <div className="nav-section">面试</div>
-          {item('practice', '练习')}
-          {item('drill', '题库 & 复习')}
-          {/*
-            录制中的红点是全局的，不只在那一页。
-            一个你忘了它在录的录音器是个事故 —— DESIGN §13.3。
-          */}
-          {item('interview', '面试录音', recording ? <span className="rec-dot" title="正在录制" /> : null)}
-          {item('review', '复盘')}
+          {item('practice', '练习', IconPractice)}
+          {item('drill', '题库', IconDrill)}
+          {/* 录制中的红点是全局的：忘了它在录，是个事故（DESIGN §13.3） */}
+          {item('interview', '录音', IconInterview,
+            recording ? <span className="rec-dot" title="正在录制" /> : null)}
+          {item('review', '复盘', IconReview)}
         </nav>
 
         <div className="sidebar-foot">
@@ -90,12 +98,19 @@ export function App(): JSX.Element {
           {ctxError ? (
             <span className="err">{ctxError}</span>
           ) : ctx && !(ctx.factsOk && ctx.rubricVersion) ? (
-            <button className="todo" onClick={() => setPanel(ctx.factsOk ? 'settings' : 'facts')}>
+            <button
+              className="todo"
+              onClick={() => {
+                if (ctx.factsOk) { setPanel('settings'); return; }
+                setPanel('facts');
+                setJumpToMissing((n) => n + 1);
+              }}
+            >
               {!ctx.factsOk && (
                 <div><span className="tag bad">{ctx.factsErrors}</span> 项必填还没写</div>
               )}
               {!ctx.rubricVersion && <div><span className="tag bad">!</span> 打分规则不可用</div>}
-              <div className="faint">点这里去处理</div>
+              <div className="faint">{ctx.factsOk ? '去设置' : '跳到第一项'}</div>
             </button>
           ) : null}
 
@@ -103,7 +118,8 @@ export function App(): JSX.Element {
             className={`nav-item settings-item ${panel === 'settings' ? 'active' : ''}`}
             onClick={() => setPanel('settings')}
           >
-            <span>⚙　设置</span>
+            <IconSettings className="nav-icon" />
+            <span className="nav-label">设置</span>
           </button>
 
           <ThemeSwitch />
@@ -143,7 +159,7 @@ export function App(): JSX.Element {
         */}
         {panel === 'apply' && <Apply key={`a${reloadKey}`} />}
         {panel === 'interview' && <Interview onRecordingChange={setRecording} />}
-        {panel === 'facts' && <Facts key={`f${reloadKey}`} onChanged={refreshAll} />}
+        {panel === 'facts' && <Facts key={`f${reloadKey}`} onChanged={refreshAll} jumpToMissing={jumpToMissing} />}
         {panel === 'practice' && <Practice key={`p${reloadKey}`} />}
         {panel === 'review' && <Review key={`r${reloadKey}`} />}
         {panel === 'drill' && <Drill key={`d${reloadKey}`} />}

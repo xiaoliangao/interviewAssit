@@ -120,7 +120,7 @@ export function Repos(props: { onClaims?: () => void } = {}): JSX.Element {
     <div className="card">
       <h2>代码仓库</h2>
       <p className="faint" style={{ marginTop: 0 }}>
-        主张的证据从这里来。<b>只接你手选的 3–5 个</b>，全量接会扫出一堆你自己都不想写的候选。
+        只接你手选的 3–5 个。全量接会扫出一堆你自己都不想写的候选。
       </p>
 
       <div className="row">
@@ -138,8 +138,7 @@ export function Repos(props: { onClaims?: () => void } = {}): JSX.Element {
         <button disabled={!!busy} onClick={() => void importZip()}>上传压缩包…</button>
       </div>
       <p className="faint" style={{ margin: '6px 0 0' }}>
-        私有仓库走你本机已登录的 <code>gh</code> 或 git 凭据。<b>token 不经手、不落盘</b>，
-        带 token 的地址会被拒绝。
+        token 只存系统钥匙串，不落盘、不进日志。带 token 的仓库地址会被拒绝。
       </p>
 
       {ghSt && <GhTier st={ghSt} onOpenPat={() => setPatOpen(true)} onForget={() => {

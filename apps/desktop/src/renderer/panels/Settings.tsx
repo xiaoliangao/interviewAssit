@@ -318,7 +318,7 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
               <span className="name"><code>{b.id}</code></span>
               <span className="val muted">{b.model}</span>
               <span className="faint">
-                {b.kind === 'local' ? '本机，可处理 nda' : b.kind === 'cli' ? '本机命令行，但会联网 —— 只给 public' : '云端，只给 public'}
+                {b.kind === 'local' ? '本机，可处理 nda' : '云端，只给 public'}
               </span>
             </div>
           ))}

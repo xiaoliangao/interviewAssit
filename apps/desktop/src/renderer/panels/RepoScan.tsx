@@ -132,7 +132,7 @@ export function RepoScan(props: { fullName: string; onClaims?: () => void }): JS
           扫描并解析…
         </button>
         <span className="faint" style={{ marginLeft: 8 }}>
-          先算结构和归因，<b>不调模型</b>。
+          先算结构和归因，不调模型。
         </span>
         {busy && <p className="spin">{busy}</p>}
         {err && <p className="err">{err}</p>}
@@ -285,7 +285,7 @@ export function RepoScan(props: { fullName: string; onClaims?: () => void }): JS
       <Fold
         id="repo-map"
         title="代码地图"
-        hint="模块、依赖、归因画成一张图。自包含 HTML，双击就开"
+        hint="模块、依赖、归因画成一张图，单个 HTML 文件"
       >
         <div className="row">
           <div className="spacer" />

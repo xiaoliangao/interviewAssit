@@ -3,7 +3,6 @@ import type { Provider, ProviderSpec, Task } from './types.js';
 import { anthropicProvider } from './providers/anthropic.js';
 import { openaiProvider } from './providers/openai.js';
 import { ollamaProvider } from './providers/ollama.js';
-import { cliProvider } from './providers/cli.js';
 import {
   providerSpecOf,
   readProviderConfig,
@@ -15,7 +14,7 @@ import {
 /**
  * provider 的 max_visibility 是硬编码 / 从 URL 推导的，设置页不提供放开的开关（plan §9.1）。
  *
- * 理由：这个上限不是偏好，是事实 —— api:* 和 cli:* 都会把内容发出这台机器。
+ * 理由：这个上限不是偏好，是事实：api:* 会把内容发出这台机器。
  * 做成可配置项的结果是某天赶时间时把它调高，然后忘掉。
  */
 export const DEFAULT_PROVIDERS: (ProviderSpec & { bin?: string; args?: string[] })[] = [
@@ -27,22 +26,6 @@ export const DEFAULT_PROVIDERS: (ProviderSpec & { bin?: string; args?: string[] 
     credential_ref: 'ANTHROPIC_API_KEY',
   },
   {
-    id: 'cli:claude',
-    kind: 'cli',
-    max_visibility: 'public',
-    model: 'cli-default',
-    bin: 'claude',
-    args: ['-p'],
-  },
-  {
-    id: 'cli:codex',
-    kind: 'cli',
-    max_visibility: 'public',
-    model: 'cli-default',
-    bin: 'codex',
-    args: ['exec'],
-  },
-  {
     id: 'local:ollama',
     kind: 'local',
     max_visibility: 'nda',
@@ -51,9 +34,7 @@ export const DEFAULT_PROVIDERS: (ProviderSpec & { bin?: string; args?: string[] 
 ];
 
 export function buildProvider(spec: ProviderSpec & { bin?: string; args?: string[] }): Provider {
-  if (spec.kind === 'api') return anthropicProvider(spec);
-  if (spec.kind === 'local') return ollamaProvider(spec);
-  return cliProvider({ ...spec, bin: spec.bin ?? spec.id.split(':')[1]!, args: spec.args });
+  return spec.kind === 'local' ? ollamaProvider(spec) : anthropicProvider(spec);
 }
 
 /** 用户在设置里配的接入点。key 每次现读钥匙串，不驻留在内存里的对象上。 */
@@ -91,15 +72,15 @@ export function buildRegistry(cfg: ProviderConfig = readProviderConfig()): Map<s
  * code_analysis 首选本地，因为它的载荷天然可能是 private / nda。
  */
 export const DEFAULT_ROUTES: Record<Task, { provider: string; fallback: string[] }> = {
-  code_analysis: { provider: 'local:ollama', fallback: ['api:anthropic', 'cli:claude'] },
+  code_analysis: { provider: 'local:ollama', fallback: ['api:anthropic'] },
   // code_map 的载荷是**结构摘要**：路径、模块名、import 边，没有一行文件内容。
   // 这和 code_analysis 发脱敏源码不是一回事，所以它单独一条路由 ——
   // 但默认仍然本地优先，放宽是逐仓库的一次明确勾选，不是默认值。
-  code_map: { provider: 'local:ollama', fallback: ['api:anthropic', 'cli:claude'] },
-  resume_rewrite: { provider: 'api:anthropic', fallback: ['cli:claude', 'local:ollama'] },
-  jd_extract: { provider: 'api:anthropic', fallback: ['cli:claude', 'local:ollama'] },
-  interview_chat: { provider: 'api:anthropic', fallback: ['cli:claude', 'local:ollama'] },
-  question_answer: { provider: 'api:anthropic', fallback: ['cli:claude', 'local:ollama'] },
+  code_map: { provider: 'local:ollama', fallback: ['api:anthropic'] },
+  resume_rewrite: { provider: 'api:anthropic', fallback: ['local:ollama'] },
+  jd_extract: { provider: 'api:anthropic', fallback: ['local:ollama'] },
+  interview_chat: { provider: 'api:anthropic', fallback: ['local:ollama'] },
+  question_answer: { provider: 'api:anthropic', fallback: ['local:ollama'] },
   email_classify: { provider: 'local:ollama', fallback: ['api:anthropic'] },
 };
 

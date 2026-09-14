@@ -155,11 +155,24 @@ textarea { line-height: 1.6; }
   -webkit-app-region: drag;
 }
 .sidebar nav, .sidebar .sidebar-foot { -webkit-app-region: no-drag; }
+/* 品牌。侧栏顶部本来就是拖拽区，放这里正好占住 macOS 红绿灯右边那段空白 */
+.brand {
+  padding: 0 10px 12px; font-size: 14px; font-weight: 600;
+  letter-spacing: .02em; color: var(--ink);
+}
+.brand span {
+  font-size: 11px; font-weight: 500; letter-spacing: .08em;
+  color: var(--ink-3); margin-left: 4px;
+}
 .nav-item {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  display: flex; align-items: center; gap: 9px;
   padding: 7px 10px; border-radius: var(--radius); cursor: pointer; color: var(--ink);
   border: none; background: none; width: 100%; text-align: left;
 }
+/* 图标列宽固定，标签才会对齐成一竖排 */
+.nav-icon { flex: 0 0 16px; opacity: .72; }
+.nav-item.active .nav-icon { opacity: 1; }
+.nav-label { flex: 1; }
 .nav-item:hover { background: var(--surface-2); color: var(--ink); }
 .nav-item.active { background: var(--accent); color: var(--accent-ink); }
 .nav-item.disabled { color: var(--ink-3); cursor: default; }
@@ -315,6 +328,44 @@ a { color: var(--accent); }
   width: 140px; color: var(--ink-2); white-space: nowrap;
   padding-top: 12px !important;
 }
+
+/* ── 字段网格 ──
+   原来每个字段都是「标签一列 + 输入框占满剩下」的表格行，于是性别那种
+   两个字的下拉也要独占一整行，右边八成宽度是空的；而手机号被拉到 840px
+   同样不对 —— 输入框的宽度本身就是一种提示，它该跟内容长度对上。
+   改成 12 列网格，每个字段按内容声明占几列。 */
+.fieldgrid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 12px 16px;
+  align-items: start;
+}
+.field { grid-column: span 12; min-width: 0; }
+.field.s3 { grid-column: span 3; }
+.field.s4 { grid-column: span 4; }
+.field.s6 { grid-column: span 6; }
+.field.s8 { grid-column: span 8; }
+.field > label {
+  display: flex; align-items: center; gap: 5px;
+  font-size: 11px; color: var(--ink-2); margin-bottom: 4px;
+}
+.field > input { width: 100%; }
+/* 下拉按内容取宽，不撑满格子：一个只放「男」的下拉占 320px 是荒谬的。
+   输入框的宽度本身就是提示，它该跟内容长度对上。 */
+.field > select { width: auto; min-width: 84px; max-width: 100%; }
+/* 两级下拉（省/市、年/月）并排，各自按内容取宽 */
+.field > .row { gap: 6px; }
+.field > .row > select { width: auto; min-width: 0; flex: 0 1 auto; }
+.field > .faint { margin-top: 3px; }
+
+/* 窄窗口下退成两列再退成一列，输入框不至于挤成方块 */
+@media (max-width: 880px) {
+  .field.s3, .field.s4 { grid-column: span 6; }
+  .field.s8 { grid-column: span 12; }
+}
+@media (max-width: 560px) {
+  .field.s3, .field.s4, .field.s6 { grid-column: span 12; }
+}
 .req { color: var(--bad); margin-left: 3px; font-weight: 700; }
 .pending {
   flex: none; font-size: 11px; color: var(--warn);
@@ -432,3 +483,10 @@ textarea {
 .fold-body { padding: 12px; }
 /* 折叠块里再套 card 会叠两层边框，去掉里层的 */
 .fold-body > .card { border: 0; padding: 0; margin: 0; background: none; }
+
+/* 从侧栏跳过来时高亮一下目标字段。两秒后褪掉 ——
+   一个不会消失的高亮会被当成错误状态。 */
+.field.jump > input, .field.jump > select { outline: 2px solid var(--accent); outline-offset: 1px; }
+.field.jump > label { color: var(--accent); }
+/* 缺的是整段经历时，高亮落在那一块上 */
+.fold.jump { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }

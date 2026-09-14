@@ -5,7 +5,7 @@ import type { GuardRow, TodaySummary } from '../../preload/index.js';
  * 今日 = 动作清单，不是图表页。
  *
  * 每一条都必须点进去有明确下一步。M1 只做「新增高分岗位」这一张卡，
- * 外加几条真正需要你动手的提醒 —— 放了折线图的今日页，第三天就没人开了。
+ * 外加几条真正需要你动手的提醒。放了折线图的今日页，第三天就没人开了。
  */
 export function Today(props: {
   onAlerts: (n: number) => void;
@@ -115,14 +115,14 @@ export function Today(props: {
 
       {/*
         首轮闸门是典型的「需要你动手」：系统已经替你把第一次压到 1 条了，
-        接下来只有你能判断那一条对不对。放在今日而不是设置里 ——
+        接下来只有你能判断那一条对不对。放在今日而不是设置里：
         一个躺在设置页里的待办等于没有待办。
       */}
       {guards.filter((g) => g.firstRunPending && g.firstRunAttempts > 0).map((g) => (
         <div key={g.platform} className="card warn">
           <h2>{g.platform}：首轮采了 1 条，等你看一眼</h2>
           <p className="muted" style={{ margin: '0 0 10px' }}>
-            一个平台第一次采集，什么都还没验证过 —— 城市对不对、岗位类型对不对、
+            一个平台第一次采集，什么都还没验证过：城市对不对、岗位类型对不对、
             拿回来的是不是你想投的那种。所以第一次<b>只开 1 页、只收 1 条</b>。
             去岗位池看那一条，确认没问题再放行；放行之后才按正常节奏跑。
           </p>
@@ -155,7 +155,7 @@ export function Today(props: {
           <p className="muted" style={{ margin: '0 0 10px' }}>
             {g.lockReason ?? g.lockKind ?? '未知原因'}
             <br />
-            <b>不会自动恢复，也不会尝试绕过。</b>对方刚告诉你它注意到你了 ——
+            <b>不会自动恢复，也不会尝试绕过。</b>对方刚告诉你它注意到你了，
             这时候重试是最糟的选择。隔一阵子、换个时间，再由你手动解开。
           </p>
           <button disabled={busy !== null}
@@ -169,7 +169,7 @@ export function Today(props: {
         <div className="card warn">
           <h2>{data.unscored} 个岗位还没打分</h2>
           <p className="muted" style={{ margin: '0 0 10px' }}>
-            采集之后没跑过打分，或者你改了 rubric —— 改了规则之后旧分数不可比，
+            采集之后没跑过打分，或者你改了 rubric。改了规则之后旧分数不可比，
             要重算一遍才对得上账。
           </p>
           <button
@@ -185,7 +185,7 @@ export function Today(props: {
         <div className="card bad">
           <h2>采集源异常</h2>
           <p className="muted" style={{ margin: '0 0 10px' }}>
-            连续失败 ≥3 通常意味着对方改版了。别硬猜页面结构 —— 去看一眼再改采集器。
+            连续失败 ≥3 通常意味着对方改版了。去看一眼页面再改采集器，别硬猜结构。
           </p>
           {data.brokenSources.map((s) => (
             <div key={s.sourceId} style={{ marginBottom: 6 }}>
@@ -205,7 +205,7 @@ export function Today(props: {
             而猜错的后果是两家不同的公司被合成一家、岗位去重跟着错。
             <br />
             <span className="faint">
-              公司归并的人工确认界面还没做 —— 在那之前，同一家公司的不同写法可能被当成两家。
+              公司归并的人工确认界面还没做。在那之前，同一家公司的不同写法可能被当成两家。
             </span>
           </p>
         </div>
@@ -215,7 +215,7 @@ export function Today(props: {
         <div className="card">
           <p className="muted" style={{ margin: 0 }}>
             没有待办。
-            {data.newToday === 0 && ' 今天还没有新岗位 —— 去岗位池点「采集」，或者「粘贴岗位」贴一份进来。'}
+            {data.newToday === 0 && ' 今天还没有新岗位。去「岗位」页采集，或者粘一份进来。'}
           </p>
         </div>
       )}

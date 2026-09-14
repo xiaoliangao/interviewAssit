@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FactsView, FieldRequest, ProfileDraft, RubricDraft } from '../../preload/index.js';
 import { Claims } from './Claims.js';
-import { Fold } from '../Fold.js';
+import { Fold, openFold } from '../Fold.js';
 import { Repos } from './Repos.js';
 
 /**
@@ -24,21 +24,23 @@ interface FieldSpec {
   hint?: string;
   type?: 'text' | 'select' | 'yearmonth' | 'region' | 'city';
   options?: string[];
+  /** 占几列（共 12）。按内容的实际宽度给，别让手机号占满一行 */
+  span?: 3 | 4 | 6 | 8 | 12;
 }
 
 /** 网申表单最常问的那一批。顺序照着真实表单排。 */
 const BASIC: FieldSpec[] = [
-  { key: 'name.zh', label: '姓名', required: true, placeholder: '身份证上的名字' },
-  { key: 'name.en', label: '英文名 / 拼音', placeholder: 'San Zhang' },
-  { key: 'gender', label: '性别', type: 'select', options: ['', '男', '女'] },
-  { key: 'birth', label: '出生年月', type: 'yearmonth' },
-  { key: 'phone', label: '手机', required: true, placeholder: '13800000000' },
-  { key: 'email', label: '邮箱', required: true, placeholder: 'you@example.com' },
-  { key: 'city', label: '现居城市', type: 'city' },
-  { key: 'hometown', label: '籍贯', type: 'region' },
-  { key: 'political', label: '政治面貌', type: 'select', options: ['', '群众', '共青团员', '中共党员', '民主党派', '其他'] },
-  { key: 'github', label: 'GitHub', placeholder: 'https://github.com/…' },
-  { key: 'website', label: '个人主页 / 博客', placeholder: 'https://…' },
+  { key: 'name.zh', label: '姓名', required: true, placeholder: '身份证上的名字', span: 4 },
+  { key: 'name.en', label: '英文名 / 拼音', placeholder: 'San Zhang', span: 4 },
+  { key: 'gender', label: '性别', type: 'select', options: ['', '男', '女'], span: 4 },
+  { key: 'phone', label: '手机', required: true, placeholder: '13800000000', span: 4 },
+  { key: 'email', label: '邮箱', required: true, placeholder: 'you@example.com', span: 8 },
+  { key: 'birth', label: '出生年月', type: 'yearmonth', span: 4 },
+  { key: 'political', label: '政治面貌', type: 'select', options: ['', '群众', '共青团员', '中共党员', '民主党派', '其他'], span: 4 },
+  { key: 'city', label: '现居城市', type: 'city', span: 4 },
+  { key: 'hometown', label: '籍贯', type: 'region', span: 4 },
+  { key: 'github', label: 'GitHub', placeholder: 'https://github.com/…', span: 8 },
+  { key: 'website', label: '个人主页 / 博客', placeholder: 'https://…', span: 8 },
 ];
 
 const DEGREES = ['大专', '本科', '硕士', '博士', '其他'];
@@ -259,59 +261,86 @@ function CityChips(props: {
 }
 
 /** 一行「标签 : 输入框」。必填没填就在标签后面挂一个「待填写」。 */
-function Row(props: {
+/**
+ * 校验结果里的 `where` 指向哪一块。
+ *
+ * `where` 形如 `fields.phone`、`records.certificate.0.issued_at`、
+ * `profile.cities`。认不出来就返回 null，宁可不跳也不要跳错地方。
+ */
+function foldOf(where: string | undefined): { fold: string; key: string | null } | null {
+  if (!where) return null;
+  const field = /^fields\.(.+)$/.exec(where);
+  if (field) return { fold: 'facts-basic', key: field[1]! };
+  const rec = /^records\.([a-z]+)/.exec(where);
+  if (rec) {
+    const fold = {
+      education: 'facts-edu',
+      employment: 'facts-work',
+      certificate: 'facts-cert',
+      language: 'facts-cert',
+    }[rec[1]!];
+    return fold ? { fold, key: null } : null;
+  }
+  if (where.startsWith('profile.')) return { fold: 'facts-intent', key: null };
+  return null;
+}
+
+function Field(props: {
   spec: FieldSpec;
   value: string;
   provinces: { name: string; cities: string[] }[];
   onChange: (v: string) => void;
+  highlight?: boolean;
 }): JSX.Element {
+  const { spec } = props;
   const empty = !props.value.trim();
+  const control =
+    spec.type === 'select' ? (
+      <select value={props.value} onChange={(e) => props.onChange(e.target.value)}>
+        {(spec.options ?? []).map((o) => (
+          <option key={o} value={o}>{o || '未填'}</option>
+        ))}
+      </select>
+    ) : spec.type === 'yearmonth' ? (
+      <YearMonth value={props.value} onChange={props.onChange} />
+    ) : spec.type === 'region' || spec.type === 'city' ? (
+      <RegionPick
+        value={props.value}
+        whole={spec.type === 'region'}
+        provinces={props.provinces}
+        onChange={props.onChange}
+      />
+    ) : (
+      <input
+        id={`f-${spec.key}`}
+        value={props.value}
+        placeholder={spec.placeholder ?? ''}
+        onChange={(e) => props.onChange(e.target.value)}
+      />
+    );
+
   return (
-    <tr style={{ cursor: 'default' }}>
-      <td className="flabel">
-        {props.spec.label}
-        {props.spec.required && <Star />}
-      </td>
-      <td>
-        <div className="row" style={{ gap: 8 }}>
-          {props.spec.type === 'select' ? (
-            <select value={props.value} onChange={(e) => props.onChange(e.target.value)}>
-              {(props.spec.options ?? []).map((o) => (
-                <option key={o} value={o}>{o || '未填'}</option>
-              ))}
-            </select>
-          ) : props.spec.type === 'yearmonth' ? (
-            <YearMonth value={props.value} onChange={props.onChange} />
-          ) : props.spec.type === 'region' || props.spec.type === 'city' ? (
-            <RegionPick
-              value={props.value}
-              whole={props.spec.type === 'region'}
-              provinces={props.provinces}
-              onChange={props.onChange}
-            />
-          ) : (
-            <input
-              className="full"
-              value={props.value}
-              placeholder={props.spec.placeholder ?? ''}
-              onChange={(e) => props.onChange(e.target.value)}
-            />
-          )}
-          {props.spec.required && empty && <Pending />}
-        </div>
-        {props.spec.hint && <div className="faint">{props.spec.hint}</div>}
-      </td>
-    </tr>
+    <div className={`field s${spec.span ?? 12}${props.highlight ? ' jump' : ''}`} data-field={spec.key}>
+      <label htmlFor={`f-${spec.key}`}>
+        {spec.label}
+        {spec.required && <Star />}
+        {spec.required && empty && <Pending />}
+      </label>
+      {control}
+      {spec.hint && <div className="faint">{spec.hint}</div>}
+    </div>
   );
 }
 
-export function Facts(props: { onChanged: () => void }): JSX.Element {
+export function Facts(props: { onChanged: () => void; jumpToMissing?: number }): JSX.Element {
   const [v, setV] = useState<FactsView | null>(null);
   const [profile, setProfile] = useState<ProfileDraft | null>(null);
   const [rubric, setRubric] = useState<RubricDraft>({});
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  /** 跳转高亮的目标。null = 没有 */
+  const [jump, setJump] = useState<{ fold: string; key: string | null } | null>(null);
 
   const load = useCallback(() => {
     window.assit.factsRead()
@@ -319,6 +348,34 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
       .catch((e: Error) => setError(e.message));
   }, []);
   useEffect(load, [load]);
+
+  // 从侧栏那个「N 项必填还没写」跳过来：展开对应的块，滚到第一项并聚焦。
+  //
+  // **目标从 findings 里取**，也就是侧栏那个数字的同一个来源。
+  // 第一版是另写一套「哪些算必填」的判断，结果两边对不上：侧栏说缺 1 项，
+  // 跳转算出来"什么都不缺"，于是点了没反应。同一个问题有两套答案时，
+  // 迟早会有一套是错的。
+  useEffect(() => {
+    if (!props.jumpToMissing || !v) return;
+    const first = v.findings.find((f) => f.severity === 'error');
+    const target = foldOf(first?.where);
+    if (!target) return;
+    openFold(target.fold);
+    setJump(target);
+
+    // 等折叠展开、DOM 上完再滚：收起时元素是 hidden 的，量不出位置
+    const t = setTimeout(() => {
+      const el = target.key
+        ? document.querySelector<HTMLElement>(`[data-field="${target.key}"]`)
+        : document.getElementById(target.fold);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // 缺的是整段经历时里面还没有输入框，「+ 添加」才是下一步
+      el?.querySelector<HTMLElement>('input, select, .fold-body button')?.focus();
+    }, 120);
+    // 高亮两秒后褪掉。不会消失的高亮会被当成错误状态。
+    const off = setTimeout(() => setJump(null), 2200);
+    return () => { clearTimeout(t); clearTimeout(off); };
+  }, [props.jumpToMissing, v]);
 
   const setField = (k: string, val: string): void => {
     setProfile((p) => (p ? { ...p, fields: { ...p.fields, [k]: val } } : p));
@@ -419,7 +476,7 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
           <b>还有 {missingRequired.length} 项必填没写：</b>
           {missingRequired.map((f) => <span key={f.key} className="tag bad" style={{ marginLeft: 6 }}>{f.label}</span>)}
           <div className="faint" style={{ marginTop: 6 }}>
-            没填完也能存 —— 半填是正常状态。但简历生成和自动填表会停在这里。
+            没填完也能存。简历生成和自动填表会停在缺的那一项上。
           </div>
         </div>
       )}
@@ -471,23 +528,22 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
         </div>
       )}
 
-      <Fold id="facts-basic" title="基本信息" hint="姓名、联系方式、出生年月、籍贯 —— 会被原样照抄进网申表单" defaultOpen>
-        <table className="formtable">
-          <tbody>
-            {BASIC.map((f) => (
-              <Row
-                key={f.key}
-                spec={f}
-                value={profile.fields[f.key] ?? ''}
-                provinces={v.provinces ?? []}
-                onChange={(val) => setField(f.key, val)}
-              />
-            ))}
-          </tbody>
-        </table>
+      <Fold id="facts-basic" title="基本信息" hint="姓名、联系方式、出生年月、籍贯" defaultOpen>
+        <div className="fieldgrid">
+          {BASIC.map((f) => (
+            <Field
+              key={f.key}
+              spec={f}
+              value={profile.fields[f.key] ?? ''}
+              provinces={v.provinces ?? []}
+              onChange={(val) => setField(f.key, val)}
+              highlight={jump?.key === f.key}
+            />
+          ))}
+        </div>
       </Fold>
 
-      <Fold id="facts-edu" title="教育经历" hint="学校、学历、专业、起止年月" badge={<Star />}>
+      <Fold id="facts-edu" highlight={jump?.fold === 'facts-edu'} title="教育经历" hint="学校、学历、专业、起止年月" badge={<Star />}>
         <div className="row">
           <div className="spacer" />
           <button onClick={() => addRec('education', { school: '', degree: '本科', major: '', start_at: '', end_at: null })}>
@@ -520,7 +576,7 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
         <p className="faint" style={{ marginBottom: 0 }}>「统招」在国内表单里是独立字段，如实填。</p>
       </Fold>
 
-      <Fold id="facts-work" title="工作与实习" hint="两者分开填 —— 网申也是两张表" badge={<Star />}>
+      <Fold id="facts-work" highlight={jump?.fold === 'facts-work'} title="工作与实习" hint="正式工作和实习分开填" badge={<Star />}>
         <div className="row">
           <div className="spacer" />
           <button onClick={() => addRec('employment', { company: '', title: '', kind: '实习', start_at: '', end_at: null, is_current: false })}>
@@ -562,7 +618,7 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
         <p className="faint" style={{ marginBottom: 0 }}>公司写全称，表单和背调用的是全称。</p>
       </Fold>
 
-      <Fold id="facts-cert" title="证书与语言" hint="过期的不会进简历">
+      <Fold id="facts-cert" highlight={jump?.fold === 'facts-cert'} title="证书与语言" hint="过期的不会进简历">
         <div className="row">
           <div className="spacer" />
           <button onClick={() => addRec('certificate', { name: '', issued_at: '', expires_at: null })}>+ 证书</button>
@@ -599,7 +655,7 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
         </p>
       </Fold>
 
-      <Fold id="facts-intent" title="求职意向" hint="既进网申表单，也是打分的依据">
+      <Fold id="facts-intent" highlight={jump?.fold === 'facts-intent'} title="求职意向" hint="打分口径，以及网申要用的偏好">
         <table className="formtable">
           <tbody>
             <tr style={{ cursor: 'default' }}>
@@ -638,8 +694,8 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
                       不然选了别的职业的人会以为这工具能用，填了半天才发现全是技术岗 */}
                   它决定职能选项、技能清单、以及能拿出什么样的证据。
                   {(v.domains ?? []).length <= 1 && (
-                    <> <b>目前只实现了计算机</b>——骨架（打分、主张账本、闸门）与职业无关，
-                    换一个域要补的是职能表和技能清单。</>
+                    <> <b>目前只实现了计算机。</b>打分、主张账本这些与职业无关，
+                    换一个方向要补的是职能表和技能清单。</>
                   )}
                 </div>
               </td>
@@ -655,7 +711,7 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
                 <div className="faint">
                   勾你<b>真能扛住追问</b>的，不是你听说过的。
                   {' '}
-                  <b>可以留空</b> —— 留空就是这一维不参与打分（非技术岗位、或者还没想好），
+                  <b>可以留空。</b>留空就是这一维不参与打分，
                   权重会分给其他维度，而不是把每个岗位都判成「技术不匹配」。
                 </div>
               </td>
@@ -684,7 +740,7 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
                 </div>
                 <div className="faint">
                   留空 = 不限，但<b>建议勾</b>：销售岗的 JD 里没有技术词，
-                  技术栈那一维会被判未知而排除，剩下的维度碰巧都匹配 —— 它就拿着 80 分排到前面。
+                  技术栈这一维会被判未知而排除，剩下的碰巧都匹配，它就拿着 80 分排到前面。
                 </div>
               </td>
             </tr>
@@ -731,13 +787,13 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
               <td>
                 <input style={{ width: 140 }} placeholder="2026-10-01" value={String(profile.preferences.available_from ?? '')}
                   onChange={(e) => setPref('available_from', e.target.value || undefined)} />
-                <div className="faint">网申表单会问。它是决策字段 —— 自动填表永远不替你填，只高亮出来。</div>
+                <div className="faint">网申会问。自动填表不替你填这一项，只高亮出来。</div>
               </td>
             </tr>
           </tbody>
         </table>
         <p className="faint" style={{ marginBottom: 0 }}>
-          权重、硬门槛、封顶规则不在这里 —— 改它们等于改「什么样的岗位算好」，要在 rubric 文件里改。
+          权重、硬门槛、封顶规则在 rubric 文件里改。改它们等于改「什么样的岗位算好」。
         </p>
       </Fold>
 
@@ -748,7 +804,7 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
         <Fold
           id="facts-repos"
           title="代码仓库"
-          hint="主张的证据从这里来。接进来之后可以扫描、解读、出代码地图"
+          hint="主张的代码证据来源"
         >
           {/* 主张工作台就在下面 —— 解读完直接滚过去确认，不用换面板 */}
           <Repos onClaims={() => document.getElementById('claims-anchor')?.scrollIntoView({ behavior: 'smooth' })} />
@@ -756,7 +812,7 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
       )}
 
       <div id="claims-anchor">
-        <Fold id="facts-claims" title="主张账本" hint="简历上的每一句都要能指回这里的一条" defaultOpen>
+        <Fold id="facts-claims" title="主张账本" hint="简历上的每一句都指回这里的一条" defaultOpen>
           <Claims onChanged={props.onChanged} />
         </Fold>
       </div>
