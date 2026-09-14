@@ -9,7 +9,11 @@ import {
   type ModuleExplanation,
 } from '../repomap/explain.js';
 import { persistScan, scanRepo, type ModuleAttribution, type RepoScan } from '../repomap/intersect.js';
+import { explainMap, mapVisibility } from '../repomap/map-explain.js';
+import { renderMapHtml } from '../repomap/map-render.js';
+import { mapPayload, writeMapFile } from '../repomap/map.js';
 import { proposableModules, proposeClaims } from '../repomap/propose.js';
+import { paths } from '../util/paths.js';
 
 /**
  * 项目解析的编排层（plan S1.1）。
@@ -335,5 +339,126 @@ export function sessionOf(fullName: string): SessionView | null {
     fullName,
     explained: [...s.explanations.keys()],
     scannedAt: new Date(s.scannedAt).toISOString(),
+  };
+}
+
+
+// ── 代码地图 ──────────────────────────────────────────────────────────────
+
+export interface MapPreview {
+  fullName: string;
+  /** 仓库本身的敏感级 */
+  visibility: string;
+  /** 地图这一层实际会用的敏感级（可能被 map_visibility 单独放宽） */
+  mapVisibility: string;
+  /** 放宽过吗。界面要把这件事说出来，不能让它悄悄生效 */
+  relaxed: boolean;
+  moduleCount: number;
+  edgeCount: number;
+  /**
+   * **会原样发出去的那段文本。**
+   *
+   * 摆出来给人看过再发，是这一层放宽敏感级的前提条件。
+   * 「相信我，只有结构」和「这就是全文，你自己看」是两回事。
+   */
+  payload: string;
+  payloadBytes: number;
+  route: RoutePreview;
+}
+
+/** 发之前先看一眼要发什么。 */
+export async function mapPreview(fullName: string): Promise<MapPreview> {
+  const s = need(fullName);
+  const p = mapPayload(s.scan);
+  const vis = mapVisibility(s.scan.repo);
+  return {
+    fullName,
+    visibility: s.scan.repo.visibility,
+    mapVisibility: vis,
+    relaxed: vis !== s.scan.repo.visibility,
+    moduleCount: s.scan.modules.length,
+    edgeCount: s.scan.graph.edges.length,
+    payload: p.text,
+    payloadBytes: Buffer.byteLength(p.text, 'utf8'),
+    route: await routePreview(vis),
+  };
+}
+
+export interface MapView {
+  fullName: string;
+  title: string;
+  /** 自包含 HTML 的落盘路径 */
+  file: string;
+  nodes: number;
+  edges: number;
+  /** 模型有没有真的参与。false = 只有骨架图 */
+  explained: boolean;
+  /** 跑过修复回合吗 */
+  repaired: boolean;
+  provider: string | null;
+  cacheHit: boolean;
+  /** 没能识别的模块。**摆出来，不要藏** */
+  unidentified: string[];
+  /** 被校验器丢掉的东西：模型想说但拿不出证据的那些 */
+  dropped: { nodes: string[]; edges: string[]; sources: string[] };
+  diagnostics: { code: string; message: string; subject: string }[];
+  attribution: 'git' | 'unavailable';
+  revision: string | null;
+}
+
+function slug(s: string): string {
+  return (
+    s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'repo'
+  );
+}
+
+/**
+ * 某个仓库的地图落在哪。
+ *
+ * **由仓库名算出来，而不是让调用方传路径。** 壳只需要传 full_name，
+ * 于是「打开地图」这个动作天然打不开别的文件 —— 不必再去校验一个
+ * 任意路径参数是否越界（plan S0.6）。
+ */
+export function mapFileOf(fullName: string): string {
+  return path.join(paths.out, 'maps', `${slug(fullName)}.html`);
+}
+
+/**
+ * 生成代码地图。
+ *
+ * `skeletonOnly` 不是降级选项，是一条完整的路：模块、依赖、归因全都算得出来，
+ * 少的只是「这块叫什么」。模型不可用、被隐私规则挡下、或者你就是不想调，
+ * 都还能拿到一张能用的图。
+ */
+export async function buildMap(
+  db: Db,
+  fullName: string,
+  opts: { skeletonOnly?: boolean; signal?: AbortSignal } = {},
+): Promise<MapView> {
+  const s = need(fullName);
+  const r = await explainMap(s.scan, {
+    db,
+    signal: opts.signal,
+    skeletonOnly: opts.skeletonOnly,
+  });
+  const file = mapFileOf(fullName);
+  writeMapFile(renderMapHtml(r.map), file);
+  s.at = Date.now();
+
+  return {
+    fullName,
+    title: r.map.title,
+    file,
+    nodes: r.map.nodes.length,
+    edges: r.map.edges.length,
+    explained: r.explained,
+    repaired: r.repaired,
+    provider: r.provider,
+    cacheHit: r.cacheHit,
+    unidentified: r.map.unidentified,
+    dropped: r.dropped,
+    diagnostics: r.diagnostics.map((d) => ({ code: d.code, message: d.message, subject: d.subject })),
+    attribution: r.map.attribution,
+    revision: r.map.repo.revision,
   };
 }

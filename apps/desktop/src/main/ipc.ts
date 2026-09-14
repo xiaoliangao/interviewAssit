@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { dialog, ipcMain, nativeTheme, shell } from 'electron';
 import { printToPdf } from './pdf.js';
 import {
@@ -458,6 +459,28 @@ export function registerIpc(): void {
   handle('repomap:propose', (fullName: string, force?: boolean) =>
     ucRepomap.propose(getDb(), fullName, { force: Boolean(force) }),
   );
+
+  // ── 代码地图 ──────────────────────────────────────────────────────────
+  //
+  // 地图的载荷是结构摘要（路径、模块名、import 边），不含一行文件内容 ——
+  // 所以它有自己的敏感级 `map_visibility`，可以单独放宽而不动 code_analysis。
+  //
+  // `repomap:map-preview` 存在的唯一理由是：**放宽之前得让人看见要发什么。**
+  // 「相信我，只有结构」和「这就是全文，你自己看」是两回事。
+  handle('repomap:map-preview', (fullName: string) => ucRepomap.mapPreview(fullName));
+  handle('repomap:map', (fullName: string, skeletonOnly?: boolean) =>
+    runTask('repo-map', (signal) =>
+      ucRepomap.buildMap(getDb(), fullName, { skeletonOnly: Boolean(skeletonOnly), signal }),
+    ),
+  );
+  // 只收仓库名，路径在这里算 —— 于是这个通道天然打不开别的文件。
+  handle('repomap:open-map', async (fullName: string) => {
+    const file = ucRepomap.mapFileOf(fullName);
+    if (!existsSync(file)) throw new Error('还没有生成这个仓库的地图。');
+    const err = await shell.openPath(file);
+    if (err) throw new Error(err);
+    return true;
+  });
 
   // 目录选择框。仓库接入要的是一个目录，不是一个文件。
   handle('dialog:pick-dir', async (opts: { title?: string }) => {

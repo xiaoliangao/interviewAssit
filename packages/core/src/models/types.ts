@@ -5,6 +5,7 @@ export type ProviderKind = 'api' | 'cli' | 'local';
 /** 调模型的场景。路由按任务走，不是全局选一个模型（DESIGN §10.2）。 */
 export type Task =
   | 'code_analysis'
+  | 'code_map'
   | 'resume_rewrite'
   | 'jd_extract'
   | 'interview_chat'
@@ -12,7 +13,7 @@ export type Task =
   | 'email_classify';
 
 export const ALL_TASKS: Task[] = [
-  'code_analysis', 'resume_rewrite', 'jd_extract',
+  'code_analysis', 'code_map', 'resume_rewrite', 'jd_extract',
   'interview_chat', 'question_answer', 'email_classify',
 ];
 

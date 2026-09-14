@@ -138,6 +138,12 @@ const api = {
     invoke<ExplainRow>('repomap:explain', fullName, modulePath, maxFiles),
   repomapPropose: (fullName: string, force?: boolean) =>
     invoke<ProposeView>('repomap:propose', fullName, force),
+  // 代码地图。先 preview 看清要发什么，再决定发不发。
+  repomapMapPreview: (fullName: string) => invoke<MapPreview>('repomap:map-preview', fullName),
+  repomapMap: (fullName: string, skeletonOnly?: boolean) =>
+    invoke<MapView>('repomap:map', fullName, skeletonOnly),
+  // 只传仓库名，不传路径 —— 这个通道打不开别的文件
+  repomapOpenMap: (fullName: string) => invoke<boolean>('repomap:open-map', fullName),
   pickDir: (opts?: { title?: string }) => invoke<string | null>('dialog:pick-dir', opts ?? {}),
   // 技术学习路线
   tracksBoard: () => invoke<TrackView[]>('tracks:board'),
@@ -693,6 +699,39 @@ export interface RepoSession {
   fullName: string;
   explained: string[];
   scannedAt: string;
+}
+
+/** 地图这一层会发出去的东西。**payload 是原文，界面要整段摆出来。** */
+export interface MapPreview {
+  fullName: string;
+  visibility: string;
+  mapVisibility: string;
+  /** 地图被单独放宽过吗 —— 不能让它悄悄生效 */
+  relaxed: boolean;
+  moduleCount: number;
+  edgeCount: number;
+  payload: string;
+  payloadBytes: number;
+  route: RoutePreview;
+}
+
+export interface MapView {
+  fullName: string;
+  title: string;
+  file: string;
+  nodes: number;
+  edges: number;
+  /** false = 只有骨架图（没跑模型），模块/依赖/归因照样是全的 */
+  explained: boolean;
+  repaired: boolean;
+  provider: string | null;
+  cacheHit: boolean;
+  unidentified: string[];
+  /** 被校验器丢掉的：模型想说但拿不出证据的那些 */
+  dropped: { nodes: string[]; edges: string[]; sources: string[] };
+  diagnostics: { code: string; message: string; subject: string }[];
+  attribution: 'git' | 'unavailable';
+  revision: string | null;
 }
 
 export interface CompanyGroup {

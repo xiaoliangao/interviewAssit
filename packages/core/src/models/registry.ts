@@ -92,6 +92,10 @@ export function buildRegistry(cfg: ProviderConfig = readProviderConfig()): Map<s
  */
 export const DEFAULT_ROUTES: Record<Task, { provider: string; fallback: string[] }> = {
   code_analysis: { provider: 'local:ollama', fallback: ['api:anthropic', 'cli:claude'] },
+  // code_map 的载荷是**结构摘要**：路径、模块名、import 边，没有一行文件内容。
+  // 这和 code_analysis 发脱敏源码不是一回事，所以它单独一条路由 ——
+  // 但默认仍然本地优先，放宽是逐仓库的一次明确勾选，不是默认值。
+  code_map: { provider: 'local:ollama', fallback: ['api:anthropic', 'cli:claude'] },
   resume_rewrite: { provider: 'api:anthropic', fallback: ['cli:claude', 'local:ollama'] },
   jd_extract: { provider: 'api:anthropic', fallback: ['cli:claude', 'local:ollama'] },
   interview_chat: { provider: 'api:anthropic', fallback: ['cli:claude', 'local:ollama'] },
@@ -100,7 +104,7 @@ export const DEFAULT_ROUTES: Record<Task, { provider: string; fallback: string[]
 };
 
 /** 这两个任务的载荷天然可能是私有代码或私人邮件，本机接入点优先。 */
-const LOCAL_FIRST: Task[] = ['code_analysis', 'email_classify'];
+const LOCAL_FIRST: Task[] = ['code_analysis', 'code_map', 'email_classify'];
 
 /**
  * 把用户配置插进路由表。

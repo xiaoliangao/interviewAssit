@@ -724,9 +724,12 @@ export function Facts(props: { onChanged: () => void }): JSX.Element {
         </p>
       </div>
 
-      <Repos />
+      {/* 主张工作台就在下面 —— 解读完直接滚过去确认，不用换面板 */}
+      <Repos onClaims={() => document.getElementById('claims-anchor')?.scrollIntoView({ behavior: 'smooth' })} />
 
-      <Claims onChanged={props.onChanged} />
+      <div id="claims-anchor">
+        <Claims onChanged={props.onChanged} />
+      </div>
 
       <p className="faint" style={{ margin: '4px 0 20px' }}>
         点「保存」写入本机，点「同步进库」让打分和简历用上新值。数据只在你这台机器上。

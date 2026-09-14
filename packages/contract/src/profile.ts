@@ -139,6 +139,22 @@ export const RepoEntry = z.object({
   since: z.string().optional(),
   /** 额外排除的目录（除内置的 node_modules / vendor / dist 等之外） */
   exclude: z.array(z.string()).default([]),
+  /**
+   * 代码地图这一层的敏感级，单独一栏。
+   *
+   * 地图的载荷和解读的载荷不是一回事：解读要发脱敏源码，地图只发
+   * **路径、模块名、import 边**，一行文件内容都不含。把一个 private 仓库的
+   * 结构摘要交给云端模型，和把它的源码交出去，是两个量级的决定。
+   *
+   * 但路径本身也会泄密 —— `internal/wanxiang-settlement` 这种目录名，
+   * 泄露的是客户和业务线。所以：
+   *
+   *   - 不填就跟随 `visibility`，**永远不会比它更宽**
+   *   - 想放宽必须逐个仓库明确写，而且界面会把要发出去的整段内容摆给你看
+   *
+   * 换句话说，这一栏只能把地图这一层**单独放宽**，动不了 `code_analysis`。
+   */
+  map_visibility: z.enum(['public', 'private', 'nda']).optional(),
 });
 export type RepoEntry = z.infer<typeof RepoEntry>;
 

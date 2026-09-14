@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { GhRepo, RepoStatus } from '../../preload/index.js';
+import { RepoScan } from './RepoScan.js';
 
 /**
  * 代码仓库接入（DESIGN §5.5）。
@@ -24,7 +25,7 @@ const VIS: { value: 'public' | 'private' | 'nda'; label: string; hint: string }[
 
 const SPLIT = /[、,，\s]+/;
 
-export function Repos(): JSX.Element {
+export function Repos(props: { onClaims?: () => void } = {}): JSX.Element {
   const [rows, setRows] = useState<RepoStatus[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -33,6 +34,9 @@ export function Repos(): JSX.Element {
   // 从自己的 GitHub 里挑，而不是手打地址
   const [gh, setGh] = useState<GhRepo[] | null>(null);
   const [ghNote, setGhNote] = useState<string | null>(null);
+  // 一次只展开一个 —— 每个展开的仓库都挂着一次扫描会话，同时开几个
+  // 只会让「我刚才在解读哪个」变成一个要靠猜的问题
+  const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(() => {
     window.assit.reposList()
@@ -198,6 +202,13 @@ export function Repos(): JSX.Element {
                 >
                   {VIS.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
                 </select>
+                <button
+                  className={open === r.full_name ? 'primary' : undefined}
+                  disabled={!r.exists}
+                  onClick={() => setOpen(open === r.full_name ? null : r.full_name)}
+                >
+                  {open === r.full_name ? '收起' : '解析…'}
+                </button>
                 <button onClick={() => { void window.assit.reposRemove(r.full_name).then(load); }}>移除</button>
               </div>
               <div className="path">{r.local_path}</div>
@@ -249,6 +260,8 @@ export function Repos(): JSX.Element {
                   )}
                 </>
               )}
+
+              {open === r.full_name && <RepoScan fullName={r.full_name} onClaims={props.onClaims} />}
             </div>
           ))
         )}

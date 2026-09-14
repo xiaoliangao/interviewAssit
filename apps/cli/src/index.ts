@@ -105,6 +105,12 @@ import {
   rubricReview,
   runSource,
   scanRepo,
+  skeletonMap,
+  explainMap,
+  renderMapHtml,
+  mapPayload,
+  mapVisibility,
+  writeMapFile,
   sessionSummary,
   startSession,
   scoreAllJobs,
@@ -632,6 +638,94 @@ program
       }
       console.log('');
       console.log(C.dim('  下一步：assit propose --repo <name>（这一步会调模型，受 visibility 拦截）'));
+    } finally {
+      db.close();
+    }
+  });
+
+program
+  .command('map')
+  .description('生成代码地图：模块 + 依赖 + 归因，自包含 HTML')
+  .requiredOption('--repo <name>', '仓库名')
+  .option('--skeleton', '不调模型，只出骨架图', false)
+  .option('--show-payload', '把会发给模型的内容打出来，不生成', false)
+  .option('--min-share <n>', '「碰过」的门槛', '0.15')
+  .option('--min-commits <n>', '同上', '2')
+  .option('-o, --out <file>', '输出路径')
+  .action(async (opts) => {
+    const db = openDb();
+    try {
+      const repo = pickRepos(opts.repo)[0]!;
+      const scan = await scanRepo(repo, {
+        minShare: Number(opts.minShare),
+        minCommits: Number(opts.minCommits),
+      });
+
+      // 放宽敏感级之前先让人看见要发什么。
+      // 「相信我，只有结构」和「这就是全文，你自己看」是两回事。
+      if (opts.showPayload) {
+        console.log(mapPayload(scan).text);
+        return;
+      }
+
+      const vis = mapVisibility(repo);
+      if (!opts.skeleton) {
+        console.log(
+          C.dim(
+            `解读走任务路由 code_map，敏感级 ${vis}` +
+              (vis !== repo.visibility ? `（仓库是 ${repo.visibility}，地图这一层单独放宽过）` : '') +
+              '。载荷只有路径和 import 边，不含任何文件内容 —— `--show-payload` 可以原样看。',
+          ),
+        );
+      }
+
+      const r = await explainMap(scan, { db, skeletonOnly: Boolean(opts.skeleton) });
+      const file =
+        opts.out ?? path.join(paths.out, 'maps', `${repo.full_name.replace(/[^a-zA-Z0-9]+/g, '-')}.html`);
+      writeMapFile(renderMapHtml(r.map), file);
+
+      console.log('');
+      console.log(
+        `${C.green('代码地图')}   ${r.map.nodes.length} 个模块 · ${r.map.edges.length} 条依赖 → ${file}`,
+      );
+      if (!r.explained) {
+        console.log(C.dim('  骨架图：模块、依赖、归因都算出来了，没有跑解读。'));
+      } else {
+        console.log(
+          C.dim(`  解读自 ${r.provider}${r.cacheHit ? '（命中缓存）' : ''}${r.repaired ? ' · 跑过一轮修复' : ''}`),
+        );
+      }
+      if (r.map.unidentified.length) {
+        console.log(
+          C.yellow(`  ${r.map.unidentified.length} 个模块没能识别职责`) +
+            C.dim(' —— 看不出来就是看不出来，结构和归因照样是真的。'),
+        );
+      }
+      const d = r.dropped;
+      if (d.nodes.length || d.edges.length || d.sources.length) {
+        console.log(
+          C.yellow('  校验器丢掉了模型编的内容：') +
+            C.dim(
+              [
+                d.nodes.length ? `${d.nodes.length} 个不存在的模块` : '',
+                d.edges.length ? `${d.edges.length} 条不存在的依赖` : '',
+                d.sources.length ? `${d.sources.length} 条核不过的文件引用` : '',
+              ]
+                .filter(Boolean)
+                .join('、'),
+            ),
+        );
+      }
+    } catch (e) {
+      if (e instanceof PrivacyBlocked) {
+        console.error(C.red(e.message));
+        console.error('');
+        console.error(C.dim('  地图的载荷只有结构，没有代码内容。要让它走云端，'));
+        console.error(C.dim('  在 repos.yaml 里给这个仓库单独写 map_visibility: public。'));
+        console.error(C.dim('  或者 `--skeleton` —— 不调模型也能出一张模块、依赖、归因齐全的图。'));
+        process.exit(2);
+      }
+      throw e;
     } finally {
       db.close();
     }
