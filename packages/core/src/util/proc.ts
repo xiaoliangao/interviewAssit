@@ -20,6 +20,14 @@ export interface RunResult {
   stderr: string;
   /** 被取消或超时 */
   aborted: boolean;
+  /**
+   * 输出撞到了 maxBytes 上限，拿到的不是全部。
+   *
+   * **必须暴露出来。** 悄悄截断的后果不是「少几行日志」：`git log --numstat`
+   * 被截一半，归因会算出一个看起来很正常、其实偏小的提交数 ——
+   * 没有报错、没有警告，而简历上的「我占这个模块 62%」就是从这个数来的。
+   */
+  truncated: boolean;
 }
 
 export interface RunOptions {
@@ -37,6 +45,7 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
     let out = '';
     let err = '';
     let aborted = false;
+    let truncated = false;
     let settled = false;
 
     const child = spawn(cmd, args, {
@@ -69,15 +78,17 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
 
     child.stdout?.on('data', (b: Buffer) => {
       if (out.length < maxBytes) out += b.toString('utf8');
+      else truncated = true;
     });
     child.stderr?.on('data', (b: Buffer) => {
       if (err.length < maxBytes) err += b.toString('utf8');
+      else truncated = true;
     });
     child.on('error', (e) => {
-      finish({ ok: false, code: null, stdout: out, stderr: String(e.message), aborted });
+      finish({ ok: false, code: null, stdout: out, stderr: String(e.message), aborted, truncated });
     });
     child.on('close', (code) => {
-      finish({ ok: code === 0 && !aborted, code, stdout: out, stderr: err, aborted });
+      finish({ ok: code === 0 && !aborted, code, stdout: out, stderr: err, aborted, truncated });
     });
   });
 }

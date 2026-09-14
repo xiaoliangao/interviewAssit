@@ -63,6 +63,7 @@ export interface ScanOptions {
   maxCommits?: number;
   /** 增量：只看这个 commit 之后的（配合 repos.last_scanned_commit） */
   sinceCommit?: string;
+  signal?: AbortSignal;
 }
 
 function fileToModule(modules: RepoModule[]): Map<string, string> {
@@ -71,7 +72,7 @@ function fileToModule(modules: RepoModule[]): Map<string, string> {
   return m;
 }
 
-export function scanRepo(repo: RepoEntry, opts: ScanOptions = {}): RepoScan {
+export async function scanRepo(repo: RepoEntry, opts: ScanOptions = {}): Promise<RepoScan> {
   const root = path.resolve(repo.local_path.replace(/^~/, process.env.HOME ?? '~'));
   const diagnostics: string[] = [];
 
@@ -81,13 +82,14 @@ export function scanRepo(repo: RepoEntry, opts: ScanOptions = {}): RepoScan {
   }
 
   let commits: CommitTouch[] = [];
-  if (!isGitRepo(root)) {
+  if (!(await isGitRepo(root))) {
     diagnostics.push('这个目录不是 git 仓库，无法做归因 —— 只能得到结构，得不到「哪些是你写的」。');
   } else {
-    commits = readCommits(root, {
+    commits = await readCommits(root, {
       authors: repo.authors,
       since: repo.since,
       maxCommits: opts.maxCommits,
+      signal: opts.signal,
     });
   }
 
@@ -203,7 +205,7 @@ export function scanRepo(repo: RepoEntry, opts: ScanOptions = {}): RepoScan {
     );
   }
 
-  return { repo, graph, attribution, modules, headSha: headSha(root), diagnostics };
+  return { repo, graph, attribution, modules, headSha: await headSha(root), diagnostics };
 }
 
 /** 落库。文件仍是事实库的真源，这里存的是可重算的派生结果。 */

@@ -142,12 +142,12 @@ export interface AddRepoInput {
  * 猜错一个身份比空着更糟 —— 空着你会去填，猜错了你会以为已经配好了，
  * 然后对着一份空的归因结果纳闷为什么没有候选主张。
  */
-export function addLocalRepo(input: AddRepoInput): RepoEntry {
+export async function addLocalRepo(input: AddRepoInput): Promise<RepoEntry> {
   const local = path.resolve(input.localPath.replace(/^~(?=\/|$)/, process.env.HOME ?? '~'));
   if (!fs.existsSync(local)) throw new BadRepoRef(`目录不存在：${local}`);
   if (!fs.statSync(local).isDirectory()) throw new BadRepoRef(`不是目录：${local}`);
   const source = input.source ?? 'git';
-  if (source === 'git' && !isGitRepo(local)) {
+  if (source === 'git' && !(await isGitRepo(local))) {
     throw new BadRepoRef(
       `${local} 不是一个 git 仓库。\n` +
         '  归因层靠 `git log` 算「哪些代码是你写的」，没有 .git 就没有归因。\n' +
@@ -245,7 +245,7 @@ export async function cloneRepo(
   if (!r.cloneUrl) throw new BadRepoRef('这是一个本地路径，直接登记就行，不用克隆');
 
   const dest = path.join(paths.clonesDir, r.fullName.replace('/', path.sep));
-  const already = fs.existsSync(dest) && isGitRepo(dest);
+  const already = fs.existsSync(dest) && (await isGitRepo(dest));
   const via: 'gh' | 'git' = r.host === 'github.com' && (await has('gh')) ? 'gh' : 'git';
 
   if (!already) {
@@ -280,7 +280,7 @@ export async function cloneRepo(
     }
   }
 
-  const entry = addLocalRepo({
+  const entry = await addLocalRepo({
     localPath: dest,
     fullName: r.fullName,
     visibility: opts.visibility ?? 'private',
@@ -321,17 +321,17 @@ export interface RepoStatus {
  * 扫描「成功」、没有任何报错、就是一条候选主张都出不来。
  * 把「按你填的身份匹配到 0 个提交」摆在脸上，这个坑才填得上。
  */
-export function repoStatuses(opts: { maxCommits?: number } = {}): RepoStatus[] {
-  return loadReposOnly().repos.map((r) => {
+export async function repoStatuses(opts: { maxCommits?: number } = {}): Promise<RepoStatus[]> {
+  return Promise.all(loadReposOnly().repos.map(async (r) => {
     const exists = fs.existsSync(r.local_path);
-    const git = exists && isGitRepo(r.local_path);
+    const git = exists && (await isGitRepo(r.local_path));
     let identities: { identity: string; commits: number }[] = [];
     let myCommits = 0;
     let totalCommits = 0;
     if (git) {
       try {
-        identities = listAuthors(r.local_path, r.since).slice(0, 8);
-        const commits = readCommits(r.local_path, {
+        identities = (await listAuthors(r.local_path, r.since)).slice(0, 8);
+        const commits = await readCommits(r.local_path, {
           authors: r.authors,
           since: r.since,
           maxCommits: opts.maxCommits ?? 4000,
@@ -352,12 +352,12 @@ export function repoStatuses(opts: { maxCommits?: number } = {}): RepoStatus[] {
       since: r.since ?? null,
       exists,
       isGit: git,
-      head: git ? headSha(r.local_path) : null,
+      head: git ? await headSha(r.local_path) : null,
       identities,
       myCommits,
       totalCommits,
     };
-  });
+  }));
 }
 
 // ── 压缩包 ────────────────────────────────────────────────────────────────
@@ -374,7 +374,7 @@ export async function importArchiveRepo(
   opts: { name?: string; visibility?: 'public' | 'private' | 'nda'; signal?: AbortSignal } = {},
 ): Promise<{ entry: RepoEntry; files: number; bytes: number }> {
   const r = await importArchive(zipPath, { name: opts.name, signal: opts.signal });
-  const entry = addLocalRepo({
+  const entry = await addLocalRepo({
     localPath: r.localPath,
     fullName: r.name,
     visibility: opts.visibility ?? 'private',

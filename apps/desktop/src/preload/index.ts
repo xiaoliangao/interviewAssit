@@ -129,6 +129,15 @@ const api = {
   reposSet: (fullName: string, patch: Record<string, unknown>) =>
     invoke<{ full_name: string }>('repos:set', fullName, patch),
   reposRemove: (fullName: string) => invoke<boolean>('repos:remove', fullName),
+  // 项目解析。三步分开：扫描不调模型，解读一次一个模块（界面要看得见进度），
+  // 最后才落成候选主张 —— 中途取消过，已经解读完的那些照样能用。
+  repomapScan: (fullName: string, opts?: { minShare?: number; minCommits?: number; maxCommits?: number }) =>
+    invoke<ScanView>('repomap:scan', fullName, opts),
+  repomapSession: (fullName: string) => invoke<RepoSession | null>('repomap:session', fullName),
+  repomapExplain: (fullName: string, modulePath: string, maxFiles?: number) =>
+    invoke<ExplainRow>('repomap:explain', fullName, modulePath, maxFiles),
+  repomapPropose: (fullName: string, force?: boolean) =>
+    invoke<ProposeView>('repomap:propose', fullName, force),
   pickDir: (opts?: { title?: string }) => invoke<string | null>('dialog:pick-dir', opts ?? {}),
   // 技术学习路线
   tracksBoard: () => invoke<TrackView[]>('tracks:board'),
@@ -606,6 +615,84 @@ export interface RepoStatus {
   /** 按当前 authors 命中多少提交。**0 是最重要的那个信号** */
   myCommits: number;
   totalCommits: number;
+}
+
+/** 解读走哪条路。**在人点下去之前就要知道** —— 私有代码被挡下不是故障，但也不该是个惊喜。 */
+export interface RoutePreview {
+  ok: boolean;
+  provider: string | null;
+  model: string | null;
+  kind: string | null;
+  reason: string | null;
+  /** 被隐私规则挡的。决定提示该说「装个本地模型」还是「去填 key」 */
+  privacy: boolean;
+}
+
+export interface ModuleRow {
+  path: string;
+  fileCount: number;
+  testFileCount: number;
+  languages: string[];
+  myCommits: number;
+  myAdded: number;
+  myDeleted: number;
+  /** **归因不可用时是 null，不是 0**：0 的意思是「你一行都没写」 */
+  myShare: number | null;
+  totalCommits: number;
+  otherAuthors: number;
+  dependsOn: string[];
+  dependedBy: string[];
+  firstTouch: string | null;
+  lastTouch: string | null;
+  touchedByMe: boolean;
+  proposable: boolean;
+  topCommits: { sha: string; date: string; subject: string }[];
+  topFiles: string[];
+  explained: boolean;
+}
+
+export interface ScanView {
+  fullName: string;
+  localPath: string;
+  visibility: string;
+  source: string;
+  attribution: 'git' | 'unavailable';
+  files: number;
+  moduleCount: number;
+  myCommits: number;
+  totalCommits: number;
+  headSha: string | null;
+  diagnostics: string[];
+  modules: ModuleRow[];
+  route: RoutePreview;
+  scannedAt: string;
+}
+
+export interface ExplainRow {
+  modulePath: string;
+  role: string | null;
+  dataFlow: string | null;
+  tech: { name: string; why: string; evidence: string[] }[];
+  claims: number;
+  questions: number;
+  /** 指不回具体文件、因此被丢掉的结论 */
+  discarded: string[];
+  provider: string;
+  cacheHit: boolean;
+}
+
+export interface ProposeView {
+  proposed: number;
+  worksheetPath: string;
+  claimFiles: string[];
+  skipped: { module: string; reason: string }[];
+  boundaryTodo: boolean;
+}
+
+export interface RepoSession {
+  fullName: string;
+  explained: string[];
+  scannedAt: string;
 }
 
 export interface CompanyGroup {

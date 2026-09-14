@@ -4,6 +4,7 @@ import {
   DEFAULT_PROVIDERS,
   ucApply,
   ucClaims,
+  ucRepomap,
   ucResume,
   ucGuard,
   ucIngest,
@@ -395,7 +396,7 @@ export function registerIpc(): void {
   // 我们一行凭据都不经手。没装 gh 不是错误，是一种状态，所以返回原因给界面写提示。
   handle('repos:gh-status', () => ghStatus());
   handle('repos:gh-list', async () => {
-    const mine = new Set(repoStatuses().map((r) => r.full_name));
+    const mine = new Set((await repoStatuses()).map((r) => r.full_name));
     const rows = await listMyRepos();
     return rows.map((r) => ({ ...r, imported: mine.has(r.fullName) }));
   });
@@ -434,7 +435,29 @@ export function registerIpc(): void {
   handle('repos:set', (fullName: string, patch: Record<string, unknown>) =>
     updateRepo(fullName, patch as never),
   );
-  handle('repos:remove', (fullName: string) => removeRepo(fullName));
+  handle('repos:remove', (fullName: string) => {
+    // 扫描结果绑在仓库上，仓库没了它也就没有意义了
+    ucRepomap.dropScan(fullName);
+    return removeRepo(fullName);
+  });
+
+  // ── 项目解析：扫描 → 逐模块解读 → 候选主张（plan S1.1）──────────────────
+  //
+  // 三个通道而不是一个「一键解析」，因为中间那步要调模型：六个模块可能跑几分钟，
+  // 做成黑盒就既看不到进度也喊不了停。渲染层驱动循环，每个模块一次往返。
+  //
+  // 取消的语义要说准：它在**下一个模块开始前**生效，杀不掉已经发出去的那次请求。
+  // 界面上就是这么写的，不写成「立即停止」。
+  handle('repomap:scan', (fullName: string, opts?: { minShare?: number; minCommits?: number; maxCommits?: number }) =>
+    runTask('repo-scan', () => ucRepomap.scan(getDb(), fullName, opts ?? {})),
+  );
+  handle('repomap:session', (fullName: string) => ucRepomap.sessionOf(fullName));
+  handle('repomap:explain', (fullName: string, modulePath: string, maxFiles?: number) =>
+    ucRepomap.explain(getDb(), fullName, modulePath, { maxFiles }),
+  );
+  handle('repomap:propose', (fullName: string, force?: boolean) =>
+    ucRepomap.propose(getDb(), fullName, { force: Boolean(force) }),
+  );
 
   // 目录选择框。仓库接入要的是一个目录，不是一个文件。
   handle('dialog:pick-dir', async (opts: { title?: string }) => {

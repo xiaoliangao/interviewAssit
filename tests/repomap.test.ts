@@ -151,16 +151,16 @@ describe('归因层：git log 就是答案，不需要猜', () => {
     git('commit', '-q', '-m', 'feat: 库存扣减');
   });
 
-  it('读出提交与逐文件行数', () => {
-    const commits = readCommits(dir, { authors: ['me@example.com'] });
+  it('读出提交与逐文件行数', async () => {
+    const commits = await readCommits(dir, { authors: ['me@example.com'] });
     expect(commits).toHaveLength(1);
     expect(commits[0]!.subject).toBe('feat: 库存扣减');
     expect(commits[0]!.files[0]!.path).toBe('internal/inventory/deduct.go');
     expect(commits[0]!.files[0]!.added).toBe(2);
   });
 
-  it('按邮箱或姓名子串匹配身份', () => {
-    const c = readCommits(dir, { authors: [] })[0]!;
+  it('按邮箱或姓名子串匹配身份', async () => {
+    const c = (await readCommits(dir, { authors: [] }))[0]!;
     expect(isMine(c, ['me@example.com'])).toBe(true);
     expect(isMine(c, ['ME@EXAMPLE.COM'])).toBe(true); // 大小写不敏感
     expect(isMine(c, ['Me'])).toBe(true);
@@ -168,8 +168,8 @@ describe('归因层：git log 就是答案，不需要猜', () => {
     expect(isMine(c, [])).toBe(false); // 没填 authors 就不该瞎认
   });
 
-  it('列出仓库里的所有身份 —— authors 填错时的补救', () => {
-    expect(listAuthors(dir)[0]).toEqual({ identity: 'Me <me@example.com>', commits: 1 });
+  it('列出仓库里的所有身份 —— authors 填错时的补救', async () => {
+    expect((await listAuthors(dir))[0]).toEqual({ identity: 'Me <me@example.com>', commits: 1 });
   });
 
   it('重命名后按新路径归因', () => {
@@ -179,19 +179,19 @@ describe('归因层：git log 就是答案，不需要猜', () => {
     expect(resolveRenamedPath('plain/path.go')).toBe('plain/path.go');
   });
 
-  it('真实的 git mv 能被归因追上', () => {
+  it('真实的 git mv 能被归因追上', async () => {
     git('mv', 'internal/inventory/deduct.go', 'internal/inventory/stock.go');
     git('commit', '-q', '-m', 'refactor: 改名');
-    const commits = readCommits(dir, { authors: ['me@example.com'] });
+    const commits = await readCommits(dir, { authors: ['me@example.com'] });
     const a = attribute(commits, ['me@example.com']);
     expect(a.byFile.has('internal/inventory/stock.go')).toBe(true);
   });
 
-  it('多作者时分别计数', () => {
+  it('多作者时分别计数', async () => {
     write('internal/inventory/lock.go', 'package inventory\n');
     git('add', '-A');
     git('-c', 'user.email=other@example.com', '-c', 'user.name=Other', 'commit', '-q', '-m', 'other');
-    const commits = readCommits(dir, { authors: ['me@example.com'] });
+    const commits = await readCommits(dir, { authors: ['me@example.com'] });
     const a = attribute(commits, ['me@example.com']);
     expect(a.totalCommits).toBe(2);
     expect(a.myCommits).toHaveLength(1);
@@ -225,9 +225,9 @@ describe('求交：结构 × 归因', () => {
     exclude: [],
   });
 
-  it('只有我碰过的模块被标记', () => {
+  it('只有我碰过的模块被标记', async () => {
     setupRepo();
-    const scan = scanRepo(repoEntry());
+    const scan = await scanRepo(repoEntry());
     const mine = scan.modules.find((m) => m.path === 'internal/mine')!;
     const theirs = scan.modules.find((m) => m.path === 'internal/theirs')!;
     expect(mine.touchedByMe).toBe(true);
@@ -236,24 +236,24 @@ describe('求交：结构 × 归因', () => {
     expect(theirs.myShare).toBe(0);
   });
 
-  it('门槛需要同时满足占比和提交数', () => {
+  it('门槛需要同时满足占比和提交数', async () => {
     setupRepo();
     // 只改一次就不算「碰过」：避免一次 gofmt 把整个仓库算成你的
-    const strict = scanRepo(repoEntry(), { minCommits: 5 });
+    const strict = await scanRepo(repoEntry(), { minCommits: 5 });
     expect(strict.modules.every((m) => !m.touchedByMe)).toBe(true);
-    const loose = scanRepo(repoEntry(), { minCommits: 1, minShare: 0.01 });
+    const loose = await scanRepo(repoEntry(), { minCommits: 1, minShare: 0.01 });
     expect(loose.modules.some((m) => m.touchedByMe)).toBe(true);
   });
 
-  it('authors 填错时给出可行动的诊断，而不是静默返回空', () => {
+  it('authors 填错时给出可行动的诊断，而不是静默返回空', async () => {
     setupRepo();
-    const scan = scanRepo({ ...repoEntry(), authors: ['nobody@nowhere.com'] });
+    const scan = await scanRepo({ ...repoEntry(), authors: ['nobody@nowhere.com'] });
     expect(scan.diagnostics.join('\n')).toContain('Me <me@example.com>');
   });
 
-  it('boundary 由归因算出来，不问模型', () => {
+  it('boundary 由归因算出来，不问模型', async () => {
     setupRepo();
-    const scan = scanRepo(repoEntry());
+    const scan = await scanRepo(repoEntry());
     const mine = scan.modules.find((m) => m.path === 'internal/mine')!;
     const b = computeBoundary(mine);
     // 「团队 vs 个人」应该是可核实的数字，不是凭印象写的形容词
@@ -262,9 +262,9 @@ describe('求交：结构 × 归因', () => {
     expect(b).toContain('请改写成一句你能在面试里说出口的话');
   });
 
-  it('记录模块的其他参与者数量', () => {
+  it('记录模块的其他参与者数量', async () => {
     setupRepo();
-    const scan = scanRepo(repoEntry());
+    const scan = await scanRepo(repoEntry());
     expect(scan.modules.find((m) => m.path === 'internal/mine')!.otherAuthors).toBe(0);
     expect(scan.modules.find((m) => m.path === 'internal/theirs')!.otherAuthors).toBe(1);
   });

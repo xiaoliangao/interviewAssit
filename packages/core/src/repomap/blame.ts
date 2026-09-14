@@ -1,9 +1,15 @@
-import { execFileSync } from 'node:child_process';
+import { run } from '../util/proc.js';
 
 /**
  * 归因层：从 git log 算出「哪些文件是你动的、动了多少」。
  *
  * 这一层也不调模型。`git log --numstat` 就是答案本身。
+ *
+ * **全部是异步的**，理由和 `util/proc.ts` 里写的是同一条（code-review R10）：
+ * 这些函数会在 Electron 主进程里被调用，而读一个几年历史的仓库的 `git log`
+ * 要好几秒。同步跑法期间窗口整个不响应 —— 包括面试录音那条走 IPC 的分片落盘。
+ * 原来这里是 `execFileSync`，那次审查只修到 clone/gh/archive，漏了归因本身，
+ * 而归因恰恰是最慢的那个。
  *
  * 一个贯穿全项目的约束在这里第一次落地：**行数不等于贡献。**
  * `loc` 和 `share` 只用来给候选排序，绝不用来自动判定 responsibility_level。
@@ -25,40 +31,47 @@ export interface BlameOptions {
   since?: string;
   /** 安全阀：超过这个数就只取最近的 N 个提交 */
   maxCommits?: number;
+  signal?: AbortSignal;
 }
 
-function git(cwd: string, args: string[]): string {
-  return execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    maxBuffer: 256 * 1024 * 1024,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+const GIT_MAX_BYTES = 256 * 1024 * 1024;
+
+interface GitOut {
+  text: string;
+  truncated: boolean;
 }
 
-export function isGitRepo(dir: string): boolean {
+async function git(cwd: string, args: string[], signal?: AbortSignal): Promise<GitOut> {
+  const r = await run('git', args, { cwd, signal, maxBytes: GIT_MAX_BYTES });
+  if (!r.ok) {
+    throw new Error(r.aborted ? '已取消' : r.stderr.trim().slice(0, 300) || `git 退出码 ${r.code}`);
+  }
+  return { text: r.stdout, truncated: r.truncated };
+}
+
+export async function isGitRepo(dir: string): Promise<boolean> {
   try {
-    git(dir, ['rev-parse', '--git-dir']);
+    await git(dir, ['rev-parse', '--git-dir']);
     return true;
   } catch {
     return false;
   }
 }
 
-export function headSha(dir: string): string | null {
+export async function headSha(dir: string): Promise<string | null> {
   try {
-    return git(dir, ['rev-parse', 'HEAD']).trim();
+    return (await git(dir, ['rev-parse', 'HEAD'])).text.trim();
   } catch {
     return null;
   }
 }
 
 /** 仓库里出现过的 author，用来提示你该往 repos.yaml 的 authors 里填什么。 */
-export function listAuthors(dir: string, since?: string): { identity: string; commits: number }[] {
+export async function listAuthors(dir: string, since?: string): Promise<{ identity: string; commits: number }[]> {
   const args = ['log', '--pretty=format:%ae\t%an'];
   if (since) args.push(`--since=${since}`);
   const counts = new Map<string, number>();
-  for (const line of git(dir, args).split('\n')) {
+  for (const line of (await git(dir, args)).text.split('\n')) {
     if (!line.trim()) continue;
     const [email, name] = line.split('\t');
     const key = `${name ?? ''} <${email ?? ''}>`;
@@ -88,7 +101,7 @@ export function resolveRenamedPath(raw: string): string {
   return (arrow.length === 2 ? arrow[1]! : raw).trim();
 }
 
-export function readCommits(dir: string, opts: BlameOptions): CommitTouch[] {
+export async function readCommits(dir: string, opts: BlameOptions): Promise<CommitTouch[]> {
   const args = [
     'log',
     '--numstat',
@@ -101,9 +114,19 @@ export function readCommits(dir: string, opts: BlameOptions): CommitTouch[] {
 
   let raw: string;
   try {
-    raw = git(dir, args);
+    const out = await git(dir, args, opts.signal);
+    if (out.truncated) {
+      // 悄悄用半部历史算归因，会得到一个没有任何异常迹象的错数字。
+      // 宁可在这里停下来让人加 maxCommits，也不要产出一个不知道错在哪的占比。
+      throw new Error(
+        `git 历史超过 ${GIT_MAX_BYTES / 1024 / 1024}MB，读到一半就截断了。` +
+          '用截断的历史算归因会得到一个偏小且看不出错的占比，所以这里直接停下。' +
+          '给这个仓库设一个 maxCommits（或在 repos.yaml 里填 since）再试。',
+      );
+    }
+    raw = out.text;
   } catch (e) {
-    throw new Error(`读取 git 历史失败（${dir}）：${(e as Error).message.slice(0, 200)}`);
+    throw new Error(`读取 git 历史失败（${dir}）：${(e as Error).message.slice(0, 300)}`);
   }
 
   const commits: CommitTouch[] = [];

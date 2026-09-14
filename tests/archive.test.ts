@@ -30,7 +30,7 @@ describe('压缩包导入', () => {
     const r = await importArchiveRepo(zip);
     expect(r.entry.source).toBe('archive');
     expect(r.files).toBe(2);
-    const st = repoStatuses()[0]!;
+    const st = (await repoStatuses())[0]!;
     expect(st.source).toBe('archive');
     expect(st.isGit).toBe(false);
     expect(fs.existsSync(path.join(st.local_path, 'src', 'main.go'))).toBe(true);
@@ -145,7 +145,7 @@ describe('压缩包也能产出候选主张（code-review R07）', () => {
       'README.md': '# svc',
     });
     const { entry } = await importArchiveRepo(zip);
-    const scan = scanRepo(entry);
+    const scan = await scanRepo(entry);
 
     expect(scan.graph.files.length).toBeGreaterThan(0);
     // 归因这一问题在这份材料上无法回答，所以 touchedByMe 全 false

@@ -392,7 +392,7 @@ repo
     const local = path.resolve(ref.replace(/^~/, process.env.HOME ?? '~'));
     let entry;
     if (fs.existsSync(local) && fs.statSync(local).isDirectory()) {
-      entry = addLocalRepo({ localPath: local, fullName: opts.name, visibility: vis, authors: opts.author });
+      entry = await addLocalRepo({ localPath: local, fullName: opts.name, visibility: vis, authors: opts.author });
       console.log(C.green('✓') + ` 已登记 ${entry.full_name}`);
     } else {
       const r = parseRepoRef(ref);
@@ -421,7 +421,7 @@ repo
     console.log(C.dim(`gh 已登录：${st.login ?? ''}`));
     const db = openDb();
     try {
-      const mine = new Set(repoStatuses().map((r) => r.full_name));
+      const mine = new Set((await repoStatuses()).map((r) => r.full_name));
       for (const r of await listMyRepos()) {
         const mark = mine.has(r.fullName) ? C.green(' ✓已接入') : '';
         console.log(`${r.fullName}${r.isPrivate ? C.dim(' [私有]') : ''}${mark}`);
@@ -453,8 +453,8 @@ repo
 repo
   .command('list')
   .description('已接入的仓库，以及归因匹配到了多少提交')
-  .action(() => {
-    const rows = repoStatuses();
+  .action(async () => {
+    const rows = await repoStatuses();
     if (rows.length === 0) {
       console.log(C.dim('还没有接入仓库。`assit repo add <路径或 GitHub 地址>`'));
       return;
@@ -503,10 +503,10 @@ program
   .description('列出一个仓库里出现过的 git 身份，用来填 repos.yaml 的 authors')
   .argument('<path>', '仓库本地路径')
   .option('--since <date>', '只看这个日期之后的提交')
-  .action((repoPath: string, opts) => {
+  .action(async (repoPath: string, opts) => {
     const dir = path.resolve(repoPath.replace(/^~/, process.env.HOME ?? '~'));
-    if (!isGitRepo(dir)) throw new Error(`${dir} 不是 git 仓库`);
-    const rows = listAuthors(dir, opts.since);
+    if (!(await isGitRepo(dir))) throw new Error(`${dir} 不是 git 仓库`);
+    const rows = await listAuthors(dir, opts.since);
     console.log(C.bold('提交数   身份'));
     for (const r of rows.slice(0, 20)) {
       console.log(`${String(r.commits).padStart(6)}   ${r.identity}`);
@@ -600,11 +600,11 @@ program
   .option('--min-share <n>', '模块里我的改动占比低于此值不算「碰过」', '0.15')
   .option('--min-commits <n>', '也要求至少这么多次提交', '2')
   .option('--max-commits <n>', '最多读多少个提交（大仓库用）')
-  .action((opts) => {
+  .action(async (opts) => {
     const db = openDb();
     try {
       for (const repo of pickRepos(opts.repo)) {
-        const scan = scanRepo(repo, {
+        const scan = await scanRepo(repo, {
           minShare: Number(opts.minShare),
           minCommits: Number(opts.minCommits),
           maxCommits: opts.maxCommits ? Number(opts.maxCommits) : undefined,
@@ -651,7 +651,7 @@ program
     const db = openDb();
     try {
       const repo = pickRepos(opts.repo)[0]!;
-      const scan = scanRepo(repo, {
+      const scan = await scanRepo(repo, {
         minShare: Number(opts.minShare),
         minCommits: Number(opts.minCommits),
       });

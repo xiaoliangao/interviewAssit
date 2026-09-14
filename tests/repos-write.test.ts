@@ -91,8 +91,8 @@ describe('仓库地址：人手边有什么就认什么', () => {
 });
 
 describe('登记一个本地仓库', () => {
-  it('写进 repos.yaml，默认 private', () => {
-    const e = addLocalRepo({ localPath: repo });
+  it('写进 repos.yaml，默认 private', async () => {
+    const e = await addLocalRepo({ localPath: repo });
     // 默认选安全的那一侧：visibility 决定代码能不能发给云端模型，
     // 默认宽松意味着某天漏改一次就把公司代码发出去了
     expect(e.visibility).toBe('private');
@@ -100,33 +100,33 @@ describe('登记一个本地仓库', () => {
     expect(loadReposOnly().repos[0]!.local_path).toBe(repo);
   });
 
-  it('不是 git 仓库就拒绝，并说清楚为什么', () => {
+  it('不是 git 仓库就拒绝，并说清楚为什么', async () => {
     const plain = path.join(dir, 'not-a-repo');
     fs.mkdirSync(plain);
-    expect(() => addLocalRepo({ localPath: plain })).toThrow(/不是一个 git 仓库/);
+    await expect(addLocalRepo({ localPath: plain })).rejects.toThrow(/不是一个 git 仓库/);
   });
 
-  it('目录不存在也拒绝', () => {
-    expect(() => addLocalRepo({ localPath: path.join(dir, 'nope') })).toThrow(BadRepoRef);
+  it('目录不存在也拒绝', async () => {
+    await expect(addLocalRepo({ localPath: path.join(dir, 'nope') })).rejects.toThrow(BadRepoRef);
   });
 
-  it('同一个路径再登记一次是更新，不是加第二条', () => {
-    addLocalRepo({ localPath: repo, visibility: 'private' });
-    addLocalRepo({ localPath: repo, visibility: 'nda' });
+  it('同一个路径再登记一次是更新，不是加第二条', async () => {
+    await addLocalRepo({ localPath: repo, visibility: 'private' });
+    await addLocalRepo({ localPath: repo, visibility: 'nda' });
     const rows = loadReposOnly().repos;
     expect(rows).toHaveLength(1);
     expect(rows[0]!.visibility).toBe('nda');
   });
 
-  it('authors 不填就是空的 —— 不去猜', () => {
+  it('authors 不填就是空的 —— 不去猜', async () => {
     // 猜错一个身份比空着更糟：空着你会去填，猜错了你以为已经配好了，
     // 然后对着一份空的归因结果纳闷为什么没有候选主张
-    expect(addLocalRepo({ localPath: repo }).authors).toEqual([]);
+    expect((await addLocalRepo({ localPath: repo })).authors).toEqual([]);
   });
 
-  it('保留 repos.yaml 里的注释 —— 那里写着为什么 visibility 是硬约束', () => {
+  it('保留 repos.yaml 里的注释 —— 那里写着为什么 visibility 是硬约束', async () => {
     scaffold(false, ['repos']);
-    addLocalRepo({ localPath: repo });
+    await addLocalRepo({ localPath: repo });
     const text = fs.readFileSync(path.join(dir, 'facts', 'repos.yaml'), 'utf8');
     expect(text).toContain('# 项目解析要扫的仓库');
     expect(text).toContain('order-service');
@@ -134,24 +134,24 @@ describe('登记一个本地仓库', () => {
 });
 
 describe('归因命中数：authors 填错是这条链路最常见的静默失败', () => {
-  it('没填 authors 时明明白白是 0，而不是「扫描成功」', () => {
-    addLocalRepo({ localPath: repo });
-    const s = repoStatuses()[0]!;
+  it('没填 authors 时明明白白是 0，而不是「扫描成功」', async () => {
+    await addLocalRepo({ localPath: repo });
+    const s = (await repoStatuses())[0]!;
     expect(s.myCommits).toBe(0);
     expect(s.totalCommits).toBe(3);
     // 同时给出该填什么
     expect(s.identities.map((i) => i.identity).join(' ')).toContain('me@company.com');
   });
 
-  it('填对了就数得出来', () => {
-    addLocalRepo({ localPath: repo, authors: ['me@company.com'] });
-    expect(repoStatuses()[0]!.myCommits).toBe(2);
+  it('填对了就数得出来', async () => {
+    await addLocalRepo({ localPath: repo, authors: ['me@company.com'] });
+    expect((await repoStatuses())[0]!.myCommits).toBe(2);
   });
 
-  it('路径没了也不炸，如实报出来', () => {
-    addLocalRepo({ localPath: repo });
+  it('路径没了也不炸，如实报出来', async () => {
+    await addLocalRepo({ localPath: repo });
     fs.rmSync(repo, { recursive: true, force: true });
-    const s = repoStatuses()[0]!;
+    const s = (await repoStatuses())[0]!;
     expect(s.exists).toBe(false);
     expect(s.isGit).toBe(false);
     expect(s.myCommits).toBe(0);
@@ -159,20 +159,20 @@ describe('归因命中数：authors 填错是这条链路最常见的静默失�
 });
 
 describe('改与删', () => {
-  it('改 visibility 和 authors', () => {
-    const e = addLocalRepo({ localPath: repo });
+  it('改 visibility 和 authors', async () => {
+    const e = await addLocalRepo({ localPath: repo });
     const u = updateRepo(e.full_name, { visibility: 'public', authors: ['me@company.com'] });
     expect(u.visibility).toBe('public');
-    expect(repoStatuses()[0]!.myCommits).toBe(2);
+    expect((await repoStatuses())[0]!.myCommits).toBe(2);
   });
 
-  it('visibility 只能是那三档', () => {
-    const e = addLocalRepo({ localPath: repo });
+  it('visibility 只能是那三档', async () => {
+    const e = await addLocalRepo({ localPath: repo });
     expect(() => updateRepo(e.full_name, { visibility: 'internal' as never })).toThrow(BadRepoRef);
   });
 
-  it('移除只动 repos.yaml，不删本地文件', () => {
-    const e = addLocalRepo({ localPath: repo });
+  it('移除只动 repos.yaml，不删本地文件', async () => {
+    const e = await addLocalRepo({ localPath: repo });
     expect(removeRepo(e.full_name)).toBe(true);
     expect(loadReposOnly().repos).toHaveLength(0);
     expect(fs.existsSync(repo)).toBe(true);
