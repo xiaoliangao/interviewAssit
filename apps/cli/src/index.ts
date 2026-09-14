@@ -6,6 +6,9 @@ import { Command } from 'commander';
 import {
   proposableModules,
   ghStatus,
+  saveToken as ghSaveToken,
+  forgetToken as ghForgetToken,
+  readProfileDraft,
   importArchiveRepo,
   listMyRepos,
   ucResume,
@@ -426,17 +429,53 @@ repo
     console.log(C.dim(`  visibility=${entry.visibility}${entry.visibility === 'public' ? '' : ' —— 代码只走本地模型'}`));
   });
 
+const profileGithub = (): string | null => {
+  try {
+    return readProfileDraft().fields?.github ?? null;
+  } catch {
+    return null;
+  }
+};
+
+repo
+  .command('token')
+  .description('存一个 GitHub 细粒度 PAT 到系统钥匙串（没装 gh 时用这条）')
+  .option('--forget', '从钥匙串删掉', false)
+  .action(async (opts) => {
+    if (opts.forget) {
+      console.log(ghForgetToken() ? C.green('✓ 已从钥匙串删除') : C.dim('钥匙串里本来就没有'));
+      return;
+    }
+    // 从 stdin 读，**不做成命令行参数** —— argv 会进 shell 历史，
+    // 也会被同机任何进程 ps 看到
+    if (process.stdin.isTTY) {
+      console.log(C.dim('把 token 贴进来然后回车（不会回显在历史里）：'));
+    }
+    const token = fs.readFileSync(0, 'utf8').trim();
+    const r = await ghSaveToken(token);
+    console.log(C.green('✓') + ` 已存进系统钥匙串，身份：${r.login}`);
+    console.log(C.dim('  它不进数据库、不进配置文件、不进日志，也读不回来 —— 只能删了重存。'));
+  });
+
 repo
   .command('mine')
-  .description('列出你 GitHub 上的仓库（借本机 gh 的登录身份，不存任何凭据）')
+  .description('列出你 GitHub 上的仓库（gh → PAT → 匿名，按可用性降级）')
   .action(async () => {
-    const st = await ghStatus();
-    if (!st.available) { console.log(C.yellow(st.reason ?? '用不了')); return; }
-    console.log(C.dim(`gh 已登录：${st.login ?? ''}`));
+    const st = await ghStatus({ profileGithub: profileGithub() });
+    const TIER: Record<string, string> = {
+      gh: 'GitHub CLI（凭据不经我们的手）',
+      pat: '个人访问令牌（在系统钥匙串里）',
+      anonymous: '匿名（只看得到公开仓库）',
+      none: '不可用',
+    };
+    console.log(C.dim(`接入方式：${TIER[st.tier]}${st.login ? ` · ${st.login}` : ''}`));
+    if (st.reason) console.log(st.available ? C.dim(`  ${st.reason}`) : C.yellow(st.reason));
+    if (!st.available) return;
+    if (!st.canSeePrivate) console.log(C.yellow('  这一档看不到私有仓库。'));
     const db = openDb();
     try {
       const mine = new Set((await repoStatuses()).map((r) => r.full_name));
-      for (const r of await listMyRepos()) {
+      for (const r of await listMyRepos(100, { profileGithub: profileGithub() })) {
         const mark = mine.has(r.fullName) ? C.green(' ✓已接入') : '';
         console.log(`${r.fullName}${r.isPrivate ? C.dim(' [私有]') : ''}${mark}`);
         if (r.description) console.log(C.dim(`  ${r.description}`));

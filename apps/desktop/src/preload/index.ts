@@ -125,7 +125,10 @@ const api = {
   // 代码仓库。单独一条通道 —— 算归因要读整部 git log，不能挂在 facts:read 上。
   reposList: () => invoke<RepoStatus[]>('repos:list'),
   tasksCancel: (kind: string) => invoke<boolean>('tasks:cancel', kind),
-  reposGhStatus: () => invoke<{ available: boolean; reason: string | null; login: string | null }>('repos:gh-status'),
+  reposGhStatus: () => invoke<GhStatus>('repos:gh-status'),
+  // 只收不发：没有任何一条通道能把 token 读回渲染层
+  reposGhSaveToken: (token: string) => invoke<{ login: string }>('repos:gh-save-token', token),
+  reposGhForgetToken: () => invoke<boolean>('repos:gh-forget-token'),
   reposGhList: () => invoke<GhRepo[]>('repos:gh-list'),
   reposImportArchive: (input: { file: string; name?: string; visibility?: string }) =>
     invoke<{ fullName: string; files: number; bytes: number }>('repos:import-archive', input),
@@ -654,6 +657,21 @@ export interface GhRepo {
   updatedAt: string;
   url: string;
   imported?: boolean;
+}
+
+/** GitHub 接入的现状。**不含 token 本身**，只说有没有 */
+export interface GhStatus {
+  /** gh（凭据不经我们的手）/ pat（存钥匙串）/ anonymous（只列公开）/ none */
+  tier: 'gh' | 'pat' | 'anonymous' | 'none';
+  available: boolean;
+  login: string | null;
+  /** 这一档看得到私有仓库吗。**界面必须说出来** */
+  canSeePrivate: boolean;
+  reason: string | null;
+  keychain: 'macos-security' | 'libsecret' | 'none';
+  hasToken: boolean;
+  /** 匿名档剩余调用次数（GitHub 匿名限 60/小时） */
+  rateRemaining: number | null;
 }
 
 export interface RepoStatus {

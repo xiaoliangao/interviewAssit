@@ -23,6 +23,8 @@ import {
   trackBoard,
   addLocalRepo,
   ghStatus,
+  saveToken as ghSaveToken,
+  forgetToken as ghForgetToken,
   importArchiveRepo,
   listMyRepos,
   cloneRepo,
@@ -438,12 +440,24 @@ export function registerIpc(): void {
   handle('repos:list', () => repoStatuses({ maxCommits: 3000 }));
   // 从你自己的 GitHub 里挑，而不是手打地址。借的是本机 gh 已经登录的身份 ——
   // 我们一行凭据都不经手。没装 gh 不是错误，是一种状态，所以返回原因给界面写提示。
-  handle('repos:gh-status', () => ghStatus());
+  // 三档：gh（凭据不经我们的手）→ PAT（存钥匙串）→ 匿名（只列公开仓库）。
+  // 匿名档的用户名从档案里已有的 GitHub 地址取，不再单独要一遍。
+  const profileGithub = (): string | null => {
+    try {
+      return readProfileDraft().fields?.github ?? null;
+    } catch {
+      return null;
+    }
+  };
+  handle('repos:gh-status', () => ghStatus({ profileGithub: profileGithub() }));
   handle('repos:gh-list', async () => {
     const mine = new Set((await repoStatuses()).map((r) => r.full_name));
-    const rows = await listMyRepos();
+    const rows = await listMyRepos(100, { profileGithub: profileGithub() });
     return rows.map((r) => ({ ...r, imported: mine.has(r.fullName) }));
   });
+  // token 只进钥匙串。**这个通道只收不发** —— 没有任何一条 IPC 能把它读回来。
+  handle('repos:gh-save-token', (t: string) => ghSaveToken(t));
+  handle('repos:gh-forget-token', () => ghForgetToken());
   // 压缩包：没有提交历史 → **做不了归因**，只能出结构和解读。
   handle('repos:import-archive', async (input: { file: string; name?: string; visibility?: string }) => {
     const r = await runTask('import-archive', (signal) =>

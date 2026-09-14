@@ -4,6 +4,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { RepoEntry as RepoEntrySchema, type RepoEntry } from '@assit/contract';
 import { attribute, isGitRepo, headSha, listAuthors, readCommits } from '../repomap/blame.js';
+import { gitAuthEnv } from './github.js';
 import { ensureDir, paths } from '../util/paths.js';
 import { has, run } from '../util/proc.js';
 import { importArchive } from './archive.js';
@@ -246,6 +247,9 @@ export async function cloneRepo(
 
   const dest = path.join(paths.clonesDir, r.fullName.replace('/', path.sep));
   const already = fs.existsSync(dest) && (await isGitRepo(dest));
+  // gh 优先：那一档凭据留在 gh 那边，我们一行都不经手。
+  // 没有 gh 就用 git，并且在有 PAT 时把它通过环境变量交给 git（见 gitAuthEnv）。
+  const auth = r.host === 'github.com' ? gitAuthEnv() : null;
   const via: 'gh' | 'git' = r.host === 'github.com' && (await has('gh')) ? 'gh' : 'git';
 
   if (!already) {
@@ -260,7 +264,15 @@ export async function cloneRepo(
     const out = await run(cmd as string, args as string[], {
       timeoutMs: opts.timeoutMs ?? 10 * 60 * 1000,
       signal: opts.signal,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: 'echo' },
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: '0',
+        GIT_ASKPASS: 'echo',
+        // token 走环境变量，**不进 argv 也不进 URL**：
+        // 进 URL 会被 git clone 写进 .git/config 永久留在磁盘上，
+        // 进 argv 则同机任何进程 ps 一下就能看到。
+        ...(via === 'git' && auth ? auth : {}),
+      },
     });
     if (out.aborted) {
       fs.rmSync(dest, { recursive: true, force: true }); // 取消要清掉自己写了一半的东西
@@ -272,10 +284,14 @@ export async function cloneRepo(
       const err = scrub(`${out.stderr ?? ''}${out.stdout ?? ''}`).trim();
       throw new BadRepoRef(
         `克隆失败（${via}）：${err || '未知错误'}\n` +
-          (via === 'git'
-            ? '  私有仓库需要凭据。装上 GitHub 的 `gh` 并 `gh auth login` 之后再试 ——\n' +
-              '  凭据留在 gh 那边，这个应用不碰、不存、也不转发。'
-            : '  如果是私有仓库，先确认 `gh auth status` 是登录状态。'),
+          (via === 'gh'
+            ? '  如果是私有仓库，先确认 `gh auth status` 是登录状态。'
+            : auth
+              ? '  钥匙串里那个 token 对这个仓库可能没有权限。细粒度 PAT 要在\n' +
+                '  「Repository access」里把这个仓库勾上，权限给到 Contents: Read-only。'
+              : '  私有仓库需要凭据。三条路任选：装 `gh` 并 `gh auth login`\n' +
+                '  （最好，凭据留在 gh 那边我们不经手）；在设置里粘一个细粒度 PAT；\n' +
+                '  或者这个仓库本来就是公开的话，确认地址没打错。'),
       );
     }
   }

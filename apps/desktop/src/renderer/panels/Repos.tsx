@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { GhRepo, RepoStatus } from '../../preload/index.js';
+import type { GhRepo, GhStatus, RepoStatus } from '../../preload/index.js';
 import { RepoScan } from './RepoScan.js';
 
 /**
@@ -33,7 +33,9 @@ export function Repos(props: { onClaims?: () => void } = {}): JSX.Element {
   const [busy, setBusy] = useState<string | null>(null);
   // 从自己的 GitHub 里挑，而不是手打地址
   const [gh, setGh] = useState<GhRepo[] | null>(null);
-  const [ghNote, setGhNote] = useState<string | null>(null);
+  const [ghSt, setGhSt] = useState<GhStatus | null>(null);
+  const [pat, setPat] = useState('');
+  const [patOpen, setPatOpen] = useState(false);
   // 一次只展开一个 —— 每个展开的仓库都挂着一次扫描会话，同时开几个
   // 只会让「我刚才在解读哪个」变成一个要靠猜的问题
   const [open, setOpen] = useState<string | null>(null);
@@ -71,12 +73,26 @@ export function Repos(props: { onClaims?: () => void } = {}): JSX.Element {
 
   const pickFromGithub = async (): Promise<void> => {
     setBusy('读取你的 GitHub 仓库…');
-    setGhNote(null);
     try {
       const st = await window.assit.reposGhStatus();
-      if (!st.available) { setGhNote(st.reason); setGh(null); return; }
+      setGhSt(st);
+      if (!st.available) { setGh(null); return; }
       setGh(await window.assit.reposGhList());
-      setGhNote(`gh 已登录：${st.login ?? ''}`);
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
+  };
+
+  const saveToken = async (): Promise<void> => {
+    if (!pat.trim()) return;
+    setBusy('验证 token…');
+    setErr(null);
+    try {
+      // 存之前先验一次：一个存下来才发现无效的 token，
+      // 会让人在「为什么列不出仓库」上浪费半小时
+      const r = await window.assit.reposGhSaveToken(pat.trim());
+      setPat('');
+      setPatOpen(false);
+      setMsg(`已存进系统钥匙串，身份：${r.login}`);
+      await pickFromGithub();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
   };
 
@@ -126,7 +142,39 @@ export function Repos(props: { onClaims?: () => void } = {}): JSX.Element {
         带 token 的地址会被拒绝。
       </p>
 
-      {ghNote && <p className="faint">{ghNote}</p>}
+      {ghSt && <GhTier st={ghSt} onOpenPat={() => setPatOpen(true)} onForget={() => {
+        void window.assit.reposGhForgetToken().then(() => { setMsg('已从钥匙串删除。'); void pickFromGithub(); });
+      }} />}
+
+      {patOpen && (
+        <div className="card" style={{ background: 'var(--surface-2)' }}>
+          <div className="row">
+            <input
+              className="full"
+              style={{ minWidth: 320 }}
+              type="password"
+              placeholder="github_pat_… 或 ghp_…"
+              value={pat}
+              onChange={(e) => setPat(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') void saveToken(); }}
+            />
+            <button className="primary" disabled={!!busy || !pat.trim()} onClick={() => void saveToken()}>
+              验证并存入钥匙串
+            </button>
+            <button onClick={() => { setPat(''); setPatOpen(false); }}>取消</button>
+          </div>
+          <p className="faint" style={{ margin: '6px 0 0' }}>
+            在 <a href="#" onClick={(e) => { e.preventDefault(); void window.assit.openExternal('https://github.com/settings/personal-access-tokens'); }}>
+            github.com/settings/personal-access-tokens</a> 建一个<b>细粒度</b> token：
+            Repository access 只勾你要接进来的那几个，权限给到 <code>Contents: Read-only</code> 就够了。
+          </p>
+          <p className="faint" style={{ margin: '4px 0 0' }}>
+            {/* 说清楚我们怎么存、以及不存的情况 —— 这是用户判断要不要给 token 的依据 */}
+            token <b>只写进系统钥匙串</b>，不进数据库、不进配置文件、不进日志，
+            界面也读不回来（只能删了重填）。钥匙串用不了时<b>拒绝保存</b>，不会退成明文。
+          </p>
+        </div>
+      )}
       {gh && (
         <div className="card" style={{ background: 'var(--surface-2)' }}>
           <div className="row">
@@ -266,6 +314,57 @@ export function Repos(props: { onClaims?: () => void } = {}): JSX.Element {
           ))
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * 当前走的是哪一档，以及这一档看不看得到私有仓库。
+ *
+ * 「只列出了公开仓库」这件事必须自己跳出来说 —— 否则人会以为自己那个
+ * 私有项目不见了，然后去查是不是同步坏了，而真相是这一档本来就看不到。
+ */
+function GhTier(props: { st: GhStatus; onOpenPat: () => void; onForget: () => void }): JSX.Element {
+  const { st } = props;
+  const TIER: Record<string, { label: string; note: string; good: boolean }> = {
+    gh: { label: 'GitHub CLI', note: '凭据留在 gh 那边，这个应用不碰、不存、也不转发', good: true },
+    pat: { label: '个人访问令牌', note: 'token 在系统钥匙串里', good: true },
+    anonymous: { label: '匿名', note: '没有任何凭据，只看得到公开仓库', good: false },
+    none: { label: '不可用', note: '', good: false },
+  };
+  const t = TIER[st.tier]!;
+  return (
+    <div style={{ margin: '6px 0' }}>
+      <div className="row">
+        <span className={t.good ? 'tag good' : 'tag warn'}>{t.label}</span>
+        {st.login && <b>{st.login}</b>}
+        {st.canSeePrivate ? (
+          <span className="faint">公开 + 私有仓库都能列</span>
+        ) : (
+          <span className="tag warn">看不到私有仓库</span>
+        )}
+        <div className="spacer" />
+        {st.hasToken ? (
+          <button onClick={props.onForget}>从钥匙串删除 token</button>
+        ) : (
+          <button disabled={st.keychain === 'none'} onClick={props.onOpenPat}>
+            粘一个 token…
+          </button>
+        )}
+      </div>
+      {t.note && <p className="faint" style={{ margin: '2px 0 0' }}>{t.note}</p>}
+      {st.reason && <p className={st.available ? 'faint' : 'err'} style={{ margin: '2px 0 0', whiteSpace: 'pre-wrap' }}>{st.reason}</p>}
+      {st.keychain === 'none' && !st.hasToken && (
+        <p className="err" style={{ margin: '2px 0 0' }}>
+          系统钥匙串用不了，所以存不了 token（<b>不会退化成明文</b>）。
+          Linux 装一下 <code>libsecret-tools</code>，或者改用 gh。
+        </p>
+      )}
+      {st.rateRemaining !== null && st.rateRemaining < 15 && (
+        <p className="faint" style={{ margin: '2px 0 0' }}>
+          GitHub 这小时还剩 {st.rateRemaining} 次调用。
+        </p>
+      )}
     </div>
   );
 }
