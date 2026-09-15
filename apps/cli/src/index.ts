@@ -124,6 +124,7 @@ import {
   userConfigFile,
   writeDataPointer,
   seeking,
+  screenResume,
   expandQuestions,
   acceptProposal,
   adoptVersion,
@@ -2099,6 +2100,49 @@ program
  *   - 恢复前逐个文件核 sha256，核不过就一个字节都不写。
  *   - 恢复完把「未来的许可」作废并逐条打印 —— 数据跟着备份走，授权不跟。
  */
+/**
+ * 简历初筛：这一版简历投这个岗，第一印象几分。
+ *
+ * 和 `assit score` 是两个问题：那个问「我该不该投」，这个问
+ * 「他们会不会给我面试机会」。合成一个分数就再也分不清是岗位不合适、
+ * 还是简历没讲清楚。
+ */
+program
+  .command('screen <版本id>')
+  .description('简历初筛：这一版投这个岗，第一印象几分')
+  .option('--skeleton', '只要能数的部分，不调模型', false)
+  .action(async (id: string, opt: { skeleton?: boolean }) => {
+    const db = openDb();
+    try {
+      const r = await screenResume(db, {
+        resumeVersionId: id, extraTech: ucExtraTech(), skeletonOnly: opt.skeleton,
+      });
+      const t = r.trace;
+      console.log(`${C.bold(String(r.score))} ${C.dim('初筛印象')}${r.cached ? C.dim('（缓存）') : ''}`);
+      console.log(C.dim('  这个分不影响岗位排序，也不改主张账本 —— 它是一次模拟的第一印象，不是事实。'));
+      console.log('');
+      if (t.missing_must.length > 0) {
+        console.log(C.red(`JD 写死要求、简历里一个字没提：${t.missing_must.join('、')}`));
+      }
+      for (const [k, c] of Object.entries(t.components)) {
+        const label = { must_coverage: 'JD 必需项', any_of_coverage: '任选其一',
+                        quantified: '可量化成果', nice_bonus: '加分项' }[k] ?? k;
+        console.log(`  ${label.padEnd(12)} ${String(c.score).padStart(3)} / ${c.max}   ${C.dim(c.detail)}`);
+      }
+      if (t.impression) {
+        console.log('');
+        console.log(C.dim(`点评来自 ${t.impression.model}`));
+        for (const p of t.impression.probes) console.log(`  追问 第 ${p.bullet} 条：${p.question}`);
+        if (t.impression.skimmed) console.log(`  易跳过：${t.impression.skimmed}`);
+        if (t.impression.note) console.log(`  ${t.impression.note}`);
+      } else if (!opt.skeleton) {
+        console.log(C.dim('\n没有可用模型，所以只有能数的那部分。'));
+      }
+    } finally {
+      db.close();
+    }
+  });
+
 /**
  * 按招聘类型 + 难度扩展题库。
  *

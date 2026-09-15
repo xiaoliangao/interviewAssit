@@ -67,4 +67,8 @@ export const MIGRATIONS: Migration[] = [
     name: "0015_question_tier.sql",
     sql: "-- 题目按招聘类型分档。\n--\n-- 实习面两轮问八股、社招面四轮问架构，但在这之前它们共用同一个题库和\n-- 同一个难度画像。后果是两头都不对：找实习的人被「设计一个分布式事务方案」\n-- 挡在第一道题，社招的人翻到「介绍一下你的课程设计」。\n--\n-- NULL = 三档都适用，这是默认。绝大多数八股题确实三档都问，\n-- 所以默认值必须是「都适用」而不是「都不适用」——\n-- 后者会让已有的题在切换招聘类型之后集体消失。\nALTER TABLE questions ADD COLUMN applies_to TEXT;\n\n-- 按档查是复习队列每次都要做的事\nCREATE INDEX idx_questions_applies ON questions(applies_to);\n\n-- 这道题是从哪道题扩展来的（模型扩展，见 drill/expand.ts）。\n-- 三个月后翻到一道题时，「它是怎么来的」要还在。\nALTER TABLE questions ADD COLUMN derived_from TEXT REFERENCES questions(id) ON DELETE SET NULL;\n",
   },
+  {
+    name: "0016_resume_screen.sql",
+    sql: "-- 简历初筛：这一版简历投这个岗，第一印象几分。\n--\n-- 和 job_scores 是两件事，不要混：\n--   job_scores  回答「我该不该投」——  输入是 JD × 我的 rubric 参数，确定性\n--   resume_screens 回答「他们会不会给我面试机会」—— 输入是这一版简历 × 这份 JD\n--\n-- 后者带判断，所以它的分数永远是「模型模拟的初筛印象」，不是事实。\n-- 它不进岗位池排序（那是前者的事），也永远不回写主张账本 ——\n-- 一个模型的印象不该改变一条经历的责任等级，只有真实面试的结果能。\n\nCREATE TABLE resume_screens (\n  id                TEXT PRIMARY KEY,\n  resume_version_id TEXT NOT NULL REFERENCES resume_versions(id) ON DELETE CASCADE,\n  jd_sha256         TEXT NOT NULL,\n  -- 参与这次初筛的每一样东西的指纹。和 job_scores 同一条规矩（R02）：\n  -- 换了简历、换了 JD、换了算法，就是另一次初筛，不是同一次的新值\n  input_sha256      TEXT NOT NULL,\n  score             INTEGER NOT NULL,\n  trace_json        TEXT NOT NULL,\n  model             TEXT,\n  created_at        TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\n-- 只追加不覆盖（同 R03）：已经投出去的那次投递背后的初筛结论要留得住。\n-- 所以这里不是 (version, jd) 的唯一索引，而是 (version, jd, 指纹)。\nCREATE UNIQUE INDEX idx_resume_screens_input\n  ON resume_screens(resume_version_id, jd_sha256, input_sha256);\nCREATE INDEX idx_resume_screens_version\n  ON resume_screens(resume_version_id, created_at);\n",
+  },
 ];

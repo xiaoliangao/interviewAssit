@@ -8,3 +8,4 @@ export * from './templates/html.js';
 export * from './templates/latex.js';
 export * from './latex-engine.js';
 export * from './versions.js';
+export * from './screen.js';

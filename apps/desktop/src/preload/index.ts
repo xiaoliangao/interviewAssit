@@ -1,5 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { BulletDiff, ExpandResult, ResumeVersionRow, VersionBullet, VersionDiff } from '@assit/core';
+import type {
+  BulletDiff, ExpandResult, ResumeVersionRow, ScreenResult, ScreenRow, ScreenTrace,
+  VersionBullet, VersionDiff,
+} from '@assit/core';
 
 /**
  * 白名单式暴露。渲染进程拿不到 ipcRenderer 本身，只能调下面这几个方法。
@@ -132,6 +135,10 @@ const api = {
   resumeAdopt: (id: string) => invoke<ResumeVersionRow>('resume:adopt', id),
   resumeUnadopt: (id: string) => invoke<ResumeVersionRow>('resume:unadopt', id),
   resumeDiff: (a: string, b: string) => invoke<VersionDiff>('resume:diff', a, b),
+  // 简历初筛：这一版简历 × 这份 JD。和岗位分数是两个问题
+  resumeScreen: (versionId: string, skeletonOnly?: boolean) =>
+    invoke<ScreenResult>('resume:screen', versionId, skeletonOnly),
+  resumeScreens: (versionId: string) => invoke<ScreenRow[]>('resume:screens', versionId),
   resumeOpen: (file: string) => invoke<boolean>('resume:open', file),
   // 主张确认工作台。没有改责任等级的通道 —— 那条边只能由面试结果走。
   claimsList: () => invoke<ClaimRow[]>('claims:list'),
@@ -603,7 +610,10 @@ export interface LatexProbe {
  * core 那边给版本加了「失效理由」，抄出来的这份不会报错，只会让界面
  * 永远显示不出那一栏。`import type` 编译后整个消失，渲染层依旧只看得到类型。
  */
-export type { ResumeVersionRow, VersionBullet, VersionDiff, BulletDiff, ExpandResult };
+export type {
+  ResumeVersionRow, VersionBullet, VersionDiff, BulletDiff, ExpandResult,
+  ScreenResult, ScreenRow, ScreenTrace,
+};
 
 export interface ClaimEventRow {
   id: number;

@@ -3,6 +3,8 @@ import { app, dialog, ipcMain, nativeTheme, shell } from 'electron';
 import { printToPdf } from './pdf.js';
 import {
   DEFAULT_PROVIDERS,
+  screenResume,
+  screensFor,
   createBackup,
   restoreBackup,
   verifyBackup,
@@ -445,6 +447,14 @@ export function registerIpc(): void {
   handle('resume:adopt', (id: string) => ucResume.adoptVersion(getDb(), id));
   handle('resume:unadopt', (id: string) => ucResume.unadoptVersion(getDb(), id));
   handle('resume:diff', (a: string, b: string) => ucResume.diffVersions(getDb(), a, b));
+
+  // 简历初筛：这一版简历投这个岗，第一印象几分。
+  // 和岗位打分是两个问题 —— 前者问「他们会不会给我面试机会」，
+  // 后者问「我该不该投」。合成一个分数就再也分不清是岗位不合适
+  // 还是简历没讲清楚。
+  handle('resume:screen', (versionId: string, skeletonOnly?: boolean) =>
+    screenResume(getDb(), { resumeVersionId: versionId, extraTech: ucExtraTech(), skeletonOnly }));
+  handle('resume:screens', (versionId: string) => screensFor(getDb(), versionId));
   handle('resume:open', async (file: string) => {
     const err = await shell.openPath(file);
     if (err) throw new Error(err);

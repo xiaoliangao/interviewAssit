@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { TemplatePicker } from './TemplatePicker.js';
-import type { JobDetail, Preflight, ResumeResult, ResumeVersionRow, VersionDiff } from '../../preload/index.js';
+import type {
+  JobDetail, Preflight, ResumeResult, ResumeVersionRow, ScreenResult, VersionDiff,
+} from '../../preload/index.js';
 
 const DIM_LABEL: Record<string, string> = {
   core_stack: '技术栈',
@@ -39,6 +41,9 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
   // 采用（plan S1.2）：生成很便宜，所以一个岗位下会躺着好几版。
   // 采用把其中一版钉死成「要发给这家的那一份」。
   const [adopted, setAdopted] = useState<ResumeVersionRow | null>(null);
+  /** 简历初筛（resume/screen.ts）：这一版简历 × 这份 JD，和岗位分数是两个问题 */
+  const [screen, setScreen] = useState<ScreenResult | null>(null);
+  const [screening, setScreening] = useState(false);
   const [versionsTick, setVersionsTick] = useState(0);
 
   useEffect(() => {
@@ -161,6 +166,20 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                       <button onClick={() => void window.assit.resumeOpen(gen.mappingPath)}>
                         bullet ↔ 证据对照表
                       </button>
+                      <button
+                        disabled={screening}
+                        title="站在筛简历的人那一侧看这一版：他们会不会给你面试机会"
+                        onClick={() => {
+                          setScreening(true); setError(null);
+                          void window.assit
+                            .resumeScreen(gen.resumeVersionId)
+                            .then(setScreen)
+                            .catch((e: Error) => setError(e.message))
+                            .finally(() => setScreening(false));
+                        }}
+                      >
+                        {screening ? '初筛中…' : '看初筛印象'}
+                      </button>
                       {gen.pdfPath && (
                         <button
                           className={adopted?.id === gen.resumeVersionId ? '' : 'primary'}
@@ -187,6 +206,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                       )}
                     </div>
                     {gen.pdfError && <p className="err">{gen.pdfError}</p>}
+                    {screen && <ScreenCard r={screen} />}
                     {/* 选了 LaTeX 却拿到 HTML 排版，必须说出来 ——
                         默默换一套排版，人会以为模板就长这样 */}
                     {gen.templateNote && <p className="err" style={{ fontSize: 12 }}>{gen.templateNote}</p>}
@@ -596,3 +616,79 @@ function ResumeVersions(props: {
     </div>
   );
 }
+
+/**
+ * 简历初筛的结果（resume/screen.ts）。
+ *
+ * 这一块和上面那个岗位分数刻意长得不一样，因为它们回答的不是同一个问题：
+ * 上面是「我该不该投」，这里是「他们会不会给我面试机会」。
+ * 长得像会让人把两个数字当成同一个东西的两次测量。
+ */
+function ScreenCard(props: { r: ScreenResult }): JSX.Element {
+  const { score, trace } = props.r;
+  const tone = score >= 75 ? 'good' : score >= 55 ? 'warn' : 'bad';
+  return (
+    <div className={`card ${tone}`} style={{ marginTop: 10 }}>
+      <div className="row" style={{ alignItems: 'baseline' }}>
+        <span className="big">{score}</span>
+        <span className="muted">初筛印象</span>
+        <span className="spacer" />
+        <span className="faint">
+          {trace.impression ? `点评来自 ${trace.impression.model}` : '只有可数的部分'}
+        </span>
+      </div>
+      <p className="faint" style={{ marginTop: 0 }}>
+        站在筛简历那一侧看这一版。<b>这个分不影响岗位排序</b>，也不会改主张账本 ——
+        它是一次模拟的第一印象，不是事实。
+      </p>
+
+      {trace.missing_must.length > 0 && (
+        <p className="err" style={{ marginBottom: 4 }}>
+          JD 写死要求、而简历里<b>一个字都没提</b>的：{trace.missing_must.join('、')}
+        </p>
+      )}
+
+      <table style={{ marginTop: 6 }}>
+        <tbody>
+          {Object.entries(trace.components).map(([k, c]) => (
+            <tr key={k}>
+              <td className="flabel">{SCREEN_LABEL[k] ?? k}</td>
+              <td className="num">{c.score} / {c.max}</td>
+              <td className="muted">{c.detail}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {trace.impression && (
+        <div style={{ marginTop: 10 }}>
+          {trace.impression.probes.length > 0 && (
+            <>
+              <h3 className="glabel" style={{ margin: '0 0 4px' }}>最可能被追问的</h3>
+              {trace.impression.probes.map((p, i) => (
+                <p key={i} className="faint" style={{ margin: '2px 0' }}>
+                  第 {p.bullet} 条：{p.question}
+                </p>
+              ))}
+            </>
+          )}
+          {trace.impression.skimmed && (
+            <p className="faint" style={{ marginTop: 6 }}>
+              最容易被一眼跳过：{trace.impression.skimmed}
+            </p>
+          )}
+          {trace.impression.note && (
+            <p style={{ marginBottom: 0 }}>{trace.impression.note}</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const SCREEN_LABEL: Record<string, string> = {
+  must_coverage: 'JD 必需项',
+  any_of_coverage: '任选其一',
+  quantified: '可量化成果',
+  nice_bonus: '加分项',
+};

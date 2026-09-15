@@ -17,7 +17,7 @@ import {
  * 理由：这个上限不是偏好，是事实：api:* 会把内容发出这台机器。
  * 做成可配置项的结果是某天赶时间时把它调高，然后忘掉。
  */
-export const DEFAULT_PROVIDERS: (ProviderSpec & { bin?: string; args?: string[] })[] = [
+export const DEFAULT_PROVIDERS: ProviderSpec[] = [
   {
     id: 'api:anthropic',
     kind: 'api',
@@ -33,7 +33,7 @@ export const DEFAULT_PROVIDERS: (ProviderSpec & { bin?: string; args?: string[] 
   },
 ];
 
-export function buildProvider(spec: ProviderSpec & { bin?: string; args?: string[] }): Provider {
+export function buildProvider(spec: ProviderSpec): Provider {
   return spec.kind === 'local' ? ollamaProvider(spec) : anthropicProvider(spec);
 }
 
