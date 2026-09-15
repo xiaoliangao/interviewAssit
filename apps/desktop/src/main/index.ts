@@ -241,6 +241,42 @@ function createWindow(): BrowserWindow {
         out.domainPicker = domCell
           ? [...domCell.closest('tr').querySelectorAll('.pick')].map(b => b.innerText).join(' / ')
           : '(缺)';
+
+        // 表单每一行都必须填满网格。
+        //
+        // 之前是这样坏的：网格给了列，但输入框各自按内容缩宽（姓名限死 10 字符、
+        // 下拉按文字撑），于是一屏上出现六种右边缘 —— 只有左边缘对齐，
+        // 网格的钱花了，那条能往下扫的竖线没拿到。
+        // 按 offsetTop 分行，量每行最后一个控件的右边缘，全部对齐才算过。
+        //
+        // 先把这一块展开：收起来时 .field 的 rect 全是 0，量出来「一行、
+        // 右边缘 0」，闸门绿得毫无意义 —— 折叠状态还存在 localStorage 里跨运行
+        // 保留，所以这不是偶发，是必然。
+        const basicFold = document.getElementById('facts-basic');
+        if (basicFold && basicFold.querySelector('.fold-body')?.hidden) {
+          basicFold.querySelector('.fold-head').click();
+          await sleep(500);
+        }
+        const grid = document.querySelector('.fieldgrid');
+        if (grid) {
+          const gRight = grid.getBoundingClientRect().right;
+          const rows = new Map();
+          // 量的是**控件**的右边缘，不是格子的。格子永远填满它那一列，
+          // 所以按格子量出来的结论恒为真 —— 第一版就是这么写的，
+          // 把姓名框限回 10 字符再跑一遍，闸门照样是绿的。
+          for (const f of grid.querySelectorAll('.field')) {
+            const ctl = f.querySelector('.row') ?? f.querySelector('input, select, textarea');
+            if (!ctl) continue;
+            const r = ctl.getBoundingClientRect();
+            const key = Math.round(f.getBoundingClientRect().top);
+            rows.set(key, Math.max(rows.get(key) ?? 0, Math.round(r.right)));
+          }
+          const edges = [...rows.values()];
+          out.formRows = edges.length;
+          // 2px 容差：亚像素布局
+          out.formFlush = edges.every(x => Math.abs(x - Math.round(gRight)) <= 2);
+          out.formEdges = edges.join(',');
+        }
         sniff();
 
         go('投递');
@@ -404,6 +440,10 @@ function createWindow(): BrowserWindow {
                 ` · 说明凭据不跟着走=${r.backupSaysKeychain}`,
             );
             log(`ui-check 职业方向：${String(r.domainPicker)}`);
+            log(
+              `ui-check 基本信息表单：${r.formRows} 行 · 每行都填满网格=${r.formFlush}` +
+                ` （各行右边缘 ${String(r.formEdges)}）`,
+            );
             log(`ui-check 必填跳转：${String(r.jumpField)} · 已聚焦=${r.jumpFocused}`);
             log(
               `ui-check 技术栈可勾选 ${r.stackPicks} 项 · 必填=${r.stackRequired} ` +
@@ -443,6 +483,10 @@ function createWindow(): BrowserWindow {
               Boolean(r.reposCard) &&
               Boolean(r.claimsCard) &&
               Boolean(r.claimsReadOnlyLevel) &&
+              // 一屏上六种右边缘的表单，不该再回来
+              Boolean(r.formFlush) &&
+              // 收起来的话上面那条是空跑。真表单有四行
+              Number(r.formRows) >= 4 &&
               Number(r.companies) > 0 &&
               Number(r.practiceConcept) > 5 &&
               Number(r.practiceAlgo) > 5 &&
@@ -567,7 +611,9 @@ async function shots(win: BrowserWindow, dark: boolean): Promise<void> {
   const pathp = await import('node:path');
   const dir = pathp.join(process.env.ASSIT_DATA_DIR ?? '.', 'out', 'shots');
   fsp.mkdirSync(dir, { recursive: true });
-  const panels = ['今日', '岗位', '投递', '简历', '练习', '题库', '复盘', '设置'];
+  // 和侧栏保持一致。改过侧栏却没改这里的后果是 --shot 直接抛错，
+  // 而它不在 pnpm check 里，所以会一直坏到下次有人想看看界面长什么样
+  const panels = ['今日', '岗位', '投递', '简历', '练习', '面经', '设置'];
   const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
   await wait(1500);
   for (const name of panels) {
@@ -585,6 +631,68 @@ async function shots(win: BrowserWindow, dark: boolean): Promise<void> {
     fsp.writeFileSync(file, img.toPNG());
     console.log(`[shot] ${file}`);
   }
+
+  // 折叠块里的内容截不到 —— 而表单几乎都在折叠块里。
+  // 逐块展开、只留这一块，单独截一张：一屏一件事，才看得出排版好不好。
+  const folds: [string, string][] = [
+    ['简历', 'facts-basic'],
+    ['简历', 'facts-edu'],
+    ['简历', 'facts-intent'],
+  ];
+  for (const [panel, foldId] of folds) {
+    await win.webContents.executeJavaScript(
+      `(async () => {
+        const b = [...document.querySelectorAll('.nav-item')]
+          .find(x => x.querySelector('.nav-label')?.textContent.trim() === ${JSON.stringify(panel)});
+        if (!b) throw new Error('侧栏没有这一项：' + ${JSON.stringify(panel)});
+        b.click();
+        await new Promise(r => setTimeout(r, 600));
+        // 全收起来，只留要看的那一块
+        for (const f of document.querySelectorAll('.fold')) {
+          const head = f.querySelector('.fold-head');
+          const body = f.querySelector('.fold-body');
+          const want = f.id === ${JSON.stringify(foldId)};
+          if (body && head && body.hidden === want) head.click();
+        }
+        await new Promise(r => setTimeout(r, 400));
+        window.scrollTo(0, 0);
+        return true;
+      })()`,
+    );
+    await wait(700);
+    const img2 = await win.webContents.capturePage();
+    const f2 = pathp.join(dir, `${dark ? 'dark' : 'light'}-fold-${foldId}.png`);
+    fsp.writeFileSync(f2, img2.toPNG());
+    console.log(`[shot] ${f2}`);
+  }
+  // 面板里的二级栏也要能截到 —— 模拟面试、今天该复习这些都藏在 tab 后面，
+  // 而它们恰恰是新写的那几屏
+  const tabs: [string, string][] = [
+    ['练习', '模拟面试'],
+    ['练习', '学习路线'],
+  ];
+  for (const [panel, tab] of tabs) {
+    await win.webContents.executeJavaScript(
+      `(async () => {
+        const b = [...document.querySelectorAll('.nav-item')]
+          .find(x => x.querySelector('.nav-label')?.textContent.trim() === ${JSON.stringify(panel)});
+        if (!b) throw new Error('侧栏没有这一项：' + ${JSON.stringify(panel)});
+        b.click();
+        await new Promise(r => setTimeout(r, 700));
+        const t = [...document.querySelectorAll('main button')]
+          .find(x => x.textContent.trim() === ${JSON.stringify(tab)});
+        if (!t) throw new Error('这一页没有这一栏：' + ${JSON.stringify(tab)});
+        t.click();
+        return true;
+      })()`,
+    );
+    await wait(1200);
+    const img3 = await win.webContents.capturePage();
+    const f3 = pathp.join(dir, `${dark ? 'dark' : 'light'}-tab-${tab}.png`);
+    fsp.writeFileSync(f3, img3.toPNG());
+    console.log(`[shot] ${f3}`);
+  }
+
   app.exit(0);
 }
 

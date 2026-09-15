@@ -27,32 +27,41 @@ interface FieldSpec {
   /** 占几列（共 12）。按内容的实际宽度给，别让手机号占满一行 */
   span?: 2 | 3 | 4 | 5 | 6 | 8 | 12;
   /** 这一栏的内容大概多长（字符宽）。不写就撑满格子 —— 链接类就该这样 */
-  ch?: number;
 }
 
-/** 网申表单最常问的那一批。顺序照着真实表单排。 */
 /**
- * `ch` 是「这一栏的内容大概多长」，单位是字符宽。
+ * 网申表单最常问的那一批。顺序照着真实表单排，而 `span` 让每一行正好凑满 12。
  *
- * 不写的话输入框会撑满它那一格：一个 20 字符的邮箱占 660 像素，
- * 旁边「男」那个下拉只有 80 像素 —— 同一行里两个框差八倍宽，
- * 而这个差别和内容毫无关系。输入框的宽度本身就是提示，
- * 它该告诉你这里大概要填多少东西。
+ * ## 为什么每行必须凑满
  *
- * 链接类不设上限：URL 本来就长，截住只会让你看不见自己填了什么。
+ * 原来是 3+5+2、4+6、4+4+4、4 —— 有两行右边空着两格，籍贯那行右边空着
+ * 八格。加上输入框各自按内容取宽（姓名限死 10 字符、下拉按文字撑），
+ * 一屏上出现了六种不同的右边缘：姓名到 320、手机到 480、英文名到 740、
+ * 性别到 840、邮箱到 870、GitHub 到 1000。
+ *
+ * 那个「按内容取宽」的想法本身没错，错在它和网格同时存在：
+ * 网格的全部价值是让视线有一条能往下扫的竖线，而每个控件各自缩宽之后，
+ * 对齐的只剩左边缘。**付了网格的成本，没拿到网格的好处。**
+ *
+ * 现在改成：格子决定宽度，控件填满格子；内容短的字段给它小的 span。
+ * 「男」那个下拉不会占 320 像素，因为它的格子本来就只有两列宽。
  */
 const BASIC: FieldSpec[] = [
-  { key: 'name.zh', label: '姓名', required: true, placeholder: '身份证上的名字', span: 3, ch: 10 },
-  { key: 'name.en', label: '英文名 / 拼音', placeholder: 'San Zhang', span: 5 },
+  // 身份：姓名 英文名 性别 出生年月
+  { key: 'name.zh', label: '姓名', required: true, placeholder: '身份证上的名字', span: 3 },
+  { key: 'name.en', label: '英文名 / 拼音', placeholder: 'San Zhang', span: 3 },
   { key: 'gender', label: '性别', type: 'select', options: ['', '男', '女'], span: 2 },
-  { key: 'phone', label: '手机', required: true, placeholder: '13800000000', span: 4 },
-  { key: 'email', label: '邮箱', required: true, placeholder: 'you@example.com', span: 6 },
   { key: 'birth', label: '出生年月', type: 'yearmonth', span: 4 },
-  { key: 'political', label: '政治面貌', type: 'select', options: ['', '群众', '共青团员', '中共党员', '民主党派', '其他'], span: 4 },
-  { key: 'city', label: '现居城市', type: 'city', span: 4 },
-  { key: 'hometown', label: '籍贯', type: 'region', span: 4 },
-  { key: 'github', label: 'GitHub', placeholder: 'https://github.com/…', span: 12 },
-  { key: 'website', label: '个人主页 / 博客', placeholder: 'https://…', span: 12 },
+  // 联系方式：手机 邮箱 政治面貌
+  { key: 'phone', label: '手机', required: true, placeholder: '13800000000', span: 4 },
+  { key: 'email', label: '邮箱', required: true, placeholder: 'you@example.com', span: 5 },
+  { key: 'political', label: '政治面貌', type: 'select', options: ['', '群众', '共青团员', '中共党员', '民主党派', '其他'], span: 3 },
+  // 地域：两个省市联动并排，宽度一样 —— 它们是同一类东西
+  { key: 'city', label: '现居城市', type: 'city', span: 6 },
+  { key: 'hometown', label: '籍贯', type: 'region', span: 6 },
+  // 链接：并排。各占半行比各占一整行好看，也省掉两行高度
+  { key: 'github', label: 'GitHub', placeholder: 'https://github.com/…', span: 6 },
+  { key: 'website', label: '个人主页 / 博客', placeholder: 'https://…', span: 6 },
 ];
 
 const DEGREES = ['大专', '本科', '硕士', '博士', '其他'];
@@ -327,9 +336,6 @@ function Field(props: {
         id={`f-${spec.key}`}
         value={props.value}
         placeholder={spec.placeholder ?? ''}
-        // 按内容长度收宽，不撑满格子。同一行里两个框差八倍宽，
-        // 而那个差别和内容毫无关系 —— 输入框的宽度本身就是提示
-        style={spec.ch ? { maxWidth: `${spec.ch}ch` } : undefined}
         onChange={(e) => props.onChange(e.target.value)}
       />
     );

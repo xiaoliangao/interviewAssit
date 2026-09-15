@@ -365,35 +365,45 @@ a { color: var(--accent); }
      输入框撑满它正好是该有的宽度。 */
   max-width: 760px;
 }
-.field { grid-column: span 12; min-width: 0; }
+.field { grid-column: span 12; min-width: 0; display: flex; flex-direction: column; }
 .field.s2 { grid-column: span 2; }
 .field.s3 { grid-column: span 3; }
-.field.s5 { grid-column: span 5; }
 .field.s4 { grid-column: span 4; }
+.field.s5 { grid-column: span 5; }
 .field.s6 { grid-column: span 6; }
 .field.s8 { grid-column: span 8; }
+/* 标签行给一个下限：必填未填时右边会多一个「待填写」角标，它比纯文字高
+   四像素。不定下限的话，同一屏上带角标的那几行控件会整体往下掉，
+   一排输入框的上沿高低不齐。 */
 .field > label {
-  display: flex; align-items: center; gap: 5px;
+  display: flex; align-items: center; gap: 5px; min-height: 20px;
   font-size: 11px; color: var(--ink-2); margin-bottom: 4px;
 }
-/* 撑满格子。格子本身已经按内容给了 span，再用 ch 兜一层上限：
-   URL 类不设 ch，它们本来就长，截住只会让你看不见自己填了什么。 */
-.field > input { width: 100%; }
-/* 下拉按内容取宽，不撑满格子：一个只放「男」的下拉占 320px 是荒谬的。
-   输入框的宽度本身就是提示，它该跟内容长度对上。 */
-.field > select { width: auto; min-width: 84px; max-width: 100%; }
-/* 两级下拉（省/市、年/月）并排，各自按内容取宽 */
+/* 控件一律撑满格子 —— 宽度由 span 决定，不由内容决定。
+   让每个控件自己缩宽的结果是：一屏上六种右边缘，只有左边缘对齐，
+   网格的钱花了，那条能往下扫的竖线没拿到。内容短的字段给它小的 span，
+   「男」那个下拉自然就窄，不需要再单独限宽。 */
+.field > input,
+.field > select { width: 100%; }
+/* 两级下拉（省/市、年/月）平分格子：它们是同一类东西，不该一宽一窄。
+   省份和年份的字更长，所以给 6:5，而不是对半分。 */
 .field > .row { gap: 6px; }
-.field > .row > select { width: auto; min-width: 0; flex: 0 1 auto; }
+.field > .row > select { width: auto; min-width: 0; }
+.field > .row > select:first-child { flex: 6 1 0; }
+.field > .row > select:last-child { flex: 5 1 0; }
 .field > .faint { margin-top: 3px; }
+/* `.flabel` 本来是事实库那几张表里的一列：定宽 140、顶部留白好跟 input 的
+   基线对齐。抽屉和小表单里没有那张表，字段直接排在 .row 上，
+   这两条都不该跟过来 —— 不去掉的话标签会定宽 140 并整体往下掉一截。 */
+.field > .flabel { width: auto; padding-top: 0 !important; margin-bottom: 4px; }
 
-/* 窄窗口下退成两列再退成一列，输入框不至于挤成方块 */
+/* 窄窗口下逐档退成两列、一列，输入框不至于挤成方块 */
 @media (max-width: 880px) {
-  .field.s3, .field.s4 { grid-column: span 6; }
+  .field.s2, .field.s3, .field.s4, .field.s5 { grid-column: span 6; }
   .field.s8 { grid-column: span 12; }
 }
 @media (max-width: 560px) {
-  .field.s3, .field.s4, .field.s6 { grid-column: span 12; }
+  .field.s2, .field.s3, .field.s4, .field.s5, .field.s6 { grid-column: span 12; }
 }
 .req { color: var(--bad); margin-left: 3px; font-weight: 700; }
 .pending {
