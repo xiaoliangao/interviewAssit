@@ -84,6 +84,16 @@ const api = {
 
   // 面试复盘
   ivSessions: () => invoke<SessionRow[]>('iv:sessions'),
+  // 面经 → 练习：把这一场的题收进复习队列
+  ivAbsorbTurn: (turnId: string, answerStandard?: string) =>
+    invoke<{ id: string; created: boolean; sourceRef: string }>('iv:absorb-turn', turnId, answerStandard),
+  ivAbsorbSession: (sessionId: string) =>
+    invoke<{
+      absorbed: { turnId: string; questionId: string; sourceRef: string }[];
+      skipped: { turnId: string; why: string }[];
+    }>('iv:absorb-session', sessionId),
+  ivAbsorbed: (sessionId: string) =>
+    invoke<{ turnId: string; questionId: string | null }[]>('iv:absorbed', sessionId),
   ivStart: (input: { kind: string; label: string; jobId?: string | null; recordingId?: string | null }) =>
     invoke<string>('iv:start', input),
   ivTurns: (sessionId: string) => invoke<TurnRow[]>('iv:turns', sessionId),

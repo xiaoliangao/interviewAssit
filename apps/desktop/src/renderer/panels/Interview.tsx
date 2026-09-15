@@ -120,10 +120,11 @@ export function Interview(props: { onRecordingChange: (on: boolean) => void }): 
 
   return (
     <>
-      <div className="page-head">
-        <h1>面试录音</h1>
-        {recId && <span className="tag bad">● 录制中 {fmtDur(elapsed)}</span>}
-      </div>
+      {/* 标题归「面经」那一层，这里只负责录音本身 ——
+          一页上两个 h1 会让人以为进错了地方 */}
+      {recId && (
+        <p className="sub"><span className="tag bad">● 录制中 {fmtDur(elapsed)}</span></p>
+      )}
       <p className="sub">
         录完自动落盘到本机，不上传、不实时转写。转写和分析是面试之后用本地模型做的事。
       </p>

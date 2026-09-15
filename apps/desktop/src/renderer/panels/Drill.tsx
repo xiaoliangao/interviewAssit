@@ -59,8 +59,9 @@ export function Drill(): JSX.Element {
 
   return (
     <>
-      <div className="page-head">
-        <h1>题库与复习</h1>
+      {/* 标题归「练习」那一层 —— 这一栏只是练习的一种模式（系统排期的那种），
+          不是一个独立的地方。一页上两个 h1 会让人以为进错了页 */}
+      <div className="row" style={{ marginBottom: 10 }}>
         {board && <span className="muted">今天到期 {board.dueNow} / 共 {board.total}</span>}
         <div className="spacer" />
         <button onClick={() => setAdding(true)}>加一道题</button>

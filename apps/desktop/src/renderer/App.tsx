@@ -17,7 +17,7 @@ import { Today } from './panels/Today.js';
 
 type PanelId =
   | 'today' | 'jobs' | 'apply' | 'facts'
-  | 'practice' | 'drill' | 'interview' | 'review'
+  | 'practice' | 'review'
   | 'settings';
 
 /**
@@ -25,7 +25,8 @@ type PanelId =
  *
  * 分段的依据是你在哪个阶段用它，不是功能相似度：
  *   投递 —— 找岗位、记投递、备好简历。目标是「今天投出去几份」。
- *   面试 —— 平时练、每天复习、当天录音、面完复盘。目标是「下一场别栽在同一个地方」。
+ *   面试 —— 练题和复习在「练习」，一场面试的录音与逐题在「面经」。
+ *          目标是「下一场别栽在同一个地方」。
  * 「今日」不属于任何一段，它是每天的入口。
  *
  * 设置钉在最底下，和上面隔开：它一天点不到一次，但必须随时找得到。
@@ -81,13 +82,24 @@ export function App(): JSX.Element {
           {item('facts', '简历', IconFacts,
             ctx && !ctx.factsOk ? <span className="nav-badge">{ctx.factsErrors}</span> : null)}
 
+          {/*
+            两个入口，不是四个。
+
+            原来这里是 练习 / 题库 / 录音 / 复盘，而它们其实是两件事：
+              - 题库和练习都是「我还要不要再练这道题」，只是一个由系统排期、
+                一个由你自己挑。拆成两个 tab 的结果是同一批题在两处露面，
+                而你得先想清楚「今天该去哪一个」。
+              - 录音和复盘都是「这场面试发生了什么」。数据层早就连着
+                （interview_sessions.recording_id），只有界面把它们劈开了：
+                你在一个 tab 录音，在另一个 tab 记题，屏幕上没有任何东西
+                把它们连起来。
+          */}
           <div className="nav-section">面试</div>
           {item('practice', '练习', IconPractice)}
-          {item('drill', '题库', IconDrill)}
-          {/* 录制中的红点是全局的：忘了它在录，是个事故（DESIGN §13.3） */}
-          {item('interview', '录音', IconInterview,
+          {/* 录制中的红点提到这一层：忘了它在录是个事故（DESIGN §13.3），
+              而录音现在收在面经里面，红点不能跟着一起收起来 */}
+          {item('review', '面经', IconReview,
             recording ? <span className="rec-dot" title="正在录制" /> : null)}
-          {item('review', '复盘', IconReview)}
         </nav>
 
         <div className="sidebar-foot">
@@ -158,11 +170,10 @@ export function App(): JSX.Element {
           这一个重挂会把正在进行的录音打断。
         */}
         {panel === 'apply' && <Apply key={`a${reloadKey}`} />}
-        {panel === 'interview' && <Interview onRecordingChange={setRecording} />}
+
         {panel === 'facts' && <Facts key={`f${reloadKey}`} onChanged={refreshAll} jumpToMissing={jumpToMissing} />}
         {panel === 'practice' && <Practice key={`p${reloadKey}`} />}
-        {panel === 'review' && <Review key={`r${reloadKey}`} />}
-        {panel === 'drill' && <Drill key={`d${reloadKey}`} />}
+        {panel === 'review' && <Review key={`r${reloadKey}`} onRecordingChange={setRecording} />}
         {panel === 'settings' && <Settings ctx={ctx} />}
       </main>
     </div>

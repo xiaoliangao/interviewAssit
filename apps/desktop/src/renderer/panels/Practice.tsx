@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AttemptResult, ExpandResult, PracticeBoard, PracticeItem, QuestionKind, TopicCoverage, TrackView,
 } from '../../preload/index.js';
+import { Drill } from './Drill.js';
 import { Tracks } from './Tracks.js';
 
 /**
@@ -58,7 +59,7 @@ function mmss(sec: number): string {
 
 export function Practice(): JSX.Element {
   const [kind, setKind] = useState<Kind>('concept');
-  const [view, setView] = useState<'outline' | 'tracks'>('outline');
+  const [view, setView] = useState<'outline' | 'tracks' | 'due'>('outline');
   const [tracks, setTracks] = useState<TrackView[] | null>(null);
   const [board, setBoard] = useState<PracticeBoard | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -265,6 +266,10 @@ export function Practice(): JSX.Element {
       <button className={view === 'outline' && kind === 'algorithm' ? 'primary' : ''}
         onClick={() => { setView('outline'); setKind('algorithm'); }}>算法</button>
       <button className={view === 'tracks' ? 'primary' : ''} onClick={() => setView('tracks')}>学习路线</button>
+      {/* 「今天该复习」和上面三栏的区别只有一个：谁决定练什么。
+          这一栏由 SM-2 排期，其余三栏由你自己挑。以前它是侧栏上一个独立的
+          「题库」入口，于是同一批题在两个地方露面，而你得先想清楚今天该去哪个 */}
+      <button className={view === 'due' ? 'primary' : ''} onClick={() => setView('due')}>今天该复习</button>
       <div className="spacer" />
       {view === 'outline' && board && board.total > 0 && (
         <>
@@ -320,7 +325,9 @@ export function Practice(): JSX.Element {
       {tabs}
       {error && <p className="err">{error}</p>}
 
-      {view === 'tracks' ? (
+      {view === 'due' ? (
+        <Drill />
+      ) : view === 'tracks' ? (
         <Tracks
           tracks={tracks}
           onChanged={() => { loadTracks(); load(); }}

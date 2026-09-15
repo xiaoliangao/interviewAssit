@@ -37,6 +37,8 @@ export interface AddQuestionInput {
   appliesTo?: ('实习' | '校招' | '社招')[] | null;
   /** 从哪道题扩展来的。模型扩展的题用它记住来处 */
   derivedFrom?: string | null;
+  /** 从面经的哪一轮吸收来的（interview/absorb.ts） */
+  fromTurnId?: string | null;
   /** 原题链接 */
   url?: string | null;
   sourceType: SourceType;
@@ -104,8 +106,8 @@ export function addQuestion(db: Db, input: AddQuestionInput): AddQuestionResult 
     `INSERT INTO questions
        (id, content, topic, kind, difficulty, url, source_type, source_ref, credibility, informant, claim_id,
         answer_standard, answer_standard_refs, answer_mine, answer_mine_claim_ids, applies_to,
-        derived_from)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        derived_from, from_turn_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     id, input.content.trim(), input.topic ?? null,
     input.kind ?? 'concept', input.difficulty ?? null, input.url?.trim() || null,
@@ -117,6 +119,7 @@ export function addQuestion(db: Db, input: AddQuestionInput): AddQuestionResult 
     input.answerMineClaimIds ? JSON.stringify(input.answerMineClaimIds) : null,
     input.appliesTo?.length ? JSON.stringify(input.appliesTo) : null,
     input.derivedFrom ?? null,
+    input.fromTurnId ?? null,
   );
 
   const origin = input.sourceType === 'real_interview' ? 'real_interview'

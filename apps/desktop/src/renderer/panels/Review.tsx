@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Interview } from './Interview.js';
 import type {
   ClaimDrillStat,
   ReverseEdgeEffect,
@@ -27,7 +28,20 @@ const VERDICTS: { v: string; label: string; hint: string; cls: string }[] = [
 
 const KIND: Record<string, string> = { real: '真实面试', mock: '模拟', drill: '自测' };
 
-export function Review(): JSX.Element {
+export function Review(props: { onRecordingChange: (on: boolean) => void }): JSX.Element {
+  /**
+   * 「逐题复盘」和「录音」两栏。
+   *
+   * 它们以前是侧栏上两个平级的入口，而数据层早就把它们连在一起了
+   * （`interview_sessions.recording_id`）—— 只有界面把它们劈开：
+   * 你在一个 tab 录音，在另一个 tab 记题，屏幕上没有任何东西把两者连起来。
+   *
+   * 默认停在「逐题」：录音是面试当天那十分钟的事，而复盘是之后每次翻回来看的。
+   */
+  const [tab, setTab] = useState<'turns' | 'record'>('turns');
+  /** 这一场里哪几轮已经吸收进练习了。界面据此把按钮变成「已收」 */
+  const [absorbState, setAbsorbState] = useState<{ turnId: string; questionId: string | null }[]>([]);
+  const [absorbed, setAbsorbed] = useState<number | null>(null);
   const [sessions, setSessions] = useState<SessionRow[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [turns, setTurns] = useState<TurnRow[]>([]);
@@ -56,7 +70,12 @@ export function Review(): JSX.Element {
   };
 
   const reloadTurns = (): void => {
-    if (openId) window.assit.ivTurns(openId).then(setTurns).catch(() => undefined);
+    if (openId) {
+      window.assit.ivTurns(openId).then(setTurns).catch(() => undefined);
+      // 哪几轮已经收进练习了。和题目一起取，否则打开一场面经时
+      // 每一轮都显示成「未收」，点下去才发现早就收过
+      window.assit.ivAbsorbed(openId).then(setAbsorbState).catch(() => undefined);
+    }
     load();
   };
 
@@ -79,17 +98,33 @@ export function Review(): JSX.Element {
 
   const current = sessions?.find((s) => s.id === openId) ?? null;
 
+  if (tab === 'record') {
+    return (
+      <>
+        <div className="page-head">
+          <h1>面经</h1>
+          <div className="spacer" />
+          <button onClick={() => setTab('turns')}>逐题复盘</button>
+          <button className="primary">录音</button>
+        </div>
+        <Interview onRecordingChange={props.onRecordingChange} />
+      </>
+    );
+  }
+
   return (
     <>
       <div className="page-head">
-        <h1>复盘</h1>
+        <h1>面经</h1>
         {sessions && <span className="muted">{sessions.length} 场</span>}
         <div className="spacer" />
-        <button className="primary" onClick={() => setCreating(true)}>记一场面试</button>
+        <button className="primary">逐题复盘</button>
+        <button onClick={() => setTab('record')}>录音</button>
+        <button onClick={() => setCreating(true)}>记一场面试</button>
       </div>
       <p className="sub">
-        趁还记得把题打进来，自评一次。答不上来的主张会在账本里降级，
-        <b>下一份简历不会再那样写</b>。
+        一场面试的完整记录：录音、逐题、我当时怎么答的。趁还记得打进来，自评一次 ——
+        答不上来的主张会在账本里降级，<b>下一份简历不会再那样写</b>。
       </p>
 
       {error && <p className="err">{error}</p>}
@@ -220,7 +255,32 @@ export function Review(): JSX.Element {
           <div className="card">
             <div className="row">
               <h2 style={{ flex: 1, margin: 0 }}>这场问了什么</h2>
+              {turns.length > 0 && (
+                <button
+                  disabled={busy === 'absorb'}
+                  title="把这一场的题收进练习的复习队列"
+                  onClick={() => {
+                    setBusy('absorb'); setError(null);
+                    void window.assit
+                      .ivAbsorbSession(openId!)
+                      .then((r) => {
+                        setAbsorbed(r.absorbed.length);
+                        return window.assit.ivAbsorbed(openId!).then(setAbsorbState);
+                      })
+                      .catch((e: Error) => setError(e.message))
+                      .finally(() => setBusy(''));
+                  }}
+                >
+                  {busy === 'absorb' ? '收录中…' : '整场收进练习'}
+                </button>
+              )}
             </div>
+            {/* 面完一场记下来的题，以前就停在这一场里 —— 进不了复习队列，
+                下次还是忘。而那恰恰是最该复习的一批：有人真的拿它筛过你 */}
+            <p className="faint" style={{ marginTop: 4 }}>
+              真实面试的题收进去就是<b>已核实</b>，复习时排在最前、重复得也更密。
+              {absorbed !== null && <> 这次收了 {absorbed} 道。</>}
+            </p>
             <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
               <input style={{ flex: 1, minWidth: 240 }} placeholder="面试官问了什么？"
                 value={nq.question} onChange={(e) => setNq({ ...nq, question: e.target.value })} />
@@ -266,6 +326,20 @@ export function Review(): JSX.Element {
                             .catch((e: Error) => setError(e.message));
                         }}>
                         标为可公开
+                      </button>
+                    )}
+                    {/* 逐轮收进练习。整场收也行，但一场里往往只有两三道
+                        值得再练 —— 其余的你当场就答明白了 */}
+                    {absorbState.find((a) => a.turnId === t.id)?.questionId ? (
+                      <span className="tag good" title="已经在练习的复习队列里">已收进练习</span>
+                    ) : (
+                      <button className="tag" title="收进练习的复习队列"
+                        onClick={() => {
+                          void window.assit.ivAbsorbTurn(t.id)
+                            .then(() => window.assit.ivAbsorbed(openId!).then(setAbsorbState))
+                            .catch((e: Error) => setError(e.message));
+                        }}>
+                        收进练习
                       </button>
                     )}
                     {t.visibility !== 'public' && <span className="tag warn">{t.visibility}</span>}

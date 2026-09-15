@@ -195,7 +195,11 @@ function createWindow(): BrowserWindow {
         // 主张工作台：能确认、能改措辞，但不能改责任等级
         out.claimsCard = Boolean([...document.querySelectorAll('main .card h2')]
           .find(h => h.innerText.trim() === '主张账本'));
-        out.claimsReadOnlyLevel = document.body.innerText.includes('责任等级在这里只读');
+        // 用 textContent 不用 innerText：折叠收起来时 hidden 元素不进 innerText，
+        // 而折叠状态存在 localStorage 里、跨运行保留 —— 于是这个闸门会时红时绿，
+        // 红的原因还和它要验的东西毫无关系。
+        // 「收起来仍然在 DOM 里」另有 hiddenKeepsDom 那一条在管。
+        out.claimsReadOnlyLevel = document.body.textContent.includes('责任等级在这里只读');
 
         // 折叠：默认只展开「基本信息」，其余收起。
         out.folds = [...document.querySelectorAll('main .fold')].length;
@@ -243,11 +247,6 @@ function createWindow(): BrowserWindow {
         await sleep(1200);
         out.apply = [...document.querySelectorAll('main .card h2')].map(h => h.innerText).join(' / ');
 
-        go('题库');
-        await sleep(1200);
-        out.drill = [...document.querySelectorAll('main h1, main .sub')].map(h => h.innerText).join(' ⏐ ');
-        sniff();
-
         // 练习页在题库是空的时候也必须有内容 —— 它显示的是大纲对照下缺哪一块。
         // 一个空库就一片空白的「练习」页，等于这一页不存在。
         go('练习');
@@ -269,6 +268,15 @@ function createWindow(): BrowserWindow {
         out.trackText = main().slice(0, 300);
         out.trackLinks = [...document.querySelectorAll('main a')].length;
         out.trackExercises = document.querySelectorAll('main .reccard').length;
+        // 「今天该复习」并进了练习，不再是侧栏上的独立入口 ——
+        // 它和其余三栏的区别只有一个：谁决定练什么
+        const dueTab = [...document.querySelectorAll('main button')].find(b => b.textContent.trim() === '今天该复习');
+        if (!dueTab) throw new Error('练习页没有「今天该复习」这一栏');
+        dueTab.click();
+        await sleep(1000);
+        out.drill = main().slice(0, 300);
+        sniff();
+
         const conceptTab = [...document.querySelectorAll('main button')].find(b => b.textContent.trim() === '八股');
         conceptTab && conceptTab.click();
         await sleep(900);
@@ -281,10 +289,18 @@ function createWindow(): BrowserWindow {
         await sleep(300);
         sniff();
 
-        go('录音');
+        // 录音并进了面经：数据层早就连着（interview_sessions.recording_id），
+        // 以前只有界面把它们劈开
+        go('面经');
+        await sleep(900);
+        const recTab = [...document.querySelectorAll('main .page-head button')].find(b => b.textContent.trim() === '录音');
+        if (!recTab) throw new Error('面经页没有「录音」这一栏');
+        recTab.click();
         await sleep(1200);
-        // rubric 报错横幅也在 main 里且很长，取尾部才看得到面板正文
-        out.interview = main().slice(-700);
+        // 取面板正文，跳过「关联岗位」那个下拉 —— innerText 会把三十个
+        // <option> 全算进去，日志里就只剩一屏岗位名
+        out.interview = [...document.querySelectorAll('main .card, main .sub')]
+          .map(n => n.innerText).join(' ⏐ ').slice(0, 600);
         sniff();
         // 同意勾选框是这一屏的闸门：没勾上「开始录制」必须是禁用的
         const consent = document.querySelector('.consent input');
@@ -319,8 +335,16 @@ function createWindow(): BrowserWindow {
         }
         out.ipcBad = Object.entries(out.ipc).filter(([, v]) => v !== 'ok').map(([k, v]) => k + ': ' + v);
 
-        // 复盘是整个系统唯一的闭环，这一屏空了等于闭环断了。
-        go('复盘');
+        // 面经是整个系统唯一的闭环，这一屏空了等于闭环断了。
+        //
+        // 要先切回「逐题复盘」：上面验录音时切过栏，而 go() 只是换面板，
+        // 面板内部的 tab 状态是留着的 —— 不切回来这一段会读到录音那一栏，
+        // 然后「记一场面试」找不到，闸门红得莫名其妙
+        go('面经');
+        await sleep(900);
+        const turnsTab = [...document.querySelectorAll('main .page-head button')].find(b => b.textContent.trim() === '逐题复盘');
+        if (!turnsTab) throw new Error('面经页没有「逐题复盘」这一栏');
+        turnsTab.click();
         await sleep(1200);
         out.review = [...document.querySelectorAll('main h1, main .sub, main .empty')]
           .map(h => h.innerText).join(' ⏐ ').slice(0, 400);

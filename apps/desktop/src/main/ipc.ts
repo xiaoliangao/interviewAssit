@@ -41,6 +41,9 @@ import {
   applicationSnapshot,
   claimDrillStats,
   addQuestion,
+  absorbTurn,
+  absorbSession,
+  absorbedIn,
   expandQuestions,
   acceptProposal,
   parseMarkdownQuestions,
@@ -918,6 +921,12 @@ export function registerIpc(): void {
   // ── 面试复盘（DESIGN §8.6）────────────────────────────────────────────
   // 面完当天你记得最清楚，一周后就只剩「那场不太行」，所以入口要好按。
   handle('iv:sessions', () => listSessions(getDb()));
+  // 面经 → 练习。这条路以前不存在：面完一场记下来的题进不了复习队列，
+  // 而那恰恰是最该复习的一批 —— 有人真的拿它筛过你。
+  handle('iv:absorb-turn', (turnId: string, answerStandard?: string) =>
+    absorbTurn(getDb(), turnId, { answerStandard }));
+  handle('iv:absorb-session', (sessionId: string) => absorbSession(getDb(), sessionId));
+  handle('iv:absorbed', (sessionId: string) => absorbedIn(getDb(), sessionId));
   handle('iv:start', (input: { kind: string; label: string; jobId?: string | null; recordingId?: string | null }) => {
     if (!input.label?.trim()) throw new Error('给这场面试起个名字，如「某某科技 · 后端一面」');
     return startSession(getDb(), { ...input, kind: input.kind as never, label: input.label.trim() });

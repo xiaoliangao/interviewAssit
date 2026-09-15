@@ -71,4 +71,8 @@ export const MIGRATIONS: Migration[] = [
     name: "0016_resume_screen.sql",
     sql: "-- 简历初筛：这一版简历投这个岗，第一印象几分。\n--\n-- 和 job_scores 是两件事，不要混：\n--   job_scores  回答「我该不该投」——  输入是 JD × 我的 rubric 参数，确定性\n--   resume_screens 回答「他们会不会给我面试机会」—— 输入是这一版简历 × 这份 JD\n--\n-- 后者带判断，所以它的分数永远是「模型模拟的初筛印象」，不是事实。\n-- 它不进岗位池排序（那是前者的事），也永远不回写主张账本 ——\n-- 一个模型的印象不该改变一条经历的责任等级，只有真实面试的结果能。\n\nCREATE TABLE resume_screens (\n  id                TEXT PRIMARY KEY,\n  resume_version_id TEXT NOT NULL REFERENCES resume_versions(id) ON DELETE CASCADE,\n  jd_sha256         TEXT NOT NULL,\n  -- 参与这次初筛的每一样东西的指纹。和 job_scores 同一条规矩（R02）：\n  -- 换了简历、换了 JD、换了算法，就是另一次初筛，不是同一次的新值\n  input_sha256      TEXT NOT NULL,\n  score             INTEGER NOT NULL,\n  trace_json        TEXT NOT NULL,\n  model             TEXT,\n  created_at        TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\n-- 只追加不覆盖（同 R03）：已经投出去的那次投递背后的初筛结论要留得住。\n-- 所以这里不是 (version, jd) 的唯一索引，而是 (version, jd, 指纹)。\nCREATE UNIQUE INDEX idx_resume_screens_input\n  ON resume_screens(resume_version_id, jd_sha256, input_sha256);\nCREATE INDEX idx_resume_screens_version\n  ON resume_screens(resume_version_id, created_at);\n",
   },
+  {
+    name: "0017_absorb.sql",
+    sql: "-- 面经 → 练习：这道题是从哪一场面试的哪一轮吸收来的。\n--\n-- 在这之前这条路根本不存在：`interview/` 里一次 addQuestion 都没有。\n-- 你面完一场、逐题记下来、自评过一遍，然后那些题就停在那场面试里 ——\n-- 进不了复习队列，下次还是忘。而那恰恰是最该复习的一批题：\n-- 有人真的拿它筛过你。\n--\n-- 记下来处有两个用途：面经那边能显示「这一轮已经吸收过了」（免得重复点），\n-- 练习这边能从一道题走回它出自哪一场面试。\nALTER TABLE questions ADD COLUMN from_turn_id TEXT REFERENCES interview_turns(id) ON DELETE SET NULL;\n\n-- 一轮问答最多吸收成一道题。重复点「吸收」不该在库里长出两道一样的题 ——\n-- 内容去重能挡住大部分，但你要是改过措辞它就挡不住了。\nCREATE UNIQUE INDEX idx_questions_from_turn ON questions(from_turn_id)\n  WHERE from_turn_id IS NOT NULL;\n",
+  },
 ];
