@@ -1,5 +1,6 @@
 import type { Db } from '../db/index.js';
 import { addQuestion, type AddQuestionResult } from './index.js';
+import { customTracks } from './md-track.js';
 
 /**
  * 技术学习路线（DESIGN §9.6）。
@@ -662,6 +663,122 @@ export const TRACKS: Track[] = [
       },
     ],
   },
+
+  {
+    id: 'ts',
+    label: 'TypeScript',
+    stackTerms: ['typescript', 'ts', 'javascript', 'js', 'node', 'nodejs'],
+    note: '前端和 Node 后端都问。类型系统那一段是分水岭：会用和会设计类型是两回事。',
+    stages: [
+      {
+        id: 'ts-types',
+        title: '类型系统：从会用到会设计',
+        topic: 'TypeScript · 类型',
+        points: [
+          '结构化类型（duck typing）：为什么两个不相关的接口可以互相赋值',
+          'interface 和 type 的真实差别：声明合并、以及能不能表达联合类型',
+          '联合类型与交叉类型，以及为什么 A | B 上只能访问公共成员',
+          '类型收窄：typeof / instanceof / in / 字面量判别联合',
+          '泛型约束 extends，以及 keyof / typeof / 索引访问类型',
+          'unknown、any、never 三者的定位：哪个是顶类型、哪个是底类型',
+          '型变：函数参数为什么默认是双变的，strictFunctionTypes 改了什么',
+        ],
+        reading: [
+          { site: 'TypeScript 官方', title: 'Handbook', url: 'https://www.typescriptlang.org/docs/handbook/intro.html' },
+          { site: 'TypeScript 官方', title: 'Type Manipulation', url: 'https://www.typescriptlang.org/docs/handbook/2/types-from-types.html' },
+        ],
+        exercises: [
+          {
+            id: 'ts-types-1',
+            task: '写一个 `DeepReadonly<T>`，递归地把对象每一层都变成只读，并且数组也要处理。',
+            checks: [
+              '为什么要用映射类型加条件类型，而不是直接 Readonly<T>',
+              '碰到函数类型和 Date 这种内置对象时会发生什么',
+              '递归类型什么时候会触发「类型实例化过深」，怎么绕开',
+            ],
+            difficulty: 'medium',
+          },
+          {
+            id: 'ts-types-2',
+            task: '给一个只接受对象已有 key 的 `get(obj, key)`，返回值类型要精确到那个 key 对应的类型。',
+            checks: [
+              'keyof 和索引访问类型在这里各自起什么作用',
+              '传一个不存在的 key 时报错发生在编译期还是运行期',
+              '如果要支持 "a.b.c" 这种路径，类型上要怎么拆',
+            ],
+            difficulty: 'medium',
+          },
+        ],
+      },
+      {
+        id: 'ts-runtime',
+        title: '类型擦除之后：运行时还剩什么',
+        topic: 'TypeScript · 运行时',
+        points: [
+          '类型在编译后全部消失，所以运行时拿不到类型信息',
+          '为什么需要运行时校验（zod 这类），以及它和静态类型的分工',
+          '类型断言 as 与类型守卫的区别：一个是「相信我」，一个是真的检查了',
+          'declare 和 .d.ts：怎么给一个没有类型的 JS 库补类型',
+          'strict 系列开关各自关掉了什么检查',
+        ],
+        reading: [
+          { site: 'TypeScript 官方', title: 'Narrowing', url: 'https://www.typescriptlang.org/docs/handbook/2/narrowing.html' },
+          { site: 'TypeScript 官方', title: 'tsconfig 参考', url: 'https://www.typescriptlang.org/tsconfig' },
+        ],
+        exercises: [
+          {
+            id: 'ts-runtime-1',
+            task: '给一个来自网络的 JSON 写一个类型守卫函数 `isUser(x: unknown): x is User`，并说明它和 `as User` 的差别。',
+            checks: [
+              '`as User` 在运行时做了什么（答案是：什么都没做）',
+              '守卫函数返回 false 时，调用方那一侧的类型变成什么',
+              '为什么线上接口改了字段，纯 TS 类型救不了你',
+            ],
+            difficulty: 'easy',
+          },
+        ],
+      },
+      {
+        id: 'ts-async',
+        title: '异步与事件循环',
+        topic: 'TypeScript · 异步',
+        points: [
+          '事件循环：宏任务与微任务的执行顺序',
+          'Promise 的三种状态与链式调用中的错误传播',
+          'async/await 本质上是什么（以及它不会让同步函数变异步）',
+          'Promise.all / allSettled / race / any 各自的短路行为',
+          '未捕获的 rejection 会怎样，以及为什么它在界面上表现为「卡住」',
+          'AbortController 与取消：为什么 Promise 本身不可取消',
+        ],
+        reading: [
+          { site: 'MDN', title: '事件循环', url: 'https://developer.mozilla.org/zh-CN/docs/Web/JavaScript/Event_loop' },
+          { site: 'MDN', title: 'Promise', url: 'https://developer.mozilla.org/zh-CN/docs/Web/JavaScript/Reference/Global_Objects/Promise' },
+        ],
+        exercises: [
+          {
+            id: 'ts-async-1',
+            task: '写一个带超时和取消的 `fetchWithTimeout`，超时后真的中止请求而不只是不再等待。',
+            checks: [
+              '只用 Promise.race 为什么不算「取消」',
+              'AbortController 传给 fetch 之后，被中止的那个 Promise 是 reject 还是 resolve',
+              '如果调用方已经 await 了，取消之后它那一行会发生什么',
+            ],
+            difficulty: 'medium',
+          },
+          {
+            id: 'ts-async-2',
+            task: '写一个并发上限为 N 的任务池：给一批异步任务，同时最多跑 N 个，全部完成后返回结果，顺序和输入一致。',
+            checks: [
+              '为什么 Promise.all 不能限制并发',
+              '其中一个任务抛错时，剩下的应该继续还是全停，你怎么选',
+              '返回值顺序和完成顺序不一致，你是怎么保证的',
+            ],
+            difficulty: 'hard',
+          },
+        ],
+      },
+    ],
+  },
 ];
 
 /**
@@ -670,14 +787,26 @@ export const TRACKS: Track[] = [
  * 不隐藏没勾的。 「我该不该学 Go」本身常常就是你打开这一页的原因，
  * 按勾选过滤掉会让这一页永远只能确认你已经知道的事。
  */
+/**
+ * 内置路线 + 你自己导进来的。
+ *
+ * 自己的排在内置前面：你专门导进来的东西，不该还要往下翻。
+ * 同 id 时以自己的为准 —— 那是覆盖内置路线的唯一办法。
+ */
+export function allTracks(): Track[] {
+  const custom = customTracks();
+  const ids = new Set(custom.map((t) => t.id));
+  return [...custom, ...TRACKS.filter((t) => !ids.has(t.id))];
+}
+
 export function tracksFor(stack: string[]): Track[] {
   const mine = new Set(stack.map((s) => s.toLowerCase()));
   const score = (t: Track): number => (t.stackTerms.some((x) => mine.has(x)) ? 0 : 1);
-  return [...TRACKS].sort((a, b) => score(a) - score(b));
+  return allTracks().sort((a, b) => score(a) - score(b));
 }
 
 export function findTrack(id: string): Track | undefined {
-  return TRACKS.find((t) => t.id === id);
+  return allTracks().find((t) => t.id === id);
 }
 
 export function findStage(trackId: string, stageId: string): { track: Track; stage: TrackStage } {

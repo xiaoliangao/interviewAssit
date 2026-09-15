@@ -42,6 +42,10 @@ import {
   addQuestion,
   expandQuestions,
   acceptProposal,
+  parseMarkdownQuestions,
+  importMarkdownQuestions,
+  designTrackFromMarkdown,
+  removeCustomTrack,
   currentProfileVersion,
   drillBoard,
   dueToday,
@@ -334,6 +338,44 @@ export function registerIpc(): void {
     kind: input.kind as never,
     max: input.max,
   }));
+  // Markdown 导入。选文件、读、解析，一步在主进程里做完 ——
+  // 不给渲染层开一个「读任意本地文件」的通道（同 plan S0.6）。
+  handle('drill:pick-md', async () => {
+    const r = await dialog.showOpenDialog({
+      title: '选一份 Markdown 笔记',
+      filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }],
+      properties: ['openFile'],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    pickedMd = r.filePaths[0];
+    return parseMarkdownQuestions(getDb(), pickedMd);
+  });
+  handle('drill:import-md', (input: {
+    lines?: number[]; kind?: string; fromRealInterview?: boolean;
+  }) => {
+    if (!pickedMd) throw new Error('先选一份文件');
+    return importMarkdownQuestions(getDb(), {
+      file: pickedMd,
+      lines: input?.lines,
+      kind: input?.kind as never,
+      fromRealInterview: input?.fromRealInterview,
+    });
+  });
+
+  // 从同一份文件设计一条学习路线。这一步要调模型 ——
+  // 「该按什么顺序学」没写在文件里，要有人读完之后想。
+  handle('tracks:design-md', async (input: { id: string; label: string; stackTerms?: string[] }) => {
+    if (!pickedMd) throw new Error('先选一份文件');
+    const r = await designTrackFromMarkdown({
+      file: pickedMd, id: input.id, label: input.label, stackTerms: input.stackTerms,
+    });
+    return {
+      id: r.track.id, label: r.track.label, stages: r.track.stages.length,
+      file: r.file, provider: r.provider, readings: r.readings, dropped: r.dropped,
+    };
+  });
+  handle('tracks:remove-custom', (id: string) => removeCustomTrack(id));
+
   handle('drill:accept-expanded', (input: {
     content: string;
     fromId: string;
@@ -613,6 +655,8 @@ export function registerIpc(): void {
   // 路径不经过渲染层：目录从原生对话框来，主进程记住它，恢复时再用。
   // 渲染层既不传路径也拿不到路径（同 plan S0.6 的「拒绝任意本地路径」）。
   let pickedBackup: string | null = null;
+  /** 上一次选中的 Markdown。路径留在主进程，渲染层拿不到也传不了 */
+  let pickedMd: string | null = null;
 
   handle('backup:create', async (opts: { withAudio?: boolean }) => {
     const r = await dialog.showOpenDialog({

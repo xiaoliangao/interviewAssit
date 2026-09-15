@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
-  BulletDiff, ExpandResult, ResumeVersionRow, ScreenResult, ScreenRow, ScreenTrace,
+  BulletDiff, ExpandResult, MdParseResult, ResumeVersionRow, ScreenResult, ScreenRow, ScreenTrace,
   VersionBullet, VersionDiff,
 } from '@assit/core';
 
@@ -65,6 +65,16 @@ const api = {
     kind?: string;
     max?: number;
   }) => invoke<ExpandResult>('drill:expand', input),
+  // Markdown 导入。路径不经过这一层：文件从主进程的原生对话框选，也留在那边
+  drillPickMd: () => invoke<MdParseResult | null>('drill:pick-md'),
+  drillImportMd: (input: { lines?: number[]; kind?: string; fromRealInterview?: boolean }) =>
+    invoke<{ added: number; skippedDuplicates: number; sourceRef: string }>('drill:import-md', input),
+  tracksDesignMd: (input: { id: string; label: string; stackTerms?: string[] }) =>
+    invoke<{
+      id: string; label: string; stages: number; file: string;
+      provider: string; readings: number; dropped: { reason: string; text: string }[];
+    }>('tracks:design-md', input),
+  tracksRemoveCustom: (id: string) => invoke<boolean>('tracks:remove-custom', id),
   drillAcceptExpanded: (input: {
     content: string;
     fromId: string;
@@ -612,7 +622,7 @@ export interface LatexProbe {
  */
 export type {
   ResumeVersionRow, VersionBullet, VersionDiff, BulletDiff, ExpandResult,
-  ScreenResult, ScreenRow, ScreenTrace,
+  ScreenResult, ScreenRow, ScreenTrace, MdParseResult,
 };
 
 export interface ClaimEventRow {

@@ -125,6 +125,9 @@ import {
   writeDataPointer,
   seeking,
   screenResume,
+  parseMarkdownQuestions,
+  importMarkdownQuestions,
+  designTrackFromMarkdown,
   expandQuestions,
   acceptProposal,
   adoptVersion,
@@ -2100,6 +2103,68 @@ program
  *   - 恢复前逐个文件核 sha256，核不过就一个字节都不写。
  *   - 恢复完把「未来的许可」作废并逐条打印 —— 数据跟着备份走，授权不跟。
  */
+/**
+ * 从 Markdown 笔记导入。
+ *
+ * 两条链路分工不同：导题库是搬运（结构已经把答案写明白了，确定性解析，
+ * 不让模型碰你的措辞），设计路线是判断（该按什么顺序学没写在文件里）。
+ */
+const importCmd = program.command('import').description('从 Markdown 导入题库或学习路线');
+
+importCmd
+  .command('questions <文件.md>')
+  .description('把笔记里的条目导进题库')
+  .option('--real', '这是我面到的真题（可信度升到「已核实」）', false)
+  .option('--kind <类型>', 'concept | algorithm | coding', 'concept')
+  .option('--yes', '直接导入。不带它只解析给你看', false)
+  .action((file: string, opt: { real?: boolean; kind?: string; yes?: boolean }) => {
+    const db = openDb();
+    try {
+      const abs = path.resolve(file);
+      const r = parseMarkdownQuestions(db, abs);
+      console.log(C.dim(`认出 ${r.questions.length} 条`));
+      for (const s2 of r.skipped) console.log(C.dim(`  跳过 ${s2.count} 条：${s2.reason}`));
+      for (const q of r.questions) {
+        const topic = q.topic ? C.dim(`[${q.topic}] `) : '';
+        console.log(`  ${String(q.line).padStart(4)}  ${topic}${q.content}${q.duplicate ? C.yellow('（库里已有）') : ''}`);
+      }
+      if (!opt.yes) {
+        console.log('');
+        console.log(C.bold('一条都没导入。'));
+        console.log(C.dim('  看过之后加 --yes 真的导进去。'));
+        return;
+      }
+      const out = importMarkdownQuestions(db, {
+        file: abs, kind: opt.kind as never, fromRealInterview: opt.real,
+      });
+      console.log(`${C.green('ok')} 导入 ${out.added} 条，跳过重复 ${out.skippedDuplicates} 条`);
+    } finally {
+      db.close();
+    }
+  });
+
+importCmd
+  .command('track <文件.md>')
+  .description('让模型把这份资料设计成一条学习路线')
+  .requiredOption('--id <id>', '路线 id（小写字母、数字、连字符）')
+  .requiredOption('--label <名字>', '显示名，如 TypeScript')
+  .option('--stack <词...>', '对应 rubric 里勾的技术词')
+  .action(async (file: string, opt: { id: string; label: string; stack?: string[] }) => {
+    const r = await designTrackFromMarkdown({
+      file: path.resolve(file), id: opt.id, label: opt.label, stackTerms: opt.stack,
+    });
+    console.log(`${C.green('ok')} ${r.file}`);
+    console.log(C.dim(`  ${r.track.stages.length} 段 · 走 ${r.provider} · 从原文取到 ${r.readings} 个链接`));
+    for (const st of r.track.stages) {
+      console.log(`  ${st.title} ${C.dim(`（${st.points.length} 个知识点、${st.exercises.length} 个练习）`)}`);
+    }
+    if (r.dropped.length > 0) {
+      console.log(C.yellow(`  丢掉 ${r.dropped.length} 条：${[...new Set(r.dropped.map((d) => d.reason))].join('、')}`));
+    }
+    console.log(C.dim('  链接只从原文里取 —— 模型写的链接不会被采纳。'));
+    console.log(C.dim('  路线就是这个 JSON 文件，随时能改。'));
+  });
+
 /**
  * 简历初筛：这一版简历投这个岗，第一印象几分。
  *
