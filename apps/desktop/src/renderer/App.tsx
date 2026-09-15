@@ -164,7 +164,13 @@ export function App(): JSX.Element {
         )}
 
         {panel === 'today' && (
-          <Today key={`t${reloadKey}`} onAlerts={setAlerts} onGoJobs={() => setPanel('jobs')} onChanged={refreshAll} />
+          <Today
+            key={`t${reloadKey}`}
+            onAlerts={setAlerts}
+            onGoJobs={() => setPanel('jobs')}
+            onGoApply={() => setPanel('apply')}
+            onChanged={refreshAll}
+          />
         )}
         {panel === 'jobs' && (
           <JobPool

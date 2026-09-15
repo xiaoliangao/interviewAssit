@@ -396,6 +396,11 @@ a { color: var(--accent); }
    基线对齐。抽屉和小表单里没有那张表，字段直接排在 .row 上，
    这两条都不该跟过来 —— 不去掉的话标签会定宽 140 并整体往下掉一截。 */
 .field > .flabel { width: auto; padding-top: 0 !important; margin-bottom: 4px; }
+/* 一排字段里，有的下面挂一行提示（比如日期的中文回显），有的没有。
+   按底对齐的话，挂提示的那个会把自己的标签顶上去，一排标签高低不齐。
+   所以按顶对齐，并把同一排里的按钮下压一个标签的高度，让它和输入框齐平。 */
+.row.fieldrow { align-items: flex-start; }
+.row.fieldrow > button { margin-top: 19px; }
 
 /* 窄窗口下逐档退成两列、一列，输入框不至于挤成方块 */
 @media (max-width: 880px) {

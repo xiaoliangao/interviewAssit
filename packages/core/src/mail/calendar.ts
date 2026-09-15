@@ -5,11 +5,20 @@ import type { Db } from '../db/index.js';
 import { ensureDir, paths } from '../util/paths.js';
 
 /**
- * 日历（DESIGN §7.4）。
+ * 日历导出（DESIGN §7.4）。
  *
- * 一个设计判断：面试事件要带上「这场该复习哪几条 claim」。
- * 一个只写「14:00 某某科技二面」的日历条目，和你手机自带的提醒没区别。
- * 带上要复习的主张，它才连回了事实库 —— 而那正是这个系统存在的理由。
+ * 排期本身存在库里（`apply/schedule.ts`），这里只负责把它变成 .ics。
+ *
+ * ## description 里不放主张
+ *
+ * 原来这里会写「要复习的主张：c1、c3」。它的出发点是对的 ——
+ * 一个只写「14:00 某某科技二面」的日历条目和手机自带提醒没区别，
+ * 带上要复习的东西才连回了事实库。
+ *
+ * 但 .ics 导进系统日历之后会同步到 iCloud / Google，而 §7.4 明确写着
+ * 「私有 claim／内部细节不随日历云同步外发」。主张 id 看着无害，
+ * 直到某一条叫 `claim-inventory-oversell-fix` —— 那是你项目的名字。
+ * 所以只写数量，回知履里看是哪几条。连回事实库这件事不需要把内容带出去。
  */
 
 export interface CalendarEvent {
@@ -18,10 +27,13 @@ export interface CalendarEvent {
   startAt: string;
   durationMin: number;
   location?: string;
-  /** 要复习的主张。写进备注里，打开日历就能看到 */
+  /** 只用来数个数。内容不进 .ics —— 它会同步到日历云 */
   claimIds?: string[];
   notes?: string;
   applicationId?: string;
+  /** 改期／取消递增。日历据此认出「这是同一场，时间变了」 */
+  sequence?: number;
+  cancelled?: boolean;
 }
 
 function icsTime(iso: string): string {
@@ -53,23 +65,29 @@ export function toIcs(events: CalendarEvent[]): string {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//assit-interview//CN', 'CALSCALE:GREGORIAN'];
   for (const e of events) {
     const end = new Date(new Date(e.startAt).getTime() + e.durationMin * 60_000).toISOString();
+    // 只写数量和一句「回知履里看」。主张 id 本身可能就是项目名，
+    // 而这份 .ics 会被同步到日历云（§7.4）
     const desc = [
       e.notes,
-      e.claimIds?.length ? `要复习的主张：${e.claimIds.join('、')}` : '',
-      e.applicationId ? `投递记录：${e.applicationId}` : '',
+      e.claimIds?.length ? `面试前先过一遍这场用到的 ${e.claimIds.length} 条主张，在知履的备战里打开。` : '',
     ].filter(Boolean).join('\n');
     lines.push(
       'BEGIN:VEVENT',
       `UID:${e.uid}`,
+      `SEQUENCE:${e.sequence ?? 0}`,
       `DTSTAMP:${icsTime(new Date().toISOString())}`,
       `DTSTART:${icsTime(e.startAt)}`,
       `DTEND:${icsTime(end)}`,
       fold(`SUMMARY:${esc(e.title)}`),
       ...(e.location ? [fold(`LOCATION:${esc(e.location)}`)] : []),
       ...(desc ? [fold(`DESCRIPTION:${esc(desc)}`)] : []),
-      // 提前一小时提醒。面试前一小时是复习那几条 claim 的最后窗口。
-      'BEGIN:VALARM', 'TRIGGER:-PT1H', 'ACTION:DISPLAY', 'DESCRIPTION:面试前复习',
-      'END:VALARM',
+      // 取消要明确标出来，而不是把这条从文件里删掉：
+      // 删掉的话再导入一次，日历里那条原封不动还在
+      ...(e.cancelled ? ['STATUS:CANCELLED', 'METHOD:CANCEL'] : ['STATUS:CONFIRMED']),
+      // 提前一小时提醒。面试前一小时是复习那几条主张的最后窗口。
+      ...(e.cancelled
+        ? []
+        : ['BEGIN:VALARM', 'TRIGGER:-PT1H', 'ACTION:DISPLAY', 'DESCRIPTION:面试前复习', 'END:VALARM']),
       'END:VEVENT',
     );
   }

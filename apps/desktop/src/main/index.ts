@@ -144,6 +144,8 @@ function createWindow(): BrowserWindow {
         };
         const out = {};
         await sleep(1200);
+        out.locale = navigator.language + ' | ' + navigator.languages.join(',') +
+          ' | Intl=' + Intl.DateTimeFormat().resolvedOptions().locale;
         const main = () => document.querySelector('main')?.innerText ?? document.body.innerText;
         out.today = main();
 
@@ -383,6 +385,7 @@ function createWindow(): BrowserWindow {
           ['applyPipeline', () => window.assit.applyPipeline()],
           ['applyEventTypes', () => window.assit.applyEventTypes()],
           ['queueList', () => window.assit.queueList()],
+          ['schedUpcoming', () => window.assit.schedUpcoming(14)],
           ['recList', () => window.assit.recList()],
           ['guardList', () => window.assit.guardList()],
           ['ivSessions', () => window.assit.ivSessions()],
@@ -425,6 +428,7 @@ function createWindow(): BrowserWindow {
           .executeJavaScript(script)
           .then((raw: string) => {
             const r = JSON.parse(raw) as Record<string, string | number>;
+            log(`ui-check 语言：${String(r.locale)}`);
             log(`ui-check 今日 ${String(r.today).length} 字符`);
             log(`ui-check 岗位池 ${r.rows} 行\n${String(r.jobs).slice(0, 700)}`);
             log(`ui-check 详情抽屉：\n${String(r.drawer).slice(0, 600)}`);
@@ -693,6 +697,33 @@ async function shots(win: BrowserWindow, dark: boolean): Promise<void> {
     console.log(`[shot] ${f3}`);
   }
 
+  // 抽屉里的内容也要截到 —— 投递的时间线、排期、授权凭据全在抽屉里，
+  // 而那是这一屏真正的内容。库里没有投递记录时跳过，不报错。
+  await win.webContents.executeJavaScript(
+    `(async () => {
+      const b = [...document.querySelectorAll('.nav-item')]
+        .find(x => x.querySelector('.nav-label')?.textContent.trim() === '投递');
+      if (!b) throw new Error('侧栏没有「投递」');
+      b.click();
+      await new Promise(r => setTimeout(r, 900));
+      const rows = [...document.querySelectorAll('main .card tbody tr')]
+        .filter(tr => tr.querySelector('.score'));
+      const target = rows[rows.length - 1];
+      if (target) target.click();
+      return Boolean(target);
+    })()`,
+  ).then(async (opened: unknown) => {
+    if (!opened) {
+      console.log('[shot] 没有投递记录，跳过抽屉');
+      return;
+    }
+    await wait(1200);
+    const img4 = await win.webContents.capturePage();
+    const f4 = pathp.join(dir, `${dark ? 'dark' : 'light'}-drawer-投递.png`);
+    fsp.writeFileSync(f4, img4.toPNG());
+    console.log(`[shot] ${f4}`);
+  });
+
   app.exit(0);
 }
 
@@ -715,6 +746,19 @@ async function pdfCheck(): Promise<void> {
   console.log(`[pdf-check] ok=${r.ok} 魔数=${head} 字节=${bytes} ${r.reason ?? ''}`);
   app.exit(r.ok && head === '%PDF-' && bytes > 500 ? 0 : 1);
 }
+
+/**
+ * 界面语言钉成简体中文。
+ *
+ * 它管得住 `navigator.language` 和 `toLocaleString`，但**管不住原生日期控件
+ * 的格式** —— `<input type="datetime-local">` 跟的是操作系统区域，不是这个
+ * 开关。这台机器的区域是 zh_SG，于是日期渲染成 `15/09/2026`（日/月/年）。
+ *
+ * 系统设置不该由这个应用去改，所以那一半在界面上解决：选完之后旁边用
+ * 中文把选中的时间回显一遍（见 Apply.tsx 的 WhenInput）。`09/10` 到底是
+ * 9 月 10 号还是 10 月 9 号，不能靠猜 —— 那是排面试时间的输入框。
+ */
+app.commandLine.appendSwitch('lang', 'zh-CN');
 
 void app.whenReady().then(() => {
   if (process.argv.includes('--pdf-check')) {

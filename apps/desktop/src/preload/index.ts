@@ -1,12 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
-  BulletDiff, ExpandResult, MdParseResult, MockPlan, ResumeVersionRow, ScreenResult, ScreenRow,
-  ScreenTrace, VersionBullet, VersionDiff,
+  BulletDiff, ExpandResult, MdParseResult, MockPlan, ResumeVersionRow, ScheduleRevision,
+  ScheduleRow, ScreenResult, ScreenRow, ScreenTrace, VersionBullet, VersionDiff,
 } from '@assit/core';
 
 // 渲染层只能 import type，拿不到实现。出题的形状由 core 定义，
 // 这里原样透出去 —— 再抄一份迟早会和 core 分叉
-export type { MockPlan, MockQuestion } from '@assit/core';
+export type { MockPlan, MockQuestion, ScheduleRow, ScheduleRevision } from '@assit/core';
 
 /**
  * 白名单式暴露。渲染进程拿不到 ipcRenderer 本身，只能调下面这几个方法。
@@ -65,6 +65,19 @@ const api = {
     invoke<{ applicationId: string; type: string }>('apply:confirm-event', eventId),
   applyRejectEvent: (eventId: number) => invoke<boolean>('apply:reject-event', eventId),
   applyProvenance: (id: string) => invoke<ApplicationProvenance>('apply:provenance', id),
+
+  // 面试排期。本地排期是真源，.ics 是导出物
+  schedFor: (applicationId: string) => invoke<ScheduleRow[]>('sched:for', applicationId),
+  schedUpcoming: (days?: number) => invoke<ScheduleRow[]>('sched:upcoming', days),
+  schedHistory: (id: string) => invoke<ScheduleRevision[]>('sched:history', id),
+  schedAdd: (input: {
+    applicationId: string; round: string; startAt: string;
+    durationMin?: number; location?: string; note?: string; sourceEventId?: number | null;
+  }) => invoke<ScheduleRow>('sched:add', input),
+  schedMove: (id: string, startAt: string, reason?: string) =>
+    invoke<ScheduleRow>('sched:move', id, startAt, reason),
+  schedCancel: (id: string, reason?: string) => invoke<ScheduleRow>('sched:cancel', id, reason),
+  schedIcs: (id: string) => invoke<{ file: string; opened: boolean }>('sched:ics', id),
 
   // 待投队列
   queueList: () => invoke<QueuedJob[]>('queue:list'),

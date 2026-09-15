@@ -81,6 +81,14 @@ import {
   pipeline,
   timeline,
   provenance,
+  scheduleInterview,
+  reschedule,
+  cancelSchedule,
+  schedulesFor,
+  scheduleHistory,
+  upcoming as upcomingSchedules,
+  writeScheduleIcs,
+  openIcs,
   queueJob,
   unqueueJob,
   listQueue,
@@ -363,6 +371,27 @@ export function registerIpc(): void {
   handle('apply:confirm-event', (eventId: number) => ucApply.confirmEvent(getDb(), eventId));
   handle('apply:reject-event', (eventId: number) => ucApply.rejectEvent(getDb(), eventId));
   handle('apply:provenance', (id: string) => provenance(getDb(), id));
+
+  // ── 面试排期（DESIGN §7.4）────────────────────────────────────────────
+  //
+  // 本地排期是真源，.ics 只是导出物。不回读系统日历 —— 那要自动化权限，
+  // 而且一个悄悄往你工作日历里塞条目的工具，第一次塞错地方你就再也不会信它。
+  handle('sched:for', (applicationId: string) => schedulesFor(getDb(), applicationId));
+  handle('sched:upcoming', (days?: number) => upcomingSchedules(getDb(), { days: days ?? 14 }));
+  handle('sched:history', (id: string) => scheduleHistory(getDb(), id));
+  handle('sched:add', (input: {
+    applicationId: string; round: string; startAt: string;
+    durationMin?: number; location?: string; note?: string; sourceEventId?: number | null;
+  }) => scheduleInterview(getDb(), input));
+  handle('sched:move', (id: string, startAt: string, reason?: string) =>
+    reschedule(getDb(), id, startAt, reason),
+  );
+  handle('sched:cancel', (id: string, reason?: string) => cancelSchedule(getDb(), id, reason));
+  // 导出并交给系统日历接管导入。写哪个日历由你在那边选，我们不替你决定
+  handle('sched:ics', (id: string) => {
+    const file = writeScheduleIcs(getDb(), id);
+    return { file, opened: openIcs(file) };
+  });
 
   // ── 待投队列 ──────────────────────────────────────────────────────────
   //

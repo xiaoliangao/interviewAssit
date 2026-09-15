@@ -151,14 +151,28 @@ describe('日历：面试事件要带上该复习什么', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('ICS 带上主张 id 和提前一小时的提醒', () => {
+  it('ICS 提醒你有几条要复习，但不写是哪几条', () => {
+    /**
+     * 这条断言原来是 `toContain('claim-inv-001')`。
+     *
+     * 出发点没错：一个只写「14:00 某某科技二面」的条目和手机自带提醒没区别，
+     * 带上要复习的东西才连回了事实库。但 .ics 导进系统日历之后会同步到
+     * iCloud / Google，而 §7.4 明确写着「私有 claim／内部细节不随日历云
+     * 同步外发」。主张 id 看着无害，直到某一条叫 claim-inventory-oversell-fix
+     * —— 那是你项目的名字。
+     *
+     * 所以改的是规则，不是断言：只写数量，回知履里看是哪几条。
+     */
     const ics = toIcs([{
       uid: 'u1', title: '某某科技 二面', startAt: '2026-10-01T06:00:00.000Z',
       durationMin: 60, claimIds: ['claim-inv-001', 'claim-api-002'], applicationId: 'app_1',
     }]);
     expect(ics).toContain('BEGIN:VEVENT');
     expect(ics).toContain('TRIGGER:-PT1H');
-    expect(ics).toContain('claim-inv-001');
+    expect(ics).toContain('2 条主张');
+    expect(ics).not.toContain('claim-inv-001');
+    // 投递 id 同理：它是本机的一个句柄，没有理由出现在日历云上
+    expect(ics).not.toContain('app_1');
     expect(ics).toContain('DTSTART:20261001T060000Z');
     expect(ics.endsWith('\r\n')).toBe(true);
   });

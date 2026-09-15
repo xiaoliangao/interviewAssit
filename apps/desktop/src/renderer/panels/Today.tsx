@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { GuardRow, TodaySummary } from '../../preload/index.js';
+import type { GuardRow, ScheduleRow, TodaySummary } from '../../preload/index.js';
 
 /**
  * 今日 = 动作清单，不是图表页。
@@ -10,6 +10,7 @@ import type { GuardRow, TodaySummary } from '../../preload/index.js';
 export function Today(props: {
   onAlerts: (n: number) => void;
   onGoJobs: () => void;
+  onGoApply?: () => void;
   onChanged: () => void;
 }): JSX.Element {
   const [data, setData] = useState<TodaySummary | null>(null);
@@ -17,6 +18,8 @@ export function Today(props: {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<Record<string, string>>({});
+  /** 接下来两周要面的。排期是本地真源，不回读系统日历 */
+  const [scheds, setScheds] = useState<ScheduleRow[]>([]);
 
   const load = (): void => {
     window.assit
@@ -28,6 +31,7 @@ export function Today(props: {
       })
       .catch((e: Error) => setError(e.message));
     window.assit.guardList().then(setGuards).catch(() => undefined);
+    window.assit.schedUpcoming(14).then(setScheds).catch(() => undefined);
   };
 
   useEffect(load, []);
@@ -52,7 +56,24 @@ export function Today(props: {
     data.newToday === 0 &&
     data.unscored === 0 &&
     data.brokenSources.length === 0 &&
-    data.pendingAliases === 0;
+    data.pendingAliases === 0 &&
+    scheds.length === 0;
+
+  /** 今天 / 明天 / 周几。一个「10-08 14:00」要你自己算今天是几号 */
+  const dayWord = (iso: string): string => {
+    const d = new Date(iso);
+    const midnight = (x: Date): number =>
+      new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const days = Math.round((midnight(d) - midnight(new Date())) / 86_400_000);
+    if (days === 0) return '今天';
+    if (days === 1) return '明天';
+    if (days === 2) return '后天';
+    return `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+  };
+  const hhmm = (iso: string): string => {
+    const d = new Date(iso);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
 
   return (
     <>
@@ -60,6 +81,44 @@ export function Today(props: {
         <h1>今日</h1>
       </div>
       <p className="sub">只列需要你动手的事。</p>
+
+      {/* 日程排在最上面。「今天几点面」是唯一一件错过就没法补的事，
+          而其余几张卡都是「今天不做明天做也行」。 */}
+      {scheds.length > 0 && (
+        <div className="card">
+          <h2>接下来要面的</h2>
+          <table>
+            <tbody>
+              {scheds.map((s) => {
+                const soon = s.hoursAway >= 0 && s.hoursAway < 24;
+                return (
+                  <tr key={s.id} onClick={() => props.onGoApply?.()} style={{ cursor: props.onGoApply ? 'pointer' : 'default' }}>
+                    <td style={{ width: 96 }}>
+                      <b className={soon ? 'err' : undefined}>{dayWord(s.startAt)}</b>
+                    </td>
+                    <td style={{ width: 62 }} className="mono">{hhmm(s.startAt)}</td>
+                    <td>
+                      <span className="tag">{s.round}</span>
+                      {s.company} · {s.title}
+                      {s.location && <div className="faint">{s.location}</div>}
+                    </td>
+                    <td className="muted" style={{ width: 90 }}>
+                      {s.hoursAway < 0
+                        ? '进行中'
+                        : s.hoursAway < 24
+                          ? `${Math.round(s.hoursAway)} 小时后`
+                          : `${Math.round(s.hoursAway / 24)} 天后`}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="faint" style={{ marginBottom: 0 }}>
+            时间存在本机，不读你的系统日历。点一行去投递页看这一场对应哪次投递。
+          </p>
+        </div>
+      )}
 
       <div className="card">
         <h2>新增高分岗位</h2>

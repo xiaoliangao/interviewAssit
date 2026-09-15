@@ -5,8 +5,11 @@ import type {
   FunnelBucket,
   PipelineRow,
   QueuedJob,
+  ScheduleRow,
   TimelineEntry,
 } from '../../preload/index.js';
+
+const ROUNDS = ['笔试', '一面', '二面', '三面', 'HR 面', '终面', '其他'];
 
 /**
  * 投递管线（DESIGN §7.1）。
@@ -64,6 +67,41 @@ function when(iso: string): string {
   return iso.slice(0, 16).replace('T', ' ');
 }
 
+const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+/**
+ * 日期时间输入，外加一句中文回显。
+ *
+ * 原生 `datetime-local` 的显示格式跟的是**操作系统区域**，Electron 的
+ * `--lang` 管不住它。这台机器是 zh_SG，于是它渲染成 `15/09/2026` ——
+ * 日/月/年。在一个全中文的界面上，`09/10` 到底是 9 月 10 号还是 10 月 9 号
+ * 没人能确定，而这正是填面试时间的地方。
+ *
+ * 不自己造日期选择器（原生那个好用），只是把选中的值再用中文说一遍。
+ * 歧义出现在「我刚才选的是哪天」这一刻，就在这一刻消除它。
+ */
+function WhenInput(props: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  style?: React.CSSProperties;
+}): JSX.Element {
+  const d = props.value ? new Date(props.value) : null;
+  const ok = d && !Number.isNaN(d.getTime());
+  return (
+    <label className="field" style={props.style}>
+      <span className="flabel">{props.label}</span>
+      <input type="datetime-local" value={props.value} onChange={(e) => props.onChange(e.target.value)} />
+      <span className="faint">
+        {ok
+          ? `${d!.getFullYear()} 年 ${d!.getMonth() + 1} 月 ${d!.getDate()} 日 ${WEEK[d!.getDay()]} ` +
+            `${String(d!.getHours()).padStart(2, '0')}:${String(d!.getMinutes()).padStart(2, '0')}`
+          : '还没选'}
+      </span>
+    </label>
+  );
+}
+
 export function Apply(props: { onOpenJob?: (jobId: string) => void }): JSX.Element {
   const [rows, setRows] = useState<PipelineRow[] | null>(null);
   const [dim, setDim] = useState<'score' | 'channel' | 'role' | 'version'>('score');
@@ -74,6 +112,8 @@ export function Apply(props: { onOpenJob?: (jobId: string) => void }): JSX.Eleme
   const [events, setEvents] = useState<TimelineEntry[]>([]);
   const [prov, setProv] = useState<ApplicationProvenance | null>(null);
   const [types, setTypes] = useState<string[]>([]);
+  const [scheds, setScheds] = useState<ScheduleRow[]>([]);
+  const [sch, setSch] = useState({ round: '一面', at: '', location: '' });
   const [draft, setDraft] = useState({ type: 'replied', at: localNow(), detail: '' });
   const [busy, setBusy] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -95,10 +135,11 @@ export function Apply(props: { onOpenJob?: (jobId: string) => void }): JSX.Eleme
     window.assit.applySnapshot(id).then(setSnap).catch((e: Error) => setError(e.message));
     window.assit.applyEvents(id).then(setEvents).catch((e: Error) => setError(e.message));
     window.assit.applyProvenance(id).then(setProv).catch(() => setProv(null));
+    window.assit.schedFor(id).then(setScheds).catch(() => undefined);
   }, []);
 
   useEffect(() => {
-    if (!openId) { setSnap(null); setEvents([]); setProv(null); return; }
+    if (!openId) { setSnap(null); setEvents([]); setProv(null); setScheds([]); return; }
     loadDetail(openId);
   }, [openId, loadDetail]);
 
@@ -315,6 +356,106 @@ export function Apply(props: { onOpenJob?: (jobId: string) => void }): JSX.Eleme
             </div>
 
             <div className="card">
+              <h2>什么时候面</h2>
+              {scheds.length === 0 ? (
+                <p className="faint">还没排。约到面试之后在这里记一场，今日页就会提醒你。</p>
+              ) : (
+                <div className="tl">
+                  {scheds.map((s) => (
+                    <div key={s.id} className={`tl-row${s.status === 'cancelled' ? ' dropped' : ''}`}>
+                      <div className="tl-when">
+                        {when(s.startAt)}
+                        <div className="faint">{s.durationMin} 分钟</div>
+                      </div>
+                      <div className="tl-what">
+                        <b>{s.round}</b>
+                        {s.status === 'cancelled' && <span className="tag">已取消</span>}
+                        {s.status === 'confirmed' && s.hoursAway >= 0 && s.hoursAway < 48 && (
+                          <span className="tag warn">{Math.round(s.hoursAway)} 小时后</span>
+                        )}
+                        {s.location && <div className="faint">{s.location}</div>}
+                        {s.status === 'confirmed' && (
+                          <div className="row" style={{ marginTop: 4 }}>
+                            <button
+                              disabled={busy !== ''}
+                              onClick={() => {
+                                const v = window.prompt('改到什么时候？（本地时间，如 2026-10-08 14:00）');
+                                if (!v?.trim()) return;
+                                const iso = new Date(v.trim().replace(' ', 'T')).toISOString();
+                                void act('move', () => window.assit.schedMove(s.id, iso));
+                              }}>
+                              改期
+                            </button>
+                            <button
+                              disabled={busy !== ''}
+                              onClick={() => {
+                                const why = window.prompt('为什么取消？（可留空）') ?? undefined;
+                                void act('cancel', () => window.assit.schedCancel(s.id, why));
+                              }}>
+                              取消
+                            </button>
+                            {/* 导出 .ics 交给系统日历接管导入。写进哪个日历由你在那边选 ——
+                                一个悄悄往你工作日历里塞条目的工具，第一次塞错你就不会再信它 */}
+                            <button
+                              disabled={busy !== ''}
+                              title="生成 .ics 并交给系统日历，导入哪个日历由你选"
+                              onClick={() => void act('ics', () => window.assit.schedIcs(s.id))}>
+                              加进系统日历
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="row fieldrow" style={{ flexWrap: 'wrap' }}>
+                <label className="field" style={{ minWidth: 110 }}>
+                  <span className="flabel">哪一轮</span>
+                  <select value={sch.round} onChange={(e) => setSch({ ...sch, round: e.target.value })}>
+                    {ROUNDS.map((r) => <option key={r} value={r}>{r}</option>)}
+                  </select>
+                </label>
+                <WhenInput
+                  label="什么时候"
+                  value={sch.at}
+                  onChange={(v) => setSch({ ...sch, at: v })}
+                  style={{ minWidth: 210 }} />
+                <label className="field" style={{ flex: 1, minWidth: 170 }}>
+                  <span className="flabel">地点 / 会议链接</span>
+                  <input
+                    value={sch.location}
+                    placeholder="腾讯会议 123-456-789"
+                    onChange={(e) => setSch({ ...sch, location: e.target.value })} />
+                </label>
+                <button
+                  className="primary"
+                  disabled={busy !== '' || !sch.at}
+                  onClick={() => {
+                    if (!openId) return;
+                    void act('sched', async () => {
+                      await window.assit.schedAdd({
+                        applicationId: openId,
+                        round: sch.round,
+                        // datetime-local 是本地字面量，这里换算成带偏移的绝对时刻 ——
+                        // 核心层只收确定的时间，含糊的一律拦掉
+                        startAt: new Date(sch.at).toISOString(),
+                        location: sch.location.trim() || undefined,
+                      });
+                      setSch({ round: '一面', at: '', location: '' });
+                    });
+                  }}>
+                  排一场
+                </button>
+              </div>
+              <p className="faint" style={{ marginBottom: 0 }}>
+                时间存在本机，<b>.ics 只是导出物</b>。改期沿用同一个日历条目，
+                不会在日历里多出一条。
+              </p>
+            </div>
+
+            <div className="card">
               <h2>发生了什么</h2>
               {events.length === 0 ? (
                 <p className="faint">还没有事件。</p>
@@ -345,6 +486,36 @@ export function Apply(props: { onOpenJob?: (jobId: string) => void }): JSX.Eleme
                           {e.sourceLabel}
                         </span>
                         {e.detail && <div className="faint">{e.detail}</div>}
+                        {/* 确认过的面试事件还没排期时，就地排一场。
+                            sourceEventId 上有唯一索引 —— 同一封约面邮件被重新扫到
+                            或者你重复点一次，都不会在日历里长出第二场 */}
+                        {e.type === 'interview' && e.confirmed && !e.rejectedAt
+                          && !scheds.some((s) => s.sourceEventId === e.id) && (
+                          <div className="row" style={{ marginTop: 4 }}>
+                            <button
+                              disabled={busy !== ''}
+                              onClick={() => {
+                                if (!openId) return;
+                                const v = window.prompt(
+                                  '这一场什么时候？（本地时间，如 2026-10-08 14:00）',
+                                  e.occurredAt.slice(0, 16).replace('T', ' '),
+                                );
+                                if (!v?.trim()) return;
+                                const iso = new Date(v.trim().replace(' ', 'T')).toISOString();
+                                void act('sched-from-event', () =>
+                                  window.assit.schedAdd({
+                                    applicationId: openId,
+                                    round: '一面',
+                                    startAt: iso,
+                                    sourceEventId: e.id,
+                                  }),
+                                );
+                              }}>
+                              排这一场
+                            </button>
+                            <span className="faint">这条事件还没有对应的排期</span>
+                          </div>
+                        )}
                         {!e.confirmed && !e.rejectedAt && (
                           <div className="row" style={{ marginTop: 4 }}>
                             <button
@@ -371,7 +542,7 @@ export function Apply(props: { onOpenJob?: (jobId: string) => void }): JSX.Eleme
                 状态按<b>发生时间</b>归约，所以补一条更早的事件不会让进度倒退。
               </p>
 
-              <div className="row" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <div className="row fieldrow" style={{ flexWrap: 'wrap' }}>
                 <label className="field" style={{ minWidth: 150 }}>
                   <span className="flabel">补一条</span>
                   <select value={draft.type} onChange={(ev) => setDraft({ ...draft, type: ev.target.value })}>
@@ -380,13 +551,11 @@ export function Apply(props: { onOpenJob?: (jobId: string) => void }): JSX.Eleme
                     ))}
                   </select>
                 </label>
-                <label className="field" style={{ minWidth: 190 }}>
-                  <span className="flabel">什么时候</span>
-                  <input
-                    type="datetime-local"
-                    value={draft.at}
-                    onChange={(ev) => setDraft({ ...draft, at: ev.target.value })} />
-                </label>
+                <WhenInput
+                  label="什么时候"
+                  value={draft.at}
+                  onChange={(v) => setDraft({ ...draft, at: v })}
+                  style={{ minWidth: 210 }} />
                 <label className="field" style={{ flex: 1, minWidth: 180 }}>
                   <span className="flabel">备注（可不写）</span>
                   <input
