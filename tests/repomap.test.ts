@@ -221,6 +221,8 @@ describe('求交：结构 × 归因', () => {
     full_name: 'acme/svc',
     local_path: dir,
     visibility: 'public' as const,
+    // source 是必填：git 还是压缩包，决定这个仓库能不能做归因
+    source: 'git' as const,
     authors: ['me@example.com'],
     exclude: [],
   });
@@ -288,7 +290,7 @@ describe('解读层：指不回文件的结论一律丢弃', () => {
       firstTouch: '2026-03-01T00:00:00Z', lastTouch: '2026-05-01T00:00:00Z',
     };
     const scan = {
-      repo: { full_name: 'acme/svc', local_path: dir, visibility: 'public', authors: [], exclude: [] },
+      repo: { full_name: 'acme/svc', local_path: dir, visibility: 'public', source: 'git', authors: [], exclude: [] },
       graph: { root: dir, files: [], modules: [], edges: [] },
       attribution: { byFile: new Map(), myCommits: [], totalCommits: 5, matchedAuthors: [], topAuthors: [] },
       modules: [mod], headSha: 'deadbeef', diagnostics: [],

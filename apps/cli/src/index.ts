@@ -1433,6 +1433,7 @@ program
   .command('apply <postingId>')
   .description('记录一次投递：四份内容寻址快照 + 去重 + 冷却检查')
   .option('--resume <pdf>', '实际发出去的那个 PDF 路径')
+  .option('--version <id>', '这次用的是哪一版简历（assit versions list 看）')
   .option('--channel <c>', 'chat / form / email / external', 'chat')
   .option('--greeting <text>', '实际发出的话术')
   .option('--confirm', '我已经真的投出去了，记录它', false)
@@ -1455,7 +1456,7 @@ program
       if (!opts.confirm) {
         console.log('');
         console.log(C.bold('没有记录任何东西。'));
-        console.log(C.dim('  这个命令不会替你投递 —— 它记录你**已经**投出去的那一次。'));
+        console.log(C.dim('  这个命令不会替你投递，它记录你已经投出去的那一次。'));
         console.log(C.dim('  真投完了再回来加 --confirm --resume <你实际发出的 PDF>。'));
         return;
       }
@@ -1468,9 +1469,14 @@ program
         greeting: opts.greeting,
         confirmedByUser: true,
         overrideCooldown: Boolean(opts.overrideCooldown),
+        resumeVersionId: opts.version,
+        // 授权主体由壳来填，不接受用户输入：一个能自己声明「我是人点的」
+        // 的字段，等于没有这个字段
+        approval: { actor: 'cli', gesture: `assit apply --confirm --resume ${path.basename(String(opts.resume))}` },
       });
       console.log('');
       console.log(`${C.green('recorded')} ${r.id}`);
+      console.log(C.dim(`  授权 ${r.approvalId}`));
       r.snapshots.forEach((s2) => console.log(C.dim(`  ${s2.kind.padEnd(9)} ${s2.sha256.slice(0, 12)}`)));
     } finally {
       db.close();

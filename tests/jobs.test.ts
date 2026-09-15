@@ -314,7 +314,7 @@ describe('防提示注入：机制，不是原则', () => {
   it('evidence 指不回 JD 原文时该项作废', () => {
     // 这是防注入最关键的一道：理由必须能在 JD 里逐字找到
     const trace: ScoreTrace = {
-      schema_version: 1, rubric_version: 't', profile_version: 'p',
+      schema_version: 1, rubric_version: 't', profile_version: 'p', capped_by: null,
       components: {
         core_stack: { score: 40, max_score: 40, evidence: '全命中', jd_quote: '这句话 JD 里没有' },
         salary: { score: 15, max_score: 15, evidence: '算出来的', jd_quote: null },

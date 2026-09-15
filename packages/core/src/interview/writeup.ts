@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Visibility } from '@assit/contract';
 import { VIS_RANK } from '@assit/contract';
 import type { Db } from '../db/index.js';
-import { complete } from '../models/index.js';
+import { complete, type RouterOptions } from '../models/index.js';
 import { ensureDir, paths, todayLocal } from '../util/paths.js';
 import { sessionSummary, type SessionKind, type Verdict } from './session.js';
 
@@ -159,7 +159,7 @@ export class NotAnswered extends Error {
 export async function analyzeTurn(
   db: Db,
   turnId: string,
-  opts: { save?: boolean } = {},
+  opts: { save?: boolean } & RouterOptions = {},
 ): Promise<TurnAnalysis> {
   const t = sessionTurnById(db, turnId);
   if (!t) throw new Error(`找不到这一轮：${turnId}`);
@@ -178,9 +178,12 @@ export async function analyzeTurn(
     .filter(Boolean)
     .join('\n');
 
+  // registry / routes / availability 透传下去，否则隐私闸门在测试里根本走不到：
+  // 「只有云端 provider 时私有载荷会被挡住」这条，如果注入的 registry 被忽略，
+  // 测试会因为「环境里一个 provider 都没配」而通过 —— 通过了，但什么也没验。
   const r = await complete(
     { task: 'interview_chat', visibility: t.visibility, system: SYSTEM, prompt },
-    { db },
+    { db, registry: opts.registry, routes: opts.routes, availability: opts.availability },
   );
   const a = parseAnalysis(r.text);
   if (opts.save !== false) {

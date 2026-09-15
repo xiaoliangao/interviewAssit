@@ -513,7 +513,7 @@ describe('恢复之后事实库照常能改', () => {
     expect(c.source_path.startsWith(target)).toBe(true);
 
     // 真正的验收：在恢复出来的数据上改一条主张，库、事件、文件三样都动了
-    setClaimField(db, 'c1', 'verification_status', '待确认', { source: 'manual' });
+    setClaimField(db, 'c1', 'verification_status', '待确认', { source: 'manual', note: '测试里直接改' });
     const row = db.prepare("SELECT verification_status FROM claims WHERE id='c1'").get() as { verification_status: string };
     expect(row.verification_status).toBe('待确认');
     expect(fs.readFileSync(c.source_path, 'utf8')).toContain('待确认');

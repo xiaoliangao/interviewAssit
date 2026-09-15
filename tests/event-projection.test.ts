@@ -7,11 +7,11 @@ import {
   openDb,
   pipeline,
   proposeEvents,
-  recordApplication,
   ucApply,
   ucIngest,
   type Db,
 } from '@assit/core';
+import { recordApp } from './helpers.js';
 
 /**
  * 投递状态归约（code-review R04 / R05 的回归）。
@@ -29,7 +29,7 @@ beforeEach(() => {
     jdText: '熟悉 Go，负责订单系统。',
     company: '某某科技', title: '后端工程师', url: 'https://jobs.example.com/1',
   });
-  appId = recordApplication(db, {
+  appId = recordApp(db, {
     postingId, channel: 'form', resumePdf: Buffer.from('%PDF-1.4 fixture'),
     confirmedByUser: true, now: new Date('2026-09-01T00:00:00Z'),
   }).id;

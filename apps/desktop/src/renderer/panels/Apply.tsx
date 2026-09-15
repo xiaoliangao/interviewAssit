@@ -9,15 +9,17 @@ import type { AppSnapshot, FunnelBucket, PipelineRow } from '../../preload/index
  * 另一种东西 —— 那条线在 §13.1。
  */
 
-const DIMS: { id: 'score' | 'channel' | 'role'; label: string }[] = [
+const DIMS: { id: 'score' | 'channel' | 'role' | 'version'; label: string }[] = [
   { id: 'score', label: '按分数段' },
   { id: 'channel', label: '按渠道' },
   { id: 'role', label: '按职能' },
+  // 唯一一个你能据此改自己做法的维度：渠道和职能是外部条件，简历是你手里的
+  { id: 'version', label: '按简历版本' },
 ];
 
 export function Apply(): JSX.Element {
   const [rows, setRows] = useState<PipelineRow[] | null>(null);
-  const [dim, setDim] = useState<'score' | 'channel' | 'role'>('score');
+  const [dim, setDim] = useState<'score' | 'channel' | 'role' | 'version'>('score');
   const [buckets, setBuckets] = useState<FunnelBucket[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [snap, setSnap] = useState<AppSnapshot | null>(null);

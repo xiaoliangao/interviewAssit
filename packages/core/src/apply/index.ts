@@ -2,6 +2,7 @@ import { putArtifact, readArtifact } from '../artifacts.js';
 import type { Db } from '../db/index.js';
 import { applicationKey, checkCooldown, DEFAULT_COOLDOWN_DAYS, type CooldownHit } from '../dedup/index.js';
 import { newId } from '../util/hash.js';
+import { recordApproval } from './pipeline.js';
 
 /**
  * 投递记录与快照（DESIGN §7.1）。
@@ -128,6 +129,18 @@ export interface RecordInput {
    */
   confirmedByUser: boolean;
   /**
+   * 这次投递的授权凭据（plan S1.3）。
+   *
+   * `confirmedByUser` 是调用方的一句断言，而且它落到库里那一列上有
+   * `CHECK (= 1)`，所以恒为 1 —— 一个自动跑的循环写出来的行也长这样。
+   * 授权记的是能回答问题的东西：谁批的、在哪批的、当时采用的材料是什么。
+   *
+   * `actor` 是哪个壳（desktop / cli），`gesture` 是具体做了什么，
+   * 写给三个月后的自己看。两个都由调用它的那一层填，不接受用户输入 ——
+   * 一个能自己声明「我是人点的」的接口，等于没有这个字段。
+   */
+  approval: { actor: string; gesture: string; note?: string };
+  /**
    * 这次投的是哪一版简历（plan S1.2）。
    *
    * PDF 的字节已经由 `resumePdf` 冻住了，但光有字节回答不了
@@ -144,6 +157,8 @@ export interface RecordedApplication {
   id: string;
   applicationKey: string;
   sentAt: string;
+  /** 这一次操作的授权 ID。一条授权最多换一次投递（唯一索引挡着） */
+  approvalId: string;
   snapshots: { kind: string; sha256: string; bytes: number }[];
 }
 
@@ -188,18 +203,40 @@ export function recordApplication(db: Db, input: RecordInput): RecordedApplicati
   }
   snapshots.push({ kind: 'jd', sha256: pre.jdSha256, bytes: 0 });
 
+  // 先记授权再记投递：即使下一步失败了，「有人在这个时间点批准过这件事」
+  // 仍然是一条查得到的记录。
+  //
+  // 授权里的简历 hash 取自采用的那一版（它的 rendered_sha256），
+  // 而投递里的取自实际读到的字节。两者不一致 = 你采用了一版、发出去的是另一份，
+  // 这正是「采用」要挡的那个错误，所以要留下来能查。
+  const adoptedSha = input.resumeVersionId
+    ? ((db.prepare('SELECT rendered_sha256 s FROM resume_versions WHERE id = ?')
+        .get(input.resumeVersionId) as { s: string | null } | undefined)?.s ?? null)
+    : null;
+  const approvalId = recordApproval(db, {
+    actor: input.approval.actor,
+    gesture: input.approval.gesture,
+    postingId: input.postingId,
+    resumeSha256: adoptedSha ?? resume.sha256,
+    jdSha256: pre.jdSha256,
+    greetingSha256: greetingSha,
+    resumeVersionId: input.resumeVersionId ?? null,
+    note: input.approval.note,
+    now: input.now,
+  });
+
   const id = newId('app_');
   db.prepare(
     `INSERT INTO applications
        (id, posting_id, company_id, application_key, channel, resume_sha256, jd_sha256,
         greeting_sha256, score_id, prefs_override, sent_at, confirmed_by_user, status,
-        resume_version_id)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,1,'sent',?)`,
+        resume_version_id, approval_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,1,'sent',?,?)`,
   ).run(
     id, input.postingId, pre.companyId, pre.applicationKey, input.channel,
     resume.sha256, pre.jdSha256, greetingSha, pre.scoreId,
     input.prefsOverride ? JSON.stringify(input.prefsOverride) : null, sentAt,
-    input.resumeVersionId ?? null,
+    input.resumeVersionId ?? null, approvalId,
   );
   db.prepare(
     `INSERT INTO application_events (application_id, event_type, source, confirmed_by_user, occurred_at, detail)
@@ -216,7 +253,7 @@ export function recordApplication(db: Db, input: RecordInput): RecordedApplicati
     ).run(newId('ff_'), id, input.formDomain ?? '(unknown)', input.formUrl ?? null, formSha, sentAt);
   }
 
-  return { id, applicationKey: pre.applicationKey, sentAt, snapshots };
+  return { id, applicationKey: pre.applicationKey, sentAt, snapshots, approvalId };
 }
 
 /** 还原一条投递当时发出去的东西。这是整套存档存在的理由。 */
@@ -338,21 +375,30 @@ const INTERVIEW_EVENTS = new Set(['interview', 'offer']);
 const MIN_DENOM = 5;
 
 /**
- * 三维度漏斗：按分数段 / 渠道 / 职能族看「投出去之后发生了什么」。
+ * 四维度漏斗：按分数段 / 渠道 / 职能族 / 简历版本看「投出去之后发生了什么」。
  *
  * 样本少于 5 就不给比率。 3 投 1 回显示成 33% 会让人真的据此改策略，
  * 而那个数字里没有任何信息 —— 这是求职数据最容易骗自己的地方。
+ *
+ * 「按版本」是唯一一个你能据此改自己行为的维度：渠道和职能都是外部条件，
+ * 而简历是你手里能改的那一样。不过它也最容易样本不足 —— 一版简历投五家
+ * 才开始有话可说，所以 MIN_DENOM 在这一维上尤其要守住。
  */
-export function funnel(db: Db, dimension: 'score' | 'channel' | 'role'): FunnelBucket[] {
+export function funnel(db: Db, dimension: 'score' | 'channel' | 'role' | 'version'): FunnelBucket[] {
   const rows = db
     .prepare(
-      `SELECT a.id, a.channel, s.final_score, j.role_family
+      `SELECT a.id, a.channel, s.final_score, j.role_family,
+              a.resume_version_id, rv.label resume_label
          FROM applications a
          LEFT JOIN job_scores s ON s.id = a.score_id
+         LEFT JOIN resume_versions rv ON rv.id = a.resume_version_id
          JOIN postings p ON p.id = a.posting_id
          JOIN jobs j ON j.id = p.job_id`,
     )
-    .all() as { id: string; channel: string; final_score: number | null; role_family: string | null }[];
+    .all() as {
+    id: string; channel: string; final_score: number | null; role_family: string | null;
+    resume_version_id: string | null; resume_label: string | null;
+  }[];
 
   const events = db
     .prepare('SELECT application_id, event_type FROM application_events WHERE confirmed_by_user = 1')
@@ -365,6 +411,13 @@ export function funnel(db: Db, dimension: 'score' | 'channel' | 'role'): FunnelB
 
   const bucketOf = (r: (typeof rows)[number]): [string, string] => {
     if (dimension === 'channel') return [r.channel, r.channel];
+    if (dimension === 'version') {
+      // 没记版本的投递单独成一档，不并进任何一版 ——
+      // 并进去会让某一版的分母凭空变大，而那正是这一维要看的数
+      return r.resume_version_id
+        ? [r.resume_version_id, r.resume_label ?? r.resume_version_id]
+        : ['unversioned', '没记版本'];
+    }
     if (dimension === 'role') return [r.role_family ?? 'unknown', r.role_family ?? '未分类'];
     const s = r.final_score;
     if (s === null) return ['unscored', '没有分数'];
@@ -471,3 +524,4 @@ export function projectStatus(db: Db, applicationId: string): string {
   db.prepare('UPDATE applications SET status = ? WHERE id = ?').run(status, applicationId);
   return status;
 }
+export * from './pipeline.js';

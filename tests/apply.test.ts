@@ -12,10 +12,10 @@ import {
   openDb,
   pipeline,
   preflight,
-  recordApplication,
   type Db,
 } from '@assit/core';
 import { Posting } from '@assit/contract';
+import { recordApp } from './helpers.js';
 
 let dir: string;
 let db: Db;
@@ -71,16 +71,16 @@ describe('人工确认闸门', () => {
   it('不显式确认就拒绝 —— 这是和「无人值守批量投递」的分界线', () => {
     const pid = addJob('某某科技', '后端工程师');
     expect(() =>
-      recordApplication(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: false }),
+      recordApp(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: false }),
     ).toThrow(NotConfirmed);
     expect(() =>
-      recordApplication(db, { postingId: pid, channel: 'chat', resumePdf: PDF } as any),
+      recordApp(db, { postingId: pid, channel: 'chat', resumePdf: PDF } as any),
     ).toThrow(NotConfirmed);
   });
 
   it('数据库层面也拦得住：confirmed_by_user 有 CHECK 约束', () => {
     const pid = addJob('某某科技', '后端工程师');
-    recordApplication(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
+    recordApp(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
     expect(() =>
       db.prepare('UPDATE applications SET confirmed_by_user = 0').run(),
     ).toThrow();
@@ -90,7 +90,7 @@ describe('人工确认闸门', () => {
 describe('四份快照', () => {
   it('投递当时的简历、JD、话术、表单都能原样还原', () => {
     const pid = addJob('某某科技', '后端工程师', '独一无二的 JD 正文 XYZ');
-    const r = recordApplication(db, {
+    const r = recordApp(db, {
       postingId: pid, channel: 'form', resumePdf: PDF,
       greeting: '您好，我看到贵司在招后端', formData: { name: '李工', phone: '139' },
       formDomain: 'jobs.example.com', confirmedByUser: true,
@@ -107,7 +107,7 @@ describe('四份快照', () => {
 
   it('JD 之后被改了，投递记录里仍是投递时那一份', () => {
     const pid = addJob('某某科技', '后端工程师', '原始 JD：要 Go');
-    const r = recordApplication(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
+    const r = recordApp(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
 
     // 同一个挂牌重新采到一份改过的 JD
     ingestPosting(db, Posting.parse({
@@ -123,15 +123,15 @@ describe('四份快照', () => {
     const pid = addJob('某某科技', '后端工程师');
     db.prepare('DELETE FROM posting_jd_history WHERE posting_id = ?').run(pid);
     expect(() =>
-      recordApplication(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true }),
+      recordApp(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true }),
     ).toThrow(/JD 存档/);
   });
 
   it('同一份简历投多家只存一份字节', () => {
     const a = addJob('A 公司', '后端工程师');
     const b = addJob('B 公司', '后端工程师');
-    const r1 = recordApplication(db, { postingId: a, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
-    const r2 = recordApplication(db, { postingId: b, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
+    const r1 = recordApp(db, { postingId: a, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
+    const r2 = recordApp(db, { postingId: b, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
     expect(r1.snapshots.find((s) => s.kind === 'resume')!.sha256)
       .toBe(r2.snapshots.find((s) => s.kind === 'resume')!.sha256);
   });
@@ -140,22 +140,22 @@ describe('四份快照', () => {
 describe('去重与冷却', () => {
   it('同一个挂牌重复投是硬错误', () => {
     const pid = addJob('某某科技', '后端工程师');
-    recordApplication(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
+    recordApp(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
     expect(() =>
-      recordApplication(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true }),
+      recordApp(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true }),
     ).toThrow(AlreadyApplied);
   });
 
   it('同公司同类岗在 90 天内是提醒，不是禁止 —— 但要显式 override', () => {
     const a = addJob('某某科技', '后端工程师');
     const b = addJob('某某科技', '高级后端工程师');
-    recordApplication(db, { postingId: a, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
+    recordApp(db, { postingId: a, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
 
     expect(() =>
-      recordApplication(db, { postingId: b, channel: 'chat', resumePdf: PDF, confirmedByUser: true }),
+      recordApp(db, { postingId: b, channel: 'chat', resumePdf: PDF, confirmedByUser: true }),
     ).toThrow(/overrideCooldown/);
 
-    const r = recordApplication(db, {
+    const r = recordApp(db, {
       postingId: b, channel: 'chat', resumePdf: PDF, confirmedByUser: true, overrideCooldown: true,
     });
     expect(r.id).toBeTruthy();
@@ -164,9 +164,9 @@ describe('去重与冷却', () => {
   it('不同职能族不受同公司冷却影响', () => {
     const a = addJob('某某科技', '后端工程师');
     const b = addJob('某某科技', '前端工程师', '任职要求：精通 React');
-    recordApplication(db, { postingId: a, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
+    recordApp(db, { postingId: a, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
     expect(() =>
-      recordApplication(db, { postingId: b, channel: 'chat', resumePdf: PDF, confirmedByUser: true }),
+      recordApp(db, { postingId: b, channel: 'chat', resumePdf: PDF, confirmedByUser: true }),
     ).not.toThrow();
   });
 });
@@ -174,7 +174,7 @@ describe('去重与冷却', () => {
 describe('管线与漏斗', () => {
   it('未确认的事件单独计数 —— 邮件解析出来的东西要人点过才算数', () => {
     const pid = addJob('某某科技', '后端工程师');
-    const r = recordApplication(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
+    const r = recordApp(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
     logApplicationEvent(db, r.id, { type: 'replied', source: 'email', confirmed: false });
     const row = pipeline(db)[0]!;
     expect(row.unconfirmedEvents).toBe(1);
@@ -186,7 +186,7 @@ describe('管线与漏斗', () => {
   it('样本少于 5 不给比率 —— 3 投 1 回不是 33%，是「还不知道」', () => {
     for (let i = 0; i < 3; i++) {
       const pid = addJob(`公司${i}`, '后端工程师');
-      const r = recordApplication(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
+      const r = recordApp(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
       if (i === 0) logApplicationEvent(db, r.id, { type: 'replied', source: 'user', confirmed: true });
     }
     const f = funnel(db, 'channel');
@@ -198,7 +198,7 @@ describe('管线与漏斗', () => {
   it('够 5 条才算比率', () => {
     for (let i = 0; i < 5; i++) {
       const pid = addJob(`公司${i}`, '后端工程师');
-      const r = recordApplication(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
+      const r = recordApp(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
       if (i < 2) logApplicationEvent(db, r.id, { type: 'replied', source: 'user', confirmed: true });
     }
     expect(funnel(db, 'channel')[0]!.replyRate).toBeCloseTo(0.4, 5);
@@ -207,7 +207,7 @@ describe('管线与漏斗', () => {
   it('未确认的事件不进漏斗 —— 漏斗要反映事实不是猜测', () => {
     for (let i = 0; i < 5; i++) {
       const pid = addJob(`公司${i}`, '后端工程师');
-      const r = recordApplication(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
+      const r = recordApp(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true });
       logApplicationEvent(db, r.id, { type: 'replied', source: 'email', confirmed: false });
     }
     expect(funnel(db, 'channel')[0]!.replyRate).toBe(0);

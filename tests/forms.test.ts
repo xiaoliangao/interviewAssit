@@ -143,8 +143,8 @@ describe('执行：没有提交这条路径', () => {
       startCapture: async () => undefined, capturedResponses: async () => [],
       stopCapture: async () => undefined, exec: async () => undefined,
       snapshot: async () => [],
-      fill: async (_t, ref, v) => { filled.push([ref, v]); },
-      uploadFile: async (_t, _r, p) => { uploads.push(p); },
+      fill: async (_t: unknown, ref: string, v: string) => { filled.push([ref, v]); },
+      uploadFile: async (_t: unknown, _r: unknown, p: string) => { uploads.push(p); },
       close: async () => undefined,
     } as any;
   }

@@ -9,11 +9,11 @@ import {
   pastedPosting,
   pipeline,
   queryJobs,
-  recordApplication,
   reparseJobs,
   scoreAllJobs,
   type Db,
 } from '@assit/core';
+import { recordApp } from './helpers.js';
 
 /**
  * 评分是不可变记录（code-review R02 / R03 的回归）。
@@ -98,7 +98,7 @@ describe('重算不动已经投递的历史分数（R03）', () => {
   it('投递管线里那条记录的分数不变', () => {
     const job = ingestPosting(db, posting('熟悉 Go'));
     const before = scoreAllJobs(db, loaded, V)[0]!.trace.final_score;
-    const app = recordApplication(db, {
+    const app = recordApp(db, {
       postingId: job.postingId, channel: 'form',
       resumePdf: Buffer.from('%PDF-1.4 fixture'), confirmedByUser: true,
       now: new Date('2026-09-01T00:00:00Z'),

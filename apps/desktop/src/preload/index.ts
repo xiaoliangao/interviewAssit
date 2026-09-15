@@ -43,7 +43,7 @@ const api = {
   // 投递管线
   applyPreflight: (postingId: string) => invoke<Preflight>('apply:preflight', postingId),
   applyPipeline: () => invoke<PipelineRow[]>('apply:pipeline'),
-  applyFunnel: (dim: 'score' | 'channel' | 'role') => invoke<FunnelBucket[]>('apply:funnel', dim),
+  applyFunnel: (dim: 'score' | 'channel' | 'role' | 'version') => invoke<FunnelBucket[]>('apply:funnel', dim),
   applySnapshot: (id: string) => invoke<AppSnapshot>('apply:snapshot', id),
   applyRecord: (input: { postingId: string; channel: string; resumePath: string; greeting?: string; overrideCooldown?: boolean; resumeVersionId?: string }) =>
     invoke<{ id: string; snapshots: { kind: string; sha256: string }[] }>('apply:record', input),

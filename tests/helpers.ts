@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Claim, Profile } from '@assit/contract';
-import type { Provider, ProviderSpec } from '@assit/core';
+import { recordApplication } from '@assit/core';
+import type { Db, Provider, ProviderSpec, RecordInput, RecordedApplication } from '@assit/core';
 
 export function makeClaim(over: Partial<Record<string, unknown>> = {}) {
   return Claim.parse({
@@ -57,7 +58,7 @@ export function registryOf(...specs: (ProviderSpec & { available?: boolean })[])
  * 那正是它要挡的：一条没有真源文件的主张，状态改了也存不住（DESIGN §11.4）。
  */
 export function seedClaimFile(
-  db: { prepare: (s: string) => { run: (...a: unknown[]) => unknown } },
+  db: Db,
   dataDir: string,
   over: Record<string, unknown> = {},
 ): { id: string; file: string } {
@@ -115,4 +116,21 @@ export function seedProfileFile(dataDir: string): string {
     'utf8',
   );
   return file;
+}
+
+/**
+ * 记一次投递，带上测试用的授权凭据（plan S1.3）。
+ *
+ * `approval` 是必填的：`confirmedByUser` 落到库里那一列上有 `CHECK (= 1)`，
+ * 所以它恒为 1，证明不了「真的有人批准过」。测试里统一从这里过，
+ * 免得每个用例各写一遍样板。
+ */
+export function recordApp(
+  db: Db,
+  input: Omit<RecordInput, 'approval'>,
+): RecordedApplication {
+  return recordApplication(db, {
+    ...input,
+    approval: { actor: 'test', gesture: '测试里直接记一次投递' },
+  });
 }

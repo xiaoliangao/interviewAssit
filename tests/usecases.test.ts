@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   extraTech,
   openDb,
-  recordApplication,
   rubricInfo,
   scaffold,
   targetRoles,
@@ -15,6 +14,7 @@ import {
   ucJobs,
   type Db,
 } from '@assit/core';
+import { recordApp } from './helpers.js';
 
 let dir: string;
 let db: Db;
@@ -92,7 +92,7 @@ describe('投递事件：三条写入路共用一处', () => {
       jdText: '任职要求：熟练掌握 Go。', company: '某某科技', title: '后端工程师',
     });
     // confirmedByUser 必须显式传 —— 那是这个工具和「无人值守批量投递」的分界线
-    return recordApplication(db, {
+    return recordApp(db, {
       postingId, channel: 'email', resumePdf: Buffer.from('%PDF-1.4 fake'),
       confirmedByUser: true,
     }).id;

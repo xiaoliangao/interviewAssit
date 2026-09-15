@@ -279,7 +279,7 @@ export function registerIpc(): void {
   // ── 投递管线（DESIGN §7.1）────────────────────────────────────────────
   handle('apply:preflight', (postingId: string) => preflight(getDb(), { jobId: '', postingId }));
   handle('apply:pipeline', () => pipeline(getDb()));
-  handle('apply:funnel', (dim: 'score' | 'channel' | 'role') => funnel(getDb(), dim));
+  handle('apply:funnel', (dim: 'score' | 'channel' | 'role' | 'version') => funnel(getDb(), dim));
   handle('apply:snapshot', (id: string) => {
     const s = applicationSnapshot(getDb(), id);
     // 简历是二进制，不往渲染层送 —— 那一屏要的是「当时写了什么」，不是 PDF 字节
@@ -302,6 +302,9 @@ export function registerIpc(): void {
       resumeVersionId: input.resumeVersionId,
       // 到这一步的唯一路径是用户在确认对话框里点过了 —— 见 Apply.tsx
       confirmedByUser: true,
+      // 授权主体由主进程填，渲染层传不了 —— 一个能自己声明「我是人点的」
+      // 的字段等于没有这个字段（plan S1.3）
+      approval: { actor: 'desktop', gesture: '在岗位抽屉里点了「确认已投递」' },
     });
   });
 

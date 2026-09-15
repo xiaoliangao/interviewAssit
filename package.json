@@ -8,7 +8,7 @@
   },
   "scripts": {
     "assit": "tsx apps/cli/src/index.ts",
-    "typecheck": "tsc -b --force && pnpm --filter @assit/desktop typecheck",
+    "typecheck": "tsc -b --force && pnpm --filter @assit/desktop typecheck && tsc -p tests/tsconfig.json",
     "build": "tsc -b && pnpm --filter @assit/desktop build",
     "check": "pnpm typecheck && pnpm build && pnpm test",
     "test": "vitest run",

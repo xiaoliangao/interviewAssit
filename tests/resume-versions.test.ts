@@ -13,14 +13,13 @@ import {
   openDb,
   syncFacts,
   putArtifact,
-  recordApplication,
   setClaimField,
   staleReasons,
   unadoptVersion,
   versionBullets,
   type Db,
 } from '../packages/core/src/index.js';
-import { seedClaimFile, seedProfileFile } from './helpers.js';
+import { seedClaimFile, seedProfileFile, recordApp } from './helpers.js';
 
 /**
  * 简历采用与版本冻结（plan S1.2）。
@@ -154,7 +153,7 @@ describe('改了事实：待发的旧草稿失效，历史投递不变', () => {
     makeVersion('v1');
     expect(staleReasons(db, 'v1')).toEqual([]);
 
-    setClaimField(db, 'claim-proj-001', 'responsibility_level', '参与', { source: 'manual' });
+    setClaimField(db, 'claim-proj-001', 'responsibility_level', '参与', { source: 'manual', note: '测试里直接改' });
 
     const reasons = staleReasons(db, 'v1');
     expect(reasons.length).toBe(1);
@@ -168,7 +167,7 @@ describe('改了事实：待发的旧草稿失效，历史投递不变', () => {
     seedClaimFile(db, dir, { id: 'claim-proj-002', source_fact: '另一件事' });
     makeVersion('v1', { bullets: [['claim-proj-001', '第一条']] });
 
-    setClaimField(db, 'claim-proj-002', 'responsibility_level', '参与', { source: 'manual' });
+    setClaimField(db, 'claim-proj-002', 'responsibility_level', '参与', { source: 'manual', note: '测试里直接改' });
     expect(staleReasons(db, 'v1')).toEqual([]);
   });
 
@@ -194,7 +193,7 @@ describe('改了事实：待发的旧草稿失效，历史投递不变', () => {
     makeVersion('v1', { bullets: [['claim-proj-001', '第一条']] });
     makeVersion('v2', { bullets: [['claim-proj-002', '第二条']] });
 
-    setClaimField(db, 'claim-proj-002', 'responsibility_level', '参与', { source: 'manual' });
+    setClaimField(db, 'claim-proj-002', 'responsibility_level', '参与', { source: 'manual', note: '测试里直接改' });
 
     const byId = new Map(listVersions(db).map((r) => [r.id, r]));
     expect(byId.get('v1')!.staleReasons).toEqual([]);
@@ -207,7 +206,7 @@ describe('改了事实：待发的旧草稿失效，历史投递不变', () => {
     adoptVersion(db, 'v1');
 
     const pdf = Buffer.from('%PDF-1.4 当时真的发出去的那份');
-    const app = recordApplication(db, {
+    const app = recordApp(db, {
       postingId,
       channel: 'boss',
       resumePdf: pdf,
@@ -221,7 +220,7 @@ describe('改了事实：待发的旧草稿失效，历史投递不变', () => {
     const bulletsBefore = versionBullets(db, 'v1').map((b) => b.text);
 
     // 事实变了
-    setClaimField(db, 'claim-proj-001', 'responsibility_level', '参与', { source: 'manual' });
+    setClaimField(db, 'claim-proj-001', 'responsibility_level', '参与', { source: 'manual', note: '测试里直接改' });
 
     expect(staleReasons(db, 'v1').length).toBe(1);
     const after = db
@@ -236,7 +235,7 @@ describe('改了事实：待发的旧草稿失效，历史投递不变', () => {
     const { jobId, postingId } = seedJob();
     makeVersion('v1', { jobId });
     adoptVersion(db, 'v1');
-    recordApplication(db, {
+    recordApp(db, {
       postingId,
       channel: 'boss',
       resumePdf: Buffer.from('%PDF'),
@@ -262,7 +261,7 @@ describe('投递记录能走回到实际文案和主张', () => {
     });
     adoptVersion(db, 'v1');
     const pdf = Buffer.from('%PDF-1.4 真的那份');
-    const app = recordApplication(db, {
+    const app = recordApp(db, {
       postingId,
       channel: 'boss',
       resumePdf: pdf,
@@ -292,7 +291,7 @@ describe('投递记录能走回到实际文案和主张', () => {
     makeVersion('v1', { jobId });
     adoptVersion(db, 'v1');
     expect(getVersion(db, 'v1')!.sentCount).toBe(0);
-    recordApplication(db, {
+    recordApp(db, {
       postingId, channel: 'boss', resumePdf: Buffer.from('%PDF'),
       confirmedByUser: true, resumeVersionId: 'v1',
     });
