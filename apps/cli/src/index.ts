@@ -123,6 +123,9 @@ import {
   writeBackRegistry,
   userConfigFile,
   writeDataPointer,
+  createBackup,
+  restoreBackup,
+  verifyBackup,
   writeIcs,
   syncFacts,
   transcribeRecording,
@@ -2072,7 +2075,62 @@ program
     const file = writeDataPointer(target);
     console.log(`${C.green('ok')} ${file}`);
     console.log(C.dim(`  → ${path.resolve(target.replace(/^~/, process.env.HOME ?? '~'))}`));
-    console.log(C.dim('  **数据一个字节都没动。** 删掉这个文件就回到默认位置。'));
+    console.log(C.dim('  数据一个字节都没动。删掉这个文件就回到默认位置。'));
+  });
+
+/**
+ * 备份与恢复（plan S0.1）。
+ *
+ * 这两条命令的使用场景是「东西已经没了」，所以它们的表现要在那一刻站得住：
+ *   - 备份不覆盖任何已有内容，恢复不删任何已有内容。
+ *   - 恢复前逐个文件核 sha256，核不过就一个字节都不写。
+ *   - 恢复完把「未来的许可」作废并逐条打印 —— 数据跟着备份走，授权不跟。
+ */
+program
+  .command('backup <目录>')
+  .description('把数据一致地备份到一个空目录')
+  .option('--with-audio', '连面试录音一起备份（默认不带：录音 30 天自动删，放进备份等于废掉那条策略）')
+  .action(async (dir: string, opt: { withAudio?: boolean }) => {
+    const db = openDb();
+    try {
+      const r = await createBackup(path.resolve(dir), { db, withAudio: opt.withAudio });
+      const mb = (r.bytes / 1024 / 1024).toFixed(1);
+      console.log(`${C.green('ok')} ${r.dest}`);
+      console.log(C.dim(`  ${r.fileCount} 个文件，${mb} MB，schema ${r.manifest.schemaHead ?? '未知'}`));
+      const c = r.manifest.counts;
+      console.log(
+        C.dim(`  主张 ${c.claims}、投递 ${c.applications}、题目 ${c.questions}、复习 ${c.reviews}、面试 ${c.sessions}、存档 ${c.artifacts}`),
+      );
+      for (const e of r.manifest.excluded) console.log(C.dim(`  没带上 ${e.what}：${e.why}`));
+    } finally {
+      db.close();
+    }
+  });
+
+program
+  .command('restore <备份目录>')
+  .description('从一份备份恢复')
+  .option('--to <目录>', '恢复到哪里。默认是当前的数据目录')
+  .option('--force', '目标非空时先把它整个挪到旁边（不删）')
+  .option('--check-only', '只核对这份备份，不动任何东西')
+  .action((src: string, opt: { to?: string; force?: boolean; checkOnly?: boolean }) => {
+    const from = path.resolve(src);
+    const v = verifyBackup(from);
+    console.log(C.dim(`  备份于 ${v.manifest.createdAt}，${Object.keys(v.manifest.files).length} 个文件`));
+    if (v.extra.length > 0) console.log(C.yellow(`  ${v.extra.length} 个文件不在清单里，恢复时会跳过：${v.extra.slice(0, 3).join('、')}`));
+    if (!v.ok) {
+      if (v.missing.length) console.error(C.red(`  少了 ${v.missing.length} 个文件：${v.missing.slice(0, 5).join('、')}`));
+      if (v.corrupt.length) console.error(C.red(`  内容对不上 ${v.corrupt.length} 个：${v.corrupt.slice(0, 5).join('、')}`));
+      process.exit(1);
+    }
+    console.log(`${C.green('核对通过')}`);
+    if (opt.checkOnly) return;
+
+    const r = restoreBackup(from, path.resolve(opt.to ?? paths.data), { force: opt.force });
+    console.log(`${C.green('ok')} ${r.dest}`);
+    if (r.movedAside) console.log(C.dim(`  原来的目录挪到了 ${r.movedAside}`));
+    for (const line of r.invalidated) console.log(C.yellow(`  ${line}`));
+    console.log(C.dim('  API key 和 GitHub token 要重新填一次：它们在系统钥匙串里，不跟着备份走。'));
   });
 
 program

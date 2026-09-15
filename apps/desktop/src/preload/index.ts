@@ -155,6 +155,31 @@ const api = {
   // 只传仓库名，不传路径 —— 这个通道打不开别的文件
   repomapOpenMap: (fullName: string) => invoke<boolean>('repomap:open-map', fullName),
   pickDir: (opts?: { title?: string }) => invoke<string | null>('dialog:pick-dir', opts ?? {}),
+
+  // 备份与恢复（plan S0.1）。路径一律不经过这一层：目录从主进程的原生
+  // 对话框来，也留在主进程里。
+  backupCreate: (opts?: { withAudio?: boolean }) =>
+    invoke<{
+      dest: string;
+      fileCount: number;
+      bytes: number;
+      counts: Record<string, number>;
+      excluded: { what: string; why: string }[];
+    } | null>('backup:create', opts ?? {}),
+  backupPick: () =>
+    invoke<{
+      dir: string;
+      ok: boolean;
+      createdAt: string;
+      counts: Record<string, number>;
+      fileCount: number;
+      schemaHead: string | null;
+      missing: string[];
+      corrupt: string[];
+      extra: number;
+    } | null>('backup:pick'),
+  backupRestore: () =>
+    invoke<{ movedAside: string | null; invalidated: string[] } | null>('backup:restore'),
   // 技术学习路线
   tracksBoard: () => invoke<TrackView[]>('tracks:board'),
   tracksAddExercise: (trackId: string, stageId: string, exerciseId: string) =>

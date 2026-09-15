@@ -329,13 +329,11 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
           连「可选开启云端」的开关都不提供：录音里有对方的声音。
         </p>
         {s && (
-          <p style={{ marginBottom: 0 }}>
+          <p>
             <button onClick={() => void window.assit.reveal(s.dbPath)}>在访达中显示</button>
-            <span className="faint" style={{ marginLeft: 8 }}>
-              要备份就整个文件夹拷走。这是这个工具里唯一不可重建的东西。
-            </span>
           </p>
         )}
+        <Backup />
       </Fold>
 
       {props.ctx?.rubricError && (
@@ -345,5 +343,126 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
         </div>
       )}
     </>
+  );
+}
+
+type PickedBackup = NonNullable<Awaited<ReturnType<typeof window.assit.backupPick>>>;
+type MadeBackup = NonNullable<Awaited<ReturnType<typeof window.assit.backupCreate>>>;
+
+/**
+ * 备份与恢复（plan S0.1）。
+ *
+ * 在这之前这一屏只有一句「要备份就整个文件夹拷走」，而那句话是错的：
+ * SQLite 开着 WAL，拷 `assit.sqlite` 会漏掉还在 `-wal` 里的改动 ——
+ * 拷出来的东西看着像一份备份，直到你真的需要它。
+ *
+ * 恢复要重启应用，所以它必须先说清会发生什么，再给按钮。
+ */
+function Backup(): JSX.Element {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [made, setMade] = useState<MadeBackup | null>(null);
+  const [picked, setPicked] = useState<PickedBackup | null>(null);
+  const [withAudio, setWithAudio] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const run = async (what: string, fn: () => Promise<void>): Promise<void> => {
+    setBusy(what);
+    setErr(null);
+    try {
+      await fn();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div style={{ marginTop: 14 }}>
+      <h3 className="glabel" style={{ margin: '0 0 6px' }}>备份</h3>
+      <div className="row">
+        <button
+          className="primary"
+          disabled={!!busy}
+          onClick={() => void run('backup', async () => {
+            const r = await window.assit.backupCreate({ withAudio });
+            setMade(r);
+            setPicked(null);
+          })}
+        >
+          {busy === 'backup' ? '备份中…' : '备份到…'}
+        </button>
+        <button
+          disabled={!!busy}
+          onClick={() => void run('pick', async () => {
+            const r = await window.assit.backupPick();
+            setPicked(r);
+            setMade(null);
+          })}
+        >
+          从备份恢复…
+        </button>
+        <label className="muted" style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+          <input type="checkbox" checked={withAudio} onChange={(e) => setWithAudio(e.target.checked)} />
+          连录音一起备份
+        </label>
+      </div>
+      <p className="faint">
+        备份里有档案、主张、投递快照、题库和存档的简历字节。
+        {withAudio
+          ? ' 录音也会进去 —— 它本来 30 天自动删，放进备份就一直在了。'
+          : ' 录音不进去：它 30 天自动删，放进备份等于废掉那条策略。'}
+        <br />
+        API key 和 GitHub token <b>不在备份里</b>，它们在系统钥匙串。恢复之后要重新填一次。
+      </p>
+
+      {err && <p className="err">{err}</p>}
+
+      {made && (
+        <div className="card good">
+          <b>备份好了</b>
+          <div className="faint mono">{made.dest}</div>
+          <div className="faint">
+            {made.fileCount} 个文件 · {(made.bytes / 1024 / 1024).toFixed(1)} MB ·
+            主张 {made.counts.claims}、投递 {made.counts.applications}、题目 {made.counts.questions}、
+            面试 {made.counts.sessions}
+          </div>
+        </div>
+      )}
+
+      {picked && !picked.ok && (
+        <div className="card bad">
+          <b>这份备份核对不过，没恢复</b>
+          <div className="faint mono">{picked.dir}</div>
+          {picked.missing.length > 0 && <div className="faint">少了：{picked.missing.join('、')}</div>}
+          {picked.corrupt.length > 0 && <div className="faint">内容对不上：{picked.corrupt.join('、')}</div>}
+        </div>
+      )}
+
+      {picked?.ok && (
+        <div className="card warn">
+          <b>核对通过</b>
+          <div className="faint mono">{picked.dir}</div>
+          <div className="faint">
+            备份于 {picked.createdAt.slice(0, 16).replace('T', ' ')} · {picked.fileCount} 个文件 ·
+            主张 {picked.counts.claims}、投递 {picked.counts.applications}、题目 {picked.counts.questions}、
+            面试 {picked.counts.sessions}
+          </div>
+          <p style={{ marginBottom: 6 }}>
+            恢复会用这份数据<b>替换当前数据</b>。现在的数据目录会被整个挪到旁边，不会删。
+            恢复完应用要重启。
+          </p>
+          <button
+            className="primary"
+            disabled={!!busy}
+            onClick={() => void run('restore', async () => {
+              await window.assit.backupRestore();
+            })}
+          >
+            {busy === 'restore' ? '恢复中…' : '恢复并重启'}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

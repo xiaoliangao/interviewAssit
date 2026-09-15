@@ -4,6 +4,7 @@ export * from './util/hash.js';
 export * from './util/atomic.js';
 export * from './util/paths.js';
 export * from './util/keychain.js';
+export * from './backup/index.js';
 export * from './apply/index.js';
 export * from './artifacts.js';
 export * from './audio/index.js';

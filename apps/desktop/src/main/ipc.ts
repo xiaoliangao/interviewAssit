@@ -1,8 +1,11 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dialog, ipcMain, nativeTheme, shell } from 'electron';
+import { app, dialog, ipcMain, nativeTheme, shell } from 'electron';
 import { printToPdf } from './pdf.js';
 import {
   DEFAULT_PROVIDERS,
+  createBackup,
+  restoreBackup,
+  verifyBackup,
   ucApply,
   ucClaims,
   ucRepomap,
@@ -545,6 +548,86 @@ export function registerIpc(): void {
       properties: ['openDirectory'],
     });
     return r.canceled ? null : (r.filePaths[0] ?? null);
+  });
+
+  // ── 备份与恢复（plan S0.1）─────────────────────────────────────────────
+  //
+  // 打包后的应用没有命令行，而「我的数据还在吗」恰恰是最不该只能在终端里
+  // 回答的问题。所以这三条通道要能独立走完整个流程。
+  //
+  // 路径不经过渲染层：目录从原生对话框来，主进程记住它，恢复时再用。
+  // 渲染层既不传路径也拿不到路径（同 plan S0.6 的「拒绝任意本地路径」）。
+  let pickedBackup: string | null = null;
+
+  handle('backup:create', async (opts: { withAudio?: boolean }) => {
+    const r = await dialog.showOpenDialog({
+      title: '选一个空目录放备份',
+      properties: ['openDirectory', 'createDirectory'],
+      buttonLabel: '备份到这里',
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const out = await createBackup(r.filePaths[0], { db: getDb(), withAudio: opts?.withAudio });
+    return {
+      dest: out.dest,
+      fileCount: out.fileCount,
+      bytes: out.bytes,
+      counts: out.manifest.counts,
+      excluded: out.manifest.excluded,
+    };
+  });
+
+  handle('backup:pick', async () => {
+    const r = await dialog.showOpenDialog({
+      title: '选择一份备份',
+      properties: ['openDirectory'],
+      buttonLabel: '就用这份',
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    // 先核对再记住：记住一份核不过的备份，等于把问题推到点「恢复」那一刻
+    const v = verifyBackup(r.filePaths[0]);
+    pickedBackup = v.ok ? r.filePaths[0] : null;
+    return {
+      dir: r.filePaths[0],
+      ok: v.ok,
+      createdAt: v.manifest.createdAt,
+      counts: v.manifest.counts,
+      fileCount: Object.keys(v.manifest.files).length,
+      schemaHead: v.manifest.schemaHead,
+      missing: v.missing.slice(0, 5),
+      corrupt: v.corrupt.slice(0, 5),
+      extra: v.extra.length,
+    };
+  });
+
+  /**
+   * 恢复，然后重启。
+   *
+   * 重启不是偷懒：这个进程手里攥着一个指向 `data/assit.sqlite` 的打开句柄，
+   * 而恢复会把整个目录挪走再放一个新的进来。不重启的话，之后每一次写入
+   * 都写到一个已经被挪走的文件里 —— 界面一切正常，改动全部落在孤儿文件上。
+   */
+  handle('backup:restore', async () => {
+    if (!pickedBackup) throw new Error('先选一份备份');
+    const confirm = await dialog.showMessageBox({
+      type: 'warning',
+      buttons: ['取消', '恢复并重启'],
+      defaultId: 0,
+      cancelId: 0,
+      title: '确认恢复',
+      message: '用这份备份替换当前数据？',
+      detail:
+        `当前的 ${paths.data} 会被整个挪到旁边（不会删），然后应用重启。\n\n` +
+        'API key 和 GitHub token 不在备份里，恢复后要重新填一次。',
+    });
+    if (confirm.response !== 1) return null;
+
+    // 先关库再动目录：句柄还开着的时候挪走文件，后果见上面那段
+    db?.close();
+    db = null;
+    const r = restoreBackup(pickedBackup, paths.data, { force: true });
+    app.relaunch();
+    app.exit(0);
+    return { movedAside: r.movedAside, invalidated: r.invalidated };
   });
 
   // ── 设置（DESIGN §10）─────────────────────────────────────────────────

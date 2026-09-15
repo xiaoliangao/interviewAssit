@@ -164,6 +164,18 @@ function createWindow(): BrowserWindow {
         go('设置');
         await sleep(1500);
         out.settings = [...document.querySelectorAll('main .card h2')].map(h => h.innerText).join(' / ');
+        // 备份入口必须在界面上走得通：打包后的应用没有命令行，而
+        // 「我的数据还在吗」恰恰最不该只能在终端里回答（plan S0.1）
+        const dataFold = document.querySelector('main #set-data .fold-head');
+        if (!dataFold) throw new Error('设置里没有「数据」这一块');
+        if (!document.querySelector('main #set-data.open')) dataFold.click();
+        await sleep(300);
+        const dataText = document.querySelector('main #set-data').innerText;
+        // 排掉折叠头自己那个按钮：它的 innerText 带换行，会把日志撑成三行
+        out.backupButtons = [...document.querySelectorAll('main #set-data .fold-body button')]
+          .map(b => b.innerText.trim());
+        // 凭据不跟着备份走这件事要写在按钮旁边，不是等恢复完才说
+        out.backupSaysKeychain = dataText.includes('钥匙串');
         sniff();
 
         go('简历');
@@ -340,6 +352,10 @@ function createWindow(): BrowserWindow {
             log(
               `ui-check 折叠 ${r.folds} 块（展开 ${r.foldsOpen}）· 收起仍在 DOM=${r.hiddenKeepsDom} · 头部信息完整=${r.foldHints}`,
             );
+            log(
+              `ui-check 备份入口：${(r.backupButtons as unknown as string[]).join(' / ')}` +
+                ` · 说明凭据不跟着走=${r.backupSaysKeychain}`,
+            );
             log(`ui-check 职业方向：${String(r.domainPicker)}`);
             log(`ui-check 必填跳转：${String(r.jumpField)} · 已聚焦=${r.jumpFocused}`);
             log(
@@ -388,6 +404,9 @@ function createWindow(): BrowserWindow {
               /^加一道题[：:]\s*\S/.test(String(r.practiceDrawer)) &&
               (r.ipcBad as unknown as string[]).length === 0 &&
               (r.leaks as unknown as string[]).length === 0 &&
+              (r.backupButtons as unknown as string[]).some((b) => b.startsWith('备份到')) &&
+              (r.backupButtons as unknown as string[]).some((b) => b.includes('从备份恢复')) &&
+              Boolean(r.backupSaysKeychain) &&
               Boolean(r.hasConsent) &&
               Boolean(r.startDisabledBeforeConsent) &&
               !r.startDisabledAfterConsent;
