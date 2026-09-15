@@ -29,6 +29,7 @@ export function Tracks(props: {
   onError: (msg: string) => void;
 }): JSX.Element {
   const [pick, setPick] = useState<string | null>(null);
+  const [designing, setDesigning] = useState(false);
   const tracks = props.tracks;
   if (!tracks) return <p className="spin">读取中…</p>;
   const cur = tracks.find((t) => t.id === (pick ?? tracks[0]?.id)) ?? tracks[0];
@@ -50,7 +51,29 @@ export function Tracks(props: {
             {t.due > 0 && <span className="nav-badge">{t.due}</span>}
           </button>
         ))}
+        <div className="spacer" />
+        <button
+          title="拿你自己的一份 Markdown 笔记，让模型排出学习顺序"
+          onClick={() => setDesigning(true)}>
+          从 Markdown 设计一条
+        </button>
       </div>
+
+      {cur.custom && (
+        <p className="sub" style={{ marginBottom: 6 }}>
+          <span className="tag">自定义</span>
+          这条是从你的 md 设计出来的。
+          <button
+            style={{ marginLeft: 8 }}
+            onClick={() => {
+              if (!window.confirm(`删掉「${cur.label}」这条路线？\n\n已经加进题库的题不会跟着删。`)) return;
+              setPick(null);
+              add(window.assit.tracksRemoveCustom(cur.id));
+            }}>
+            删掉这条路线
+          </button>
+        </p>
+      )}
 
       <p className="sub" style={{ marginBottom: 14 }}>
         {cur.note}
@@ -132,6 +155,144 @@ export function Tracks(props: {
       <p className="faint" style={{ margin: '4px 0 24px' }}>
         这些练习是<b>我出的题，不是面经真题</b>，进库后来源写着 <span className="mono">track:…</span>。
       </p>
+
+      {designing && (
+        <DesignDrawer
+          onClose={() => setDesigning(false)}
+          onDone={() => { setDesigning(false); props.onChanged(); }}
+          onError={props.onError}
+        />
+      )}
     </>
+  );
+}
+
+/**
+ * 从一份 Markdown 笔记设计一条学习路线（drill/md-track.ts）。
+ *
+ * 这一步确实需要判断，所以交给模型：同一份 Redis 笔记，「该按什么顺序学、
+ * 哪一段是分水岭」没有写在文件里。
+ *
+ * 但 reading 的链接只能从你这份文件里已经出现过的 URL 里挑。
+ * 模型编一个看起来很像的文档地址，是这类任务最常见也最难发现的错误 ——
+ * 地址能打开、内容却是另一回事，或者干脆 404。所以界面上要把
+ * 「这份文件里有几个链接」和「丢掉了什么」都报出来。
+ */
+function DesignDrawer(props: {
+  onClose: () => void;
+  onDone: () => void;
+  onError: (msg: string) => void;
+}): JSX.Element {
+  const [file, setFile] = useState<string | null>(null);
+  const [form, setForm] = useState({ id: '', label: '', stack: '' });
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<{
+    label: string; stages: number; provider: string; readings: number;
+    dropped: { reason: string; text: string }[];
+  } | null>(null);
+
+  const pickFile = (): void => {
+    setBusy(true);
+    // 和导题库共用主进程里那一份「刚选的文件」。选文件、读、解析都在那边完成
+    window.assit
+      .drillPickMd()
+      .then((r) => { if (r) setFile(r.file); })
+      .catch((e: Error) => props.onError(e.message))
+      .finally(() => setBusy(false));
+  };
+
+  const design = (): void => {
+    setBusy(true);
+    window.assit
+      .tracksDesignMd({
+        id: form.id.trim(),
+        label: form.label.trim(),
+        stackTerms: form.stack.split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean),
+      })
+      .then(setRes)
+      .catch((e: Error) => props.onError(e.message))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <div className="drawer-backdrop" onClick={props.onClose}>
+      <div className="drawer" onClick={(e) => e.stopPropagation()}>
+        <div className="row">
+          <h2 style={{ flex: 1 }}>从 Markdown 设计学习路线</h2>
+          <button onClick={props.onClose}>关闭</button>
+        </div>
+
+        {res ? (
+          <div className="card">
+            <h2>设计好了：{res.label}</h2>
+            <p>
+              分成 <b>{res.stages}</b> 段，带 {res.readings} 条阅读链接。
+              <span className="faint">（由 {res.provider} 排的顺序）</span>
+            </p>
+            {res.dropped.length > 0 && (
+              <>
+                <p className="faint">丢掉了这些，因为它们不在你的文件里：</p>
+                <ul className="points">
+                  {res.dropped.map((d, i) => (
+                    <li key={i}><span className="tag warn">{d.reason}</span> {d.text}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <p className="faint">
+              阅读链接只从你这份文件里出现过的 URL 里挑。模型没法在这里编一个
+              看起来很像的地址 —— 那种错误能打开、内容却是另一回事。
+            </p>
+            <button className="primary" onClick={props.onDone}>看看这条路线</button>
+          </div>
+        ) : (
+          <div className="card">
+            <div className="row">
+              <button disabled={busy} onClick={pickFile}>
+                {file ? '换一份文件' : '选一份 Markdown 笔记'}
+              </button>
+              {file && <span className="mono faint">{file.split('/').pop()}</span>}
+            </div>
+
+            {file && (
+              <>
+                <div className="row" style={{ marginTop: 10, flexWrap: 'wrap' }}>
+                  <label className="field" style={{ minWidth: 130 }}>
+                    <span className="flabel">路线 id *</span>
+                    <input
+                      placeholder="redis"
+                      value={form.id}
+                      onChange={(e) => setForm({ ...form, id: e.target.value })} />
+                  </label>
+                  <label className="field" style={{ minWidth: 150 }}>
+                    <span className="flabel">显示名 *</span>
+                    <input
+                      placeholder="Redis"
+                      value={form.label}
+                      onChange={(e) => setForm({ ...form, label: e.target.value })} />
+                  </label>
+                  <label className="field" style={{ flex: 1, minWidth: 180 }}>
+                    <span className="flabel">技术栈词（可留空）</span>
+                    <input
+                      placeholder="redis, 缓存"
+                      value={form.stack}
+                      onChange={(e) => setForm({ ...form, stack: e.target.value })} />
+                  </label>
+                </div>
+                <p className="faint">
+                  技术栈词对上你求职意向里勾的，这条路线就会排到前面去。
+                </p>
+                <button
+                  className="primary"
+                  disabled={busy || !form.id.trim() || !form.label.trim()}
+                  onClick={design}>
+                  {busy ? '设计中…（要调模型，慢一点）' : '设计'}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

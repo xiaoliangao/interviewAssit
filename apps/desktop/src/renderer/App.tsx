@@ -41,6 +41,8 @@ export function App(): JSX.Element {
   const [reloadKey, setReloadKey] = useState(0);
   // 每点一次加一，Facts 据此重新跳转（同一项连点两次也要响应）
   const [jumpToMissing, setJumpToMissing] = useState(0);
+  // 待投队列上点「去投」：跳到岗位页并直接展开那一个
+  const [jumpJob, setJumpJob] = useState<string | null>(null);
 
   const loadCtx = useCallback(() => {
     window.assit
@@ -164,12 +166,24 @@ export function App(): JSX.Element {
         {panel === 'today' && (
           <Today key={`t${reloadKey}`} onAlerts={setAlerts} onGoJobs={() => setPanel('jobs')} onChanged={refreshAll} />
         )}
-        {panel === 'jobs' && <JobPool key={`j${reloadKey}`} onChanged={refreshAll} />}
+        {panel === 'jobs' && (
+          <JobPool
+            key={`j${reloadKey}`}
+            onChanged={refreshAll}
+            openJobId={jumpJob}
+            onOpened={() => setJumpJob(null)}
+          />
+        )}
         {/*
           面试录音刻意不带 key={reloadKey}：其它面板重挂一次只是重新查一遍库，
           这一个重挂会把正在进行的录音打断。
         */}
-        {panel === 'apply' && <Apply key={`a${reloadKey}`} />}
+        {panel === 'apply' && (
+          <Apply
+            key={`a${reloadKey}`}
+            onOpenJob={(id) => { setJumpJob(id); setPanel('jobs'); }}
+          />
+        )}
 
         {panel === 'facts' && <Facts key={`f${reloadKey}`} onChanged={refreshAll} jumpToMissing={jumpToMissing} />}
         {panel === 'practice' && <Practice key={`p${reloadKey}`} />}

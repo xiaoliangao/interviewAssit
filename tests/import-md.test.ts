@@ -13,6 +13,7 @@ import {
   openDb,
   parseMarkdownQuestions,
   removeCustomTrack,
+  trackBoard,
   tracksFor,
   type Db,
 } from '../packages/core/src/index.js';
@@ -269,6 +270,18 @@ describe('自定义路线和内置路线并排', () => {
     });
     expect(removeCustomTrack('redis')).toBe(true);
     expect(findTrack('redis')?.label).toBe('Redis');
+  });
+
+  it('界面分得清哪条是自己的 —— 内置路线删不掉', async () => {
+    // 「删掉这条路线」只该出现在自定义的那几条上。没有这个标记，
+    // 界面要么给内置路线也画一个删不掉的按钮，要么干脆不给删的入口
+    await designTrackFromMarkdown({
+      file: writeNotes(), id: 'myredis', label: '我的 Redis',
+      model: modelSaying('STAGE | 一段 | 主题\nPOINT | 一个点') as never,
+    });
+    const board = trackBoard(db, []);
+    expect(board.find((t) => t.id === 'myredis')?.custom).toBe(true);
+    expect(board.find((t) => t.id === 'go')?.custom).toBe(false);
   });
 
   it('一个坏文件不该让整个学习路线页打不开', () => {

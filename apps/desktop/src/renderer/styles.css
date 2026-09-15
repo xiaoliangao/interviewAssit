@@ -287,6 +287,21 @@ td.num { text-align: right; white-space: nowrap; }
   padding: 12px 14px; border-radius: var(--radius); max-width: 68ch;
 }
 
+/* ── 投递时间线 ──
+   左列是时间，右列是发生了什么。竖线把一条投递的全过程串起来，
+   驳回的那几条压暗但不删 —— 「我当初判断过什么」和「现在有什么」
+   是同一个问题的两面。 */
+.tl { margin: 6px 0 10px; }
+.tl-row {
+  display: grid; grid-template-columns: 116px 1fr; gap: 10px;
+  padding: 8px 0 8px 12px; border-left: 2px solid var(--rule);
+}
+.tl-row.current { border-left-color: var(--good); background: var(--good-bg); border-radius: 0 var(--radius) var(--radius) 0; }
+.tl-row.dropped { opacity: .55; }
+.tl-row.dropped .tl-what b { text-decoration: line-through; }
+.tl-when { color: var(--ink-2); font-size: 11px; line-height: 1.5; }
+.tl-what b { margin-right: 6px; }
+
 .empty { color: var(--ink-2); padding: 34px 0; text-align: center; }
 .err { color: var(--bad); white-space: pre-wrap; }
 .spin { color: var(--ink-2); }

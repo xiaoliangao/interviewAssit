@@ -73,6 +73,12 @@ import {
   openDb,
   listFieldRequests,
   pipeline,
+  timeline,
+  provenance,
+  queueJob,
+  unqueueJob,
+  listQueue,
+  APPLICATION_EVENT_TYPES,
   readProfileDraft,
   readRubricDraft,
   preflight,
@@ -319,6 +325,48 @@ export function registerIpc(): void {
       // 的字段等于没有这个字段（plan S1.3）
       approval: { actor: 'desktop', gesture: '在岗位抽屉里点了「确认已投递」' },
     });
+  });
+
+  // ── 投递之后：事件、时间线、授权凭据（plan S1.3 下半）──────────────────
+  //
+  // 在这之前，投出去的那一刻就是终点：界面能记下「我投了」，却没有任何地方
+  // 能记「对方回了」。管线页上那个「N 条待确认」的标签尤其糟 ——
+  // 它明示有东西等你处理，而屏幕上没有可点的东西。
+  handle('apply:events', (id: string) => timeline(getDb(), id));
+  handle('apply:event-types', () => [...APPLICATION_EVENT_TYPES]);
+  // source 恒为 user，不接受渲染层传值。「我记得他说下周面」和「系统里躺着
+  // 一封约面信」在可信度上差一个量级，一个能自己声明「我是平台回执」的接口
+  // 等于没有这个区分（apply/pipeline.ts 开头那段）。
+  handle('apply:add-event', (input: {
+    applicationId: string; type: string; occurredAt?: string; detail?: string;
+  }) => {
+    ucApply.addEvent(getDb(), {
+      applicationId: input.applicationId,
+      type: input.type,
+      source: 'user',
+      occurredAt: input.occurredAt,
+      detail: input.detail,
+      // 人在界面上敲下这一条，敲下去本身就是那次确认
+      confirmed: true,
+    });
+    return true;
+  });
+  handle('apply:confirm-event', (eventId: number) => ucApply.confirmEvent(getDb(), eventId));
+  handle('apply:reject-event', (eventId: number) => ucApply.rejectEvent(getDb(), eventId));
+  handle('apply:provenance', (id: string) => provenance(getDb(), id));
+
+  // ── 待投队列 ──────────────────────────────────────────────────────────
+  //
+  // 「我今天要投这几个」和「池子里有这些岗位」是两件事。前者是你已经做过
+  // 一次判断的短名单，后者是原料。没有这层的后果是每天早上重新筛一遍。
+  handle('queue:list', () => listQueue(getDb()));
+  handle('queue:add', (jobId: string, note?: string) => {
+    queueJob(getDb(), jobId, note);
+    return true;
+  });
+  handle('queue:remove', (jobId: string) => {
+    unqueueJob(getDb(), jobId);
+    return true;
   });
 
   // ── 题库与复习（DESIGN §9）────────────────────────────────────────────

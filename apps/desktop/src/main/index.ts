@@ -253,6 +253,10 @@ function createWindow(): BrowserWindow {
         await sleep(1500);
         out.practiceConcept = document.querySelectorAll('.topic').length;
         out.practiceFirst = document.querySelector('.topic')?.innerText.slice(0, 80) ?? '';
+        // 通道接好了但界面上没有按钮，和没做是一回事 —— 这一条恰好发生过：
+        // Markdown 导入的 IPC、preload、core、CLI 全都在，渲染层一次都没调用
+        out.importMdBtn = [...document.querySelectorAll('main button')]
+          .some(b => b.textContent.trim() === '导入 Markdown');
         const algoTab = [...document.querySelectorAll('main button')].find(b => b.textContent.trim() === '算法');
         algoTab && algoTab.click();
         await sleep(900);
@@ -268,6 +272,8 @@ function createWindow(): BrowserWindow {
         out.trackText = main().slice(0, 300);
         out.trackLinks = [...document.querySelectorAll('main a')].length;
         out.trackExercises = document.querySelectorAll('main .reccard').length;
+        out.designTrackBtn = [...document.querySelectorAll('main button')]
+          .some(b => b.textContent.trim() === '从 Markdown 设计一条');
         // 「今天该复习」并进了练习，不再是侧栏上的独立入口 ——
         // 它和其余三栏的区别只有一个：谁决定练什么
         const dueTab = [...document.querySelectorAll('main button')].find(b => b.textContent.trim() === '今天该复习');
@@ -297,10 +303,14 @@ function createWindow(): BrowserWindow {
         if (!recTab) throw new Error('面经页没有「录音」这一栏');
         recTab.click();
         await sleep(1200);
-        // 取面板正文，跳过「关联岗位」那个下拉 —— innerText 会把三十个
-        // <option> 全算进去，日志里就只剩一屏岗位名
+        // 取面板正文，但先把「关联岗位」那个下拉藏起来 —— innerText 按 CSS
+        // 算可见文本，而下拉里躺着三十个 <option>，不藏的话日志里就只剩
+        // 一屏岗位名，真正要看的那几句被挤出 600 字符之外
+        const sels = [...document.querySelectorAll('main select')];
+        sels.forEach(el => { el.style.display = 'none'; });
         out.interview = [...document.querySelectorAll('main .card, main .sub')]
           .map(n => n.innerText).join(' ⏐ ').slice(0, 600);
+        sels.forEach(el => { el.style.display = ''; });
         sniff();
         // 同意勾选框是这一屏的闸门：没勾上「开始录制」必须是禁用的
         const consent = document.querySelector('.consent input');
@@ -324,6 +334,8 @@ function createWindow(): BrowserWindow {
           ['drillBoard', () => window.assit.drillBoard()],
           ['facets', () => window.assit.facets()],
           ['applyPipeline', () => window.assit.applyPipeline()],
+          ['applyEventTypes', () => window.assit.applyEventTypes()],
+          ['queueList', () => window.assit.queueList()],
           ['recList', () => window.assit.recList()],
           ['guardList', () => window.assit.guardList()],
           ['ivSessions', () => window.assit.ivSessions()],
@@ -396,8 +408,9 @@ function createWindow(): BrowserWindow {
             );
             log(
               `ui-check 学习路线：${r.trackCards} 段 · ${r.trackLinks} 条外链 · ` +
-                `${r.trackExercises} 条代码练习`,
+                `${r.trackExercises} 条代码练习 · 从 md 设计入口=${r.designTrackBtn}`,
             );
+            log(`ui-check Markdown 导题入口=${r.importMdBtn}`);
             log(`ui-check 复盘：${String(r.review)}`);
             log(`ui-check 复盘抽屉「${String(r.reviewDrawer)}」类型 ${String(r.reviewKinds)}`);
             log(`ui-check IPC 只读通道：${(r.ipcBad as unknown as string[]).join(' ⏐ ') || '全部正常'}`);
@@ -418,6 +431,9 @@ function createWindow(): BrowserWindow {
               Number(r.companies) > 0 &&
               Number(r.practiceConcept) > 5 &&
               Number(r.practiceAlgo) > 5 &&
+              // 有通道没入口等于没做
+              Boolean(r.importMdBtn) &&
+              Boolean(r.designTrackBtn) &&
               Number(r.trackCards) > 2 &&
               Number(r.trackExercises) > 0 &&
               Number(r.trackLinks) > 2 &&

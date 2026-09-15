@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
-  AttemptResult, ExpandResult, PracticeBoard, PracticeItem, QuestionKind, TopicCoverage, TrackView,
+  AttemptResult, ExpandResult, MdParseResult, PracticeBoard, PracticeItem, QuestionKind,
+  TopicCoverage, TrackView,
 } from '../../preload/index.js';
 import { Drill } from './Drill.js';
 import { Tracks } from './Tracks.js';
@@ -77,6 +78,8 @@ export function Practice(): JSX.Element {
   const [adding, setAdding] = useState<{ topic: string } | null>(null);
   /** 正在扩展哪一块。扩展产出的是提案，要勾了才入库 */
   const [expanding, setExpanding] = useState<string | null>(null);
+  /** 从 Markdown 笔记导题。和扩展一样：先看清楚导进来的是什么，再点确认 */
+  const [importing, setImporting] = useState(false);
   const [nq, setNq] = useState({ content: '', sourceType: 'manual', sourceRef: '', difficulty: '', url: '' });
 
   const load = useCallback(() => {
@@ -277,6 +280,11 @@ export function Practice(): JSX.Element {
           <button onClick={() => start(null, '只练错过的', true)}>只练错过的</button>
         </>
       )}
+      {view === 'outline' && (
+        <button title="从你自己整理的 Markdown 笔记里认题" onClick={() => setImporting(true)}>
+          导入 Markdown
+        </button>
+      )}
     </div>
   );
 
@@ -366,6 +374,14 @@ export function Practice(): JSX.Element {
         <ExpandDrawer
           topic={expanding}
           onClose={() => setExpanding(null)}
+          onAdded={() => { void load(); }}
+        />
+      )}
+
+      {importing && (
+        <ImportMdDrawer
+          kind={kind}
+          onClose={() => setImporting(false)}
           onAdded={() => { void load(); }}
         />
       )}
@@ -583,6 +599,183 @@ function ExpandDrawer(props: {
               </>
             )}
           </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 从自己整理的 Markdown 笔记导题（drill/import-md.ts）。
+ *
+ * 解析是确定性的，不让模型碰：你导进来的是自己整理的笔记，标题分了块、
+ * 条目就是题，结构本身已经把答案写明白了。让模型再读一遍只会多两种失败 ——
+ * 漏掉条目，以及顺手「改进」你的措辞。
+ *
+ * 界面上有两件事必须说清楚：
+ *   - 跳过了什么要逐类报出来。否则「我文件里明明有 80 条，怎么只认出 30 条」
+ *     没法查，而那是这类导入最常见的抱怨。
+ *   - 可信度默认「未核实」。只有你明确勾了「这是我面到的真题」才升级 ——
+ *     那句话是你说的，不是从文件格式里推出来的。
+ */
+function ImportMdDrawer(props: {
+  kind: Kind;
+  onClose: () => void;
+  onAdded: () => void;
+}): JSX.Element {
+  const [parsed, setParsed] = useState<MdParseResult | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [real, setReal] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<{ added: number; skippedDuplicates: number } | null>(null);
+
+  const pick = (): void => {
+    setBusy(true); setErr(null); setDone(null);
+    // 选文件、读、解析都在主进程里走完 —— 不给渲染层开一个
+    // 「读任意本地文件」的通道（plan S0.6）
+    window.assit
+      .drillPickMd()
+      .then((r) => {
+        if (!r) return;                    // 取消了选文件
+        setParsed(r);
+        // 默认全勾上没重的那些：你选这份文件本来就是想把它导进来，
+        // 一条都不勾会让你在几十行里逐个点
+        setPicked(new Set(r.questions.filter((q) => !q.duplicate).map((q) => q.line)));
+      })
+      .catch((e: Error) => setErr(e.message))
+      .finally(() => setBusy(false));
+  };
+
+  const toggle = (line: number): void => {
+    const n = new Set(picked);
+    if (n.has(line)) n.delete(line); else n.add(line);
+    setPicked(n);
+  };
+
+  const doImport = (): void => {
+    setBusy(true); setErr(null);
+    window.assit
+      .drillImportMd({ lines: [...picked], kind: props.kind, fromRealInterview: real })
+      .then((r) => { setDone(r); props.onAdded(); })
+      .catch((e: Error) => setErr(e.message))
+      .finally(() => setBusy(false));
+  };
+
+  const fresh = parsed?.questions.filter((q) => !q.duplicate).length ?? 0;
+
+  return (
+    <div className="drawer-backdrop" onClick={props.onClose}>
+      <div className="drawer" onClick={(e) => e.stopPropagation()}>
+        <div className="row">
+          <h2 style={{ flex: 1 }}>从 Markdown 导题</h2>
+          <button onClick={props.onClose}>关闭</button>
+        </div>
+        <p className="faint">
+          认两种写法：<b>列表项</b>，和<b>以问号结尾的整行</b>。
+          二级标题变分类，三级拼成「主题 · 子主题」，代码块整块跳过。
+          导进来的是你写的东西，不经过模型。
+        </p>
+
+        {err && <p className="err">{err}</p>}
+
+        {!parsed ? (
+          <div className="card">
+            <button className="primary" disabled={busy} onClick={pick}>
+              {busy ? '读取中…' : '选一份 Markdown 笔记'}
+            </button>
+            <p className="faint" style={{ marginBottom: 0 }}>
+              .md / .markdown / .txt 都行。文件不会被改动。
+            </p>
+          </div>
+        ) : done ? (
+          <div className="card">
+            <h2>导完了</h2>
+            <p>
+              收进 <b>{done.added}</b> 道
+              {done.skippedDuplicates > 0 && <>，跳过 {done.skippedDuplicates} 道重复的</>}。
+            </p>
+            <p className="faint">
+              来源记的是文件名加行号，三个月后翻到一道题还查得到它从哪来。
+              可信度{real ? '是「已核实」——你说了这是真题' : '是「未核实」'}。
+            </p>
+            <div className="row">
+              <button onClick={() => { setParsed(null); setDone(null); }}>再导一份</button>
+              <button className="primary" onClick={props.onClose}>完成</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="card">
+              <div className="row" style={{ alignItems: 'baseline' }}>
+                <b style={{ flex: 1 }} className="mono">{parsed.file.split('/').pop()}</b>
+                <span className="muted">认出 {parsed.questions.length} 条，其中 {fresh} 条是新的</span>
+              </div>
+              {parsed.skipped.length > 0 && (
+                <p className="faint" style={{ marginBottom: 0 }}>
+                  跳过：{parsed.skipped.map((s) => `${s.reason} ${s.count} 处`).join('，')}。
+                </p>
+              )}
+            </div>
+
+            {parsed.questions.length === 0 ? (
+              <div className="empty">
+                这份文件里一条都没认出来。<br />
+                <span className="faint">
+                  条目要么是列表项（- 开头），要么是以问号结尾的整行。
+                </span>
+              </div>
+            ) : (
+              <div className="card">
+                <div className="row">
+                  <button onClick={() => setPicked(new Set(parsed.questions.filter((q) => !q.duplicate).map((q) => q.line)))}>
+                    全选新的
+                  </button>
+                  <button onClick={() => setPicked(new Set())}>全不选</button>
+                  <div className="spacer" />
+                  <span className="muted">选了 {picked.size} 条</span>
+                </div>
+                {parsed.questions.map((q) => (
+                  <label
+                    key={q.line}
+                    className="chk"
+                    style={{ display: 'block', padding: '5px 0', borderBottom: '1px solid var(--rule)' }}>
+                    <input
+                      type="checkbox"
+                      disabled={q.duplicate}
+                      checked={picked.has(q.line)}
+                      onChange={() => toggle(q.line)} />
+                    {' '}
+                    {q.topic && <span className="tag">{q.topic}</span>}
+                    {q.duplicate && <span className="tag warn">题库里已经有了</span>}
+                    <span className={q.duplicate ? 'faint' : ''}>{q.content}</span>
+                    <span className="faint"> · 第 {q.line} 行</span>
+                  </label>
+                ))}
+              </div>
+            )}
+
+            {parsed.questions.length > 0 && (
+              <div className="card">
+                <label className="chk">
+                  <input type="checkbox" checked={real} onChange={(e) => setReal(e.target.checked)} />
+                  {' '}这份笔记记的是<b>我自己面到的真题</b>
+                </label>
+                <p className="faint">
+                  勾了可信度就是「已核实」，复习会排得更密。
+                  没面到过的题勾上去，只会让真正考过你的那些题被挤到后面。
+                </p>
+                <div className="row">
+                  <button className="primary" disabled={busy || picked.size === 0} onClick={doImport}>
+                    {busy ? '导入中…' : `收进题库（${picked.size} 条）`}
+                  </button>
+                  <span className="faint">
+                    收进的是{props.kind === 'concept' ? '八股' : props.kind === 'algorithm' ? '算法' : '代码'}题库。
+                  </span>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

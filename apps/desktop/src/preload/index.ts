@@ -51,6 +51,22 @@ const api = {
   applyRecord: (input: { postingId: string; channel: string; resumePath: string; greeting?: string; overrideCooldown?: boolean; resumeVersionId?: string }) =>
     invoke<{ id: string; snapshots: { kind: string; sha256: string }[] }>('apply:record', input),
 
+  // 投递之后：时间线、手工补事件、确认／驳回提议。
+  // 注意 addEvent 没有 source 参数 —— 来源由主进程按代码路径决定（见 ipc.ts）
+  applyEvents: (id: string) => invoke<TimelineEntry[]>('apply:events', id),
+  applyEventTypes: () => invoke<string[]>('apply:event-types'),
+  applyAddEvent: (input: { applicationId: string; type: string; occurredAt?: string; detail?: string }) =>
+    invoke<boolean>('apply:add-event', input),
+  applyConfirmEvent: (eventId: number) =>
+    invoke<{ applicationId: string; type: string }>('apply:confirm-event', eventId),
+  applyRejectEvent: (eventId: number) => invoke<boolean>('apply:reject-event', eventId),
+  applyProvenance: (id: string) => invoke<ApplicationProvenance>('apply:provenance', id),
+
+  // 待投队列
+  queueList: () => invoke<QueuedJob[]>('queue:list'),
+  queueAdd: (jobId: string, note?: string) => invoke<boolean>('queue:add', jobId, note),
+  queueRemove: (jobId: string) => invoke<boolean>('queue:remove', jobId),
+
   // 题库与复习
   drillDue: (limit?: number) => invoke<DueQuestion[]>('drill:due', limit),
   drillBoard: () => invoke<DrillBoard>('drill:board'),
@@ -450,6 +466,52 @@ export interface FunnelBucket {
   replyRate: number | null;
 }
 
+export interface TimelineEntry {
+  id: number;
+  type: string;
+  source: string;
+  sourceLabel: string;
+  /** 有外部旁证（邮件／平台回执），还是你自己记的 */
+  externalEvidence: boolean;
+  confirmed: boolean;
+  rejectedAt: string | null;
+  occurredAt: string;
+  recordedAt: string;
+  detail: string | null;
+  evidenceRef: string | null;
+  /** 归约之后这条是不是当前状态的那一条 */
+  isCurrent: boolean;
+}
+
+export interface ApplicationProvenance {
+  approval: {
+    id: string;
+    actor: string;
+    gesture: string;
+    postingId: string;
+    resumeSha256: string | null;
+    jdSha256: string | null;
+    greetingSha256: string | null;
+    resumeVersionId: string | null;
+    approvedAt: string;
+    note: string | null;
+    usedBy: string | null;
+  } | null;
+  materialsMatch: boolean | null;
+  mismatch: string[];
+}
+
+export interface QueuedJob {
+  jobId: string;
+  company: string;
+  title: string;
+  city: string | null;
+  score: number | null;
+  note: string | null;
+  queuedAt: string;
+  applied: boolean;
+}
+
 export interface AppSnapshot {
   hasResume: boolean;
   resumeBytes: number;
@@ -724,6 +786,8 @@ export interface TrackView {
   note: string;
   /** 是不是你在求职意向里勾过的技术栈 */
   mine: boolean;
+  /** 自定义路线（从你的 md 设计出来的），内置的删不掉 */
+  custom: boolean;
   inLibrary: number;
   due: number;
   stages: TrackStageView[];

@@ -49,6 +49,19 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
   const [preview, setPreview] = useState<string | null>(null);
   const [versionsTick, setVersionsTick] = useState(0);
 
+  /**
+   * 在不在待投队列里（plan S1.3）。
+   *
+   * 「看到一个还不错的岗位」和「今天就投它」之间隔着一份还没生成的简历。
+   * 没有这一层的后果是每天早上重新筛一遍池子 —— 而你昨天已经筛过了。
+   */
+  const [queued, setQueued] = useState(false);
+  useEffect(() => {
+    window.assit.queueList()
+      .then((q) => setQueued(q.some((x) => x.jobId === props.jobId)))
+      .catch(() => undefined);
+  }, [props.jobId]);
+
   useEffect(() => {
     window.assit.resumeAdoptedFor(props.jobId).then(setAdopted).catch(() => setAdopted(null));
   }, [props.jobId, versionsTick]);
@@ -103,6 +116,20 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                 </button>
               )}
               {d.applied && <span className="tag good">已投</span>}
+              {!d.applied && (
+                <button
+                  style={{ marginLeft: 6 }}
+                  title={queued ? '从待投队列里去掉' : '放进待投队列，投递页能看到'}
+                  onClick={() => {
+                    const p = queued
+                      ? window.assit.queueRemove(props.jobId)
+                      : window.assit.queueAdd(props.jobId);
+                    p.then(() => setQueued(!queued)).catch((e: Error) => setError(e.message));
+                  }}
+                >
+                  {queued ? '移出待投' : '加入待投'}
+                </button>
+              )}
               <button style={{ marginLeft: 6 }} onClick={() => setGenOpen((v) => !v)}>
                 按这份 JD 生成简历
               </button>

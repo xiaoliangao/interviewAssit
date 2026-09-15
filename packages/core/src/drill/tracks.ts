@@ -953,6 +953,8 @@ export interface TrackView {
   label: string;
   note: string;
   mine: boolean;
+  /** 自定义路线（从你的 md 设计出来的），内置的删不掉 */
+  custom: boolean;
   inLibrary: number;
   due: number;
   stages: (Omit<StageProgress, 'points'> & {
@@ -970,6 +972,7 @@ export interface TrackView {
  * 「先画出骨架再填进度」的闪动。
  */
 export function trackBoard(db: Db, stack: string[] = [], now = new Date()): TrackView[] {
+  const customIds = new Set(customTracks().map((t) => t.id));
   return tracksFor(stack).map((t) => {
     const p = trackProgress(db, t.id, stack, now);
     return {
@@ -977,6 +980,7 @@ export function trackBoard(db: Db, stack: string[] = [], now = new Date()): Trac
       label: t.label,
       note: t.note,
       mine: p.mine,
+      custom: customIds.has(t.id),
       inLibrary: p.inLibrary,
       due: p.due,
       stages: t.stages.map((s, i) => ({

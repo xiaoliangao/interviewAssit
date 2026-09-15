@@ -15,7 +15,12 @@ import { PasteJob } from './PasteJob.js';
  * 2. 采集源健康度就摆在这一页，不藏进设置。 采集器坏掉是常态不是异常，
  *    你需要一眼看到「某个源已经 5 天没抓到东西了」。
  */
-export function JobPool(props: { onChanged: () => void }): JSX.Element {
+export function JobPool(props: {
+  onChanged: () => void;
+  /** 从别处（比如投递页的待投队列）点进来时要直接展开的那个岗位 */
+  openJobId?: string | null;
+  onOpened?: () => void;
+}): JSX.Element {
   const [rows, setRows] = useState<JobRow[] | null>(null);
   const [groups, setGroups] = useState<ChannelGroup[] | null>(null);
   // 分组是默认视图：投递方式决定这个岗位要花你 30 秒还是 15 分钟，
@@ -41,6 +46,14 @@ export function JobPool(props: { onChanged: () => void }): JSX.Element {
   }, [filter]);
 
   useEffect(load, [load]);
+
+  // 从待投队列点「去投」过来：直接把那个岗位的抽屉打开。
+  // 打开后立刻清掉外面的指令，否则关掉抽屉它会自己再弹一次。
+  useEffect(() => {
+    if (!props.openJobId) return;
+    setOpenId(props.openJobId);
+    props.onOpened?.();
+  }, [props.openJobId, props]);
 
   const run = async (label: string, fn: () => Promise<unknown>): Promise<void> => {
     setBusy(label);
