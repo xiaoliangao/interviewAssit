@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { TemplatePicker } from './TemplatePicker.js';
-import type { JobDetail, Preflight, ResumeResult } from '../../preload/index.js';
+import type { JobDetail, Preflight, ResumeResult, ResumeVersionRow, VersionDiff } from '../../preload/index.js';
 
 const DIM_LABEL: Record<string, string> = {
   core_stack: '技术栈',
@@ -24,6 +24,8 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
   const [applying, setApplying] = useState(false);
   const [pre, setPre] = useState<Preflight | null>(null);
   const [resumePath, setResumePath] = useState<string | null>(null);
+  /** 记这次投递用的是哪一版。指回版本才能回答「简历里这句从哪条主张来的」 */
+  const [resumeVersionId, setResumeVersionId] = useState<string | null>(null);
   const [greeting, setGreeting] = useState('');
   const [override, setOverride] = useState(false);
   const [applied, setApplied] = useState<string | null>(null);
@@ -33,6 +35,15 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
   const [gen, setGen] = useState<ResumeResult | null>(null);
   const [genBusy, setGenBusy] = useState(false);
   const [genOpts, setGenOpts] = useState({ mode: 'final' as 'draft' | 'final', rewrite: false, targetRole: '', template: 'classic' });
+
+  // 采用（plan S1.2）：生成很便宜，所以一个岗位下会躺着好几版。
+  // 采用把其中一版钉死成「要发给这家的那一份」。
+  const [adopted, setAdopted] = useState<ResumeVersionRow | null>(null);
+  const [versionsTick, setVersionsTick] = useState(0);
+
+  useEffect(() => {
+    window.assit.resumeAdoptedFor(props.jobId).then(setAdopted).catch(() => setAdopted(null));
+  }, [props.jobId, versionsTick]);
 
   useEffect(() => {
     window.assit.jobDetail(props.jobId).then(setD).catch((e: Error) => setError(e.message));
@@ -150,10 +161,25 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                       <button onClick={() => void window.assit.resumeOpen(gen.mappingPath)}>
                         bullet ↔ 证据对照表
                       </button>
+                      {gen.pdfPath && (
+                        <button
+                          className={adopted?.id === gen.resumeVersionId ? '' : 'primary'}
+                          disabled={adopted?.id === gen.resumeVersionId}
+                          onClick={() => {
+                            void window.assit
+                              .resumeAdopt(gen.resumeVersionId)
+                              .then((v) => { setAdopted(v); setVersionsTick((n) => n + 1); })
+                              .catch((e: Error) => setError(e.message));
+                          }}
+                        >
+                          {adopted?.id === gen.resumeVersionId ? '已采用' : '采用这一版'}
+                        </button>
+                      )}
                       {gen.pdfPath && !d.applied && d.postingId && (
                         <button onClick={() => {
                           // 不再让人去文件夹里翻：就用刚生成的这一份
                           setResumePath(gen.pdfPath!);
+                          setResumeVersionId(gen.resumeVersionId);
                           setApplying(true);
                           window.assit.applyPreflight(d.postingId!).then(setPre)
                             .catch((e: Error) => setError(e.message));
@@ -257,6 +283,7 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                               resumePath: resumePath!,
                               greeting: greeting || undefined,
                               overrideCooldown: override,
+                              resumeVersionId: resumeVersionId ?? undefined,
                             })
                             .then((r) => setApplied(`已记录，冻结了 ${r.snapshots.length} 份快照`))
                             .catch((e: Error) => setError(e.message));
@@ -270,6 +297,12 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                 )}
               </div>
             )}
+
+            <ResumeVersions
+              jobId={props.jobId}
+              adoptedId={adopted?.id ?? null}
+              onChanged={() => setVersionsTick((n) => n + 1)}
+            />
 
             {!t ? (
               <div className="card warn" style={{ marginTop: 14 }}>
@@ -410,6 +443,148 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+const DIFF_LABEL: Record<string, string> = {
+  added: '新增', removed: '删掉', changed: '改了', moved: '挪了位置', same: '没变',
+};
+
+/**
+ * 这个岗位下的所有简历版本（plan S1.2）。
+ *
+ * 存在的理由是「认错一份」这件事没有任何提示。生成一版很便宜，
+ * 所以文件夹里躺着七八个 resume-xxx.pdf，文件名长得差不多；
+ * 三个月后你复盘时看到的就是随手挑的那一份。
+ *
+ * 所以这一屏只回答三个问题：现在采用的是哪一版、哪些版本已经过期、
+ * 以及两版之间到底差在哪。
+ */
+function ResumeVersions(props: {
+  jobId: string;
+  adoptedId: string | null;
+  onChanged: () => void;
+}): JSX.Element | null {
+  const [rows, setRows] = useState<ResumeVersionRow[] | null>(null);
+  const [diff, setDiff] = useState<VersionDiff | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    window.assit.resumeVersions(props.jobId).then(setRows).catch((e: Error) => setErr(e.message));
+  }, [props.jobId, props.adoptedId]);
+
+  if (!rows || rows.length === 0) return null;
+
+  const act = (p: Promise<unknown>): void => {
+    setErr(null);
+    p.then(() => props.onChanged()).catch((e: Error) => setErr(e.message));
+  };
+
+  return (
+    <div className="card">
+      <div className="row">
+        <h2 style={{ flex: 1, margin: 0 }}>这个岗位的简历版本</h2>
+        <span className="muted">{rows.length} 版</span>
+      </div>
+      {err && <p className="err">{err}</p>}
+      <table style={{ marginTop: 8 }}>
+        <thead>
+          <tr><th>生成于</th><th>模板</th><th className="num">要点</th><th>状态</th><th /></tr>
+        </thead>
+        <tbody>
+          {rows.map((v, i) => (
+            <tr key={v.id}>
+              <td className="muted">{v.createdAt.slice(0, 16).replace('T', ' ')}</td>
+              <td className="muted">{v.template ?? '—'}{v.mode === 'draft' && <span className="tag"> 草稿</span>}</td>
+              <td className="num">{v.bulletCount}</td>
+              <td>
+                {v.adoptedAt && <span className="tag good">采用中</span>}
+                {v.sentCount > 0 && <span className="tag"> 投过 {v.sentCount} 次</span>}
+                {v.staleReasons.length > 0 && (
+                  <span className="tag warn" title={v.staleReasons.join('\n')}>
+                    引用的事实变了 {v.staleReasons.length} 处
+                  </span>
+                )}
+              </td>
+              <td className="right">
+                {!v.adoptedAt && v.mode !== 'draft' && (
+                  <button onClick={() => act(window.assit.resumeAdopt(v.id))}>采用</button>
+                )}
+                {v.adoptedAt && v.sentCount === 0 && (
+                  <button onClick={() => act(window.assit.resumeUnadopt(v.id))}>取消采用</button>
+                )}
+                {i + 1 < rows.length && (
+                  <button
+                    title="和下面那一版比"
+                    onClick={() => {
+                      setErr(null);
+                      window.assit.resumeDiff(rows[i + 1]!.id, v.id)
+                        .then(setDiff).catch((e: Error) => setErr(e.message));
+                    }}
+                  >
+                    对比上一版
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {/* 失效理由摊开写。折在 title 里只有鼠标停上去才看得到，
+          而「这一版还能不能投」是要一眼看见的 */}
+      {rows.some((v) => v.staleReasons.length > 0) && (
+        <div style={{ marginTop: 8 }}>
+          {rows.filter((v) => v.staleReasons.length > 0).map((v) => (
+            <p key={v.id} className="faint" style={{ margin: '2px 0' }}>
+              {v.createdAt.slice(5, 10)} 那版：{v.staleReasons.join('；')}
+            </p>
+          ))}
+          <p className="faint" style={{ marginBottom: 0 }}>
+            已经投出去的那几版不受影响，它们记的是当时真的发出去的内容。
+          </p>
+        </div>
+      )}
+
+      {diff && (
+        <div style={{ marginTop: 12 }}>
+          <div className="row">
+            <h3 className="glabel" style={{ flex: 1, margin: 0 }}>
+              {diff.a.createdAt.slice(5, 16).replace('T', ' ')} → {diff.b.createdAt.slice(5, 16).replace('T', ' ')}
+              　{diff.changeCount === 0 ? '没有差异' : `${diff.changeCount} 处不同`}
+            </h3>
+            <button onClick={() => setDiff(null)}>收起</button>
+          </div>
+          {!diff.sameJd && (
+            <p className="err" style={{ fontSize: 12 }}>
+              这两版针对的 JD 不是同一份，差异里混着「换了岗位」和「改了写法」两件事。
+            </p>
+          )}
+          <table>
+            <thead><tr><th>主张</th><th>变化</th><th>内容</th></tr></thead>
+            <tbody>
+              {diff.bullets.filter((b) => b.kind !== 'same').map((b) => (
+                <tr key={`${b.claimId}-${b.kind}`}>
+                  <td className="mono muted">{b.claimId}</td>
+                  <td>{DIFF_LABEL[b.kind]}</td>
+                  <td>
+                    {b.before && b.kind !== 'moved' && (
+                      <div className="faint" style={{ textDecoration: b.after ? 'line-through' : undefined }}>
+                        {b.before}
+                      </div>
+                    )}
+                    {b.after && <div>{b.after}</div>}
+                    {b.kind === 'moved' && (
+                      <div className="faint">第 {(b.beforeOrder ?? 0) + 1} 条 → 第 {(b.afterOrder ?? 0) + 1} 条</div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

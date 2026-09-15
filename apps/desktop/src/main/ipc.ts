@@ -288,7 +288,7 @@ export function registerIpc(): void {
   });
   handle('apply:record', (input: {
     postingId: string; channel: string; resumePath: string;
-    greeting?: string; overrideCooldown?: boolean;
+    greeting?: string; overrideCooldown?: boolean; resumeVersionId?: string;
   }) => {
     const fs2 = require('node:fs') as typeof import('node:fs');
     return recordApplication(getDb(), {
@@ -297,6 +297,9 @@ export function registerIpc(): void {
       resumePdf: fs2.readFileSync(input.resumePath),
       greeting: input.greeting,
       overrideCooldown: input.overrideCooldown,
+      // 指回用的是哪一版：PDF 的字节已经冻住了，但要回答
+      // 「简历里这一句是从哪条主张来的」得走到 resume_bullets
+      resumeVersionId: input.resumeVersionId,
       // 到这一步的唯一路径是用户在确认对话框里点过了 —— 见 Apply.tsx
       confirmedByUser: true,
     });
@@ -399,7 +402,18 @@ export function registerIpc(): void {
   });
   handle('templates:remove', (id: string) => removeTemplate(id));
 
-  handle('resume:versions', () => ucResume.listVersions(getDb()));
+  // ── 简历版本与采用（plan S1.2）─────────────────────────────────────────
+  //
+  // 「采用」是一个明确的人工动作：生成很便宜，所以一个岗位下会躺着好几版，
+  // 文件名还长得差不多。采用把其中一版钉死成「要发给这家的那一份」，
+  // 于是记录投递时不用再去文件夹里认一次。
+  handle('resume:versions', (jobId?: string) =>
+    ucResume.listVersions(getDb(), jobId ? { jobId } : {}));
+  handle('resume:version-bullets', (id: string) => ucResume.versionBullets(getDb(), id));
+  handle('resume:adopted-for', (jobId: string) => ucResume.adoptedFor(getDb(), jobId));
+  handle('resume:adopt', (id: string) => ucResume.adoptVersion(getDb(), id));
+  handle('resume:unadopt', (id: string) => ucResume.unadoptVersion(getDb(), id));
+  handle('resume:diff', (a: string, b: string) => ucResume.diffVersions(getDb(), a, b));
   handle('resume:open', async (file: string) => {
     const err = await shell.openPath(file);
     if (err) throw new Error(err);

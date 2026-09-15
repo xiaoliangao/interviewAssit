@@ -123,6 +123,10 @@ import {
   writeBackRegistry,
   userConfigFile,
   writeDataPointer,
+  adoptVersion,
+  diffVersions,
+  listVersions,
+  unadoptVersion,
   createBackup,
   restoreBackup,
   verifyBackup,
@@ -2086,6 +2090,105 @@ program
  *   - 恢复前逐个文件核 sha256，核不过就一个字节都不写。
  *   - 恢复完把「未来的许可」作废并逐条打印 —— 数据跟着备份走，授权不跟。
  */
+/**
+ * 简历版本与采用（plan S1.2）。
+ *
+ * 生成一版很便宜，所以 out/ 里躺着七八个文件名长得差不多的 PDF。
+ * 「采用」把其中一版钉死成「要发给这家的那一份」，投递记录跟着指过去。
+ */
+const resumeVer = program.command('versions').description('简历版本：列出、采用、比对');
+
+resumeVer
+  .command('list')
+  .description('列出简历版本')
+  .option('--job <id>', '只看这个岗位的')
+  .action((opt: { job?: string }) => {
+    const db = openDb();
+    try {
+      const rows = listVersions(db, opt.job ? { jobId: opt.job } : {});
+      if (rows.length === 0) {
+        console.log(C.dim('还没有生成过简历。先跑 assit resume。'));
+        return;
+      }
+      for (const v of rows) {
+        const marks = [
+          v.adoptedAt ? C.green('采用中') : '',
+          v.sentCount > 0 ? C.dim(`投过 ${v.sentCount} 次`) : '',
+          v.mode === 'draft' ? C.yellow('草稿') : '',
+          v.staleReasons.length > 0 ? C.yellow(`引用的事实变了 ${v.staleReasons.length} 处`) : '',
+        ].filter(Boolean);
+        console.log(`${v.id}  ${v.createdAt.slice(0, 16).replace('T', ' ')}  ${v.label}  ${marks.join(' ')}`);
+        for (const r of v.staleReasons) console.log(C.dim(`    ${r}`));
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+resumeVer
+  .command('adopt <版本id>')
+  .description('采用这一版：记录投递时就用它')
+  .action((id: string) => {
+    const db = openDb();
+    try {
+      const v = adoptVersion(db, id);
+      console.log(`${C.green('已采用')} ${v.label}`);
+      if (v.staleReasons.length > 0) {
+        console.log(C.yellow('  注意：这一版引用的事实在生成之后变过'));
+        for (const r of v.staleReasons) console.log(C.dim(`    ${r}`));
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+resumeVer
+  .command('unadopt <版本id>')
+  .description('取消采用（投出去过的取消不了）')
+  .action((id: string) => {
+    const db = openDb();
+    try {
+      unadoptVersion(db, id);
+      console.log(C.green('已取消采用'));
+    } finally {
+      db.close();
+    }
+  });
+
+resumeVer
+  .command('diff <旧版> <新版>')
+  .description('两版差在哪（按主张对齐，不按行号）')
+  .action((a: string, b: string) => {
+    const db = openDb();
+    try {
+      const d = diffVersions(db, a, b);
+      if (!d.sameJd) {
+        console.log(C.yellow('这两版针对的 JD 不是同一份，差异里混着「换了岗位」和「改了写法」两件事。'));
+      }
+      if (d.changeCount === 0) {
+        console.log(C.dim('没有差异。'));
+        return;
+      }
+      const label: Record<string, string> = {
+        added: C.green('+ 新增'), removed: C.red('- 删掉'),
+        changed: C.yellow('~ 改了'), moved: C.dim('↕ 挪位'),
+      };
+      for (const x of d.bullets) {
+        if (x.kind === 'same') continue;
+        console.log(`${label[x.kind]}  ${C.dim(x.claimId)}`);
+        if (x.kind === 'moved') {
+          console.log(C.dim(`    第 ${(x.beforeOrder ?? 0) + 1} 条 → 第 ${(x.afterOrder ?? 0) + 1} 条`));
+          continue;
+        }
+        if (x.before) console.log(C.dim(`    - ${x.before}`));
+        if (x.after) console.log(`    + ${x.after}`);
+      }
+      console.log(C.dim(`\n共 ${d.changeCount} 处不同`));
+    } finally {
+      db.close();
+    }
+  });
+
 program
   .command('backup <目录>')
   .description('把数据一致地备份到一个空目录')

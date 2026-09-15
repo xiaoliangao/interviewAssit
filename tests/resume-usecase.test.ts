@@ -78,7 +78,20 @@ describe('按岗位生成简历', () => {
     const r = await ucResume.generateForJob(db, { jobId, mode: 'draft', pdf: fakePdf });
     const v = ucResume.listVersions(db);
     expect(v[0]!.id).toBe(r.resumeVersionId);
-    expect(v[0]!.bullets).toBe(r.bullets.length);
+    expect(v[0]!.bulletCount).toBe(r.bullets.length);
+  });
+
+  it('版本记着自己是给哪个岗位、用什么模式出的（plan S1.2）', async () => {
+    // 不记的话，一个岗位下的几版就没法归到一起，而「采用哪一版」
+    // 这件事本身是按岗位问的
+    const jobId = seedJob();
+    await ucResume.generateForJob(db, { jobId, mode: 'draft', pdf: fakePdf });
+    const v = ucResume.listVersions(db)[0]!;
+    expect(v.jobId).toBe(jobId);
+    expect(v.mode).toBe('draft');
+    expect(v.adoptedAt).toBeNull();
+    // 草稿不能被采用：它带着还没确认的主张和【待补】占位符
+    expect(() => ucResume.adoptVersion(db, v.id)).toThrow(ucResume.CannotAdopt);
   });
 
   it('岗位没有 JD 存档时报 NoArchivedJd，并说清楚为什么要紧', async () => {

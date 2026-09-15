@@ -4,6 +4,7 @@ import { VIS_RANK, type Claim, type Visibility } from '@assit/contract';
 import { putArtifact } from '../artifacts.js';
 import type { Db } from '../db/index.js';
 import type { FactBase } from '../facts/load.js';
+import { currentProfileVersion } from '../facts/version.js';
 import { complete, type CompleteOptions } from '../models/complete.js';
 import { newId, sha256 } from '../util/hash.js';
 import { ensureDir, paths } from '../util/paths.js';
@@ -39,6 +40,8 @@ export interface GenerateOptions {
    * 没有系统 Chrome 也要能出 PDF）。
    */
   template?: string;
+  /** 这一版是给哪个岗位出的。采用和「这次投递用了哪一版」都靠它串起来 */
+  jobId?: string;
   now?: Date;
 }
 
@@ -216,6 +219,9 @@ export async function generateResume(
 
   const label = opts.label ?? `${opts.targetRole ?? 'general'}-${now.toISOString().slice(0, 10)}`;
   const versionId = newId('resume-');
+  // 走同一个函数而不是就地照抄那条公式：抄一份出来就会漂移，
+  // 而漂移之后「这一版是基于哪一版事实出的」会静默地对不上
+  const profileVersion = currentProfileVersion();
   const jd = putArtifact(db, 'jd', 'jd.md', opts.jdText);
 
   // 内容和外观在这里才合流。`buildDoc` 决定「哪些内容、什么顺序」，
@@ -283,9 +289,13 @@ export async function generateResume(
   if (db) {
     db.transaction(() => {
       db.prepare(
-        `INSERT INTO resume_versions (id, label, target_role, format, jd_sha256, rendered_sha256)
-         VALUES (?,?,?,'pdf',?,?)`,
-      ).run(versionId, label, opts.targetRole ?? null, jd.sha256, resumeSha256 ?? null);
+        `INSERT INTO resume_versions (id, label, target_role, format, jd_sha256, rendered_sha256,
+                                      job_id, mode, template, profile_version)
+         VALUES (?,?,?,'pdf',?,?,?,?,?,?)`,
+      ).run(
+        versionId, label, opts.targetRole ?? null, jd.sha256, resumeSha256 ?? null,
+        opts.jobId ?? null, mode, templateUsed, profileVersion,
+      );
       const ins = db.prepare(
         `INSERT INTO resume_bullets (id, resume_version_id, claim_id, section, text, sort_order)
          VALUES (?,?,?,?,?,?)`,

@@ -127,6 +127,13 @@ export interface RecordInput {
    * 默认值会让「忘了传」和「确认过」变成同一件事。
    */
   confirmedByUser: boolean;
+  /**
+   * 这次投的是哪一版简历（plan S1.2）。
+   *
+   * PDF 的字节已经由 `resumePdf` 冻住了，但光有字节回答不了
+   * 「简历里这一句是从哪条主张来的」。指回版本才能走到 resume_bullets。
+   */
+  resumeVersionId?: string;
   /** 冷却期内仍要投 —— 有时是对的（换了个部门），但要显式 */
   overrideCooldown?: boolean;
   prefsOverride?: Record<string, unknown>;
@@ -185,12 +192,14 @@ export function recordApplication(db: Db, input: RecordInput): RecordedApplicati
   db.prepare(
     `INSERT INTO applications
        (id, posting_id, company_id, application_key, channel, resume_sha256, jd_sha256,
-        greeting_sha256, score_id, prefs_override, sent_at, confirmed_by_user, status)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,1,'sent')`,
+        greeting_sha256, score_id, prefs_override, sent_at, confirmed_by_user, status,
+        resume_version_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,1,'sent',?)`,
   ).run(
     id, input.postingId, pre.companyId, pre.applicationKey, input.channel,
     resume.sha256, pre.jdSha256, greetingSha, pre.scoreId,
     input.prefsOverride ? JSON.stringify(input.prefsOverride) : null, sentAt,
+    input.resumeVersionId ?? null,
   );
   db.prepare(
     `INSERT INTO application_events (application_id, event_type, source, confirmed_by_user, occurred_at, detail)

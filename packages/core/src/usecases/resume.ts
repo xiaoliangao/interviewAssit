@@ -93,34 +93,30 @@ export async function generateForJob(db: Db, input: GenerateForJobInput): Promis
     label: input.label ?? (company ? `${company}-${title}`.replace(/[/\\:*?"<>|]/g, '_') : undefined),
     pdf: input.pdf,
     template: input.template,
+    jobId: input.jobId,
   });
   return { ...r, jobId: input.jobId ?? null, company, title };
 }
 
-export interface ResumeVersionRow {
-  id: string;
-  label: string;
-  targetRole: string | null;
-  renderedSha256: string | null;
-  createdAt: string;
-  bullets: number;
-}
-
-export function listVersions(db: Db, limit = 30): ResumeVersionRow[] {
-  return (
-    db
-      .prepare(
-        `SELECT v.id, v.label, v.target_role, v.rendered_sha256, v.created_at,
-                (SELECT COUNT(*) FROM resume_bullets b WHERE b.resume_version_id = v.id) bullets
-           FROM resume_versions v ORDER BY v.created_at DESC LIMIT ?`,
-      )
-      .all(limit) as Record<string, any>[]
-  ).map((r) => ({
-    id: r.id,
-    label: r.label,
-    targetRole: r.target_role,
-    renderedSha256: r.rendered_sha256,
-    createdAt: r.created_at,
-    bullets: r.bullets,
-  }));
-}
+/**
+ * 版本相关的读写全部转给 `resume/versions.ts`。
+ *
+ * 这一层原来自己写了一份「列出所有版本」的 SQL，少了采用状态和失效理由。
+ * 两份 SQL 查同一张表，迟早有一份忘了跟上 —— 而忘掉的那一份不会报错，
+ * 只会让界面上少显示一个「这一版已经过期」。
+ */
+export {
+  adoptVersion,
+  adoptedFor,
+  diffVersions,
+  getVersion,
+  listVersions,
+  staleReasons,
+  unadoptVersion,
+  versionBullets,
+  CannotAdopt,
+  type BulletDiff,
+  type ResumeVersionRow,
+  type VersionBullet,
+  type VersionDiff,
+} from '../resume/versions.js';

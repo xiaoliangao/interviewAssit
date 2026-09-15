@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { BulletDiff, ResumeVersionRow, VersionBullet, VersionDiff } from '@assit/core';
 
 /**
  * 白名单式暴露。渲染进程拿不到 ipcRenderer 本身，只能调下面这几个方法。
@@ -44,7 +45,7 @@ const api = {
   applyPipeline: () => invoke<PipelineRow[]>('apply:pipeline'),
   applyFunnel: (dim: 'score' | 'channel' | 'role') => invoke<FunnelBucket[]>('apply:funnel', dim),
   applySnapshot: (id: string) => invoke<AppSnapshot>('apply:snapshot', id),
-  applyRecord: (input: { postingId: string; channel: string; resumePath: string; greeting?: string; overrideCooldown?: boolean }) =>
+  applyRecord: (input: { postingId: string; channel: string; resumePath: string; greeting?: string; overrideCooldown?: boolean; resumeVersionId?: string }) =>
     invoke<{ id: string; snapshots: { kind: string; sha256: string }[] }>('apply:record', input),
 
   // 题库与复习
@@ -111,7 +112,12 @@ const api = {
   templatesImportFile: (engine: 'html' | 'latex') =>
     invoke<ResumeTemplate | null>('templates:import-file', engine),
   templatesRemove: (id: string) => invoke<boolean>('templates:remove', id),
-  resumeVersions: () => invoke<ResumeVersionRow[]>('resume:versions'),
+  resumeVersions: (jobId?: string) => invoke<ResumeVersionRow[]>('resume:versions', jobId),
+  resumeVersionBullets: (id: string) => invoke<VersionBullet[]>('resume:version-bullets', id),
+  resumeAdoptedFor: (jobId: string) => invoke<ResumeVersionRow | null>('resume:adopted-for', jobId),
+  resumeAdopt: (id: string) => invoke<ResumeVersionRow>('resume:adopt', id),
+  resumeUnadopt: (id: string) => invoke<ResumeVersionRow>('resume:unadopt', id),
+  resumeDiff: (a: string, b: string) => invoke<VersionDiff>('resume:diff', a, b),
   resumeOpen: (file: string) => invoke<boolean>('resume:open', file),
   // 主张确认工作台。没有改责任等级的通道 —— 那条边只能由面试结果走。
   claimsList: () => invoke<ClaimRow[]>('claims:list'),
@@ -573,14 +579,14 @@ export interface LatexProbe {
   install: string[];
 }
 
-export interface ResumeVersionRow {
-  id: string;
-  label: string;
-  targetRole: string | null;
-  renderedSha256: string | null;
-  createdAt: string;
-  bullets: number;
-}
+/**
+ * 版本相关的三个类型直接从 core 引进来，不在这里再抄一份。
+ *
+ * 这一层其余的接口是手抄的结构，那是历史。抄一份的代价很具体：
+ * core 那边给版本加了「失效理由」，抄出来的这份不会报错，只会让界面
+ * 永远显示不出那一栏。`import type` 编译后整个消失，渲染层依旧只看得到类型。
+ */
+export type { ResumeVersionRow, VersionBullet, VersionDiff, BulletDiff };
 
 export interface ClaimEventRow {
   id: number;
