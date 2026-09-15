@@ -642,6 +642,7 @@ async function shots(win: BrowserWindow, dark: boolean): Promise<void> {
     ['简历', 'facts-basic'],
     ['简历', 'facts-edu'],
     ['简历', 'facts-intent'],
+    ['设置', 'set-mail'],
   ];
   for (const [panel, foldId] of folds) {
     await win.webContents.executeJavaScript(

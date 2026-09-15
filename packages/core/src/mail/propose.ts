@@ -160,3 +160,35 @@ export function applyEventProposals(db: Db, proposals: EventProposal[]): ApplyPr
   write();
   return out;
 }
+
+/**
+ * 手动把一封没匹配上的信挂到某条投递上。
+ *
+ * 规则匹配靠的是发件域和投递链接的域对得上。这在两种常见情况下会落空：
+ * HR 用个人邮箱或第三方招聘系统发信（域对不上），以及你从粘贴入库的岗位
+ * 投出去、posting 根本没有 url。这两种都不是错误，只是机器判不了 ——
+ * 判不了就交给人，而不是猜一个挂上去。
+ *
+ * 挂上之后仍然是**待确认**：手动选的是「这封信属于哪条投递」，
+ * 不是「这件事真的发生了」。后者要你在时间线上再点一次。
+ */
+export function attachProposal(db: Db, p: EventProposal, applicationId: string): boolean {
+  if (!p.eventType) throw new Error('这封信没有可写的事件类型，挂上去也不知道算什么。');
+  const app = db.prepare('SELECT id FROM applications WHERE id = ?').get(applicationId);
+  if (!app) throw new Error(`找不到投递记录 ${applicationId}`);
+
+  const dup = db
+    .prepare('SELECT 1 FROM application_events WHERE evidence_ref = ? AND event_type = ?')
+    .get(p.messageId, p.eventType);
+  if (dup) return false;
+
+  logApplicationEvent(db, applicationId, {
+    type: p.eventType,
+    source: 'email',
+    occurredAt: p.date,
+    evidenceRef: p.messageId,
+    detail: `邮件主题：${p.subject}\n（规则没匹配上，是你手动挂到这条投递上的）`,
+    confirmed: false,
+  });
+  return true;
+}

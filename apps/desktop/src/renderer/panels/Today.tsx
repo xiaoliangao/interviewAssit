@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { GuardRow, ScheduleRow, TodaySummary } from '../../preload/index.js';
+import type { DrillBoard, GuardRow, PipelineRow, ScheduleRow, TodaySummary } from '../../preload/index.js';
 
 /**
  * 今日 = 动作清单，不是图表页。
@@ -11,6 +11,7 @@ export function Today(props: {
   onAlerts: (n: number) => void;
   onGoJobs: () => void;
   onGoApply?: () => void;
+  onGoPractice?: () => void;
   onChanged: () => void;
 }): JSX.Element {
   const [data, setData] = useState<TodaySummary | null>(null);
@@ -20,6 +21,9 @@ export function Today(props: {
   const [note, setNote] = useState<Record<string, string>>({});
   /** 接下来两周要面的。排期是本地真源，不回读系统日历 */
   const [scheds, setScheds] = useState<ScheduleRow[]>([]);
+  /** 邮件解析出来、还等着你点头的事件 */
+  const [pipe, setPipe] = useState<PipelineRow[]>([]);
+  const [drill, setDrill] = useState<DrillBoard | null>(null);
 
   const load = (): void => {
     window.assit
@@ -32,6 +36,8 @@ export function Today(props: {
       .catch((e: Error) => setError(e.message));
     window.assit.guardList().then(setGuards).catch(() => undefined);
     window.assit.schedUpcoming(14).then(setScheds).catch(() => undefined);
+    window.assit.applyPipeline().then(setPipe).catch(() => undefined);
+    window.assit.drillBoard().then(setDrill).catch(() => undefined);
   };
 
   useEffect(load, []);
@@ -52,12 +58,17 @@ export function Today(props: {
   if (error) return <div className="card bad"><span className="err">{error}</span></div>;
   if (!data) return <p className="spin">读取中…</p>;
 
+  const pendingEvents = pipe.reduce((n, r) => n + r.unconfirmedEvents, 0);
+  const stale = pipe.filter((r) => r.daysSince >= 14 && r.status === 'sent');
+
   const nothingToDo =
     data.newToday === 0 &&
     data.unscored === 0 &&
     data.brokenSources.length === 0 &&
     data.pendingAliases === 0 &&
-    scheds.length === 0;
+    scheds.length === 0 &&
+    pendingEvents === 0 &&
+    (drill?.dueNow ?? 0) === 0;
 
   /** 今天 / 明天 / 周几。一个「10-08 14:00」要你自己算今天是几号 */
   const dayWord = (iso: string): string => {
@@ -117,6 +128,48 @@ export function Today(props: {
           <p className="faint" style={{ marginBottom: 0 }}>
             时间存在本机，不读你的系统日历。点一行去投递页看这一场对应哪次投递。
           </p>
+        </div>
+      )}
+
+      {pendingEvents > 0 && (
+        <div className="card">
+          <h2>{pendingEvents} 条事件等你确认</h2>
+          <p className="faint" style={{ marginTop: 0 }}>
+            邮件解析出来的。<b>确认之前它们不改投递状态、不进漏斗</b> ——
+            一封「很遗憾」可能是另一个岗位的，所以这一步必须有人点。
+          </p>
+          <button className="primary" onClick={() => props.onGoApply?.()}>去投递页确认</button>
+        </div>
+      )}
+
+      {stale.length > 0 && (
+        <div className="card">
+          <h2>{stale.length} 份投出去超过两周没动静</h2>
+          <p className="faint" style={{ marginTop: 0 }}>
+            「没回复」和「我没记」长得一模一样。先去看一眼是不是漏记了事件，
+            确实没动静再决定要不要跟进 —— 这个工具不会替你联系 HR。
+          </p>
+          <table>
+            <tbody>
+              {stale.slice(0, 5).map((r) => (
+                <tr key={r.id} onClick={() => props.onGoApply?.()} style={{ cursor: 'pointer' }}>
+                  <td style={{ width: 62 }} className="num">{r.daysSince} 天</td>
+                  <td>{r.company} · {r.title}</td>
+                  <td className="muted" style={{ width: 90 }}>{r.channel}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {drill && drill.dueNow > 0 && (
+        <div className="card">
+          <h2>今天该复习 {drill.dueNow} 题</h2>
+          <p className="faint" style={{ marginTop: 0 }}>
+            按 SM-2 排到今天的。真实面试里答错过的排最前 —— 那是有人真的拿它筛过你。
+          </p>
+          <button className="primary" onClick={() => props.onGoPractice?.()}>去练</button>
         </div>
       )}
 

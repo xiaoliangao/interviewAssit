@@ -89,6 +89,12 @@ import {
   upcoming as upcomingSchedules,
   writeScheduleIcs,
   openIcs,
+  mailStatus,
+  saveMailAccount,
+  forgetMailAccount,
+  scanMail,
+  attachProposal,
+  type EventProposal,
   queueJob,
   unqueueJob,
   listQueue,
@@ -392,6 +398,24 @@ export function registerIpc(): void {
     const file = writeScheduleIcs(getDb(), id);
     return { file, opened: openIcs(file) };
   });
+
+  // ── 邮箱（DESIGN §7.3）────────────────────────────────────────────────
+  //
+  // 只读：不标已读、不移动、不删除。这是你自己也在用的邮箱。
+  // 密码只进钥匙串，这一层拿不到也不回传 —— `mail:status` 只回答
+  // 「有没有」，不回答「是什么」。
+  handle('mail:status', () => mailStatus(getDb()));
+  handle('mail:save', (input: {
+    user: string; host: string; port?: number; secure?: boolean; mailbox?: string; password?: string;
+  }) => saveMailAccount(getDb(), input));
+  handle('mail:forget', () => forgetMailAccount(getDb()));
+  // 扫描要连网，可能卡住。走受控任务，界面上能取消
+  handle('mail:scan', (days?: number) =>
+    runTask('扫邮箱', () => scanMail(getDb(), { days: days ?? 7 })),
+  );
+  handle('mail:attach', (proposal: EventProposal, applicationId: string) =>
+    attachProposal(getDb(), proposal, applicationId),
+  );
 
   // ── 待投队列 ──────────────────────────────────────────────────────────
   //

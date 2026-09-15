@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Fold } from '../Fold.js';
-import type { AppContext, ConnectionTest, ProviderView, SettingsView } from '../../preload/index.js';
+import type {
+  AppContext, ConnectionTest, MailScanResult, MailStatus, PipelineRow, ProviderView, SettingsView,
+} from '../../preload/index.js';
 
 /**
  * 设置 —— 就一件事：把模型 API 配起来。
@@ -322,6 +324,13 @@ export function Settings(props: { ctx: AppContext | null }): JSX.Element {
         </Fold>
       )}
 
+      <Fold
+        id="set-mail"
+        title="邮箱"
+        hint="只读扫一遍收件箱，把约面信、拒信变成待确认事件">
+        <MailBox />
+      </Fold>
+
       <Fold id="set-data" title="数据" hint="都在你这台机器上：没有账号、没有同步、没有服务端">
         <p className="faint" style={{ marginTop: 0 }}>
           所有数据都在<b>你这台机器上</b>：岗位、档案、投递快照、面试录音、题库。
@@ -464,5 +473,216 @@ function Backup(): JSX.Element {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * 邮箱（DESIGN §7.3 / plan S2.1）。
+ *
+ * 三件事在界面上必须说清楚，否则这一块会让人不敢用：
+ *
+ *   - **只读。** 不标已读、不移动、不删除。这是你自己也在用的邮箱，
+ *     一个把未读标成已读的工具会让你错过真正重要的信。
+ *   - **先过白名单再取正文。** 只对招聘平台、你投过的公司、主题像求职的
+ *     那几封拉正文。银行流水和家人的信连正文都不会被读。
+ *   - **密码只进钥匙串。** 没有钥匙串就拒绝保存，不退化成明文 ——
+ *     data/ 会被备份、会同步到云盘、会在你打包日志发给别人时一起出去。
+ *
+ * 扫出来的事件一律**待确认**：邮件分类一定会误判，而一封「很遗憾」
+ * 可能是另一个岗位的。确认在投递页的时间线上做。
+ */
+function MailBox(): JSX.Element {
+  const [st, setSt] = useState<MailStatus | null>(null);
+  const [form, setForm] = useState({ user: '', host: '', password: '' });
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [scan, setScan] = useState<MailScanResult | null>(null);
+  const [apps, setApps] = useState<PipelineRow[]>([]);
+
+  const load = useCallback(() => {
+    window.assit.mailStatus()
+      .then((r) => {
+        setSt(r);
+        if (r.account) setForm((f) => ({ ...f, user: r.account!.user, host: r.account!.host }));
+      })
+      .catch((e: Error) => setErr(e.message));
+  }, []);
+  useEffect(load, [load]);
+
+  const act = async (label: string, fn: () => Promise<unknown>): Promise<void> => {
+    setBusy(label); setErr(null);
+    try { await fn(); load(); } catch (e) { setErr((e as Error).message); } finally { setBusy(''); }
+  };
+
+  const noKeychain = st?.keychain === 'none';
+
+  return (
+    <>
+      <p className="faint" style={{ marginTop: 0 }}>
+        <b>只读</b>：不标已读、不移动、不删除。先按白名单筛（招聘平台、你投过的公司、
+        主题像求职的），只有放行的那几封才会去取正文，取回来还要先脱敏。
+        银行、物流、家人的信连正文都不会被读到。
+      </p>
+
+      {err && <p className="err">{err}</p>}
+
+      {noKeychain && (
+        <div className="card bad">
+          <b>这台机器上找不到系统钥匙串。</b>
+          <p className="faint" style={{ marginBottom: 0 }}>
+            密码不会退化成明文存在 data/ 里 —— 那个目录会被备份、会同步到云盘、
+            会在你打包日志发给别人排查时一起出去。Linux 装一下 <code>libsecret-tools</code>。
+          </p>
+        </div>
+      )}
+
+      <div className="row fieldrow" style={{ flexWrap: 'wrap' }}>
+        <label className="field" style={{ minWidth: 200, flex: 1 }}>
+          <span className="flabel">邮箱地址</span>
+          <input
+            value={form.user}
+            placeholder="you@qq.com"
+            onChange={(e) => setForm({ ...form, user: e.target.value })} />
+        </label>
+        <label className="field" style={{ minWidth: 170 }}>
+          <span className="flabel">IMAP 主机</span>
+          <input
+            value={form.host}
+            placeholder="imap.qq.com"
+            onChange={(e) => setForm({ ...form, host: e.target.value })} />
+        </label>
+        <label className="field" style={{ minWidth: 190, flex: 1 }}>
+          <span className="flabel">
+            应用专用密码
+            {st?.hasPassword && <span className="tag good">钥匙串里已有</span>}
+          </span>
+          <input
+            type="password"
+            value={form.password}
+            placeholder={st?.hasPassword ? '不填就不动已存的那个' : '不是登录密码'}
+            onChange={(e) => setForm({ ...form, password: e.target.value })} />
+        </label>
+        <button
+          className="primary"
+          disabled={busy !== '' || !form.user || !form.host}
+          onClick={() => void act('save', async () => {
+            await window.assit.mailSave({
+              user: form.user, host: form.host,
+              password: form.password || undefined,
+            });
+            setForm((f) => ({ ...f, password: '' }));
+          })}>
+          {busy === 'save' ? '保存中…' : '保存'}
+        </button>
+      </div>
+      <p className="faint">
+        多数邮箱要用<b>应用专用密码</b>，不是登录密码（QQ / 163 在设置里叫「授权码」）。
+        密码只进系统钥匙串，不进数据库、不进配置文件、不进环境变量。
+      </p>
+
+      {st?.account && (
+        <>
+          <div className="comp">
+            <span className="name">上次扫描</span>
+            <span className="val" />
+            <span className="muted">
+              {st.account.lastScanAt
+                ? `${st.account.lastScanAt.slice(0, 16).replace('T', ' ')} · 看了 ${st.account.lastSeen} 封，写入 ${st.account.lastWritten} 条`
+                : '还没扫过'}
+              {st.account.lastError && (
+                <div className="err">上次失败：{st.account.lastError}</div>
+              )}
+            </span>
+          </div>
+          <div className="row">
+            <button
+              className="primary"
+              disabled={busy !== '' || !st.hasPassword}
+              onClick={() => void act('scan', async () => {
+                setScan(null);
+                const r = await window.assit.mailScan(7);
+                setScan(r);
+                if (r.unmatched.length > 0) {
+                  setApps(await window.assit.applyPipeline());
+                }
+              })}>
+              {busy === 'scan' ? '扫描中…' : '扫一遍'}
+            </button>
+            {busy === 'scan' && (
+              <button onClick={() => void window.assit.tasksCancel('扫邮箱')}>取消</button>
+            )}
+            <button
+              disabled={busy !== ''}
+              onClick={() => {
+                if (!window.confirm('忘掉这个邮箱？钥匙串里的密码也会一起删掉。')) return;
+                void act('forget', () => window.assit.mailForget());
+              }}>
+              忘掉这个邮箱
+            </button>
+            {!st.hasPassword && <span className="faint">钥匙串里还没有密码，先保存一次</span>}
+          </div>
+        </>
+      )}
+
+      {scan && (
+        <div className="card">
+          <h2>这一遍的结果</h2>
+          <p>
+            看了 <b>{scan.seen}</b> 封，白名单放行 <b>{scan.kept}</b> 封，
+            写进 <b>{scan.written}</b> 条<b>待确认</b>事件
+            {scan.ambiguous > 0 && <>（其中 {scan.ambiguous} 条挂载有歧义）</>}。
+          </p>
+          <p className="faint">
+            写进去的都是待确认，<b>不改投递状态、不进漏斗</b>。
+            去投递页点开对应那条，在时间线上确认或驳回。
+            {Object.keys(scan.skippedReasons).length > 0 && (
+              <>
+                <br />
+                被白名单挡掉的：
+                {Object.entries(scan.skippedReasons).map(([k, v]) => `${k} ${v} 封`).join('、')}
+                （只留了计数，内容没被读）。
+              </>
+            )}
+          </p>
+
+          {scan.unmatched.length > 0 && (
+            <>
+              <h2 style={{ marginTop: 14 }}>这几封判得出是什么事，但不知道属于哪条投递</h2>
+              <p className="faint" style={{ marginTop: 0 }}>
+                常见两种：HR 用个人邮箱发的，或者岗位是你粘贴入库的、没有公司链接。
+                机器判不了就交给你，<b>不猜一条挂上去</b>。
+                现在不处理也丢不了 —— 它们没被写入，下次扫描还会再出现。
+              </p>
+              {scan.unmatched.map((p) => (
+                <div key={p.messageId} className="reccard">
+                  <div className="row" style={{ alignItems: 'baseline' }}>
+                    <span className="tag warn">{p.eventType}</span>
+                    <b style={{ flex: 1 }}>{p.subject}</b>
+                    <span className="faint">{p.from}</span>
+                  </div>
+                  <div className="row" style={{ marginTop: 6 }}>
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        if (!id) return;
+                        void act('attach', () => window.assit.mailAttach(p, id));
+                      }}>
+                      <option value="">挂到哪条投递上…</option>
+                      {apps.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.company} · {a.title}（{a.sentAt.slice(0, 10)} 投）
+                        </option>
+                      ))}
+                    </select>
+                    <span className="faint">挂上去之后仍然是待确认</span>
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </>
   );
 }

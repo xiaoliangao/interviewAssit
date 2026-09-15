@@ -1,12 +1,16 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
-  BulletDiff, ExpandResult, MdParseResult, MockPlan, ResumeVersionRow, ScheduleRevision,
-  ScheduleRow, ScreenResult, ScreenRow, ScreenTrace, VersionBullet, VersionDiff,
+  BulletDiff, EventProposal, ExpandResult, MailAccountRow, MailScanResult, MailStatus,
+  MdParseResult, MockPlan, ResumeVersionRow, ScheduleRevision, ScheduleRow, ScreenResult,
+  ScreenRow, ScreenTrace, VersionBullet, VersionDiff,
 } from '@assit/core';
 
 // 渲染层只能 import type，拿不到实现。出题的形状由 core 定义，
 // 这里原样透出去 —— 再抄一份迟早会和 core 分叉
-export type { MockPlan, MockQuestion, ScheduleRow, ScheduleRevision } from '@assit/core';
+export type {
+  MockPlan, MockQuestion, ScheduleRow, ScheduleRevision,
+  MailStatus, MailAccountRow, MailScanResult, EventProposal,
+} from '@assit/core';
 
 /**
  * 白名单式暴露。渲染进程拿不到 ipcRenderer 本身，只能调下面这几个方法。
@@ -78,6 +82,16 @@ const api = {
     invoke<ScheduleRow>('sched:move', id, startAt, reason),
   schedCancel: (id: string, reason?: string) => invoke<ScheduleRow>('sched:cancel', id, reason),
   schedIcs: (id: string) => invoke<{ file: string; opened: boolean }>('sched:ics', id),
+
+  // 邮箱。只读扫信，密码只进钥匙串 —— 这一层拿不到也不回传
+  mailStatus: () => invoke<MailStatus>('mail:status'),
+  mailSave: (input: {
+    user: string; host: string; port?: number; secure?: boolean; mailbox?: string; password?: string;
+  }) => invoke<MailAccountRow>('mail:save', input),
+  mailForget: () => invoke<boolean>('mail:forget'),
+  mailScan: (days?: number) => invoke<MailScanResult>('mail:scan', days),
+  mailAttach: (proposal: EventProposal, applicationId: string) =>
+    invoke<boolean>('mail:attach', proposal, applicationId),
 
   // 待投队列
   queueList: () => invoke<QueuedJob[]>('queue:list'),

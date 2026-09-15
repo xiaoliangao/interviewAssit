@@ -169,6 +169,7 @@ export function App(): JSX.Element {
             onAlerts={setAlerts}
             onGoJobs={() => setPanel('jobs')}
             onGoApply={() => setPanel('apply')}
+            onGoPractice={() => setPanel('practice')}
             onChanged={refreshAll}
           />
         )}
