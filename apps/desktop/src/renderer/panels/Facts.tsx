@@ -25,22 +25,34 @@ interface FieldSpec {
   type?: 'text' | 'select' | 'yearmonth' | 'region' | 'city';
   options?: string[];
   /** 占几列（共 12）。按内容的实际宽度给，别让手机号占满一行 */
-  span?: 3 | 4 | 6 | 8 | 12;
+  span?: 2 | 3 | 4 | 5 | 6 | 8 | 12;
+  /** 这一栏的内容大概多长（字符宽）。不写就撑满格子 —— 链接类就该这样 */
+  ch?: number;
 }
 
 /** 网申表单最常问的那一批。顺序照着真实表单排。 */
+/**
+ * `ch` 是「这一栏的内容大概多长」，单位是字符宽。
+ *
+ * 不写的话输入框会撑满它那一格：一个 20 字符的邮箱占 660 像素，
+ * 旁边「男」那个下拉只有 80 像素 —— 同一行里两个框差八倍宽，
+ * 而这个差别和内容毫无关系。输入框的宽度本身就是提示，
+ * 它该告诉你这里大概要填多少东西。
+ *
+ * 链接类不设上限：URL 本来就长，截住只会让你看不见自己填了什么。
+ */
 const BASIC: FieldSpec[] = [
-  { key: 'name.zh', label: '姓名', required: true, placeholder: '身份证上的名字', span: 4 },
-  { key: 'name.en', label: '英文名 / 拼音', placeholder: 'San Zhang', span: 4 },
-  { key: 'gender', label: '性别', type: 'select', options: ['', '男', '女'], span: 4 },
+  { key: 'name.zh', label: '姓名', required: true, placeholder: '身份证上的名字', span: 3, ch: 10 },
+  { key: 'name.en', label: '英文名 / 拼音', placeholder: 'San Zhang', span: 5 },
+  { key: 'gender', label: '性别', type: 'select', options: ['', '男', '女'], span: 2 },
   { key: 'phone', label: '手机', required: true, placeholder: '13800000000', span: 4 },
-  { key: 'email', label: '邮箱', required: true, placeholder: 'you@example.com', span: 8 },
+  { key: 'email', label: '邮箱', required: true, placeholder: 'you@example.com', span: 6 },
   { key: 'birth', label: '出生年月', type: 'yearmonth', span: 4 },
   { key: 'political', label: '政治面貌', type: 'select', options: ['', '群众', '共青团员', '中共党员', '民主党派', '其他'], span: 4 },
   { key: 'city', label: '现居城市', type: 'city', span: 4 },
   { key: 'hometown', label: '籍贯', type: 'region', span: 4 },
-  { key: 'github', label: 'GitHub', placeholder: 'https://github.com/…', span: 8 },
-  { key: 'website', label: '个人主页 / 博客', placeholder: 'https://…', span: 8 },
+  { key: 'github', label: 'GitHub', placeholder: 'https://github.com/…', span: 12 },
+  { key: 'website', label: '个人主页 / 博客', placeholder: 'https://…', span: 12 },
 ];
 
 const DEGREES = ['大专', '本科', '硕士', '博士', '其他'];
@@ -315,6 +327,9 @@ function Field(props: {
         id={`f-${spec.key}`}
         value={props.value}
         placeholder={spec.placeholder ?? ''}
+        // 按内容长度收宽，不撑满格子。同一行里两个框差八倍宽，
+        // 而那个差别和内容毫无关系 —— 输入框的宽度本身就是提示
+        style={spec.ch ? { maxWidth: `${spec.ch}ch` } : undefined}
         onChange={(e) => props.onChange(e.target.value)}
       />
     );

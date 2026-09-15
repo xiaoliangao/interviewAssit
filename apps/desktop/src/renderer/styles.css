@@ -344,9 +344,16 @@ a { color: var(--accent); }
   grid-template-columns: repeat(12, 1fr);
   gap: 12px 16px;
   align-items: start;
+  /* 表单自己收窄。卡片有一千像素宽，而真实网申表单不会这么宽 ——
+     不收的话一个 span-4 的格子有三百多像素，填手机号的框空出大半格，
+     一行三栏之间隔着一片荒地。收到 760 之后格子回到两百出头，
+     输入框撑满它正好是该有的宽度。 */
+  max-width: 760px;
 }
 .field { grid-column: span 12; min-width: 0; }
+.field.s2 { grid-column: span 2; }
 .field.s3 { grid-column: span 3; }
+.field.s5 { grid-column: span 5; }
 .field.s4 { grid-column: span 4; }
 .field.s6 { grid-column: span 6; }
 .field.s8 { grid-column: span 8; }
@@ -354,6 +361,8 @@ a { color: var(--accent); }
   display: flex; align-items: center; gap: 5px;
   font-size: 11px; color: var(--ink-2); margin-bottom: 4px;
 }
+/* 撑满格子。格子本身已经按内容给了 span，再用 ch 兜一层上限：
+   URL 类不设 ch，它们本来就长，截住只会让你看不见自己填了什么。 */
 .field > input { width: 100%; }
 /* 下拉按内容取宽，不撑满格子：一个只放「男」的下拉占 320px 是荒谬的。
    输入框的宽度本身就是提示，它该跟内容长度对上。 */
@@ -527,4 +536,22 @@ select,
 [contenteditable='true'] {
   -webkit-user-select: text;
   user-select: text;
+}
+
+/*
+ * 简历预览。iframe 里是一整页 A4 排版，所以给它一个固定高度的滚动窗口 ——
+ * 让它按内容撑开会把抽屉推到几千像素长。
+ */
+.resume-preview {
+  margin-top: 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #fff;
+}
+.resume-preview iframe {
+  display: block;
+  width: 100%;
+  height: 520px;
+  border: 0;
 }

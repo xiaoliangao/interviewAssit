@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import pathMod from 'node:path';
 import { app, dialog, ipcMain, nativeTheme, shell } from 'electron';
 import { printToPdf } from './pdf.js';
 import {
@@ -501,6 +502,25 @@ export function registerIpc(): void {
     const err = await shell.openPath(file);
     if (err) throw new Error(err);
     return true;
+  });
+
+  /**
+   * 生成好的简历 HTML，给界面内预览用。
+   *
+   * 以前只能「打开 HTML」跳去浏览器，于是改一版就要切一次窗口 ——
+   * 而看简历这件事本来就是边看边改。
+   *
+   * 路径必须落在 out/ 里面。这个通道会把文件内容原样送进渲染层，
+   * 不限制的话它就成了一个「读任意本地文件」的接口（plan S0.6 明确要挡的）。
+   */
+  handle('resume:preview', (file: string) => {
+    const abs = pathMod.resolve(file);
+    const root = pathMod.resolve(paths.out);
+    if (abs !== root && !abs.startsWith(root + pathMod.sep)) {
+      throw new Error('只能预览生成目录里的文件');
+    }
+    if (!abs.endsWith('.html')) throw new Error('只能预览 HTML');
+    return readFileSync(abs, 'utf8');
   });
 
   // ── 主张确认工作台（plan-v2 A1）────────────────────────────────────────

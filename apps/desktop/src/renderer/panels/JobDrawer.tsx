@@ -45,6 +45,8 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
   /** 简历初筛（resume/screen.ts）：这一版简历 × 这份 JD，和岗位分数是两个问题 */
   const [screen, setScreen] = useState<ScreenResult | null>(null);
   const [screening, setScreening] = useState(false);
+  /** 界面内预览。看简历本来就是边看边改，不该每次都切去浏览器 */
+  const [preview, setPreview] = useState<string | null>(null);
   const [versionsTick, setVersionsTick] = useState(0);
 
   useEffect(() => {
@@ -156,8 +158,20 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                   <div style={{ marginTop: 12 }}>
                     <div className="row">
                       <b>{gen.bullets.length} 条要点</b>
+                      <button
+                        className="primary"
+                        onClick={() => {
+                          if (preview) { setPreview(null); return; }
+                          void window.assit
+                            .resumePreview(gen.htmlPath)
+                            .then(setPreview)
+                            .catch((e: Error) => setError(e.message));
+                        }}
+                      >
+                        {preview ? '收起预览' : '预览'}
+                      </button>
                       {gen.pdfPath ? (
-                        <button className="primary" onClick={() => void window.assit.resumeOpen(gen.pdfPath!)}>
+                        <button onClick={() => void window.assit.resumeOpen(gen.pdfPath!)}>
                           打开 PDF
                         </button>
                       ) : (
@@ -207,6 +221,14 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                       )}
                     </div>
                     {gen.pdfError && <p className="err">{gen.pdfError}</p>}
+                    {preview && (
+                      <div className="resume-preview">
+                        {/* sandbox 留空 = 什么都不许：不跑脚本、不发请求、不导航。
+                            这份 HTML 是我们自己拼的，但导入的模板是用户给的 CSS，
+                            而「大概安全」不是一个该依赖的前提 */}
+                        <iframe title="简历预览" sandbox="" srcDoc={preview} />
+                      </div>
+                    )}
                     {screen && <ScreenCard r={screen} />}
                     {/* 选了 LaTeX 却拿到 HTML 排版，必须说出来 ——
                         默默换一套排版，人会以为模板就长这样 */}

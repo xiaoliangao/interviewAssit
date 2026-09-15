@@ -149,6 +149,8 @@ const api = {
   resumeScreen: (versionId: string, skeletonOnly?: boolean) =>
     invoke<ScreenResult>('resume:screen', versionId, skeletonOnly),
   resumeScreens: (versionId: string) => invoke<ScreenRow[]>('resume:screens', versionId),
+  /** 生成好的简历 HTML，界面内预览用。只读得到生成目录里的文件 */
+  resumePreview: (htmlPath: string) => invoke<string>('resume:preview', htmlPath),
   resumeOpen: (file: string) => invoke<boolean>('resume:open', file),
   // 主张确认工作台。没有改责任等级的通道 —— 那条边只能由面试结果走。
   claimsList: () => invoke<ClaimRow[]>('claims:list'),
