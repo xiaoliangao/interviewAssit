@@ -28,6 +28,15 @@ export interface AddQuestionInput {
   kind?: QuestionKind;
   /** 算法题的难度。八股题留空，它没有公认的难度标尺 */
   difficulty?: 'easy' | 'medium' | 'hard' | null;
+  /**
+   * 这道题在哪几档招聘里会被问到。留空 = 三档都问，这是默认。
+   *
+   * 默认必须是「都适用」：绝大多数八股题确实三档都问，而如果默认成
+   * 「都不适用」，已有的题会在你切换招聘类型之后集体消失。
+   */
+  appliesTo?: ('实习' | '校招' | '社招')[] | null;
+  /** 从哪道题扩展来的。模型扩展的题用它记住来处 */
+  derivedFrom?: string | null;
   /** 原题链接 */
   url?: string | null;
   sourceType: SourceType;
@@ -94,8 +103,9 @@ export function addQuestion(db: Db, input: AddQuestionInput): AddQuestionResult 
   db.prepare(
     `INSERT INTO questions
        (id, content, topic, kind, difficulty, url, source_type, source_ref, credibility, informant, claim_id,
-        answer_standard, answer_standard_refs, answer_mine, answer_mine_claim_ids)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        answer_standard, answer_standard_refs, answer_mine, answer_mine_claim_ids, applies_to,
+        derived_from)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     id, input.content.trim(), input.topic ?? null,
     input.kind ?? 'concept', input.difficulty ?? null, input.url?.trim() || null,
@@ -105,6 +115,8 @@ export function addQuestion(db: Db, input: AddQuestionInput): AddQuestionResult 
     input.answerStandardRefs ? JSON.stringify(input.answerStandardRefs) : null,
     input.answerMine ?? null,
     input.answerMineClaimIds ? JSON.stringify(input.answerMineClaimIds) : null,
+    input.appliesTo?.length ? JSON.stringify(input.appliesTo) : null,
+    input.derivedFrom ?? null,
   );
 
   const origin = input.sourceType === 'real_interview' ? 'real_interview'
@@ -138,12 +150,25 @@ export interface DueQuestion {
  * 排序刻意先按来源权重再按到期时间：真实面试答错的题，
  * 即使和日常刷题的同一天到期，也该先看。
  */
-export function dueToday(db: Db, limit = 20, now = new Date()): DueQuestion[] {
+/**
+ * SQL 片段：只留适用于这一档的题。
+ *
+ * `applies_to IS NULL` 是「三档都问」，必须放行 —— 绝大多数题是这样，
+ * 漏掉这一半条件会让题库在界面上直接空掉。
+ *
+ * 用 LIKE 在 JSON 数组上做子串匹配，成立的前提是三个档位名互相不是子串
+ * （实习 / 校招 / 社招）。这是个封闭词表，加第四个档位时要回来确认这一条。
+ */
+const TIER_FILTER = "(q.applies_to IS NULL OR q.applies_to LIKE '%' || ? || '%')";
+
+export function dueToday(db: Db, limit = 20, now = new Date(), seeking?: string): DueQuestion[] {
+  const tier = seeking ?? null;
   const rows = db
     .prepare(
       `SELECT q.*, r.origin, r.repetitions, r.next_review_at
          FROM questions q JOIN reviews r ON r.question_id = q.id
         WHERE r.next_review_at <= ?
+          AND (? IS NULL OR ${TIER_FILTER})
         ORDER BY CASE r.origin
                    WHEN 'real_interview' THEN 0
                    WHEN 'claim_derived' THEN 1
@@ -152,7 +177,7 @@ export function dueToday(db: Db, limit = 20, now = new Date()): DueQuestion[] {
                  r.next_review_at ASC
         LIMIT ?`,
     )
-    .all(now.toISOString(), limit) as any[];
+    .all(now.toISOString(), tier, tier, limit) as any[];
   return rows.map((r) => ({
     id: r.id, content: r.content, topic: r.topic, sourceType: r.source_type,
     sourceRef: r.source_ref, credibility: r.credibility, claimId: r.claim_id,
@@ -168,7 +193,13 @@ export interface GradeResult {
   nextReviewAt: string;
 }
 
-export function gradeQuestion(db: Db, questionId: string, grade: Grade, now = new Date()): GradeResult {
+export function gradeQuestion(
+  db: Db,
+  questionId: string,
+  grade: Grade,
+  now = new Date(),
+  seeking?: string,
+): GradeResult {
   const r = db
     .prepare('SELECT ease_factor, interval_days, repetitions, origin FROM reviews WHERE question_id = ?')
     .get(questionId) as
@@ -180,6 +211,7 @@ export function gradeQuestion(db: Db, questionId: string, grade: Grade, now = ne
     { easeFactor: r.ease_factor, intervalDays: r.interval_days, repetitions: r.repetitions },
     grade,
     r.origin ?? 'drill',
+    seeking,
   );
   const at = addDays(now, next.dueInDays);
   db.prepare(
@@ -273,3 +305,4 @@ export function parseSplitOutput(text: string): SplitCandidate[] {
     .filter((q) => typeof q?.content === 'string' && q.content.trim().length >= 4)
     .map((q) => ({ content: String(q.content).trim(), topic: q.topic ? String(q.topic) : null }));
 }
+export * from './expand.js';

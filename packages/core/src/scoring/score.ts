@@ -51,6 +51,15 @@ export interface ScoreTrace {
    * na 不该触发 —— 那会把你所有岗位齐刷刷压到同一个上限，排序直接失效。
    */
   na_dims?: ScoreDimension[];
+  /**
+   * 这次用的招聘类型档，以及权重是不是分档的（plan：三档口径）。
+   *
+   * 同一个岗位在实习档和社招档下分数不同是对的，但看到分数的人得知道
+   * 这是为什么 —— 不写进 trace 的话，「我昨天看它 72 分今天怎么 65 了」
+   * 这件事没有任何地方能解释。
+   */
+  seeking?: string;
+  tiered_weights?: boolean;
   gates: GateResult[];
   hard_gaps: string[];
   /** 条件被触发的封顶规则。触发 ≠ 真的封住了（分数本来就更低时不会生效）。 */
@@ -341,8 +350,33 @@ function runGates(input: ScoreInput): GateResult[] {
 
 // ── 主入口 ─────────────────────────────────────────────────────────────────
 
+/**
+ * 这次打分用哪一套权重。
+ *
+ * 分档是可选的：写了 `weights_by_seeking.<档>` 就用那一套，没写就用
+ * 扁平的 `weights`。不内置三套默认值去覆盖 `weights` —— 你写在那里的
+ * 数字是你自己的判断，程序不该在你选了「实习」之后悄悄换掉它。
+ *
+ * 返回值带上用了哪一档，因为它要进 trace：同一个岗位在实习档和社招档下
+ * 分数不同是对的，但看到分数的人得知道这是为什么。
+ */
+export function weightsFor(rubric: Rubric): {
+  weights: Record<ScoreDimension, number>;
+  seeking: string;
+  tiered: boolean;
+} {
+  const seeking = rubric.profile.seeking;
+  const tier = rubric.weights_by_seeking?.[seeking as '实习' | '校招' | '社招'];
+  return {
+    weights: { ...DEFAULT_WEIGHTS, ...rubric.weights, ...(tier ?? {}) } as Record<ScoreDimension, number>,
+    seeking,
+    tiered: Boolean(tier),
+  };
+}
+
 export function scoreJob(input: ScoreInput): ScoreTrace {
-  const weights = { ...DEFAULT_WEIGHTS, ...input.rubric.weights } as Record<ScoreDimension, number>;
+  const w = weightsFor(input.rubric);
+  const weights = w.weights;
 
   const scorers: Record<ScoreDimension, (i: ScoreInput, max: number) => Component | null> = {
     core_stack: scoreCoreStack,
@@ -391,6 +425,8 @@ export function scoreJob(input: ScoreInput): ScoreTrace {
     components,
     unknown_dims,
     na_dims,
+    seeking: w.seeking,
+    tiered_weights: w.tiered,
     gates,
     hard_gaps,
     caps: [],

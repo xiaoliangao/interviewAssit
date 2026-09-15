@@ -320,6 +320,14 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
                     <div className="spacer" />
                     <span className="faint mono">
                       覆盖 {Math.round(t.coverage * 100)}% · rubric@{t.rubric_version}
+                      {/* 同一个岗位在实习档和社招档下分数不同是对的，
+                          但看到分数的人得知道这是为什么 */}
+                      {t.seeking && <> · 按<b>{t.seeking}</b>口径</>}
+                      {t.seeking && t.tiered_weights === false && (
+                        <span className="tag" title="rubric 里没写 weights_by_seeking，三档共用同一套权重">
+                          权重未分档
+                        </span>
+                      )}
                     </span>
                   </div>
 

@@ -123,6 +123,9 @@ import {
   writeBackRegistry,
   userConfigFile,
   writeDataPointer,
+  seeking,
+  expandQuestions,
+  acceptProposal,
   adoptVersion,
   diffVersions,
   listVersions,
@@ -1790,7 +1793,7 @@ program
         if (grade < 3) console.log(C.dim('  <3 算没答上来：重复次数归零，明天再来。'));
         return;
       }
-      const rows = dueToday(db, Number(opts.limit));
+      const rows = dueToday(db, Number(opts.limit), new Date(), seeking());
       if (rows.length === 0) {
         const b = drillBoard(db);
         console.log(b.total === 0 ? '题库是空的。' : C.green('今天没有到期的题。'));
@@ -2096,6 +2099,65 @@ program
  *   - 恢复前逐个文件核 sha256，核不过就一个字节都不写。
  *   - 恢复完把「未来的许可」作废并逐条打印 —— 数据跟着备份走，授权不跟。
  */
+/**
+ * 按招聘类型 + 难度扩展题库。
+ *
+ * 产出是提案，不直接入库：库里每道题都必须有来源，而模型生成的题
+ * 来源就是模型。--accept 是你看过之后的确认动作。
+ */
+program
+  .command('expand')
+  .description('从已有的题往下扩展（按招聘类型 + 难度）')
+  .option('--topic <name>', '只扩展这一块')
+  .option('--seeking <档>', '实习 | 校招 | 社招。不传就用 rubric 里的')
+  .option('--difficulty <档>', 'easy | medium | hard', 'medium')
+  .option('--max <n>', '最多产出几条', '6')
+  .option('--accept <序号...>', '把这几条收进题库（先不带它跑一次看看）')
+  .action(async (opt: {
+    topic?: string; seeking?: string; difficulty: string; max: string; accept?: string[];
+  }) => {
+    const db = openDb();
+    try {
+      const tier = (opt.seeking ?? seeking() ?? '社招') as '实习' | '校招' | '社招';
+      const diff = opt.difficulty as 'easy' | 'medium' | 'hard';
+      const r = await expandQuestions(db, {
+        seeking: tier, difficulty: diff, topic: opt.topic, max: Number(opt.max),
+      });
+      console.log(C.dim(`基于 ${r.basedOn.length} 道已有的题 · 走 ${r.provider} · 敏感级 ${r.visibility}`));
+      if (r.dropped.length > 0) {
+        console.log(C.yellow(`校验丢掉 ${r.dropped.length} 条：${r.dropped.map((d) => d.reason).join('、')}`));
+      }
+      if (r.proposals.length === 0) {
+        console.log(C.dim('这次没有可用的产出。换个难度再试一次。'));
+        return;
+      }
+      r.proposals.forEach((p, i) => {
+        console.log(`${C.bold(String(i + 1))}. ${p.content}${p.duplicate ? C.yellow('（库里已有）') : ''}`);
+        console.log(C.dim(`   ${p.rationale}`));
+        console.log(C.dim(`   扩展自：${p.fromContent}`));
+      });
+
+      if (!opt.accept?.length) {
+        console.log('');
+        console.log(C.bold('一道都没入库。'));
+        console.log(C.dim('  看过之后用 --accept 1 3 把你认为这一档确实会问的收进来。'));
+        console.log(C.dim('  收进来的题标为「未核实」，复习优先级低于你真面到的题。'));
+        return;
+      }
+      let n = 0;
+      for (const raw of opt.accept) {
+        const i = Number(raw) - 1;
+        const p = r.proposals[i];
+        if (!p) { console.log(C.yellow(`跳过 ${raw}：没有这一条`)); continue; }
+        acceptProposal(db, { content: p.content, fromId: p.fromId, seeking: tier, difficulty: diff });
+        n += 1;
+      }
+      console.log(`${C.green('ok')} 收进题库 ${n} 道`);
+    } finally {
+      db.close();
+    }
+  });
+
 /**
  * 简历版本与采用（plan S1.2）。
  *

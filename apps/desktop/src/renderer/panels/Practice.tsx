@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
-  AttemptResult, PracticeBoard, PracticeItem, QuestionKind, TopicCoverage, TrackView,
+  AttemptResult, ExpandResult, PracticeBoard, PracticeItem, QuestionKind, TopicCoverage, TrackView,
 } from '../../preload/index.js';
 import { Tracks } from './Tracks.js';
 
@@ -74,6 +74,8 @@ export function Practice(): JSX.Element {
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const [adding, setAdding] = useState<{ topic: string } | null>(null);
+  /** 正在扩展哪一块。扩展产出的是提案，要勾了才入库 */
+  const [expanding, setExpanding] = useState<string | null>(null);
   const [nq, setNq] = useState({ content: '', sourceType: 'manual', sourceRef: '', difficulty: '', url: '' });
 
   const load = useCallback(() => {
@@ -298,6 +300,9 @@ export function Practice(): JSX.Element {
           <button onClick={() => start(t.topic, `${t.topic} 专项`)}>练这块</button>
         )}
         <button onClick={() => addTo(t.topic)}>加题</button>
+        {t.total > 0 && (
+          <button title="从这块已有的题往下长几道" onClick={() => setExpanding(t.topic)}>扩展…</button>
+        )}
       </div>
     </div>
   );
@@ -348,6 +353,14 @@ export function Practice(): JSX.Element {
             </>
           )}
         </>
+      )}
+
+      {expanding && (
+        <ExpandDrawer
+          topic={expanding}
+          onClose={() => setExpanding(null)}
+          onAdded={() => { void load(); }}
+        />
       )}
 
       {adding && (
@@ -411,5 +424,160 @@ export function Practice(): JSX.Element {
         </div>
       )}
     </>
+  );
+}
+
+const SEEKINGS = ['实习', '校招', '社招'] as const;
+const DIFFS: { v: 'easy' | 'medium' | 'hard'; label: string; hint: string }[] = [
+  { v: 'easy', label: '基础', hint: '能说清概念和常见用法' },
+  { v: 'medium', label: '进阶', hint: '要讲得出取舍和边界' },
+  { v: 'hard', label: '深入', hint: '要扛得住连续追问，涉及权衡与失败场景' },
+];
+
+/**
+ * 从已有的题往下扩展（drill/expand.ts）。
+ *
+ * 两件事在界面上必须说清楚，否则这个功能会悄悄污染题库：
+ *
+ *   - 产出是提案，不是题目。默认一条都不勾，你看过才收。
+ *   - 收进来的题可信度是「未核实」。它没被任何一场真实面试验证过，
+ *     和你面到的真题不是一回事，复习权重也不一样。
+ */
+function ExpandDrawer(props: {
+  topic: string;
+  onClose: () => void;
+  onAdded: () => void;
+}): JSX.Element {
+  const [seeking, setSeeking] = useState<(typeof SEEKINGS)[number]>('社招');
+  const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<ExpandResult | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [err, setErr] = useState<string | null>(null);
+  const [added, setAdded] = useState<number>(0);
+
+  const run = (): void => {
+    setBusy(true); setErr(null); setRes(null); setPicked(new Set()); setAdded(0);
+    window.assit
+      .drillExpand({ seeking, difficulty, topic: props.topic })
+      .then((r) => setRes(r))
+      .catch((e: Error) => setErr(e.message))
+      .finally(() => setBusy(false));
+  };
+
+  const accept = async (): Promise<void> => {
+    if (!res) return;
+    setBusy(true); setErr(null);
+    try {
+      let n = 0;
+      for (const i of picked) {
+        const p = res.proposals[i];
+        if (!p) continue;
+        await window.assit.drillAcceptExpanded({
+          content: p.content, fromId: p.fromId, seeking, difficulty,
+        });
+        n += 1;
+      }
+      setAdded(n);
+      setPicked(new Set());
+      props.onAdded();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="drawer-backdrop" onClick={props.onClose}>
+      <div className="drawer" onClick={(e) => e.stopPropagation()}>
+        <div className="row">
+          <h2 style={{ flex: 1 }}>扩展题库：{props.topic}</h2>
+          <button onClick={props.onClose}>关闭</button>
+        </div>
+        <p className="faint">
+          从这一块<b>已有的题</b>往下长。不会凭空生成一套题库 ——
+          那种题你没法判断它会不会真的被问到。
+        </p>
+
+        <div className="row" style={{ flexWrap: 'wrap', marginTop: 8 }}>
+          {SEEKINGS.map((s) => (
+            <button key={s} className={seeking === s ? 'pick on' : 'pick'} onClick={() => setSeeking(s)}>
+              {s}
+            </button>
+          ))}
+          <span className="spacer" />
+          {DIFFS.map((d) => (
+            <button
+              key={d.v}
+              className={difficulty === d.v ? 'pick on' : 'pick'}
+              title={d.hint}
+              onClick={() => setDifficulty(d.v)}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
+        <p className="faint" style={{ margin: '4px 0 8px' }}>
+          {DIFFS.find((d) => d.v === difficulty)!.hint}
+        </p>
+
+        <button className="primary" disabled={busy} onClick={run}>
+          {busy ? '生成中…' : res ? '重新生成' : '生成'}
+        </button>
+
+        {err && <p className="err">{err}</p>}
+        {added > 0 && <p className="ok">已收进题库 {added} 道。</p>}
+
+        {res && (
+          <div style={{ marginTop: 12 }}>
+            <div className="faint">
+              基于 {res.basedOn.length} 道已有的题 · 走 <b>{res.provider}</b> · 敏感级 {res.visibility}
+            </div>
+            {res.dropped.length > 0 && (
+              <p className="faint">
+                校验丢掉了 {res.dropped.length} 条：{res.dropped.map((d) => d.reason).join('、')}。
+                指不回任何一道已有题目的产出不会给你看。
+              </p>
+            )}
+            {res.proposals.length === 0 ? (
+              <div className="empty">这次没有可用的产出。换个难度再试一次。</div>
+            ) : (
+              <>
+                <p className="faint" style={{ marginBottom: 4 }}>
+                  勾上你认为<b>这一档确实会问</b>的。收进来的题标为「未核实」，
+                  复习优先级低于你真面到的题。
+                </p>
+                {res.proposals.map((p, i) => (
+                  <div key={i} className={`comp${p.duplicate ? ' faint' : ''}`} style={{ alignItems: 'flex-start' }}>
+                    <input
+                      type="checkbox"
+                      checked={picked.has(i)}
+                      onChange={(e) => {
+                        setPicked((prev) => {
+                          const next = new Set(prev);
+                          if (e.target.checked) next.add(i); else next.delete(i);
+                          return next;
+                        });
+                      }}
+                    />
+                    <div style={{ flex: 1 }}>
+                      <div>{p.content}{p.duplicate && <span className="tag warn"> 库里已有</span>}</div>
+                      <div className="faint">{p.rationale}</div>
+                      <div className="faint">扩展自：{p.fromContent}</div>
+                    </div>
+                  </div>
+                ))}
+                <div className="row" style={{ marginTop: 8 }}>
+                  <button className="primary" disabled={busy || picked.size === 0} onClick={() => void accept()}>
+                    收进题库（{picked.size}）
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

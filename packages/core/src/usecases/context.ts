@@ -70,3 +70,14 @@ export function rubricInfo(): RubricInfo {
 export function targetRoles(): string[] {
   return rubricOrNull()?.rubric.profile.target_roles ?? [];
 }
+
+/**
+ * 你现在找的是实习、校招还是社招。没配 rubric 就是 undefined。
+ *
+ * 返回 undefined 而不是默认成「社招」：undefined 在下游的含义是
+ * 「不按档过滤」，而默认成社招会让一个还没配 rubric 的人看不到
+ * 标了实习的题 —— 少了题不报错，只是空着。
+ */
+export function seeking(): string | undefined {
+  return rubricOrNull()?.rubric.profile.seeking;
+}

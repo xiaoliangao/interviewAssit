@@ -32,10 +32,45 @@ export const ORIGIN_WEIGHT: Record<string, number> = {
   claim_derived: 0.7, // 从自己主张长出来的题，答不上来直接关系到简历
 };
 
+/**
+ * 招聘类型对复习节奏的影响。
+ *
+ * 同一道 MySQL 索引题，实习面问「有没有听说过」，社招面问「你们线上
+ * 那张表为什么用这个索引、换成另一个会怎样」。答到什么程度算过，
+ * 三档不是同一条线，所以重复的密度也不该一样。
+ */
+export const SEEKING_WEIGHT: Record<string, number> = {
+  实习: 1.25, // 面得浅，间隔可以松
+  校招: 1.0,
+  社招: 0.85, // 追问更深，重复得更密
+};
+
+/** 初始熟练度。社招起点低一点 = 间隔涨得慢一点 */
+export const SEEKING_EASE: Record<string, number> = {
+  实习: 2.6,
+  校招: 2.5,
+  社招: 2.35,
+};
+
+export function initialState(seeking?: string): ReviewState {
+  return { ...INITIAL, easeFactor: SEEKING_EASE[seeking ?? ''] ?? INITIAL.easeFactor };
+}
+
+/**
+ * 两个权重叠乘的下限。
+ *
+ * real_interview(0.6) × 社招(0.85) = 0.51，再算上短间隔本身，
+ * 一道题会变成几乎每天都来。那正是这个文件开头警告过的结局：
+ * 难题以近乎每天的频率出现，最后你会关掉整个功能。
+ * 所以叠乘的结果夹在这里 —— 加权是为了排序，不是为了轰炸。
+ */
+const MIN_COMBINED_WEIGHT = 0.5;
+
 export function nextReview(
   state: ReviewState,
   grade: Grade,
   origin = 'drill',
+  seeking?: string,
 ): ReviewState & { dueInDays: number } {
   let { easeFactor, intervalDays, repetitions } = state;
 
@@ -54,7 +89,10 @@ export function nextReview(
     easeFactor + (0.1 - (5 - grade) * (0.08 + (5 - grade) * 0.02)),
   );
 
-  const weight = ORIGIN_WEIGHT[origin] ?? 1;
+  const weight = Math.max(
+    MIN_COMBINED_WEIGHT,
+    (ORIGIN_WEIGHT[origin] ?? 1) * (SEEKING_WEIGHT[seeking ?? ''] ?? 1),
+  );
   const dueInDays = Math.max(1, Math.round(intervalDays * weight));
   return { easeFactor, intervalDays, repetitions, dueInDays };
 }

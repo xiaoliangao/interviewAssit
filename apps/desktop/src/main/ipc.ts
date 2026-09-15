@@ -38,6 +38,8 @@ import {
   applicationSnapshot,
   claimDrillStats,
   addQuestion,
+  expandQuestions,
+  acceptProposal,
   currentProfileVersion,
   drillBoard,
   dueToday,
@@ -51,6 +53,7 @@ import {
   rubricInfo as ucRubricInfo,
   extraTech as ucExtraTech,
   targetRoles as ucTargetRoles,
+  seeking,
   listRecordings,
   liveRecordings,
   loadFactsOrThrow,
@@ -309,10 +312,35 @@ export function registerIpc(): void {
   });
 
   // ── 题库与复习（DESIGN §9）────────────────────────────────────────────
-  handle('drill:due', (limit?: number) => dueToday(getDb(), limit ?? 20));
+  // 复习队列按当前招聘类型过滤：实习面两轮问八股、社招面四轮问架构，
+  // 共用一个队列的结果是两头都不对（plan：三档口径）
+  handle('drill:due', (limit?: number) => dueToday(getDb(), limit ?? 20, new Date(), seeking()));
   handle('drill:board', () => drillBoard(getDb()));
+  // 题库扩展：按招聘类型 + 难度从已有的题往下长（drill/expand.ts）。
+  // 产出是提案，不入库 —— 库里每道题都必须有来源，而模型生成的题
+  // 来源就是模型。人点过「收进来」才写进去，那时来源才是真话。
+  handle('drill:expand', (input: {
+    seeking: '实习' | '校招' | '社招';
+    difficulty: 'easy' | 'medium' | 'hard';
+    topic?: string;
+    kind?: string;
+    max?: number;
+  }) => expandQuestions(getDb(), {
+    seeking: input.seeking,
+    difficulty: input.difficulty,
+    topic: input.topic,
+    kind: input.kind as never,
+    max: input.max,
+  }));
+  handle('drill:accept-expanded', (input: {
+    content: string;
+    fromId: string;
+    seeking: '实习' | '校招' | '社招';
+    difficulty: 'easy' | 'medium' | 'hard';
+  }) => acceptProposal(getDb(), input));
+
   handle('drill:grade', (id: string, grade: number) =>
-    gradeQuestion(getDb(), id, grade as 0 | 1 | 2 | 3 | 4 | 5),
+    gradeQuestion(getDb(), id, grade as 0 | 1 | 2 | 3 | 4 | 5, new Date(), seeking()),
   );
   handle('drill:claims', () => claimDrillStats(getDb()));
 

@@ -82,6 +82,22 @@ export const Rubric = z
     note: z.string().optional(),
     profile: RubricProfile,
     weights: z.record(ScoreDimension, z.number().min(0)).default({}),
+    /**
+     * 按招聘类型分档的权重。不写就三档共用上面那一套。
+     *
+     * 为什么要分档：实习、校招、社招看的根本不是同一组东西。
+     * 在校找实习的人最在意「能不能不耽误上课」（地点、作息），
+     * 技术栈深度反而是去了才学的；社招恰好相反，技术栈是硬通货，
+     * 而地点和作息你已经能自己安排。三档共用一套权重的结果是
+     * 其中两档的排序永远是将就的。
+     *
+     * 刻意做成可选而不是内置三套默认值去覆盖 `weights`：
+     * 你写在 `weights` 里的数字是你自己的判断，程序不该在你选了
+     * 「实习」之后悄悄换掉它。要分档就显式写出来，看得见也改得动。
+     */
+    weights_by_seeking: z
+      .record(z.enum(['实习', '校招', '社招']), z.record(ScoreDimension, z.number().min(0)))
+      .optional(),
     hard_gates: z
       .array(
         z.object({

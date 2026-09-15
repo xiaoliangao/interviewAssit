@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { BulletDiff, ResumeVersionRow, VersionBullet, VersionDiff } from '@assit/core';
+import type { BulletDiff, ExpandResult, ResumeVersionRow, VersionBullet, VersionDiff } from '@assit/core';
 
 /**
  * 白名单式暴露。渲染进程拿不到 ipcRenderer 本身，只能调下面这几个方法。
@@ -54,6 +54,20 @@ const api = {
   drillGrade: (id: string, grade: number) =>
     invoke<{ dueInDays: number; nextReviewAt: string }>('drill:grade', id, grade),
   drillClaims: () => invoke<ClaimDrillStat[]>('drill:claims'),
+  // 题库扩展。产出是提案，要点「收进来」才入库
+  drillExpand: (input: {
+    seeking: '实习' | '校招' | '社招';
+    difficulty: 'easy' | 'medium' | 'hard';
+    topic?: string;
+    kind?: string;
+    max?: number;
+  }) => invoke<ExpandResult>('drill:expand', input),
+  drillAcceptExpanded: (input: {
+    content: string;
+    fromId: string;
+    seeking: '实习' | '校招' | '社招';
+    difficulty: 'easy' | 'medium' | 'hard';
+  }) => invoke<{ id: string; created: boolean }>('drill:accept-expanded', input),
 
   // 面试复盘
   ivSessions: () => invoke<SessionRow[]>('iv:sessions'),
@@ -263,6 +277,9 @@ export interface ScoreTrace {
   unknown_dims: string[];
   /** 「对你不适用」的维度，和「岗位没披露」分开显示。老的分数没有这一栏 */
   na_dims?: string[];
+  /** 这次用的招聘类型档，以及权重是不是分档的 */
+  seeking?: string;
+  tiered_weights?: boolean;
   gates: { key: string; status: 'pass' | 'fail' | 'unknown'; detail: string; jd_quote: string | null }[];
   hard_gaps: string[];
   caps: string[];
@@ -586,7 +603,7 @@ export interface LatexProbe {
  * core 那边给版本加了「失效理由」，抄出来的这份不会报错，只会让界面
  * 永远显示不出那一栏。`import type` 编译后整个消失，渲染层依旧只看得到类型。
  */
-export type { ResumeVersionRow, VersionBullet, VersionDiff, BulletDiff };
+export type { ResumeVersionRow, VersionBullet, VersionDiff, BulletDiff, ExpandResult };
 
 export interface ClaimEventRow {
   id: number;
