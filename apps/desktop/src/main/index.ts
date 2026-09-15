@@ -276,6 +276,17 @@ function createWindow(): BrowserWindow {
           .some(b => b.textContent.trim() === '从 Markdown 设计一条');
         // 「今天该复习」并进了练习，不再是侧栏上的独立入口 ——
         // 它和其余三栏的区别只有一个：谁决定练什么
+        // 模拟面试：出题是确定性的，所以空库也必须出得来一场（开场 + 反问至少两题），
+        // 而且每道题都得带上「为什么问你这道」
+        const mockTab = [...document.querySelectorAll('main button')].find(b => b.textContent.trim() === '模拟面试');
+        if (!mockTab) throw new Error('练习页没有「模拟面试」这一栏');
+        mockTab.click();
+        await sleep(1400);
+        out.mockRows = document.querySelectorAll('main .tl-row').length;
+        out.mockWhy = [...document.querySelectorAll('main .tl-what .faint')].every(n => n.innerText.trim().length > 0);
+        out.mockStart = [...document.querySelectorAll('main button')].some(b => b.textContent.trim() === '开始');
+        sniff();
+
         const dueTab = [...document.querySelectorAll('main button')].find(b => b.textContent.trim() === '今天该复习');
         if (!dueTab) throw new Error('练习页没有「今天该复习」这一栏');
         dueTab.click();
@@ -411,6 +422,10 @@ function createWindow(): BrowserWindow {
                 `${r.trackExercises} 条代码练习 · 从 md 设计入口=${r.designTrackBtn}`,
             );
             log(`ui-check Markdown 导题入口=${r.importMdBtn}`);
+            log(
+              `ui-check 模拟面试：预览 ${r.mockRows} 道 · 每道都写了为什么=${r.mockWhy} ` +
+                `· 开始按钮=${r.mockStart}`,
+            );
             log(`ui-check 复盘：${String(r.review)}`);
             log(`ui-check 复盘抽屉「${String(r.reviewDrawer)}」类型 ${String(r.reviewKinds)}`);
             log(`ui-check IPC 只读通道：${(r.ipcBad as unknown as string[]).join(' ⏐ ') || '全部正常'}`);
@@ -434,6 +449,10 @@ function createWindow(): BrowserWindow {
               // 有通道没入口等于没做
               Boolean(r.importMdBtn) &&
               Boolean(r.designTrackBtn) &&
+              // 一道说不出理由的题，和从八股册子里抽的没区别
+              Number(r.mockRows) >= 2 &&
+              Boolean(r.mockWhy) &&
+              Boolean(r.mockStart) &&
               Number(r.trackCards) > 2 &&
               Number(r.trackExercises) > 0 &&
               Number(r.trackLinks) > 2 &&

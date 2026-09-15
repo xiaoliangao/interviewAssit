@@ -1,8 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
-  BulletDiff, ExpandResult, MdParseResult, ResumeVersionRow, ScreenResult, ScreenRow, ScreenTrace,
-  VersionBullet, VersionDiff,
+  BulletDiff, ExpandResult, MdParseResult, MockPlan, ResumeVersionRow, ScreenResult, ScreenRow,
+  ScreenTrace, VersionBullet, VersionDiff,
 } from '@assit/core';
+
+// 渲染层只能 import type，拿不到实现。出题的形状由 core 定义，
+// 这里原样透出去 —— 再抄一份迟早会和 core 分叉
+export type { MockPlan, MockQuestion } from '@assit/core';
 
 /**
  * 白名单式暴露。渲染进程拿不到 ipcRenderer 本身，只能调下面这几个方法。
@@ -66,6 +70,16 @@ const api = {
   queueList: () => invoke<QueuedJob[]>('queue:list'),
   queueAdd: (jobId: string, note?: string) => invoke<boolean>('queue:add', jobId, note),
   queueRemove: (jobId: string) => invoke<boolean>('queue:remove', jobId),
+
+  // 模拟面试。出题是确定性的 —— 每道题都能说出它为什么被问到
+  mockPlan: (input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }) =>
+    invoke<MockPlan>('mock:plan', input),
+  mockStart: (input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }) =>
+    invoke<{ sessionId: string; plan: MockPlan }>('mock:start', input),
+  // 面试官念题。只有本机语音：题面里带着你简历上的内容
+  ttsVoices: () => invoke<{ available: boolean; voices: { id: string; label: string }[] }>('tts:voices'),
+  ttsSpeak: (text: string, voice?: string | null) => invoke<boolean>('tts:speak', text, voice),
+  ttsStop: () => invoke<boolean>('tts:stop'),
 
   // 题库与复习
   drillDue: (limit?: number) => invoke<DueQuestion[]>('drill:due', limit),

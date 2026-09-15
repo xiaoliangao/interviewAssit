@@ -44,6 +44,12 @@ import {
   absorbTurn,
   absorbSession,
   absorbedIn,
+  planMock,
+  startMock,
+  chineseVoices,
+  hasLocalVoice,
+  speak,
+  type SpeakHandle,
   expandQuestions,
   acceptProposal,
   parseMarkdownQuestions,
@@ -138,6 +144,9 @@ import {
  * 这一层只做三件事：开库、把调用转给 core、把异常转成结构化结果。
  * 任何领域逻辑写到这里都是错的，那会让 CLI 和 UI 的行为开始分叉。
  */
+
+/** 正在念的那一句。开口下一句之前先把上一句掐掉 */
+let speaking: SpeakHandle | null = null;
 
 let db: Db | null = null;
 function getDb(): Db {
@@ -366,6 +375,34 @@ export function registerIpc(): void {
   });
   handle('queue:remove', (jobId: string) => {
     unqueueJob(getDb(), jobId);
+    return true;
+  });
+
+  // ── 模拟面试（DESIGN §2.2 / plan S3.2）────────────────────────────────
+  //
+  // 出题是确定性的：题目全都来自库里已经存在的东西（你采用的那版简历上的
+  // 主张、这个岗位 JD 里的技术要求、你答错过的题、你自己录的题库）。
+  // 让模型「生成一套面试题」的坏处不是它做不到，是你没法回答
+  // 「它为什么问我这道」—— 而那恰恰是模拟面试唯一的价值。
+  handle('mock:plan', (input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }) =>
+    planMock(getDb(), { ...input, seeking: seeking() }),
+  );
+  handle('mock:start', (input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }) =>
+    startMock(getDb(), { ...input, seeking: seeking() }),
+  );
+
+  // 面试官把题念出来。只有本机语音 ——
+  // 题面里带着你简历上的内容（「你提到把超卖工单从每周 12 单降到 0」），
+  // 发给云端 TTS 等于把账本里那条主张发出去（§10.3）。
+  handle('tts:voices', () => ({ available: hasLocalVoice(), voices: chineseVoices() }));
+  handle('tts:speak', (text: string, voice?: string | null) => {
+    speaking?.stop();
+    speaking = speak(text, { voice, rate: 180 });
+    return true;
+  });
+  handle('tts:stop', () => {
+    speaking?.stop();
+    speaking = null;
     return true;
   });
 

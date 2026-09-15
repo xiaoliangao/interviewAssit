@@ -4,6 +4,7 @@ import type {
   TopicCoverage, TrackView,
 } from '../../preload/index.js';
 import { Drill } from './Drill.js';
+import { Mock } from './Mock.js';
 import { Tracks } from './Tracks.js';
 
 /**
@@ -60,7 +61,7 @@ function mmss(sec: number): string {
 
 export function Practice(): JSX.Element {
   const [kind, setKind] = useState<Kind>('concept');
-  const [view, setView] = useState<'outline' | 'tracks' | 'due'>('outline');
+  const [view, setView] = useState<'outline' | 'tracks' | 'due' | 'mock'>('outline');
   const [tracks, setTracks] = useState<TrackView[] | null>(null);
   const [board, setBoard] = useState<PracticeBoard | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -273,6 +274,9 @@ export function Practice(): JSX.Element {
           这一栏由 SM-2 排期，其余三栏由你自己挑。以前它是侧栏上一个独立的
           「题库」入口，于是同一批题在两个地方露面，而你得先想清楚今天该去哪个 */}
       <button className={view === 'due' ? 'primary' : ''} onClick={() => setView('due')}>今天该复习</button>
+      {/* 模拟是「你决定要做的一件事」，和刷题同一类动作 —— 所以在练习里，
+          不在面经里。面经记的是已经发生过的一场，没人会去那里找模拟 */}
+      <button className={view === 'mock' ? 'primary' : ''} onClick={() => setView('mock')}>模拟面试</button>
       <div className="spacer" />
       {view === 'outline' && board && board.total > 0 && (
         <>
@@ -327,7 +331,9 @@ export function Practice(): JSX.Element {
         {board && <span className="muted">{board.total} 题，今天到期 {board.due}</span>}
       </div>
       <p className="sub">
-        你自己挑一块练，不管到不到期。「题库」那边是系统说了算。
+        {view === 'mock'
+          ? '按某个岗位的 JD 和你投它用的那版简历出题。每道题都说得出为什么问你。'
+          : '你自己挑一块练，不管到不到期。「今天该复习」那一栏是系统说了算。'}
       </p>
 
       {tabs}
@@ -335,6 +341,8 @@ export function Practice(): JSX.Element {
 
       {view === 'due' ? (
         <Drill />
+      ) : view === 'mock' ? (
+        <Mock onError={setError} />
       ) : view === 'tracks' ? (
         <Tracks
           tracks={tracks}
