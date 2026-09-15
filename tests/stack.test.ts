@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Rubric } from '@assit/contract';
+import { DEFAULT_WEIGHTS, Rubric } from '@assit/contract';
 import {
   TECH_CATALOG,
   TECH_LEXICON,
@@ -123,11 +123,19 @@ describe('技术栈是选填的（非技术岗位也要能用）', () => {
   });
 
   it('coverage 的分母里也不算这一维', () => {
-    // 这份 JD 只披露得出 location（权重 10）。技术栈不适用时分母是 100-40=60，
-    // 所以 coverage=0.17；要是把它留在分母里当「未知」，就成了 10/100=0.10 ——
-    // 那等于把「我没填技术栈」记成「这个岗位披露得不全」，而这跟岗位没关系。
+    // 这份 JD 只披露得出 location。技术栈不适用时它整个从分母里拿掉，
+    // 所以 coverage = location 的权重 / (总权重 - core_stack 的权重)。
+    // 要是把它留在分母里当「未知」，就等于把「我没填技术栈」记成
+    // 「这个岗位披露得不全」，而这跟岗位没有关系。
+    //
+    // 分母从权重表算，不写死 —— 加一个维度（比如后来加的 education）
+    // 会让写死的那个数字过时，而它要测的逻辑其实没变。
+    const total = Object.values(DEFAULT_WEIGHTS).reduce((a, b) => a + b, 0);
     const without = score(jd, []);
-    expect(without.coverage).toBeCloseTo(10 / 60, 2);
+    expect(without.coverage).toBeCloseTo(
+      DEFAULT_WEIGHTS.location / (total - DEFAULT_WEIGHTS.core_stack),
+      2,
+    );
   });
 
   it('填了就照常评 —— 选填不等于失效', () => {

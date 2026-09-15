@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  DEFAULT_PROVIDERS,
   DEFAULT_ROUTES,
   EMPTY_CONFIG,
   keyHint,
@@ -126,7 +127,10 @@ describe('路由插入', () => {
   it('配了就真的用得上 —— 排在内置的前面', () => {
     const r = routesWithConfig(cfg([entry()]));
     expect(r.resume_rewrite.provider).toBe('api:deepseek');
-    expect(r.resume_rewrite.fallback).toContain('api:anthropic');
+    // 内置的那个仍然在降级链里。断言「还留着内置项」而不是它的具体 id ——
+    // 默认接入点换过一次（去掉了从环境变量读 key 的 api:anthropic），
+    // 钉死 id 的断言会因为改默认值而红，但它要测的其实是插入顺序
+    expect(r.resume_rewrite.fallback).toContain(DEFAULT_ROUTES.resume_rewrite.provider);
   });
 
   it('代码解析和邮件分类让本机接入点优先', () => {
@@ -139,12 +143,22 @@ describe('路由插入', () => {
 
   it('没填模型名的不进链 —— 第一跳固定失败比没有更糟', () => {
     const r = routesWithConfig(cfg([entry({ model: '' })]));
-    expect(r.resume_rewrite.provider).toBe('api:anthropic');
+    expect(r.resume_rewrite.provider).toBe(DEFAULT_ROUTES.resume_rewrite.provider);
+    expect(r.resume_rewrite.provider).not.toBe('api:deepseek');
   });
 
   it('停用的不进链', () => {
     const r = routesWithConfig(cfg([entry({ enabled: false })]));
-    expect(r.resume_rewrite.provider).toBe('api:anthropic');
+    expect(r.resume_rewrite.provider).toBe(DEFAULT_ROUTES.resume_rewrite.provider);
+    expect(r.resume_rewrite.provider).not.toBe('api:deepseek');
+  });
+
+  it('内置接入点里没有任何从环境变量读 key 的云端出口', () => {
+    // 从 env 捡 key 的 provider 会让恰好设过 ANTHROPIC_API_KEY 的人
+    // 凭空多出一个他从没在界面上配过的云端出口
+    for (const spec of DEFAULT_PROVIDERS) {
+      expect(spec.kind, `${spec.id} 是内置的云端接入点`).toBe('local');
+    }
   });
 });
 

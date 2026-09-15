@@ -258,11 +258,16 @@ td.num { text-align: right; white-space: nowrap; }
 /* ── 详情抽屉 ── */
 .drawer-backdrop {
   position: fixed; inset: 0; background: rgba(0,0,0,.4);
-  display: flex; justify-content: flex-end; z-index: 50;
+  display: flex; justify-content: flex-end; align-items: stretch;
+  padding: 18px 18px 18px 0; z-index: 50;
 }
 .drawer {
-  width: min(680px, 92vw); background: var(--surface); height: 100%;
-  overflow: auto; padding: 24px 26px 60px; border-left: 1px solid var(--rule);
+  width: min(680px, 92vw); background: var(--surface);
+  height: 100%; overflow: auto;
+  padding: 22px 26px 40px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .18);
 }
 .drawer h2 { font-size: 16px; margin: 0 0 2px; }
 
@@ -490,3 +495,36 @@ textarea {
 .field.jump > label { color: var(--accent); }
 /* 缺的是整段经历时，高亮落在那一块上 */
 .fold.jump { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+
+/*
+ * 拖动鼠标时不再顺手把界面文字刷成蓝色。
+ *
+ * 默认整页可选，于是想拖动窗口、想点一行表格、想划过一片区域，
+ * 都会选中一堆标签和按钮文字 —— 那些字没有一个是你想复制的。
+ *
+ * 但「不可选」不能一刀切：JD 原文、题目、错误信息、路径、模型给的建议，
+ * 这些恰恰是你会想复制出去的东西。所以默认关掉，再把内容区逐类开回来。
+ */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 真正的内容：可选可复制 */
+.jd,
+.quote,
+.mono,
+.err,
+.drawer p,
+.card p,
+td,
+pre,
+code,
+input,
+textarea,
+select,
+[contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
+}

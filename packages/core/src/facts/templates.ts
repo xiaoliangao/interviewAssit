@@ -234,6 +234,7 @@ weights:
   location: 10
   schedule: 10
   company: 10
+  education: 10           # JD 写「学历不限」或你没填学历时，这一维自动不参与
 
 # 按招聘类型分档的权重。写了哪一档就覆盖上面那一套，没写的档沿用上面的。
 #
@@ -252,6 +253,7 @@ weights_by_seeking:
     location: 25          # 要能通勤，不能耽误上课
     schedule: 25          # 同上，这两维在实习阶段是决定性的
     company: 15           # 平台名气对第一段经历的价值更高
+    education: 20         # 实习卡在读年级和学校，这一维分量重
 
   校招:
     core_stack: 35        # 笔试面试真考，但还没到社招那个深度
@@ -260,6 +262,7 @@ weights_by_seeking:
     location: 15
     schedule: 10
     company: 20           # 第一份工作的平台决定了后面几年的起点
+    education: 25         # 校招卡学历最狠，很多岗位直接写死
 
   社招:
     core_stack: 40        # 硬通货
@@ -268,6 +271,7 @@ weights_by_seeking:
     location: 10
     schedule: 10
     company: 10
+    education: 5          # 有经验之后学历的权重明显下降
 
 # 硬门槛。不过**不淘汰**，只标记 hard_gaps 并沉底 ——
 # JD 的门槛常常是虚标的，真去聊了往往也能谈。

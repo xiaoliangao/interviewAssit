@@ -266,6 +266,32 @@ function scoreSchedule(input: ScoreInput, max: number): Component | null {
   };
 }
 
+/**
+ * 学历匹配。
+ *
+ * 和硬门槛那道检查不重复：门槛只回答「够不够」，这里回答「差多少 / 高多少」。
+ * 刚好达标给满分，高出要求也给满分（多读的书不该倒扣，但也不额外加分 ——
+ * 那会让所有高学历的人在每个岗位上都拿同一份加分，不提供排序信息）。
+ * 差一级给一半，差两级以上给 0。
+ *
+ * JD 写「学历不限」时这一维不参与打分：它对所有人一样，算进去只是压低总分。
+ */
+function scoreEducation(input: ScoreInput, max: number): Component | null {
+  const need = attr<string>(input.attrs, 'education');
+  const mine = input.rubric.profile.degree;
+  if (need.confidence === 'unknown' || !need.value) return null;
+  if (need.value === '不限') return null;
+  if (!mine) return null;
+
+  const gap = degreeRank(mine) - degreeRank(need.value);
+  const score = gap >= 0 ? max : gap === -1 ? Math.round(max * 0.5) : 0;
+  const how =
+    gap > 0 ? `你的 ${mine} 高于要求的 ${need.value}`
+      : gap === 0 ? `刚好是要求的 ${need.value}`
+        : `要求 ${need.value}，你是 ${mine}`;
+  return { score, max_score: max, evidence: how, jd_quote: need.source };
+}
+
 function scoreCompany(input: ScoreInput, max: number): Component | null {
   const p = input.outsourcingLikelihood;
   if (p === null) return null; // 无信号 = 未知，不是「确定不是外包」
@@ -385,6 +411,7 @@ export function scoreJob(input: ScoreInput): ScoreTrace {
     location: scoreLocation,
     schedule: scoreSchedule,
     company: scoreCompany,
+    education: scoreEducation,
   };
 
   /**

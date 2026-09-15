@@ -30,6 +30,14 @@ export const ScoreDimension = z.enum([
   'location',
   'schedule',
   'company',
+  /**
+   * 学历。在这之前它只是一道硬门槛（够不够），不参与打分。
+   *
+   * 那样丢掉了两个方向的信息：JD 要大专而你是硕士，你比要求高一截，
+   * 这该加分；JD 要硕士而你是本科，沉底之外还该看差多少 ——
+   * 差一级和差两级不是一回事。对校招和实习尤其要紧，那两档卡学历最狠。
+   */
+  'education',
 ]);
 export type ScoreDimension = z.infer<typeof ScoreDimension>;
 
@@ -131,4 +139,7 @@ export const DEFAULT_WEIGHTS: Record<ScoreDimension, number> = {
   location: 10,
   schedule: 10,
   company: 10,
+  // 学历给 10：JD 写「学历不限」或者你没填学历时这一维不参与打分，
+  // 所以它只在真的卡学历的岗位上起作用
+  education: 10,
 };

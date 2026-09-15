@@ -35,8 +35,8 @@ function rubricOf(seeking: string, tiered = true) {
     ...(tiered
       ? {
           weights_by_seeking: {
-            实习: { core_stack: 25, experience: 0, salary: 10, location: 25, schedule: 25, company: 15 },
-            校招: { core_stack: 35, experience: 0, salary: 20, location: 15, schedule: 10, company: 20 },
+            实习: { core_stack: 25, experience: 0, salary: 10, location: 25, schedule: 25, company: 15, education: 20 },
+            校招: { core_stack: 35, experience: 0, salary: 20, location: 15, schedule: 10, company: 20, education: 25 },
           },
         }
       : {}),
@@ -190,5 +190,69 @@ describe('复习节奏按招聘类型', () => {
     db.prepare("UPDATE reviews SET ease_factor=2.5, interval_days=10, repetitions=3 WHERE question_id=?").run(q.id);
     const intern = gradeQuestion(db, q.id, 5, new Date(), '实习');
     expect(intern.dueInDays).toBeGreaterThanOrEqual(senior.dueInDays);
+  });
+});
+
+describe('学历成为一个打分维度，不只是硬门槛', () => {
+  // 在这之前学历只回答「够不够」。那样丢掉了两个方向的信息：
+  // 要大专而你是硕士拿不到任何加分，要硕士而你是本科也看不出差多少
+  const scoreEdu = (需要: string, 我的: string | undefined) =>
+    scoreJob({
+      rubric: Rubric.parse({
+        profile: { seeking: '校招', stack: ['go'], cities: ['杭州'], ...(我的 ? { degree: 我的 } : {}) },
+        weights: { core_stack: 30, education: 30 },
+      }),
+      rubricVersion: 'rv', profileVersion: 'pv',
+      jdText: `招后端，要求精通 Go，${需要}及以上学历`,
+      attrs: {
+        tech_stack: { value: ['go'], confidence: 'explicit_jd', source: '精通 Go' },
+        education: { value: 需要, confidence: 'explicit_jd', source: `${需要}及以上学历` },
+      } as never,
+      city: '杭州',
+      salary: { min: null, max: null, months: null, monthsConfidence: 'unknown', raw: '' },
+      outsourcingLikelihood: null,
+    });
+
+  it('刚好达标给满分，高出要求也给满分', () => {
+    // 多读的书不该倒扣，但也不额外加分 —— 那会让高学历的人在每个岗位上
+    // 都拿同一份加分，不提供任何排序信息
+    expect(scoreEdu('本科', '本科').components.education!.score).toBe(30);
+    expect(scoreEdu('大专', '硕士').components.education!.score).toBe(30);
+    expect(scoreEdu('大专', '硕士').components.education!.evidence).toContain('高于');
+  });
+
+  it('差一级给一半，差两级给 0', () => {
+    expect(scoreEdu('硕士', '本科').components.education!.score).toBe(15);
+    expect(scoreEdu('博士', '本科').components.education!.score).toBe(0);
+  });
+
+  it('JD 写「学历不限」时这一维不参与打分', () => {
+    // 它对所有人一样，算进去只是把总分压低
+    const t = scoreEdu('不限', '本科');
+    expect(t.components.education).toBeUndefined();
+    expect(t.unknown_dims).toContain('education');
+  });
+
+  it('你没填学历时也不参与 —— 不拿一个空值去比', () => {
+    const t = scoreEdu('本科', undefined);
+    expect(t.components.education).toBeUndefined();
+  });
+
+  it('三档权重不同：校招卡学历最狠，社招最松', () => {
+    // 自带 fixture，三档都写全 —— 上面那个 rubricOf 刻意不写社招，
+    // 那是给「没写的档沿用扁平 weights」那条测试用的
+    const all = (seeking: string) =>
+      weightsFor(
+        Rubric.parse({
+          profile: { seeking },
+          weights_by_seeking: {
+            实习: { education: 20 },
+            校招: { education: 25 },
+            社招: { education: 5 },
+          },
+        }),
+      ).weights.education;
+    expect(all('校招')).toBeGreaterThan(all('实习'));
+    expect(all('社招')).toBeLessThan(all('校招'));
   });
 });

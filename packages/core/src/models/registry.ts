@@ -17,14 +17,21 @@ import {
  * 理由：这个上限不是偏好，是事实：api:* 会把内容发出这台机器。
  * 做成可配置项的结果是某天赶时间时把它调高，然后忘掉。
  */
+/**
+ * 内置接入点只剩本机的那一个。
+ *
+ * 原来这里还有一个 `api:anthropic`，它的 key 从环境变量 `ANTHROPIC_API_KEY` 读 ——
+ * 于是只要你的 shell 里恰好设过那个变量，这个应用就凭空多出一个云端接入点，
+ * 而你从没在界面上配过它。两个问题：
+ *
+ *   1. 和「凭据只进系统钥匙串」那条规矩直接冲突。环境变量会被子进程继承、
+ *      会出现在 `ps e` 里、会被顺手 `env` 打印出来贴进 issue。
+ *   2. 你不知道它在。路由挑中它、内容发出这台机器，而设置页上你一个接入点都没配。
+ *
+ * 云端要用就显式配一个，key 走钥匙串。本机的 ollama 留着：它不出这台机器，
+ * 而且没装就只是不可用，不会悄悄把东西发出去。
+ */
 export const DEFAULT_PROVIDERS: ProviderSpec[] = [
-  {
-    id: 'api:anthropic',
-    kind: 'api',
-    max_visibility: 'public',
-    model: 'claude-sonnet-5',
-    credential_ref: 'ANTHROPIC_API_KEY',
-  },
   {
     id: 'local:ollama',
     kind: 'local',
@@ -69,19 +76,23 @@ export function buildRegistry(cfg: ProviderConfig = readProviderConfig()): Map<s
 /**
  * 默认路由。降级链里不满足 visibility 的会被路由层跳过，
  * 而不是「降级到一个弱一点的模型」——那是两回事。
- * code_analysis 首选本地，因为它的载荷天然可能是 private / nda。
+ *
+ * 这张表里只有本机接入点。云端那一格由你在设置里配的东西填 ——
+ * `routesWithConfig` 会把用户配的插到前面，非本地优先的任务用它们打头。
+ * 以前这里写死着 `api:anthropic`，而那个内置接入点已经去掉了
+ * （它从环境变量读 key，等于凭空多出一个你没配过的云端出口）。
  */
 export const DEFAULT_ROUTES: Record<Task, { provider: string; fallback: string[] }> = {
-  code_analysis: { provider: 'local:ollama', fallback: ['api:anthropic'] },
+  code_analysis: { provider: 'local:ollama', fallback: [] },
   // code_map 的载荷是结构摘要：路径、模块名、import 边，没有一行文件内容。
   // 这和 code_analysis 发脱敏源码不是一回事，所以它单独一条路由 ——
   // 但默认仍然本地优先，放宽是逐仓库的一次明确勾选，不是默认值。
-  code_map: { provider: 'local:ollama', fallback: ['api:anthropic'] },
-  resume_rewrite: { provider: 'api:anthropic', fallback: ['local:ollama'] },
-  jd_extract: { provider: 'api:anthropic', fallback: ['local:ollama'] },
-  interview_chat: { provider: 'api:anthropic', fallback: ['local:ollama'] },
-  question_answer: { provider: 'api:anthropic', fallback: ['local:ollama'] },
-  email_classify: { provider: 'local:ollama', fallback: ['api:anthropic'] },
+  code_map: { provider: 'local:ollama', fallback: [] },
+  resume_rewrite: { provider: 'local:ollama', fallback: [] },
+  jd_extract: { provider: 'local:ollama', fallback: [] },
+  interview_chat: { provider: 'local:ollama', fallback: [] },
+  question_answer: { provider: 'local:ollama', fallback: [] },
+  email_classify: { provider: 'local:ollama', fallback: [] },
 };
 
 /** 这两个任务的载荷天然可能是私有代码或私人邮件，本机接入点优先。 */

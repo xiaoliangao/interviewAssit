@@ -11,6 +11,7 @@ const DIM_LABEL: Record<string, string> = {
   location: '城市',
   schedule: '作息',
   company: '公司性质',
+  education: '学历',
 };
 
 /**
@@ -361,6 +362,12 @@ export function JobDrawer(props: { jobId: string; onClose: () => void }): JSX.El
 
                 <div className="card">
                   <h2>逐项证据</h2>
+                  {/* 「我 API 都没接，这分哪来的」是个会被问到的问题。
+                      答案是它压根不调模型，但不说出来没人知道 */}
+                  <p className="faint" style={{ marginTop: 0 }}>
+                    这个分<b>不调模型</b>：JD 按规则解析，再和你 rubric 里的参数逐项比。
+                    没接 API 也照样算得出来。每一项要么能指回 JD 原文，要么标明是算出来的。
+                  </p>
                   {Object.entries(t.components).map(([dim, c]) => (
                     <div key={dim} className="comp">
                       <span className="name">{DIM_LABEL[dim] ?? dim}</span>
