@@ -6,7 +6,7 @@ import { ingestPosting, type IngestOptions } from '../jobs/ingest.js';
 import { paths } from '../util/paths.js';
 import { collect, type CollectOptions } from './platforms.js';
 
-export function loadSources(file = `${paths.facts}/sources.yaml`): JobSource[] {
+export function loadSources(file = paths.sources): JobSource[] {
   if (!fs.existsSync(file)) return [];
   const parsed = SourcesFile.safeParse(YAML.parse(fs.readFileSync(file, 'utf8')));
   if (!parsed.success) {
@@ -82,6 +82,16 @@ export interface SourceHealth {
   lastOkAt: string | null;
   consecutiveFailures: number;
   lastError: string | null;
+  /**
+   * 这个源一共带进来多少个新岗位。
+   *
+   * 取自 `collector_runs` 的累计 `new_jobs` —— 那是每次跑完当场记下的事实。
+   * 早先是拿 `postings.platform` 去猜，而那里的 platform 和 sources.yaml 里的
+   * **不是一回事**：前者是「哪个站」（tencent / boss / paste），后者是
+   * 「哪种采集器」（api / greenhouse / cdp）。于是一个用 api 采集器抓腾讯的源
+   * 永远匹配不上自己抓回来的岗位，健康度里写着「0 个岗位」，
+   * 而池子里正躺着它带回来的 30 个。
+   */
   totalJobs: number;
 }
 
@@ -98,11 +108,8 @@ export function sourceHealth(db: Db, sources: JobSource[]): SourceHealth[] {
     }
     const lastOk = runs.find((r) => r.ok);
     const totals = db
-      .prepare(
-        `SELECT COUNT(DISTINCT p.job_id) n FROM postings p
-         WHERE p.collected_by LIKE ? OR p.platform = ?`,
-      )
-      .get(`${s.platform}@%`, s.platform) as { n: number };
+      .prepare('SELECT COALESCE(SUM(new_jobs), 0) n FROM collector_runs WHERE source_id = ?')
+      .get(s.id) as { n: number };
     return {
       sourceId: s.id,
       platform: s.platform,

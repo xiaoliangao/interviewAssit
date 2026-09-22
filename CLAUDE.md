@@ -322,6 +322,40 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 
 **仓库的可见级是能改的，而且它决定能用哪些模型。** 从 GitHub 拉的会带上真实可见性（public 的就是 `public`），接本地目录和压缩包默认按 `private` 算 —— 我们无从知道那份代码能不能外传。代码仓库面板里每行有一个选择器可以改。
 
+### 岗位池的分堆与采集源
+
+**分堆在 core 里算**（`jobs/query.ts` 的 `groupJobs`），外壳只管展开收起。两种分法
+各回答一个问题，不是同一个问题的两种皮肤：
+
+- **按公司** —— 哪家有好岗位。一家有 1 个 85 分的，比一家有 20 个 40 分的值得先看
+- **按渠道** —— 今天这批要花多久。打招呼 30 秒一个，网申 15 分钟一张表
+
+只分一层。早先是渠道 → 公司 → 岗位两层，那在 320 像素宽的列表里两层展开之后
+一屏放不下三个岗位。
+
+同一个岗位挂在多条渠道上时取**对你最省事的那条**（`CHANNEL_RANK`，chat 最高）。
+这里曾经是 `MAX(apply_channel)` —— 字母序，于是 `form > chat`，一个能直接
+打招呼的岗位被归进「要填一张 15 分钟的表」。
+
+**采集源的增删改改的是 `facts/sources.yaml`**（`collectors/sources-edit.ts`）。
+那个文件是真源，界面只是它的另一个编辑器，所以写回走 `parseDocument` 改节点，
+不是 `parse` 之后重新 `stringify` —— 后者会把整个文件的注释一次清空，
+而那是一次用户没要求过的删除。落盘前按契约校验整份文件，别让一次编辑把它
+写成下次读不回来的样子。
+
+调用面走扁平的 `SourceDraft`，收窄成 `JobSource` 那个六选一 union 在 core 里做 ——
+让 union 原样过去，Swift 生成器会产出一个没法填的类型。
+
+**`sources.yaml` 的 `platform` 和 `postings.platform` 不是一回事。** 前者是
+「哪种采集器」（api / greenhouse / cdp），后者是「哪个站」（tencent / boss / paste）。
+健康度里「带进来多少个岗位」取自 `collector_runs` 累计的 `new_jobs` ——
+那是每次跑完当场记下的事实；早先拿 platform 去 LIKE，于是一个用 api 采集器
+抓腾讯的源永远匹配不上自己抓回来的岗位，界面上写着 0，池子里躺着 30 个。
+
+要登录的平台（BOSS / 51job / 猎聘 / 智联）走 `cdp`，它需要外部的浏览器桥
+（`agent-browser-cli`，运行期工具不是 npm 依赖）。**桥不在是常态不是故障** ——
+`sources:bridge` 单独问一次，并且「这条路缺什么」要在**点采集之前**说出来。
+
 ### 三态与「未知保持未知」
 
 打分维度是 `{value, confidence, source}` 三元组，`confidence ∈ {explicit_jd, inferred, user_provided, unknown}`。`unknown` **不计入分母**，不记 0 分。三种「没分」要分开：`unknown_dims`（没披露，进不了分母但触发封顶）/ `na_dims`（对你不成立，分母里也去掉，不触发封顶）/ 0 分（评了确实不匹配）。排序**不要**乘 coverage —— 那等价于对 unknown 记负分。

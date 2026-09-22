@@ -1,13 +1,14 @@
 import type {
-  ApplicationProvenance, AttemptResult, BackupCounts, AttemptRow, ChannelGroup, ClaimDrillStat, ClaimFieldChange,
+  ApplicationProvenance, AttemptResult, BackupCounts, AttemptRow, ClaimDrillStat, ClaimFieldChange,
   ImportedRecording, SavedTranscript, TranscribeRecordingResult,
   ConnectionTest, DrillBoard, DueQuestion, EventProposal, ExpandResult,
-  FunnelBucket, GhRepo, GhStatus, JobDetail, JobFilter, JobRow, MailAccountRow,
+  FunnelBucket, GhRepo, GhStatus, GroupBy, JobDetail, JobFilter, JobGroup, JobRow, MailAccountRow,
   MailScanResult, MailStatus, MdParseResult, MockPlan, PipelineRow,
   PracticeBoard, PracticeItem, PracticeQuery, Preflight, ProfileDraft, QuestionKind,
   QueuedJob, RecordingRow, RepoStatus, ResumeTemplate, ResumeVersionRow,
   ReverseEdgeEffect, RubricDraft, SaveResult, SavedWriteup, ScheduleRevision, ScheduleRow,
-  ScreenResult, ScreenRow, SessionRow, SourceHealth, SourceRunResult, SyncReport,
+  BridgeStatus, ScreenResult, ScreenRow, SessionRow, SourceDraft, SourceHealth,
+  SourceRow, SourceRunResult, SyncReport,
   PdfResult, TimelineEntry, TodaySummary, TrackView, TurnRow, VaultConfig, VaultScan,
   VersionBullet, VersionDiff,
 } from '../index.js';
@@ -133,7 +134,7 @@ export interface IpcProtocol {
   // ── jobs ────────────────────────────────────────────────────
   'jobs:detail': { params: [jobId: string]; result: JobDetail | null };
   'jobs:facets': { params: []; result: Facets };
-  'jobs:grouped': { params: [filter: JobFilter]; result: ChannelGroup[] };
+  'jobs:grouped': { params: [filter: JobFilter, by?: GroupBy]; result: JobGroup[] };
   /** reason 是枚举不是自由文本 —— 见 contract 的 IgnoreReason。外壳手抄一份枚举就会漂移，所以这里把类型带过去，让生成器产出 Swift 枚举 */
   'jobs:ignore': { params: [jobId: string, reason: IgnoreReason, score: number | null, note: string | null]; result: boolean };
   'jobs:paste': { params: [input: { jdText: string; url?: string; company?: string; title?: string; city?: string; salaryRaw?: string }]; result: { outcome: string; jobId: string; postingId: string } };
@@ -247,6 +248,14 @@ export interface IpcProtocol {
   // ── sources ─────────────────────────────────────────────────
   'sources:collect': { params: [sourceId?: string]; result: SourceRunResult[] };
   'sources:health': { params: []; result: SourceHealth[] };
+  // 采集源的增删改。改的是 facts/sources.yaml —— 那个文件是真源，
+  // 界面只是它的另一个编辑器，所以手写的注释会留着
+  'sources:list': { params: []; result: SourceRow[] };
+  'sources:save': { params: [draft: SourceDraft]; result: SourceRow[] };
+  'sources:remove': { params: [id: string]; result: SourceRow[] };
+  'sources:enable': { params: [id: string, on: boolean]; result: SourceRow[] };
+  /** 要登录的那几个平台走浏览器桥。桥不在是常态不是故障，所以单独问一次 */
+  'sources:bridge': { params: []; result: BridgeStatus };
 
   // ── tasks ───────────────────────────────────────────────────
   'tasks:cancel': { params: [kind: string]; result: boolean };
@@ -495,8 +504,13 @@ export const CHANNELS = [
   'settings:read',
   'shell:open',
   'shell:reveal',
+  'sources:bridge',
   'sources:collect',
+  'sources:enable',
   'sources:health',
+  'sources:list',
+  'sources:remove',
+  'sources:save',
   'tasks:cancel',
   'tasks:list',
   'templates:import-file',

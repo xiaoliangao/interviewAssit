@@ -1,0 +1,208 @@
+import SwiftUI
+
+/// 投递管线：我投出去的东西现在怎么样了。
+///
+/// 三条语义写在界面上：
+///
+/// - **投递由你在招聘网站完成，这里只记录。** 生成简历、填好表、程序成功退出，
+///   都不是送达证明。所以「记录一次投递」要你指定那份实际发出去的 PDF
+/// - **「我报告的」和「平台回执」分开显示。** 前者是你说的，后者是对方系统给的。
+///   把两者混成一个状态，你就再也分不清「我以为进了二面」和「确实进了二面」
+/// - **排期本地是真源，日历文件只是导出物。** 改期改的是这里，不是日历
+struct ApplyPanel: View {
+    @ObservedObject var model: AppModel
+    @State private var openApp: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: D.between) {
+                PanelHeader(title: "投递管线", summary: summary)
+                upcoming
+                queue
+                pipeline
+            }
+            .panelSurface()
+        }
+        .background(D.paper)
+    }
+
+    private var summary: String {
+        var parts = ["在途 \(model.pipeline.count)"]
+        if !model.queue.isEmpty { parts.append("待投 \(model.queue.count)") }
+        let unconfirmed = model.pipeline.reduce(0) { $0 + Int($1.unconfirmedEvents) }
+        if unconfirmed > 0 { parts.append("\(unconfirmed) 条事件待确认") }
+        if !model.upcoming.isEmpty { parts.append("近期面试 \(model.upcoming.count)") }
+        return parts.joined(separator: "　")
+    }
+
+    // MARK: 近期面试
+
+    @ViewBuilder private var upcoming: some View {
+        if !model.upcoming.isEmpty {
+            VStack(alignment: .leading, spacing: D.inline) {
+                SectionHead(text: "近期面试", count: model.upcoming.count)
+                ForEach(model.upcoming, id: \.id) { s in
+                    LedgerRow(dense: true, leadWidth: 104) {
+                        Text(Self.when(s.startAt))
+                            .font(D.small).monospacedDigit()
+                            .foregroundStyle(Self.isSoon(s.startAt) ? D.vermilion : D.quiet)
+                    } content: {
+                        HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                            Text("\(s.company)　\(s.round)").font(D.small)
+                            if let l = s.location, !l.isEmpty {
+                                Text(l).font(D.tiny).foregroundStyle(D.faint)
+                            }
+                            Spacer(minLength: D.inline)
+                            Button("导出到日历") { Task { await model.exportIcs(s.id) } }
+                                .controlSize(.small)
+                        }
+                    }
+                    Divider().overlay(D.rule)
+                }
+            }
+        }
+    }
+
+    // MARK: 待投队列
+
+    @ViewBuilder private var queue: some View {
+        if !model.queue.isEmpty {
+            VStack(alignment: .leading, spacing: D.inline) {
+                SectionHead(text: "待投队列", count: model.queue.count)
+                ForEach(model.queue, id: \.jobId) { q in
+                    LedgerRow(dense: true, leadWidth: 40) {
+                        Text(q.score.map { String(Int($0)) } ?? "—")
+                            .font(D.small).monospacedDigit().foregroundStyle(D.quiet)
+                    } content: {
+                        HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(q.title).font(D.small)
+                                Text([q.company, q.city ?? ""].filter { !$0.isEmpty }
+                                    .joined(separator: "　"))
+                                    .font(D.tiny).foregroundStyle(D.faint)
+                            }
+                            Spacer(minLength: D.inline)
+                            if q.applied {
+                                Text("已投").font(D.tiny).foregroundStyle(D.quiet)
+                            } else {
+                                Button("记录投递") { Task { await model.startRecord(q.jobId) } }
+                                    .controlSize(.small)
+                            }
+                            Button("移出") { Task { await model.dequeue(q.jobId) } }
+                                .controlSize(.small)
+                        }
+                    }
+                    Divider().overlay(D.rule)
+                }
+            }
+        }
+    }
+
+    // MARK: 管线
+
+    @ViewBuilder private var pipeline: some View {
+        VStack(alignment: .leading, spacing: D.inline) {
+            SectionHead(text: "在途", count: model.pipeline.count)
+            if model.pipeline.isEmpty {
+                Empty(text: "还没有记录过投递。在招聘网站投完之后，回这里记一笔——记的是实际发出去的那一份。")
+            }
+            ForEach(model.pipeline, id: \.id) { r in
+                let isOpen = openApp == r.id
+                LedgerRow(leadWidth: 96) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(String(r.sentAt.prefix(10)))
+                            .font(D.small).monospacedDigit().foregroundStyle(D.quiet)
+                        Text("\(Int(r.daysSince)) 天前").font(D.tiny).foregroundStyle(D.faint)
+                    }
+                } content: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                            Text("\(r.company)　\(r.title)").font(D.bodyEmph)
+                            Spacer(minLength: D.inline)
+                            Text(r.status).font(D.small).foregroundStyle(D.quiet)
+                            Button(isOpen ? "收起" : "展开") {
+                                openApp = isOpen ? nil : r.id
+                                if !isOpen { Task { await model.openApplication(r.id) } }
+                            }
+                            .controlSize(.small)
+                        }
+                        HStack(spacing: D.group) {
+                            Text(r.channel).font(D.small).foregroundStyle(D.faint)
+                            if Int(r.unconfirmedEvents) > 0 {
+                                StateWord(text: "\(Int(r.unconfirmedEvents)) 条待确认", owed: true)
+                            }
+                            // 超过两周没动静，值得你主动跟进
+                            if Int(r.daysSince) > 14 && r.lastEvent == nil {
+                                StateWord(text: "两周没回应", owed: true)
+                            }
+                        }
+                        if isOpen { timeline(r.id) }
+                    }
+                }
+                Divider().overlay(D.rule)
+            }
+        }
+    }
+
+    @ViewBuilder private func timeline(_ id: String) -> some View {
+        VStack(alignment: .leading, spacing: D.inline) {
+            if let snap = model.snapshot {
+                HStack(spacing: D.group) {
+                    Text(snap.hasResume ? "简历原件 \(snap.resumeBytes / 1024) KB" : "没有简历原件")
+                        .font(D.tiny)
+                        .foregroundStyle(snap.hasResume ? D.faint : D.vermilion)
+                    if snap.jd != nil { Text("当时的 JD 已冻结").font(D.tiny).foregroundStyle(D.faint) }
+                    if !snap.forms.isEmpty {
+                        Text("表单快照 \(snap.forms.count)").font(D.tiny).foregroundStyle(D.faint)
+                    }
+                }
+            }
+
+            ForEach(model.timeline, id: \.id) { e in
+                LedgerRow(dense: true, leadWidth: 104) {
+                    Text(String(e.occurredAt.prefix(16)).replacingOccurrences(of: "T", with: " "))
+                        .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
+                } content: {
+                    HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                        Text(e.type).font(D.small)
+                        // 「我说的」和「平台给的回执」不能混成一个状态
+                        Text(e.externalEvidence ? "平台回执" : "我报告的")
+                            .font(D.tiny).foregroundStyle(D.faint)
+                        if let d = e.detail, !d.isEmpty {
+                            Text(d).font(D.tiny).foregroundStyle(D.quiet).lineLimit(1)
+                        }
+                        Spacer(minLength: D.inline)
+                        if !e.confirmed && e.rejectedAt == nil {
+                            StateWord(text: "待确认", owed: true)
+                            Button("确认") { Task { await model.confirmEvent(e.id, appId: id) } }
+                                .controlSize(.small)
+                            Button("驳回") { Task { await model.rejectEvent(e.id, appId: id) } }
+                                .controlSize(.small)
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: D.inline) {
+                Picker("", selection: $model.newEventType) {
+                    ForEach(model.eventTypes, id: \.self) { Text($0).tag($0) }
+                }.labelsHidden().frame(width: 130)
+                Button("记一条事件") { Task { await model.addEvent(id) } }
+                    .controlSize(.small).disabled(model.newEventType.isEmpty)
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    // MARK: 时间
+
+    private static func when(_ iso: String) -> String {
+        let d = String(iso.prefix(16)).replacingOccurrences(of: "T", with: " ")
+        return String(d.dropFirst(5))
+    }
+
+    private static func isSoon(_ iso: String) -> Bool {
+        guard let t = ISO8601DateFormatter().date(from: iso) else { return false }
+        return t.timeIntervalSinceNow < 48 * 3600
+    }
+}

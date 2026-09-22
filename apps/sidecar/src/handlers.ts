@@ -65,7 +65,7 @@ import {
   detectBackend,
   facets,
   funnel,
-  groupedJobs,
+  groupJobs,
   gradeQuestion,
   jobDetail,
   rubricInfo as ucRubricInfo,
@@ -119,6 +119,11 @@ import {
   setRecordingJob,
   setRecordingKeep,
   sourceHealth,
+  listSources,
+  saveSource,
+  removeSource,
+  setSourceEnabled,
+  probeBridge,
   syncFacts,
   addTurn,
   analyzeSession,
@@ -248,7 +253,8 @@ export function registerHandlers(): void {
   on('jobs:query', (filter: JobFilter) => queryJobs(getDb(), versions(), filter ?? {}));
   on('jobs:detail', (jobId: string) => jobDetail(getDb(), versions(), jobId));
   on('jobs:facets', () => facets(getDb()));
-  on('jobs:grouped', (filter: JobFilter) => groupedJobs(getDb(), versions(), filter ?? {}));
+  on('jobs:grouped', (filter: JobFilter, by?: 'company' | 'channel') =>
+    groupJobs(getDb(), versions(), filter ?? {}, by ?? 'company'));
 
   on('jobs:ignore', (jobId: string, reason: string, score: number | null, note: string | null) => {
     ucJobs.ignore(getDb(), { jobId, reason, score, note });
@@ -264,6 +270,20 @@ export function registerHandlers(): void {
   on('sources:health', () => sourceHealth(getDb(), loadSources()));
 
   on('sources:collect', (sourceId?: string) => ucIngest.collect(getDb(), { sourceId }));
+
+  // 采集源的增删改。三个写通道都回列表 —— 界面不用自己拼一份新状态，
+  // 也就不会出现「界面上关掉了、文件里还开着」
+  on('sources:list', () => listSources(getDb()));
+  on('sources:save', (draft: Parameters<typeof saveSource>[0]) => {
+    saveSource(draft);
+    return listSources(getDb());
+  });
+  on('sources:remove', (id: string) => { removeSource(id); return listSources(getDb()); });
+  on('sources:enable', (id: string, on_: boolean) => {
+    setSourceEnabled(id, on_);
+    return listSources(getDb());
+  });
+  on('sources:bridge', () => probeBridge());
 
   on('score:run', (force?: boolean) => ucIngest.scoreAll(getDb(), { force: Boolean(force) }));
 

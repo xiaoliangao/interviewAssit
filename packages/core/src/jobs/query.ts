@@ -377,71 +377,113 @@ export const CHANNEL_HINTS: Record<string, string> = {
   unknown: '采集时没能判断出投递方式',
 };
 
-export interface CompanyGroup {
-  companyId: string;
-  company: string;
+/** 按什么把岗位分堆。 */
+export type GroupBy = 'company' | 'channel';
+
+export interface JobGroup {
+  /** 分组键：公司 id 或渠道名。界面拿它做选中态，不要拿 label —— 公司会重名 */
+  key: string;
+  label: string;
+  /** 一句说明这一堆是什么。公司分组下是城市摘要，渠道分组下是「这条路要花多久」 */
+  hint: string;
   count: number;
-  /** 这家公司里最高的分数。分组要按它排 —— 你关心的是「哪家有好岗位」 */
+  /** 这一堆里最高的分数。分组按它排 —— 你关心的是「哪一堆有好岗位」 */
   topScore: number | null;
   applied: number;
   jobs: JobRow[];
 }
 
-export interface ChannelGroup {
-  channel: string;
-  label: string;
-  hint: string;
-  count: number;
-  companies: CompanyGroup[];
+/**
+ * 同一个岗位挂在多个平台上时，算它属于哪条投递路。
+ *
+ * 之前这里是 `MAX(apply_channel)`，那取的是字母序最大 —— 一个既挂在 BOSS
+ * （chat，打个招呼 30 秒）又挂在公司官网（form，填表 15 分钟）的岗位会被
+ * 归到 form，因为 'form' > 'chat'。字母序在这里没有任何含义。
+ *
+ * 改成显式优先级，取**对你最省事的那条**：有直聊就别去填表。
+ */
+const CHANNEL_RANK: Record<string, number> = {
+  chat: 4, form: 3, email: 2, external: 1, unknown: 0,
+};
+
+function pickChannel(all: string[]): string {
+  let best = 'unknown';
+  for (const c of all) {
+    if ((CHANNEL_RANK[c] ?? 0) > (CHANNEL_RANK[best] ?? 0)) best = c;
+  }
+  return best;
 }
 
 /**
- * 岗位池的分组视图：渠道 → 公司 → 岗位。
+ * 岗位池的分组视图。
  *
  * 复用 `queryJobs` 而不是另写一条 SQL —— 排序规则（不乘 coverage、
  * 硬门槛沉底）和筛选逻辑只该有一处实现，两份必然漂移。
+ *
+ * **只分一层。** 早先是渠道 → 公司 → 岗位两层，那在一条 320 像素宽的
+ * 列表里太深了：两层展开之后一屏放不下三个岗位。改成一层 + 每行带渠道标，
+ * 想看「今天要填几张表」按渠道分，想看「哪几家值得投」按公司分。
+ *
+ * 两种分法各自回答一个问题，不是同一个问题的两种皮肤：
+ *   - 按公司：哪家有好岗位。一家有 1 个 85 分的，比一家有 20 个 40 分的值得先看
+ *   - 按渠道：今天这批要花多久。打招呼 30 秒一个，网申 15 分钟一张表
  */
-export function groupedJobs(db: Db, v: Versions, filter: JobFilter = {}): ChannelGroup[] {
+export function groupJobs(
+  db: Db,
+  v: Versions,
+  filter: JobFilter = {},
+  by: GroupBy = 'company',
+): JobGroup[] {
   const rows = queryJobs(db, v, { ...filter, limit: filter.limit ?? 500 });
 
-  const chanOf = new Map(
-    (db.prepare(
-      `SELECT job_id, COALESCE(MAX(apply_channel), 'unknown') ch FROM postings GROUP BY job_id`,
-    ).all() as { job_id: string; ch: string }[]).map((r) => [r.job_id, r.ch || 'unknown']),
-  );
+  const chanOf = new Map<string, string>();
+  for (const r of db
+    .prepare('SELECT job_id, apply_channel ch FROM postings WHERE apply_channel IS NOT NULL')
+    .all() as { job_id: string; ch: string }[]) {
+    chanOf.set(r.job_id, pickChannel([chanOf.get(r.job_id) ?? 'unknown', r.ch || 'unknown']));
+  }
   const companyOf = new Map(
     (db.prepare('SELECT j.id, j.company_id, c.canonical_name FROM jobs j JOIN companies c ON c.id = j.company_id')
       .all() as { id: string; company_id: string; canonical_name: string }[])
       .map((r) => [r.id, { id: r.company_id, name: r.canonical_name }]),
   );
 
-  const byChannel = new Map<string, Map<string, CompanyGroup>>();
+  const groups = new Map<string, JobGroup & { cities: Set<string>; channels: Set<string> }>();
   for (const j of rows) {
     const ch = chanOf.get(j.jobId) ?? 'unknown';
-    const co = companyOf.get(j.jobId) ?? { id: 'unknown', name: j.company };
-    if (!byChannel.has(ch)) byChannel.set(ch, new Map());
-    const companies = byChannel.get(ch)!;
-    if (!companies.has(co.id)) {
-      companies.set(co.id, { companyId: co.id, company: co.name, count: 0, topScore: null, applied: 0, jobs: [] });
+    const co = companyOf.get(j.jobId) ?? { id: `name:${j.company}`, name: j.company };
+    const key = by === 'company' ? co.id : ch;
+    const label = by === 'company' ? co.name : (CHANNEL_LABELS[ch] ?? ch);
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key, label, hint: '', count: 0, topScore: null, applied: 0, jobs: [],
+        cities: new Set(), channels: new Set(),
+      });
     }
-    const g = companies.get(co.id)!;
+    const g = groups.get(key)!;
     g.jobs.push(j);
     g.count += 1;
     if (j.applied) g.applied += 1;
-    if (j.finalScore !== null && (g.topScore === null || j.finalScore > g.topScore)) g.topScore = j.finalScore;
+    if (j.city) g.cities.add(j.city);
+    g.channels.add(ch);
+    if (j.finalScore !== null && (g.topScore === null || j.finalScore > g.topScore)) {
+      g.topScore = j.finalScore;
+    }
   }
 
-  return [...byChannel.entries()]
-    .map(([channel, companies]) => ({
-      channel,
-      label: CHANNEL_LABELS[channel] ?? channel,
-      hint: CHANNEL_HINTS[channel] ?? '',
-      count: [...companies.values()].reduce((a, c) => a + c.count, 0),
-      // 公司按「最高分」排，不按岗位数 —— 一家有 1 个 85 分的岗位，
-      // 比一家有 20 个 40 分的岗位值得先看。
-      companies: [...companies.values()].sort(
-        (a, b) => (b.topScore ?? -1) - (a.topScore ?? -1) || b.count - a.count,
-      ),
+  return [...groups.values()]
+    .map(({ cities, channels, ...g }) => ({
+      ...g,
+      hint:
+        by === 'channel'
+          ? (CHANNEL_HINTS[g.key] ?? '')
+          // 公司那一堆的说明是「在哪些城市、要走哪条路」—— 决定要不要点开的就是这两件事
+          : [
+              [...cities].slice(0, 3).join(' / ') + (cities.size > 3 ? ` 等 ${cities.size} 地` : ''),
+              [...channels].map((c) => CHANNEL_LABELS[c] ?? c).join('、'),
+            ].filter(Boolean).join('　'),
     }))
-    .sort((a, b) => b.count - a.count);
+    // 有分的排前面按分排，一个都没打过分的按岗位数排 ——
+    // 「还没打分」不该被当成「分很低」沉到底（同 §0.2 原则 4）
+    .sort((a, b) => (b.topScore ?? -1) - (a.topScore ?? -1) || b.count - a.count);
 }

@@ -99,6 +99,8 @@ export const paths = {
    */
   get clonesDir() { return path.join(dataDir(), 'repos'); },
   get rubricDir() { return path.join(dataDir(), 'facts', 'rubric'); },
+  /** 采集源订阅。和 facts 一起走，因为它是「我想采哪几家」——你的私人配置，不是共享事实 */
+  get sources() { return path.join(dataDir(), 'facts', 'sources.yaml'); },
   get out() { return path.join(dataDir(), 'out'); },
   /** 模型接入点配置。不含 key —— key 在系统钥匙串。 */
   get providers() { return path.join(dataDir(), 'config', 'providers.yaml'); },

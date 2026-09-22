@@ -272,6 +272,18 @@ public struct BackupRestoreResult: Codable, Sendable {
     }
 }
 
+public struct BridgeStatus: Codable, Sendable {
+    public let ok: Bool
+    public let detail: String
+    public let install: String
+
+    public init(ok: Bool, detail: String, install: String) {
+        self.ok = ok
+        self.detail = detail
+        self.install = install
+    }
+}
+
 public struct ClaimDrillStat: Codable, Sendable {
     public let claimId: String
     public let fact: String
@@ -1477,6 +1489,26 @@ public struct JobFilter: Codable, Sendable {
     }
 }
 
+public struct JobGroup: Codable, Sendable {
+    public let key: String
+    public let label: String
+    public let hint: String
+    public let count: Double
+    public let topScore: Double?
+    public let applied: Double
+    public let jobs: [JobRow]
+
+    public init(key: String, label: String, hint: String, count: Double, topScore: Double? = nil, applied: Double, jobs: [JobRow]) {
+        self.key = key
+        self.label = label
+        self.hint = hint
+        self.count = count
+        self.topScore = topScore
+        self.applied = applied
+        self.jobs = jobs
+    }
+}
+
 public struct JobRow: Codable, Sendable {
     public let jobId: String
     public let company: String
@@ -1523,6 +1555,12 @@ public struct JobRow: Codable, Sendable {
         self.ignoredReason = ignoredReason
         self.applied = applied
     }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum JobsGroupedArg1: String, Codable, Sendable, CaseIterable {
+    case channel = "channel"
+    case company = "company"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -2980,6 +3018,114 @@ public enum SettingsView_keychain: String, Codable, Sendable, CaseIterable {
     case none = "none"
 }
 
+public struct SourceDraft: Codable, Sendable {
+    public let id: String
+    public let platform: SourceDraft_platform
+    public let enabled: Bool
+    public let note: String?
+    public let board: String?
+    public let company: String?
+    public let adapter: String?
+    public let site: String?
+    public let keywords: [String]?
+    public let cities: [String]?
+    public let pages: Double?
+    public let browserUa: Bool?
+    public let urls: [String]?
+
+    public init(id: String, platform: SourceDraft_platform, enabled: Bool, note: String? = nil, board: String? = nil, company: String? = nil, adapter: String? = nil, site: String? = nil, keywords: [String]? = nil, cities: [String]? = nil, pages: Double? = nil, browserUa: Bool? = nil, urls: [String]? = nil) {
+        self.id = id
+        self.platform = platform
+        self.enabled = enabled
+        self.note = note
+        self.board = board
+        self.company = company
+        self.adapter = adapter
+        self.site = site
+        self.keywords = keywords
+        self.cities = cities
+        self.pages = pages
+        self.browserUa = browserUa
+        self.urls = urls
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum SourceDraft_platform: String, Codable, Sendable, CaseIterable {
+    case api = "api"
+    case greenhouse = "greenhouse"
+    case lever = "lever"
+    case ashby = "ashby"
+    case cdp = "cdp"
+    case jsonld = "jsonld"
+}
+
+public struct SourceHealth: Codable, Sendable {
+    public let sourceId: String
+    public let platform: String
+    public let lastRunAt: String?
+    public let lastOkAt: String?
+    public let consecutiveFailures: Double
+    public let lastError: String?
+    public let totalJobs: Double
+
+    public init(sourceId: String, platform: String, lastRunAt: String? = nil, lastOkAt: String? = nil, consecutiveFailures: Double, lastError: String? = nil, totalJobs: Double) {
+        self.sourceId = sourceId
+        self.platform = platform
+        self.lastRunAt = lastRunAt
+        self.lastOkAt = lastOkAt
+        self.consecutiveFailures = consecutiveFailures
+        self.lastError = lastError
+        self.totalJobs = totalJobs
+    }
+}
+
+public struct SourceRow: Codable, Sendable {
+    public let health: SourceHealth
+    public let needs: String
+    public let id: String
+    public let platform: SourceRow_platform
+    public let enabled: Bool
+    public let note: String?
+    public let board: String?
+    public let company: String?
+    public let adapter: String?
+    public let site: String?
+    public let keywords: [String]?
+    public let cities: [String]?
+    public let pages: Double?
+    public let browserUa: Bool?
+    public let urls: [String]?
+
+    public init(health: SourceHealth, needs: String, id: String, platform: SourceRow_platform, enabled: Bool, note: String? = nil, board: String? = nil, company: String? = nil, adapter: String? = nil, site: String? = nil, keywords: [String]? = nil, cities: [String]? = nil, pages: Double? = nil, browserUa: Bool? = nil, urls: [String]? = nil) {
+        self.health = health
+        self.needs = needs
+        self.id = id
+        self.platform = platform
+        self.enabled = enabled
+        self.note = note
+        self.board = board
+        self.company = company
+        self.adapter = adapter
+        self.site = site
+        self.keywords = keywords
+        self.cities = cities
+        self.pages = pages
+        self.browserUa = browserUa
+        self.urls = urls
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum SourceRow_platform: String, Codable, Sendable, CaseIterable {
+    case api = "api"
+    case greenhouse = "greenhouse"
+    case lever = "lever"
+    case ashby = "ashby"
+    case cdp = "cdp"
+    case jsonld = "jsonld"
+}
+
 public struct SourceRunResult: Codable, Sendable {
     public let sourceId: String
     public let platform: String
@@ -4106,6 +4252,14 @@ public extension SidecarClient {
         return try await call("jobs:facets", args)
     }
 
+    /// `jobs:grouped`
+    public func jobsGrouped(_ a0: JobFilter, _ a1: JobsGroupedArg1?) async throws -> [JobGroup] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("jobs:grouped", args)
+    }
+
     /// `jobs:ignore`
     public func jobsIgnore(_ a0: String, _ a1: JobsIgnoreArg1, _ a2: Double?, _ a3: String?) async throws -> Bool {
         var args: [JSONValue] = []
@@ -4502,11 +4656,45 @@ public extension SidecarClient {
         return try await call("settings:read", args)
     }
 
+    /// `sources:bridge`
+    public func sourcesBridge() async throws -> BridgeStatus {
+        let args: [JSONValue] = []
+        return try await call("sources:bridge", args)
+    }
+
     /// `sources:collect`
     public func sourcesCollect(_ a0: String?) async throws -> [SourceRunResult] {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("sources:collect", args)
+    }
+
+    /// `sources:enable`
+    public func sourcesEnable(_ a0: String, _ a1: Bool) async throws -> [SourceRow] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("sources:enable", args)
+    }
+
+    /// `sources:list`
+    public func sourcesList() async throws -> [SourceRow] {
+        let args: [JSONValue] = []
+        return try await call("sources:list", args)
+    }
+
+    /// `sources:remove`
+    public func sourcesRemove(_ a0: String) async throws -> [SourceRow] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("sources:remove", args)
+    }
+
+    /// `sources:save`
+    public func sourcesSave(_ a0: SourceDraft) async throws -> [SourceRow] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("sources:save", args)
     }
 
     /// `tasks:cancel`

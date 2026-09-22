@@ -303,16 +303,19 @@ extension AppModel {
 
     /// 采集。串行、限频，遇风控即停 —— 这些都在 core 那边，
     /// 界面只负责把结果说清楚：抓了多少、进了多少、哪个源出错了
-    func collect() async {
+    func collect(source: String? = nil) async {
         busy = true
         defer { busy = false }
         do {
-            let rs = try await client.sourcesCollect(nil)
+            let rs = try await client.sourcesCollect(source)
             let newJobs = rs.reduce(0) { $0 + Int($1.newJobs) }
             let failed = rs.filter { !$0.ok }
+            // 出错的源要指名道姓。「1 个源出错」查不出是哪一个，
+            // 而采集器坏掉是常态不是意外
             toast = "采完了：新增 \(newJobs) 个"
-                + (failed.isEmpty ? "" : "，\(failed.count) 个源出错")
+                + (failed.isEmpty ? "" : "，出错的源：" + failed.map(\.sourceId).joined(separator: "、"))
             try await reload()
+            await loadSources()
         } catch { failure = error.localizedDescription }
     }
 

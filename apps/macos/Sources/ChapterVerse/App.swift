@@ -11,6 +11,15 @@ final class AppModel: ObservableObject {
     @Published var context: AppContext?
     @Published var today: TodaySummary?
     @Published var jobs: [JobRow] = []
+    /// 岗位池的分堆。和 `jobs` 是同一批岗位的两种看法，不是两份数据 ——
+    /// 分组在 core 里算（排序规则只该有一处实现），外壳只负责展开收起
+    @Published var jobGroups: [JobGroup] = []
+    @Published var groupBy: JobsGroupedArg1 = .company {
+        didSet { Task { await loadGroups() } }
+    }
+    /// 收起来的那几堆。默认全展开 —— 一进来就看见岗位，而不是看见一排文件夹
+    @Published var collapsed: Set<String> = []
+    @Published var sources: [SourceRow] = []
     @Published var detail: JobDetail?
     @Published var claims: [ClaimRow] = []
     @Published var claimStats: ClaimStats?
@@ -197,6 +206,7 @@ final class AppModel: ObservableObject {
         context = try await client.appContext()
         today = try await client.todayGet(nil)
         jobs = try await client.jobsQuery(JobFilter(limit: 200))
+        jobGroups = try await client.jobsGrouped(JobFilter(limit: 200), groupBy)
         claims = try await client.claimsList()
         claimStats = try await client.claimsStats()
         let f = try await client.factsRead()
@@ -308,6 +318,42 @@ final class AppModel: ObservableObject {
     /// 「这周心情不好多忽略了几个」固化成规则。
     func loadReview() async {
         do { review = try await client.jobsReview(.init()) }
+        catch { failure = error.localizedDescription }
+    }
+
+    // MARK: 采集源
+
+    func loadSources() async {
+        do { sources = try await client.sourcesList() }
+        catch { failure = error.localizedDescription }
+    }
+
+    /// 存一个源。**成功才关窗** —— 填错了要停在原地看见错在哪，
+    /// 而不是窗关掉、列表没变、你以为存上了
+    func saveSource(_ d: SourceDraft) async -> Bool {
+        failure = nil
+        do { sources = try await client.sourcesSave(d); return true }
+        catch { failure = error.localizedDescription; return false }
+    }
+
+    func removeSource(_ id: String) async {
+        do { sources = try await client.sourcesRemove(id) }
+        catch { failure = error.localizedDescription }
+    }
+
+    func enableSource(_ id: String, _ on: Bool) async {
+        do { sources = try await client.sourcesEnable(id, on) }
+        catch { failure = error.localizedDescription }
+    }
+
+    func probeBridge() async -> BridgeStatus? {
+        do { return try await client.sourcesBridge() }
+        catch { failure = error.localizedDescription; return nil }
+    }
+
+    /// 换分法只重算分堆，不重拉岗位 —— 是同一批岗位的另一种看法
+    func loadGroups() async {
+        do { jobGroups = try await client.jobsGrouped(JobFilter(limit: 200), groupBy) }
         catch { failure = error.localizedDescription }
     }
 
@@ -561,6 +607,7 @@ struct JobsPanel: View {
     @Binding var selected: String?
     @State private var pasting = false
     @State private var reviewing = false
+    @State private var collecting = false
 
     var body: some View {
         HSplitView {
@@ -580,12 +627,9 @@ struct JobsPanel: View {
                 }
                 .padding(.horizontal, D.group).padding(.vertical, D.inline)
                 Divider().overlay(D.rule)
-                List(selection: $selected) {
-                    ForEach(model.jobs, id: \.jobId) { j in
-                        JobRowView(job: j).tag(j.jobId)
-                    }
-                }
-                .listStyle(.inset)
+                grouping
+                Divider().overlay(D.rule)
+                GroupedJobList(model: model, selected: $selected)
             }
             .frame(minWidth: 320, idealWidth: 360)
 
@@ -593,6 +637,87 @@ struct JobsPanel: View {
         }
         .sheet(isPresented: $pasting) { PasteJobSheet(model: model, open: $pasting) }
         .sheet(isPresented: $reviewing) { ReviewSheet(model: model, open: $reviewing) }
+        .sheet(isPresented: $collecting) { SourcesSheet(model: model, open: $collecting) }
+    }
+
+    /// 分法切换 + 采集入口。
+    ///
+    /// 两种分法各自回答一个问题，不是同一个问题的两种皮肤：
+    /// 按公司答「哪家有好岗位」，按渠道答「今天这批要花多久」——
+    /// 打招呼 30 秒一个，网申 15 分钟一张表，混在一起排不出今天的日程。
+    @ViewBuilder private var grouping: some View {
+        HStack(spacing: D.inline) {
+            Picker("", selection: Binding(
+                get: { model.groupBy },
+                set: { model.groupBy = $0 })) {
+                Text("按公司").tag(JobsGroupedArg1.company)
+                Text("按渠道").tag(JobsGroupedArg1.channel)
+            }
+            .pickerStyle(.segmented).labelsHidden().frame(width: 150)
+            Spacer()
+            Button("采集源") { collecting = true }.controlSize(.small)
+            Button(model.busy ? "采集中…" : "采一遍") { Task { await model.collect() } }
+                .controlSize(.small).disabled(model.busy)
+        }
+        .padding(.horizontal, D.group).padding(.vertical, 6)
+    }
+}
+
+/// 分堆的岗位列表。
+///
+/// 用 `List` 的 `Section` 而不是自己画 —— 选中态、键盘上下键、滚动位置
+/// 都是 List 给的，手写一遍必然漏掉其中一样。
+struct GroupedJobList: View {
+    @ObservedObject var model: AppModel
+    @Binding var selected: String?
+
+    var body: some View {
+        List(selection: $selected) {
+            ForEach(model.jobGroups, id: \.key) { g in
+                Section {
+                    if !model.collapsed.contains(g.key) {
+                        ForEach(g.jobs, id: \.jobId) { j in
+                            // 按公司分的时候每行不用再重复公司名 —— 抬头已经说了
+                            JobRowView(job: j, showCompany: model.groupBy == .channel)
+                                .tag(j.jobId)
+                        }
+                    }
+                } header: {
+                    header(g)
+                }
+            }
+        }
+        .listStyle(.inset)
+    }
+
+    @ViewBuilder private func header(_ g: JobGroup) -> some View {
+        let shut = model.collapsed.contains(g.key)
+        Button {
+            if shut { model.collapsed.remove(g.key) } else { model.collapsed.insert(g.key) }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: shut ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 9)).foregroundStyle(D.faint)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(g.label).font(D.bodyEmph).foregroundStyle(D.ink).lineLimit(1)
+                    if !g.hint.isEmpty {
+                        Text(g.hint).font(D.tiny).foregroundStyle(D.faint).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: D.inline)
+                // 投过几个要看得见：同一家投过 3 个和一个没投过，下一步完全不同
+                if g.applied > 0 {
+                    Text("投过 \(Int(g.applied))").font(D.tiny).foregroundStyle(D.quiet)
+                }
+                Text("\(Int(g.count))").font(D.small).monospacedDigit().foregroundStyle(D.quiet)
+                Text(g.topScore.map { String(Int($0)) } ?? "—")
+                    .font(D.small).monospacedDigit()
+                    .foregroundStyle(g.topScore == nil ? D.faint : D.ink)
+                    .frame(width: 24, alignment: .trailing)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -778,10 +903,9 @@ struct ShotView: View {
             case .today:
                 TodayPanel(model: model, panel: .constant(.today)).frame(maxWidth: .infinity)
             case .jobs:
-                List(selection: $selected) {
-                    ForEach(model.jobs, id: \.jobId) { JobRowView(job: $0).tag($0.jobId) }
-                }
-                .listStyle(.inset).frame(width: 320)
+                // 用的就是真界面那个列表控件，不再在这里另抄一份 ——
+                // 抄的那份漂移了，截图就再也拍不出真实的样子（已经发生过）
+                GroupedJobList(model: model, selected: $selected).frame(width: 320)
                 Divider()
                 DetailPane(model: model).frame(maxWidth: .infinity)
             case .claims:
@@ -811,13 +935,17 @@ struct ShotView: View {
 
 struct JobRowView: View {
     let job: JobRow
+    /// 按公司分堆的时候抬头已经写了公司名，每一行再重复一遍是 30 行一样的字
+    var showCompany = true
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: D.group) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(job.title).font(D.body).lineLimit(2)
                 HStack(spacing: 6) {
-                    Text(job.company).font(D.small).foregroundStyle(D.quiet)
+                    if showCompany {
+                        Text(job.company).font(D.small).foregroundStyle(D.quiet)
+                    }
                     if let c = job.city, !c.isEmpty {
                         Text(c).font(D.small).foregroundStyle(D.faint)
                     }
@@ -1020,6 +1148,24 @@ func runUICheck() async -> Int32 {
     out.append("岗位池        \(jobs.count) 行")
     for j in jobs.prefix(3) {
         out.append("              \(j.finalScore.map { String(Int($0)) } ?? "—")  \(j.company) · \(j.title)")
+    }
+    // 分堆和列表是同一批岗位的两条路。只验列表的话，分组那条挂了也没人知道 ——
+    // 而它挂掉的样子是「列表空着」，看着像没采到岗位
+    let groups = await model.jobGroups
+    out.append("岗位池分堆    \(groups.count) 堆（按公司）· 共 \(groups.reduce(0) { $0 + Int($1.count) }) 个")
+    for g in groups.prefix(3) {
+        out.append("              \(g.label) · \(Int(g.count)) 个 · \(g.hint)")
+    }
+    await model.loadSources()
+    let srcs = await model.sources
+    out.append("采集源        \(srcs.count) 个，开着 \(srcs.filter(\.enabled).count) 个")
+    for x in srcs {
+        let h = x.health
+        let state = h.consecutiveFailures >= 3
+            ? "连着失败 \(Int(h.consecutiveFailures)) 次"
+            : (h.lastOkAt.map { "上次成功 " + String($0.prefix(10)) } ?? "从没成功过")
+        out.append("              \(x.id) · \(x.platform.rawValue) · \(state) · 带进来 \(Int(h.totalJobs)) 个"
+                   + (x.needs.isEmpty ? "" : " · 缺：\(x.needs)"))
     }
     if let first = jobs.first {
         await model.open(first.jobId)
