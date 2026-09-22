@@ -1,0 +1,1391 @@
+import AppKit
+import SwiftUI
+
+/// Chapter & Verse macOS 外壳。
+///
+/// 这一层只做三件事：把 sidecar 拉起来、把返回的数据画出来、把外壳能力交回去。
+/// 领域逻辑一行都不在这里 —— 它在 `apps/sidecar/`，和 Electron 外壳共用同一份。
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var status = "正在启动…"
+    @Published var context: AppContext?
+    @Published var today: TodaySummary?
+    @Published var jobs: [JobRow] = []
+    @Published var detail: JobDetail?
+    @Published var claims: [ClaimRow] = []
+    @Published var claimStats: ClaimStats?
+    @Published var facts: FactsView?
+    @Published var draft = FactsDraft()
+    @Published var factsDirty = false
+    @Published var templates: [ResumeTemplate] = []
+    @Published var latexProbe: LatexProbe?
+    @Published var versions: [ResumeVersionRow] = []
+    @Published var lastResume: GenerateForJobResult?
+    @Published var repos: [RepoStatus] = []
+    @Published var ghStatus: GhStatus?
+    @Published var ghRepos: [GhRepo] = []
+    @Published var scan: ScanView?
+    @Published var propose: ProposeView?
+    @Published var pipeline: [PipelineRow] = []
+    @Published var queue: [QueuedJob] = []
+    @Published var upcoming: [ScheduleRow] = []
+    @Published var timeline: [TimelineEntry] = []
+    @Published var snapshot: AppSnapshot?
+    @Published var eventTypes: [String] = []
+    @Published var newEventType = ""
+    @Published var settings: SettingsView?
+    @Published var mailStatus: MailStatus?
+    @Published var connTest: ConnectionTest?
+    @Published var backupPicked: String?
+    // 接入点编辑草稿
+    @Published var pEditingId = ""
+    @Published var pLabel = ""
+    @Published var pProtocol = "openai"
+    @Published var pBaseUrl = ""
+    @Published var pModel = ""
+    /// 用户声明的本机引擎身份。空串 = 没声明，那样回环地址也只到 public
+    @Published var pLocalEngine = ""
+    /// 你允许这个云端接入点处理私有内容。抬到 private，抬不到 nda
+    @Published var pAcceptsPrivate = false
+    @Published var review: RubricReview?
+    @Published var sessions: [SessionRow] = []
+    @Published var session: SessionRow?
+    @Published var turns: [TurnRow] = []
+    @Published var mockPlan: MockPlan?
+    @Published var lastEffects: [ReverseEdgeEffect] = []
+
+    // 练习 / 题库 / 学习路线。
+    // 队列叫 practiceItems 而不是 queue —— queue 已经是「待投队列」了，
+    // 两个都是「排着队等我处理的东西」，撞名一次就会改错地方
+    @Published var practiceKind: PracticeQuery_kind = .concept
+    @Published var practiceBoard: PracticeBoard?
+    @Published var practiceItems: [PracticeItem]?
+    @Published var practiceLabel = ""
+    @Published var practiceIdx = 0
+    /// 只对算法题计时。八股题想久一点不等于答得差，给它挂个秒表
+    /// 只会制造一种「快 = 好」的错觉
+    @Published var practiceSeconds = 0
+    @Published var lastAttempt: AttemptResult?
+    @Published var due: [DueQuestion]?
+    @Published var dueIdx = 0
+    @Published var drillBoard: DrillBoard?
+    @Published var drillClaims: [ClaimDrillStat] = []
+    @Published var lastDrill: String?
+    @Published var tracks: [TrackView]?
+    @Published var guards: [GuardRow] = []
+    /// 事实库还没建起来。**这是首次启动的正常状态，不是故障** ——
+    /// 打包后的应用没有命令行，所以「缺了就补一份」必须能在界面里发生
+    @Published var needsSetup = false
+    // 面经：打开的那一场、这一场里哪几轮收进练习了、录音存档
+    @Published var reviewId: String?
+    @Published var absorbed: [IvAbsorbedResultItem] = []
+    @Published var writeup: SavedWriteup?
+    @Published var recordings: [RecordingRow] = []
+    @Published var transcript: SavedTranscript?
+    var practiceTimer: Task<Void, Never>?
+    /// 生成简历要跑模板、可能还要调模型和排 PDF，不是一瞬间的事。
+    /// 不挡住按钮的话，人会连点，然后拿到两个版本
+    @Published var busy = false
+    /// 写操作的回执。账本类操作要让人看见「确实写进去了」，不能静默成功
+    @Published var toast: String?
+    @Published var failure: String?
+
+    let client = SidecarClient(host: MacHost()) { line in
+        FileHandle.standardError.write((line + "\n").data(using: .utf8)!)
+    }
+
+    private static func repoRoot() -> URL {
+        if let p = ProcessInfo.processInfo.environment["CV_REPO"] {
+            return URL(fileURLWithPath: p)
+        }
+        // .build/debug/ChapterVerse → apps/macos → 仓库根。
+        //
+        // `absoluteURL` 不能省。argv[0] 常常是相对路径（文档里就是
+        // `./.build/debug/ChapterVerse` 这么跑的），这时 URL 会一直带着一个 base，
+        // 往上退五层退的只是 relativePath —— 打印出来的 `path` 看着完全正确，
+        // 但 Process 启动子进程时用的是那段相对路径，于是它跑到工作目录下
+        // 去找 tsx，报一句「找不到 tsx」，而 FileManager 查同一个 URL 却说存在
+        return URL(fileURLWithPath: CommandLine.arguments[0]).absoluteURL.standardized
+            .deletingLastPathComponent()   // debug
+            .deletingLastPathComponent()   // .build
+            .deletingLastPathComponent()   // apps/macos
+            .deletingLastPathComponent()   // apps
+            .deletingLastPathComponent()
+    }
+
+    /// 怎么把 sidecar 起起来。两种布局，差别只在这个结构体里。
+    struct Launch {
+        let node: URL
+        let script: URL
+        /// core 找 `<cwd>/data`，所以工作目录决定你看到哪个库。
+        /// 开发期钉在仓库根；打包后钉在家目录（那儿不会有 data/，
+        /// 于是落到指针文件或 ~/.assit-interview/data —— 这是确定的）
+        let cwd: URL
+        var env: [String: String] = [:]
+        let packaged: Bool
+    }
+
+    /// 打包后的布局：`Resources/sidecar/sidecar.js` 在，就按 .app 跑。
+    ///
+    /// 裸二进制（`swift build` 出来那个）的 `Bundle.main.resourceURL` 指向
+    /// 可执行文件所在目录，那里没有这个文件，所以同一个判断对两边都成立
+    static func launchPlan() -> Launch? {
+        if let res = Bundle.main.resourceURL {
+            let script = res.appendingPathComponent("sidecar/sidecar.js")
+            let node = res.appendingPathComponent("node")
+            if FileManager.default.fileExists(atPath: script.path),
+               FileManager.default.fileExists(atPath: node.path) {
+                return Launch(
+                    node: node, script: script,
+                    cwd: FileManager.default.homeDirectoryForCurrentUser,
+                    env: [
+                        "ASSIT_SQLITE_NATIVE_BINDING":
+                            res.appendingPathComponent("sidecar/better_sqlite3.node").path,
+                        "ASSIT_REGISTRY_DIR":
+                            res.appendingPathComponent("vendor/employer-registry").path,
+                    ],
+                    packaged: true)
+            }
+        }
+        let root = repoRoot()
+        let tsx = root.appendingPathComponent("node_modules/.bin/tsx")
+        guard FileManager.default.fileExists(atPath: tsx.path) else { return nil }
+        // 开发期直接用 tsx 跑 TS 源码，和 tests/sidecar.test.ts 里一样
+        return Launch(
+            node: tsx,
+            script: root.appendingPathComponent("apps/sidecar/src/index.ts"),
+            cwd: root, packaged: false)
+    }
+
+    func boot() async {
+        guard let plan = Self.launchPlan() else {
+            failure = "找不到 tsx，先在仓库根跑一次 pnpm install"
+            return
+        }
+        // 起不来的时候最想知道的是「它到底去哪儿找的」。这行走 stderr，
+        // 不进界面 —— 界面上不出现文件系统路径
+        FileHandle.standardError.write(
+            "[shell] \(plan.packaged ? "packaged" : "dev") script=\(plan.script.path)\n"
+                .data(using: .utf8)!)
+        do {
+            let ready = try await client.start(
+                node: plan.node, script: plan.script,
+                dataDir: ProcessInfo.processInfo.environment["ASSIT_DATA_DIR"],
+                cwd: plan.cwd, extraEnv: plan.env)
+            status = "已连接 · pid \(ready.pid)"
+            // 先问一句上下文再决定做什么。`app:context` 是唯一一个
+            // 事实库不存在也不会抛的通道 —— 它把「没有」当成一个可报告的状态，
+            // 而 reload() 里的其余调用会直接抛。全新的机器上那等于开都开不起来
+            let ctx = try await client.appContext()
+            context = ctx
+            if ctx.rubricVersion == nil {
+                needsSetup = true
+                return
+            }
+            try await reload()
+        } catch {
+            // 原始 NSError 带着它真正找的那个路径。localizedDescription 只说
+            // 「找不到 tsx」，而 tsx 明明在 —— 差别全在 userInfo 里
+            let e = error as NSError
+            FileHandle.standardError.write(
+                "[shell] boot failed: \(e.domain) \(e.code) \(e.userInfo)\n".data(using: .utf8)!)
+            failure = error.localizedDescription
+        }
+    }
+
+    func reload() async throws {
+        context = try await client.appContext()
+        today = try await client.todayGet(nil)
+        jobs = try await client.jobsQuery(JobFilter(limit: 200))
+        claims = try await client.claimsList()
+        claimStats = try await client.claimsStats()
+        let f = try await client.factsRead()
+        facts = f
+        // 有未保存的改动时不要把草稿冲掉 —— 别的操作触发的一次重读
+        // 不该让人正在填的表单回到起点
+        if !factsDirty { adoptFacts(f) }
+        templates = try await client.templatesList()
+        latexProbe = try await client.templatesLatexProbe()
+        versions = try await client.resumeVersions(nil)
+        repos = try await client.reposList()
+        ghStatus = try await client.reposGhStatus()
+        await loadApply()
+        await loadSettings()
+        await loadSessions()
+        await loadPractice()
+        await loadDrill()
+        await loadTracks()
+        await loadGuards()
+    }
+
+    /// 生成一版简历。
+    ///
+    /// PDF 是外壳排的 —— sidecar 会反过来调 `host:pdf`（见 WebPdf.swift）。
+    /// 所以这条路径同时验三样：领域逻辑、反向调用、WebKit 的分页。
+    func generateResume(mode: String, rewrite: Bool, template: String?, jdText: String?) async {
+        busy = true
+        defer { busy = false }
+        do {
+            let r = try await client.resumeGenerate(.init(
+                jobId: detail?.jobId,
+                jdText: jdText,
+                mode: ResumeGenerateArg0_mode(rawValue: mode),
+                rewrite: rewrite,
+                template: template))
+            lastResume = r
+            versions = try await client.resumeVersions(nil)
+            // HTML 出来了不代表 PDF 出来了，回执要分开说
+            toast = r.pdfPath != nil
+                ? "已生成，PDF 在 \(r.templateUsed) 模板下出好了"
+                : "只生成了 HTML：\(r.pdfError ?? "没有 PDF")"
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    func adopt(_ id: String) async {
+        do {
+            _ = try await client.resumeAdopt(id)
+            versions = try await client.resumeVersions(nil)
+            toast = "已采用这一版"
+        } catch { failure = error.localizedDescription }
+    }
+
+    func unadopt(_ id: String) async {
+        do {
+            _ = try await client.resumeUnadopt(id)
+            versions = try await client.resumeVersions(nil)
+            toast = "已取消采用"
+        } catch { failure = error.localizedDescription }
+    }
+
+    /// 用系统默认程序打开。
+    ///
+    /// `resume:open` 在协议里属于 SHELL_ONLY —— sidecar 没有实现它，发过去只会被拒。
+    /// 这类零领域逻辑的通道由外壳自己接：Electron 用 shell.openPath，这里用 NSWorkspace
+    nonisolated func openFile(_ path: String) {
+        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+    }
+
+    /// 粘贴一份 JD 入库。
+    ///
+    /// 这是把岗位弄进来的最短路径，也是唯一不依赖采集器的那条 ——
+    /// 采集要借浏览器会话、要限频、遇风控即停，而贴一份 JD 什么都不需要。
+    func pasteJob(_ jdText: String) async {
+        do {
+            let r = try await client.jobsPaste(.init(jdText: jdText))
+            try await reload()
+            toast = "已入库（\(r.outcome)）"
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    /// 忽略一个岗位。
+    ///
+    /// **原因是枚举，不是自由文本。** 消费方是「口径复盘」里的
+    /// `reasonClusters`，它按原因分组 —— 自由文本会聚成 N 个只有一条的簇，
+    /// 「你最常因为什么放弃一个岗位」就永远答不出来，而那是记这份数据
+    /// 唯一的理由。个案细节写备注，不要拼进原因里。
+    func ignoreJob(_ jobId: String, reason: JobsIgnoreArg1, note: String) async {
+        do {
+            _ = try await client.jobsIgnore(jobId, reason, nil, note.isEmpty ? nil : note)
+            try await reload()
+            toast = "已忽略。它会进下次口径复盘"
+        } catch { failure = error.localizedDescription }
+    }
+
+    func unignoreJob(_ jobId: String) async {
+        do {
+            _ = try await client.jobsUnignore(jobId)
+            try await reload()
+        } catch { failure = error.localizedDescription }
+    }
+
+    /// 口径复盘：你的打分规则和真实偏好差在哪。
+    ///
+    /// 只给事实，不自动改 rubric —— 偏好会变，自动调参会把
+    /// 「这周心情不好多忽略了几个」固化成规则。
+    func loadReview() async {
+        do { review = try await client.jobsReview(.init()) }
+        catch { failure = error.localizedDescription }
+    }
+
+    /// 账本写操作统一从这里过：写完立刻重读。
+    ///
+    /// 不在本地改一份内存状态了事 —— 改 claim 状态会连带写文件和事件，
+    /// 真实结果只有重读才知道（`setClaimField` 有可能因为真源文件缺失而拒绝）。
+    private func write(_ label: String, _ op: () async throws -> Void) async {
+        do {
+            try await op()
+            try await reload()
+            toast = label
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    func setStatus(_ id: String, _ status: String, _ note: String) async {
+        await write("已改为「\(status)」") {
+            _ = try await client.claimsSetStatus(id, status, note.isEmpty ? nil : note)
+        }
+    }
+
+    func setWording(_ id: String, _ wording: String) async {
+        await write("措辞已写回文件") { _ = try await client.claimsSetWording(id, wording) }
+    }
+
+    func undo(_ eventId: Double) async {
+        await write("已撤销（新增了一条反向事件）") { _ = try await client.claimsUndo(eventId, nil) }
+    }
+
+    func open(_ jobId: String) async {
+        do { detail = try await client.jobsDetail(jobId) } catch { failure = error.localizedDescription }
+    }
+}
+
+enum Panel: String, CaseIterable, Identifiable {
+    case today, jobs, apply, claims, facts, resume, repos, practice, mock, review, settings
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .today: return "今日"
+        case .jobs: return "岗位池"
+        case .claims: return "主张账本"
+        case .facts: return "事实库"
+        case .resume: return "简历"
+        case .repos: return "代码仓库"
+        case .apply: return "投递管线"
+        case .settings: return "设置"
+        case .mock: return "模拟面试"
+        case .practice: return "练习"
+        case .review: return "面经"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .today: return "sun.horizon"
+        case .jobs: return "tray.full"
+        case .claims: return "checkmark.seal"
+        case .facts: return "person.text.rectangle"
+        case .resume: return "doc.richtext"
+        case .repos: return "folder.badge.gearshape"
+        case .apply: return "paperplane"
+        case .settings: return "gearshape"
+        case .mock: return "mic"
+        case .practice: return "square.stack.3d.up"
+        case .review: return "text.book.closed"
+        }
+    }
+}
+
+struct ContentView: View {
+    @ObservedObject var model: AppModel
+    /// 截图模式下预先选中一行 —— 不选的话详情面板永远是那句占位文案，
+    /// 而第三个面板恰恰是最该看一眼的
+    @State private var selected: String?
+    @State private var panel: Panel
+
+    // 默认落在今日：它是每天的入口，回答「今天该干什么」
+    init(model: AppModel, preselect: String? = nil, panel: Panel = .today) {
+        self.model = model
+        _selected = State(initialValue: preselect)
+        _panel = State(initialValue: panel)
+    }
+
+    var body: some View {
+        // 这里**不**挂 `.task { boot() }`：入口那边已经 await 过了。
+        // 两处都调会起两个 sidecar，而 sidecar 是唯一开库的进程
+        Group {
+            if model.needsSetup { SetupView(model: model) } else { main }
+        }
+    }
+
+    private var main: some View {
+        NavigationSplitView {
+            SidebarView(model: model, panel: $panel).frame(minWidth: 220)
+        } detail: {
+            switch panel {
+            case .today: TodayPanel(model: model, panel: $panel)
+            case .jobs: JobsPanel(model: model, selected: $selected)
+            case .claims: ClaimsPanel(model: model)
+            case .facts: FactsPanel(model: model)
+            case .resume: ResumePanel(model: model)
+            case .repos: ReposPanel(model: model)
+            case .apply: ApplyPanel(model: model)
+            case .settings: SettingsPanel(model: model)
+            case .practice: PracticePanel(model: model)
+            case .mock: MockPanel(model: model)
+            case .review: ReviewPanel(model: model)
+            }
+        }
+        .onChange(of: selected) { id in
+            guard let id else { return }
+            Task { await model.open(id) }
+        }
+    }
+}
+
+/// 首次启动：事实库还不存在。
+///
+/// 这一屏存在的理由是**打包后的应用没有命令行**。以前这种情况下
+/// 界面直接死在启动，还让你去跑一条你手上根本没有的命令 ——
+/// 对着一台刚装好的机器，那等于这个应用打不开。
+///
+/// 只补缺的，绝不覆盖已有文件：事实库是手写的，它是这个系统里最贵的东西。
+struct SetupView: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: D.between) {
+            PanelHeader(title: "先把事实库建起来", summary: "这是第一次打开，还没有可用的事实库。")
+
+            Prose(text: "会在你的数据目录里生成一份模板：基本档案、一条示例主张、仓库清单、采集源、一份打分规则，外加一份说明。已经存在的文件一个都不会被覆盖。")
+
+            // 为什么是事实库排在最前面：这个工具的差异化在证据，不在让模型改简历
+            Prose(text: "之后你要做的是把示例主张换成你自己的经历 —— 简历里的每一句都要能指回这里的一条事实，这是整个工具成立的前提。",
+                  font: D.small).foregroundStyle(D.quiet)
+
+            if let f = model.failure {
+                Prose(text: f, font: D.small).foregroundStyle(D.vermilion)
+            }
+
+            Button(model.busy ? "正在生成…" : "生成事实库模板") {
+                Task { await model.scaffoldFacts() }
+            }
+            .buttonStyle(.borderedProminent).disabled(model.busy)
+        }
+        .panelSurface()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(D.paper)
+    }
+}
+
+/// 侧栏：今日汇总 + 岗位池。
+/// 单独成一个视图不是为了整洁 —— 截图模式要用同样这块内容，
+/// 但不能用 NavigationSplitView 装（ImageRenderer 渲不出它，只给一张占位图）
+struct SidebarView: View {
+    @ObservedObject var model: AppModel
+    @Binding var panel: Panel
+
+    /// 今日那一行上的数字：真正要你动手的事有几件。
+    /// 「新增了 30 个岗位」不算 —— 那是结果，不是待办
+    private var alerts: Int {
+        guard let t = model.today else { return 0 }
+        return t.brokenSources.count + (t.unscored > 0 ? 1 : 0)
+            + model.pipeline.reduce(0) { $0 + Int($1.unconfirmedEvents) }
+            + model.guards.filter { $0.locked || ($0.firstRunPending && $0.firstRunAttempts > 0) }.count
+    }
+
+    var body: some View {
+        List(selection: $panel) {
+            Section {
+                // 今日不属于任何一段：它是每天的入口，不是某个阶段里的一步
+                row(.today, count: nil, owed: alerts)
+            }
+            if let t = model.today {
+                Section {
+                    // 不是图表，是「今天还欠什么」。欠的才上朱
+                    HStack(alignment: .top, spacing: D.between) {
+                        Figure(value: Int(t.newToday), label: "新增")
+                        Figure(value: Int(t.unscored), label: "待打分", owed: true)
+                        if !t.brokenSources.isEmpty {
+                            Figure(value: t.brokenSources.count, label: "源异常", owed: true)
+                        }
+                    }
+                    .padding(.bottom, 4)
+                }
+            }
+            // 分组照文档的分法：按你在哪个阶段用它，不按功能相似度
+            Section("投递") {
+                row(.jobs, count: model.jobs.count)
+                row(.apply, count: model.pipeline.count,
+                    owed: model.pipeline.reduce(0) { $0 + Int($1.unconfirmedEvents) })
+                row(.facts, count: nil)
+                row(.repos, count: model.repos.count,
+                    owed: model.repos.filter { $0.authors.isEmpty || !$0.exists }.count)
+                row(.claims, count: model.claims.count,
+                    owed: model.claims.filter { $0.status == "待确认" }.count)
+                row(.resume, count: model.versions.count)
+            }
+            Section("面试") {
+                // 「今天该复习」收在练习里面，不单独开一行 —— 它和练习问的是
+                // 同一个问题（这道题我还要不要再练），只是一个由排期说了算、
+                // 一个由你自己挑。分成两行的下场是同一批题在两处露面，
+                // 而你得先想清楚今天该点哪一个
+                row(.practice, count: model.practiceBoard.map { Int($0.total) },
+                    owed: Int(model.drillBoard?.dueNow ?? 0))
+                row(.mock, count: model.sessions.count)
+                // 模拟面试是「我决定要做的一件事」，面经是「已经发生过的一场」——
+                // 两者去的地方不同：前者出题，后者记账
+                row(.review, count: model.sessions.count,
+                    owed: model.sessions.reduce(0) { $0 + Int($1.failed) })
+            }
+            Section {
+                // 一天点不到一次，但必须随时找得到。混在功能项里只会占掉一个
+                // 视线最先扫到的位置
+                row(.settings, count: nil,
+                    owed: model.settings?.providers.isEmpty == true ? 1 : 0)
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom) {
+            if let t = model.toast {
+                // 回执贴在底部，不插进导航里
+                Text(t).font(D.tiny).foregroundStyle(D.quiet)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, D.group).padding(.vertical, D.inline)
+            }
+        }
+    }
+
+    @ViewBuilder private func row(_ p: Panel, count: Int?, owed: Int = 0) -> some View {
+        HStack {
+            Label(p.title, systemImage: p.icon)
+            Spacer()
+            if owed > 0 {
+                // 有多少条等着你判断 —— 这是侧栏唯一该上色的地方
+                Text("\(owed)").font(D.small).monospacedDigit().foregroundStyle(D.vermilion)
+            } else if let count, count > 0 {
+                Text("\(count)").font(D.small).monospacedDigit().foregroundStyle(D.faint)
+            }
+        }
+        .tag(p)
+    }
+}
+
+/// 岗位池：左边一列表，右边详情。
+/// 不用 NavigationSplitView 再套一层 —— 它的 detail 列是懒创建的，截图拍不到
+struct JobsPanel: View {
+    @ObservedObject var model: AppModel
+    @Binding var selected: String?
+    @State private var pasting = false
+    @State private var reviewing = false
+
+    var body: some View {
+        HSplitView {
+            VStack(spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("岗位池").font(D.sectionTitle)
+                    Text("\(model.jobs.count)").font(D.small).monospacedDigit()
+                        .foregroundStyle(D.faint)
+                    Spacer()
+                    Button("口径复盘") {
+                        reviewing = true
+                        Task { await model.loadReview() }
+                    }
+                    .controlSize(.small)
+                    Button("粘贴岗位") { pasting = true }
+                        .controlSize(.small)
+                }
+                .padding(.horizontal, D.group).padding(.vertical, D.inline)
+                Divider().overlay(D.rule)
+                List(selection: $selected) {
+                    ForEach(model.jobs, id: \.jobId) { j in
+                        JobRowView(job: j).tag(j.jobId)
+                    }
+                }
+                .listStyle(.inset)
+            }
+            .frame(minWidth: 320, idealWidth: 360)
+
+            DetailPane(model: model).frame(minWidth: 360)
+        }
+        .sheet(isPresented: $pasting) { PasteJobSheet(model: model, open: $pasting) }
+        .sheet(isPresented: $reviewing) { ReviewSheet(model: model, open: $reviewing) }
+    }
+}
+
+/// 口径复盘：你的打分规则和真实偏好差在哪。
+///
+/// 两张表各说一件事：**高分却被你忽略**的，说明规则高估了某些维度；
+/// **低分却被你投**的，说明低估了。第三块是忽略原因的分布 ——
+/// 这也是为什么忽略原因必须是枚举：自由文本在这里会摊成一堆只有一条的行，
+/// 「你最常因为什么放弃一个岗位」就永远答不出来。
+///
+/// **不自动改 rubric。** 偏好会变，自动调参会把「这周心情不好多忽略了几个」
+/// 固化成规则。这里只把事实摆出来，改不改、怎么改是你的判断。
+struct ReviewSheet: View {
+    @ObservedObject var model: AppModel
+    @Binding var open: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PanelHeader(title: "口径复盘", summary: summary) {
+                Button("关掉") { open = false }.controlSize(.small)
+            }
+            if let r = model.review {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: D.between) {
+                        block("高分却被你忽略", r.highScoreIgnored,
+                              hint: "规则高估了什么？这几个分给高了，但你自己不想投。")
+                        block("低分却投了", r.lowScoreApplied,
+                              hint: "规则低估了什么？这几个分给低了，你还是投了。")
+                        clusters(r.reasonClusters)
+                        Prose(text: "这里不会替你改打分规则 —— 偏好会变，自动调参会把「这周心情不好多忽略了几个」固化成规则。",
+                              font: D.tiny).foregroundStyle(D.faint)
+                    }
+                    .padding(.top, D.between)
+                }
+            } else {
+                Empty(text: "读取中…").padding(.top, D.between)
+            }
+        }
+        .padding(D.page).frame(width: 620, height: 520)
+    }
+
+    private var summary: String {
+        guard let r = model.review else { return "读取中" }
+        return "高分忽略 \(r.highScoreIgnored.count)　低分投递 \(r.lowScoreApplied.count)"
+    }
+
+    @ViewBuilder private func block(_ title: String, _ rows: [ReviewRow], hint: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHead(text: title, count: rows.count)
+            Prose(text: hint, font: D.small).foregroundStyle(D.quiet)
+                .padding(.top, 2).padding(.bottom, D.inline)
+            if rows.isEmpty {
+                Empty(text: "还没有。这一栏空着说明规则和你的判断暂时没打架。")
+            }
+            ForEach(rows, id: \.jobId) { row in
+                LedgerRow(dense: true, leadWidth: 40) {
+                    Text(row.score.map { String(Int($0)) } ?? "—")
+                        .font(D.bodyEmph).monospacedDigit()
+                } content: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(row.company) · \(row.title)").font(D.small)
+                        HStack(spacing: D.inline) {
+                            if let why = row.reason {
+                                Text(why).font(D.tiny).foregroundStyle(D.quiet)
+                            }
+                            // 备注是个案信息，不参与聚类，但看的时候要看得到
+                            if let n = row.note, !n.isEmpty {
+                                Text(n).font(D.tiny).foregroundStyle(D.faint)
+                            }
+                            Text(String(row.at.prefix(10)))
+                                .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
+                        }
+                    }
+                }
+                Divider().overlay(D.rule)
+            }
+        }
+    }
+
+    @ViewBuilder private func clusters(_ cs: [RubricReview_reasonClustersItem]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHead(text: "忽略原因分布", count: cs.count)
+                .padding(.bottom, D.inline)
+            if cs.isEmpty {
+                Empty(text: "还没有忽略过任何岗位。")
+            }
+            ForEach(cs, id: \.reason) { c in
+                LedgerRow(dense: true, leadWidth: 40) {
+                    Text("\(Int(c.count))").font(D.bodyEmph).monospacedDigit()
+                } content: {
+                    HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                        Text(c.reason).font(D.small)
+                        Spacer(minLength: D.inline)
+                        if let avg = c.avgScore {
+                            Text("平均 \(Int(avg)) 分").font(D.tiny)
+                                .monospacedDigit().foregroundStyle(D.faint)
+                        }
+                    }
+                }
+                Divider().overlay(D.rule)
+            }
+        }
+    }
+}
+
+/// 在招聘网站复制 JD，贴进来。
+///
+/// 公司、职位、城市都从 JD 正文里解析，不让人再填一遍 —— 填两遍就会出现
+/// 「人填的和 JD 里写的不一致」，而去重用的 identity_key 认的是解析结果
+struct PasteJobSheet: View {
+    @ObservedObject var model: AppModel
+    @Binding var open: Bool
+    @State private var text = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: D.group) {
+            Text("粘贴岗位").font(D.sectionTitle)
+            Text("在招聘网站上复制整段 JD 贴进来。公司、职位、城市从正文解析，不用你再填一遍。")
+                .font(D.small).foregroundStyle(D.quiet)
+            TextEditor(text: $text)
+                .font(.callout).frame(minWidth: 520, minHeight: 300)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            HStack {
+                Text("\(text.count) 字").font(D.small).monospacedDigit().foregroundStyle(D.faint)
+                Spacer()
+                Button("取消") { open = false }
+                Button("入库") {
+                    let t = text
+                    open = false
+                    Task { await model.pasteJob(t) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).count < 20)
+            }
+        }
+        .padding(16)
+    }
+}
+
+struct DetailPane: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        content
+            // 必须显式给底色。不给的话底是透明的，而文字用的是当前外观下的
+            // .primary —— 深色窗口配深色字，内容全在却一个字看不见。
+            // 这种 bug 读数据的自检查不出来（数据是对的），只有看图才知道
+            .background(Color(nsColor: .textBackgroundColor))
+    }
+
+    @ViewBuilder private var content: some View {
+        if let d = model.detail {
+            JobDetailView(detail: d, model: model)
+        } else if let f = model.failure {
+            // 出错要说清楚发生了什么，不摆一张脸
+            VStack(alignment: .leading, spacing: D.inline) {
+                Text("没能读到数据").font(D.sectionTitle)
+                Prose(text: f, font: D.small).foregroundStyle(D.quiet)
+            }
+            .panelSurface()
+        } else {
+            Text("选一个岗位，看它每一项分数的依据。")
+                .font(D.body).foregroundStyle(D.quiet)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+/// 截图专用的排布。内容是同样那两块视图，只是容器换成 HStack ——
+/// NavigationSplitView 在 ImageRenderer 下渲不出来
+struct ShotView: View {
+    @ObservedObject var model: AppModel
+    @State var selected: String?
+    /// 截图期间不会变，用常量而不是 @State —— 传给 @State 的初值容易被忽略掉
+    var panel: Panel = .jobs
+    /// `--shot <图> practice.tracks` 里点号后面那一段。哪个面板怎么解释它是它自己的事
+    var subTab: String = ""
+    var body: some View {
+        HStack(spacing: 0) {
+            // 截图里侧栏不接受点击，给个常量绑定即可
+            SidebarView(model: model, panel: .constant(panel)).frame(width: 200)
+            Divider()
+            switch panel {
+            case .today:
+                TodayPanel(model: model, panel: .constant(.today)).frame(maxWidth: .infinity)
+            case .jobs:
+                List(selection: $selected) {
+                    ForEach(model.jobs, id: \.jobId) { JobRowView(job: $0).tag($0.jobId) }
+                }
+                .listStyle(.inset).frame(width: 320)
+                Divider()
+                DetailPane(model: model).frame(maxWidth: .infinity)
+            case .claims:
+                ClaimsPanel(model: model, expandFirst: true).frame(maxWidth: .infinity)
+            case .facts:
+                FactsPanel(model: model).frame(maxWidth: .infinity)
+            case .resume:
+                ResumePanel(model: model).frame(maxWidth: .infinity)
+            case .repos:
+                ReposPanel(model: model).frame(maxWidth: .infinity)
+            case .apply:
+                ApplyPanel(model: model).frame(maxWidth: .infinity)
+            case .settings:
+                SettingsPanel(model: model).frame(maxWidth: .infinity)
+            case .practice:
+                PracticePanel(model: model, tab: PracticePanel.Tab(rawValue: subTab) ?? .concept)
+                    .frame(maxWidth: .infinity)
+            case .mock:
+                MockPanel(model: model).frame(maxWidth: .infinity)
+            case .review:
+                ReviewPanel(model: model, tab: ReviewPanel.Tab(rawValue: subTab) ?? .turns)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
+struct JobRowView: View {
+    let job: JobRow
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: D.group) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(job.title).font(D.body).lineLimit(2)
+                HStack(spacing: 6) {
+                    Text(job.company).font(D.small).foregroundStyle(D.quiet)
+                    if let c = job.city, !c.isEmpty {
+                        Text(c).font(D.small).foregroundStyle(D.faint)
+                    }
+                    // 「没披露」和「评了低分」是两回事，不能长一样
+                    if !job.unknownDims.isEmpty {
+                        StateWord(text: "未披露 \(job.unknownDims.count)", owed: true)
+                    }
+                }
+                .lineLimit(1)
+            }
+            Spacer(minLength: D.inline)
+            Text(job.finalScore.map { String(Int($0)) } ?? "—")
+                .font(D.bodyEmph).monospacedDigit()
+                .foregroundStyle(job.finalScore == nil ? D.faint : D.ink)
+        }
+        .padding(.vertical, 3)
+    }
+}
+
+struct JobDetailView: View {
+    let detail: JobDetail
+    @ObservedObject var model: AppModel
+    @State private var ignoring = false
+    @State private var reason: JobsIgnoreArg1 = .技术栈不对口
+    @State private var note = ""
+
+    /// 打分维度的人话名字。
+    ///
+    /// 枚举值是契约里的标识符，不是给人读的 —— 界面上出现 `core_stack`
+    /// 和出现一个文件路径是同一类问题。认不出来的（用户自定义维度）
+    /// 原样显示，总比显示空白强
+    private static let dimName: [String: String] = [
+        "core_stack": "技术栈", "experience": "工作年限", "salary": "薪资",
+        "location": "城市", "schedule": "作息", "company": "公司", "education": "学历",
+    ]
+    private static func dim(_ k: String) -> String { dimName[k] ?? k }
+
+    private var summary: String {
+        [detail.company, detail.city ?? "", detail.salaryRaw ?? "薪资未披露"]
+            .filter { !$0.isEmpty }.joined(separator: "　")
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: D.between) {
+                PanelHeader(title: detail.title, summary: summary) {
+                    if let r = detail.ignoredReason {
+                        HStack(spacing: D.inline) {
+                            StateWord(text: "已忽略：\(r)")
+                            Button("撤销") { Task { await model.unignoreJob(detail.jobId) } }
+                                .controlSize(.small)
+                        }
+                    } else {
+                        Button("不投这个") { ignoring = true }.controlSize(.small)
+                    }
+                }
+
+                if let t = detail.trace {
+                    VStack(alignment: .leading, spacing: D.group) {
+                        SectionHead(text: "逐项证据", count: t.components.count)
+                        // 分数说的是「这个岗位对你合不合适」，不是「这个岗位好不好」
+                        ForEach(t.components.keys.sorted(), id: \.self) { k in
+                            if let c = t.components[k] {
+                                LedgerRow(dense: true) {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(Self.dim(k)).font(D.small).foregroundStyle(D.quiet)
+                                        Text("\(Int(c.score))/\(Int(c.max_score))")
+                                            .font(D.small).monospacedDigit()
+                                    }
+                                } content: {
+                                    Prose(text: c.evidence, font: D.small)
+                                }
+                                Divider().overlay(D.rule)
+                            }
+                        }
+                        // 三种「没分」必须长得不一样，否则它们互相冒充。
+                        // 未披露上朱（这份 JD 说得不够，分数别当真，值得你去问一句）；
+                        // 不适用是灰的（已经有结论的事，不欠你判断）；
+                        // 评了 0 分则老老实实待在上面的逐项证据里
+                        if !t.unknown_dims.isEmpty {
+                            Text("没披露，不计入分母：\(t.unknown_dims.map { Self.dim($0.rawValue) }.joined(separator: "、"))")
+                                .font(D.small).foregroundStyle(D.vermilion)
+                        }
+                        if let na = t.na_dims, !na.isEmpty {
+                            Text("对你不成立，分母里也去掉：\(na.map { Self.dim($0.rawValue) }.joined(separator: "、"))")
+                                .font(D.small).foregroundStyle(D.quiet)
+                        }
+
+                        // 封顶要说出来。不说的话，上面逐项加起来是 85，
+                        // 标题上却写着 60 —— 那个差额没有任何地方解释得了，
+                        // 而「分数可追溯」正是这个面板存在的理由。
+                        //
+                        // 这里用灰不用朱：封顶是一条已经生效的规则，是解释，
+                        // 不是「你还欠一个判断」。真正欠判断的是上面那行未披露
+                        if let by = t.capped_by, !by.isEmpty {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("封顶规则「\(by)」把分数从 \(Int(t.raw_score)) 压到 \(Int(t.final_score))")
+                                    .font(D.small).foregroundStyle(D.ink)
+                                if t.caps.count > 1 {
+                                    // 触发 ≠ 真的封住了：分数本来就更低时不会生效
+                                    Text("同时触发但没生效：\(t.caps.filter { $0 != by }.joined(separator: "、"))")
+                                        .font(D.tiny).foregroundStyle(D.faint)
+                                }
+                            }
+                        } else if !t.caps.isEmpty {
+                            Text("触发了封顶规则但没压到分：\(t.caps.joined(separator: "、"))")
+                                .font(D.tiny).foregroundStyle(D.faint)
+                        }
+                    }
+                } else {
+                    Empty(text: "这个岗位还没有当前规则下的分数。回岗位池点「打分」。")
+                }
+
+                if let jd = detail.jdText, !jd.isEmpty {
+                    VStack(alignment: .leading, spacing: D.group) {
+                        SectionHead(text: "当时的 JD")
+                        Prose(text: jd, font: D.small)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+            .panelSurface()
+        }
+        .background(D.paper)
+        .sheet(isPresented: $ignoring) { ignoreSheet }
+    }
+
+    /// 忽略一个岗位。
+    ///
+    /// 原因是从固定几项里选的，不是随手写一句 —— 「口径复盘」按原因分组，
+    /// 自由文本会聚成一堆只有一条的簇，那份统计就再也说明不了任何事。
+    /// 个案细节进备注。
+    private var ignoreSheet: some View {
+        VStack(alignment: .leading, spacing: D.group) {
+            Text("不投这个").font(D.sectionTitle)
+            Prose(text: "\(detail.company)　\(detail.title)", font: D.small).foregroundStyle(D.quiet)
+
+            Picker("", selection: $reason) {
+                ForEach(JobsIgnoreArg1.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .labelsHidden().pickerStyle(.radioGroup)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("备注（可不填）").font(D.small).foregroundStyle(D.quiet)
+                TextField("具体是什么情况", text: $note).textFieldStyle(.roundedBorder)
+            }
+
+            Prose(text: "原因会进「口径复盘」：高分却被你忽略的，说明打分规则高估了某些维度。规则仍然由你自己改 —— 这里不会替你调。",
+                  font: D.tiny).foregroundStyle(D.faint)
+
+            HStack {
+                Spacer()
+                Button("取消") { ignoring = false }
+                Button("忽略") {
+                    let r = reason, n = note
+                    ignoring = false; note = ""
+                    Task { await model.ignoreJob(detail.jobId, reason: r, note: n) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(D.page).frame(width: 420)
+    }
+}
+
+// MARK: - 入口
+
+/// `--ui-check`：不开窗口，把真实数据拉一遍读回来再退出。
+///
+/// 和 Electron 外壳那个同名开关是同一件事：「没有报错」不等于「渲染出了内容」，
+/// 一棵空的 SwiftUI 视图树同样安安静静。这个模式让 D 阶段的验收可以无人值守。
+func runUICheck() async -> Int32 {
+    let model = await AppModel()
+    await model.boot()
+    var out: [String] = []
+    /// 失败也要把已经攒下的东西打出来。
+    /// 早先是直接 `return done(1)`，于是一次 PDF 生成失败只留下一个退出码 ——
+    /// 什么都看不到，只能反复加日志重跑
+    func done(_ code: Int32) -> Int32 {
+        print((code == 0 ? "UI-CHECK OK" : "UI-CHECK FAIL") + "\n"
+              + out.map { "  " + $0 }.joined(separator: "\n"))
+        return code
+    }
+    // 空目录首次启动：这条路径必须自己走得通，否则一台刚装好的机器打不开应用。
+    // 放在最前面，是因为后面每一项读回都以事实库存在为前提
+    if await model.needsSetup {
+        await model.scaffoldFacts()
+        out.append("首次启动      事实库不存在 → 生成模板 → "
+            + (await model.needsSetup ? "✗ 仍然没建起来" : "✓ 建好了，后面这些都是新库读回来的"))
+        if await model.needsSetup { return done(1) }
+    }
+    if let f = await model.failure { print("UI-CHECK FAIL \(f)"); return done(1) }
+    guard let ctx = await model.context, let today = await model.today else {
+        print("UI-CHECK FAIL 没拿到上下文"); return done(1)
+    }
+    out.append("数据目录      \(ctx.dataDir)")
+    out.append("档案版本      \(ctx.profileVersion) · rubric \(ctx.rubricVersion ?? "(未配置)")")
+    out.append("今日          新增 \(Int(today.newToday))，未打分 \(Int(today.unscored))，异常源 \(today.brokenSources.count)")
+    let jobs = await model.jobs
+    out.append("岗位池        \(jobs.count) 行")
+    for j in jobs.prefix(3) {
+        out.append("              \(j.finalScore.map { String(Int($0)) } ?? "—")  \(j.company) · \(j.title)")
+    }
+    if let first = jobs.first {
+        await model.open(first.jobId)
+        if let d = await model.detail {
+            out.append("详情抽屉      \(d.title) · 挂牌 \(d.postings.count) 次 · JD \(d.jdText?.count ?? 0) 字")
+            out.append("逐项证据      \(d.trace?.components.count ?? 0) 项 · 未披露 \(d.trace?.unknown_dims.count ?? 0) 项")
+        } else {
+            out.append("详情抽屉      (空 —— 抽屉没拿到内容)")
+            if let f = await model.failure { out.append("失败原因      \(f)") }
+        }
+    }
+    out.append("主张账本      \(await model.claims.count) 条"
+        + (await model.claimStats.map { " · 可用 \(Int($0.usable)) · 有证据 \(Int($0.withEvidence)) · 缺复核清单 \(Int($0.noDetails))" } ?? ""))
+    if let c = await model.claims.first {
+        out.append("首条主张      \(c.status) · \(c.level) · \(c.visibility) · \(c.sourceFact.prefix(24))")
+        out.append("             事件 \(c.events.count) 条 · 复核清单 \(c.details.count) 项 · 待补指标 \(c.pendingMetrics.count) 个")
+    }
+
+    if let f = await model.facts {
+        out.append("事实库        档案 \(f.profile.fields.count) 字段 · 教育 \(f.profile.records.education.count) · 工作 \(f.profile.records.employment.count)")
+        out.append("求职口径      \(f.rubric.seeking?.rawValue ?? "未填(按社招算)") · \(f.rubric.degree?.rawValue ?? "未填学历") · 技术栈 \((f.rubric.stack ?? []).count) 项 · 意向城市 \((f.rubric.cities ?? []).count) 个")
+        out.append("校验          \(f.findings.count) 条 · 职业方向 \(f.domain.name) · 可选技能 \(f.stackCatalog.reduce(0) { $0 + $1.items.count }) 项")
+    }
+
+    out.append("今日待办      "
+        + "排期 \(await model.upcoming.count) 场 · 待确认事件 "
+        + "\(await model.pipeline.reduce(0) { $0 + Int($1.unconfirmedEvents) }) 条 · 采集闸门 "
+        + "\(await model.guards.count) 个平台"
+        + (await model.guards.contains(where: \.locked) ? "（有被风控锁住的）" : ""))
+    if let b = await model.practiceBoard {
+        out.append("练习          \(Int(b.total)) 题 · 今天到期 \(Int(b.due)) · 提纲 \(b.topics.count) 块"
+            + " · 一道题都没有的 \(Int(b.emptyTopics)) 块 · 提纲之外 \(b.offSyllabus.count) 块")
+    }
+    out.append("今天该复习    \(await model.due?.count ?? 0) 道到期"
+        + (await model.drillBoard.map {
+            " · 题库共 \(Int($0.total)) · 错题本 \($0.weakest.count) · 主题 \($0.byTopic.count)" } ?? ""))
+    out.append("主张追问史    \(await model.drillClaims.count) 条"
+        + (await model.drillClaims.filter { $0.failed > 0 }.count > 0
+           ? " · 答砸过 \(await model.drillClaims.filter { $0.failed > 0 }.count) 条" : ""))
+    if let t = await model.tracks {
+        let stages = t.reduce(0) { $0 + $1.stages.count }
+        let reading = t.reduce(0) { $0 + $1.stages.reduce(0) { $0 + $1.reading.count } }
+        out.append("学习路线      \(t.count) 条 · \(stages) 段 · 阅读链接 \(reading) 条"
+            + " · 对上你技术栈的 \(t.filter(\.mine).count) 条")
+    }
+
+    await model.loadRecordings()
+    out.append("录音存档      \(await model.recordings.count) 份"
+        + " · 已转写 \(await model.recordings.filter(\.hasTranscript).count)"
+        + " · 格式读不了 \(await model.recordings.filter(\.needsConversion).count)"
+        + " · 音频已删 \(await model.recordings.filter { !$0.fileExists }.count)")
+    out.append("面经          \(await model.sessions.count) 场"
+        + " · 答砸过 \(await model.sessions.filter { $0.failed > 0 }.count) 场"
+        + " · 动过账本 \(await model.sessions.filter { $0.claimChanges > 0 }.count) 场")
+
+    // 写路径：默认不跑。它会真的改账本和 claims 文件，
+    // 只在显式开了 CV_WRITE_CHECK 的临时数据目录里验
+    if ProcessInfo.processInfo.environment["CV_WRITE_CHECK"] == "1",
+       let c = await model.claims.first {
+        let before = c.status
+        let target = before == "已确认" ? "待确认" : "已确认"
+        await model.setStatus(c.id, target, "ui-check 写路径验证")
+        let after = await model.claims.first?.status
+        out.append("写路径        \(before) → \(after ?? "?")"
+            + (after == target ? "  ✓" : "  ✗ 没写进去"))
+        // 账本只增不改：改一次要留下一条事件
+        out.append("账本事件      \(await model.claims.first?.events.count ?? 0) 条")
+        // 改回去，别把临时目录留在半路状态
+        await model.setStatus(c.id, before, "ui-check 复原")
+        if after != target { return done(1) }
+    }
+
+    if ProcessInfo.processInfo.environment["CV_WRITE_CHECK"] == "1" {
+        // 档案写回：改一个字段、保存、重读，看是不是真的进了文件
+        let probe = "ui-check-\(Int(Date().timeIntervalSince1970))"
+        await MainActor.run { model.fieldBinding("website").wrappedValue = probe }
+        await model.saveFacts()
+        let back = await model.facts?.profile.fields["website"]
+        out.append("档案写回      " + (back == probe ? "✓" : "✗ 读回来是 \(back ?? "nil")"))
+        if back != probe { return done(1) }
+
+        // 「字段能读回来」远不够 —— 写回的文件还得过 contract 校验。
+        // 早先这里只验了前者，于是一次把布尔字段写成字符串的保存照样报 ✓，
+        // 而它的实际后果是整个事实库的主张全部作废
+        let errs = await model.facts?.findings.filter { $0.severity == .error } ?? []
+        out.append("档案仍合 schema  " + (errs.isEmpty ? "✓" : "✗ \(errs.count) 个错误：" + errs.prefix(2).map { "\($0.where ?? "") \($0.message)" }.joined(separator: "；")))
+        if !errs.isEmpty { return done(1) }
+
+        // 粘贴岗位：把 JD 弄进来的最短路径，不依赖采集器
+        let n0 = await model.jobs.count
+        await model.pasteJob("后端开发工程师\n某某科技 · 杭州 · 25-40K\n岗位职责：负责订单系统的设计与开发，参与高并发场景下的性能优化。\n任职要求：本科及以上学历，3 年以上 Go 或 Java 经验，熟悉 MySQL 与 Redis。")
+        let n1 = await model.jobs.count
+        // 同一份 JD 再贴一次会被 identity_key 合并 —— 那是去重在工作，不是失败。
+        // 所以这里只要求「至少有一个岗位」，不要求计数增加
+        out.append("粘贴入库      岗位 \(n0) → \(n1)" + (n1 >= 1 ? "  ✓" : "  ✗ 没进去"))
+        if n1 < 1 { return done(1) }
+
+        // 练习的写路径：录一道题 → 把它排进队列 → 自评 → 看它算没算数。
+        // 「读得到题库」证明不了这条 —— 自评要写进复习表，
+        // 而不到期的题答对了是不改下次时间的，那条分支同样得看得见
+        await model.addQuestion(
+            content: "ui-check：一致性哈希解决了什么问题？",
+            topic: "ui-check", sourceType: "manual", sourceRef: "ui-check 写路径验证",
+            kind: .concept, difficulty: nil, url: nil)
+        await model.startPractice(topic: "ui-check", label: "ui-check")
+        let n = await model.practiceItems?.count ?? 0
+        out.append("录题入队      \(n) 道" + (n >= 1 ? "  ✓" : "  ✗ 录进去了但排不出来"))
+        if n < 1 { return done(1) }
+        await model.gradePractice(4, note: "ui-check")
+        if let a = await model.lastAttempt {
+            out.append("自评写回      \(a.counted ? "算数" : "没算数")：\(a.reason)"
+                + (a.dueInDays.map { " · 下次 \(Int($0)) 天后" } ?? ""))
+        } else {
+            out.append("自评写回      ✗ 没有回执")
+            return done(1)
+        }
+        await model.quitPractice()
+
+        // 简历：这条路径会让 sidecar 反过来调 host:pdf，
+        // 也就是第一次在真实简历上跑 WebKit 的分页
+        if let j = await model.jobs.first {
+            await model.open(j.jobId)
+            await model.generateResume(mode: "draft", rewrite: false, template: nil, jdText: nil)
+            if let r = await model.lastResume {
+                out.append("简历生成      \(r.bullets.count) 条 bullet · 模板 \(r.templateUsed)")
+                out.append("HTML          \(r.htmlPath)")
+                if let pdf = r.pdfPath {
+                    let n = (try? FileManager.default.attributesOfItem(atPath: pdf))?[.size] as? Int ?? 0
+                    out.append("PDF           \(pdf)  \(n) 字节" + (n > 1000 ? "  ✓" : "  ✗ 太小"))
+                    if n <= 1000 { return done(1) }
+                } else {
+                    out.append("PDF           ✗ 没出来：\(r.pdfError ?? "未知")")
+                    return done(1)
+                }
+                if !r.droppedMetrics.isEmpty {
+                    out.append("略过的指标    \(r.droppedMetrics.map(\.claimId).joined(separator: "、"))")
+                }
+            } else {
+                out.append("简历生成      ✗ \(await model.failure ?? "没有结果")")
+                return done(1)
+            }
+
+            // 最终稿闸门：待确认的主张必须让它失败，而不是悄悄渲出来
+            await MainActor.run { model.failure = nil }
+            await model.generateResume(mode: "final", rewrite: false, template: nil, jdText: nil)
+            let blocked = await model.failure != nil
+            out.append("最终稿闸门    " + (blocked ? "✓ 拦下了（\(await model.failure ?? "")）" : "✗ 没拦住，待确认的主张进了最终稿"))
+            if !blocked { return done(1) }
+            await MainActor.run { model.failure = nil }
+        }
+    }
+
+    // 界面上不该出现文件系统路径和命令行调用，和 Electron 侧同一条纪律
+    // 界面上不该出现开发者视角的东西。除了路径和命令，
+    // 「CLI」「终端」这类词同样是 —— 它们等于让人去用另一个工具
+    let devWords = ["/Users/", "assit ", ".yaml", "sqlite", "CLI", "命令行", "终端"]
+    let leaks = out.dropFirst().filter { line in devWords.contains { line.contains($0) } }
+    out.append("路径泄漏      \(leaks.isEmpty ? "无" : leaks.joined(separator: " ⏐ "))")
+    await model.client.stop()
+    return done(leaks.isEmpty ? 0 : 1)
+}
+
+/// `--shot <输出.png>`：把界面离屏渲染成图片。
+///
+/// 和 Electron 外壳的 `--shot` 是同一件事：视觉问题读代码看不出来 ——
+/// 对比度够不够、一屏挤不挤、哪块文字糊了，只有看图才知道。
+/// 离屏渲染而不是截屏，是因为截屏会把整个桌面一起拍进去。
+@MainActor
+func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 {
+    let model = AppModel()
+    await model.boot()
+    if let f = model.failure { print("SHOT FAIL \(f)"); return 1 }
+    let first = model.jobs.first?.jobId
+    if let first { await model.open(first) }
+    // 走真实窗口 + cacheDisplay，不用 ImageRenderer：
+    // List / ScrollView 底下是 AppKit 控件，ImageRenderer 渲不出来，
+    // 只会给一张「不支持」的占位图（黄底红圈，踩过）。
+    // 装的是 ShotView 而不是 ContentView —— NavigationSplitView 的 detail 列
+    // 是懒创建的，没被选中过就不存在，拍出来右边整块是空的。
+    // `CV_SHOT_SIZE=宽x高` 改画布。长表单在 760 高里根本拍不全 ——
+    // 而「一屏挤不挤」恰恰是只有看图才知道的那类问题，看不全就等于没看
+    let size = shotSize()
+    // 事实库还没建起来时拍的是首次启动那一屏 —— 它是真实用户看到的第一眼，
+    // 而它在 ShotView 的面板清单里没有位置
+    if model.needsSetup {
+        return await shoot(SetupView(model: model), size: size, to: path, model: model)
+    }
+    let view = NSHostingView(rootView: ShotView(
+        model: model, selected: first, panel: panel, subTab: subTab))
+    view.frame = NSRect(origin: .zero, size: size)
+    let win = NSWindow(contentRect: view.frame,
+                       styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    win.contentView = view
+    // 必须真正上一次屏，AppKit 控件才会有内容。挪到屏幕外，不打扰人
+    win.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+    applyAppearance(win)
+    // 必须成为 key window：不然按钮、选中行、输入框全是「非活动」那套灰，
+    // 照着那种图调对比度只会把真正的界面调坏
+    win.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+    // 让视图树跑完布局。拍一棵还没填上东西的树同样安安静静
+    try? await Task.sleep(nanoseconds: 2_000_000_000)
+    view.layoutSubtreeIfNeeded()
+    view.display()
+    guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+        print("SHOT FAIL 取不到位图"); return 1
+    }
+    view.cacheDisplay(in: view.bounds, to: rep)
+    guard let png = rep.representation(using: .png, properties: [:]) else {
+        print("SHOT FAIL 编不出 PNG"); return 1
+    }
+    try? png.write(to: URL(fileURLWithPath: path))
+    await model.client.stop()
+    print("SHOT OK \(png.count) 字节 → \(path)")
+    return 0
+}
+
+/// 截图画布。默认 1180×760（大致是窗口打开时的样子），
+/// `CV_SHOT_SIZE=1180x2200` 可以拍长表单的全貌。
+func shotSize() -> NSSize {
+    let def = NSSize(width: 1180, height: 760)
+    guard let raw = ProcessInfo.processInfo.environment["CV_SHOT_SIZE"] else { return def }
+    let parts = raw.lowercased().split(separator: "x")
+    guard parts.count == 2, let w = Double(parts[0]), let h = Double(parts[1]),
+          w >= 320, h >= 240, w <= 8000, h <= 12000 else { return def }
+    return NSSize(width: w, height: h)
+}
+
+/// `CV_APPEARANCE=light|dark` 强制外观。
+///
+/// 不加这个就只能拍到当前系统那一套，而「深色也天然正确」是这套配色的声称 ——
+/// 声称不算数，得能拍出来对着看
+@MainActor
+func applyAppearance(_ win: NSWindow) {
+    switch ProcessInfo.processInfo.environment["CV_APPEARANCE"] {
+    case "light": win.appearance = NSAppearance(named: .aqua)
+    case "dark": win.appearance = NSAppearance(named: .darkAqua)
+    default: break
+    }
+}
+
+/// 单独一屏的离屏渲染（首次启动那一屏用）。
+/// 和上面走的是同一条路：真窗口 + cacheDisplay，不用 ImageRenderer
+@MainActor
+func shoot<V: View>(_ root: V, size: NSSize, to path: String, model: AppModel) async -> Int32 {
+    let view = NSHostingView(rootView: root)
+    view.frame = NSRect(origin: .zero, size: size)
+    let win = NSWindow(contentRect: view.frame,
+                       styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    win.contentView = view
+    win.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+    applyAppearance(win)
+    win.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+    try? await Task.sleep(nanoseconds: 1_500_000_000)
+    view.layoutSubtreeIfNeeded()
+    // 布局之后把 frame 钉回去：NSHostingView 会按内容自己长高，
+    // 长完再 cacheDisplay 就会拍出一张两倍高、内容画了两遍的图（踩过）
+    view.frame = NSRect(origin: .zero, size: size)
+    view.display()
+    guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds),
+          { view.cacheDisplay(in: view.bounds, to: rep); return true }(),
+          let png = rep.representation(using: .png, properties: [:]) else {
+        print("SHOT FAIL 取不到位图"); return 1
+    }
+    try? png.write(to: URL(fileURLWithPath: path))
+    await model.client.stop()
+    print("SHOT OK \(png.count) 字节 → \(path)")
+    return 0
+}
+
+/// 真正的那个窗口。
+///
+/// 单独拎出来是为了让 `--gui-check` 和双击启动走**同一段代码** ——
+/// 自检要是自己另建一个窗口，它证明的就只是那个窗口
+@MainActor
+func openMainWindow(_ model: AppModel) -> NSWindow {
+    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
+                     styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                     backing: .buffered, defer: false)
+    w.title = "Chapter & Verse"
+    w.contentView = NSHostingView(rootView: ContentView(model: model))
+    w.center()
+    w.makeKeyAndOrderFront(nil)
+    return w
+}
+
+/// `--gui-check`：**照双击那条路启动**，然后问一句「窗口里到底有没有东西」。
+///
+/// 它和 `--ui-check` 的区别不是检查得更细，而是**入口不同**：`--ui-check`
+/// 自己调 `boot()`，所以哪怕真启动路径根本不 boot 它也全绿。这一条走的是
+/// `openMainWindow` + 真实启动顺序，谁要是把 boot 挪回视图的 `.task` 里，
+/// 它会当场红。
+@MainActor
+func runGuiCheck(_ model: AppModel) async -> Int32 {
+    var out: [String] = []
+    var ok = true
+    func check(_ label: String, _ pass: Bool, _ detail: String) {
+        out.append("  \(label)  \(pass ? "✓" : "✗")  \(detail)")
+        if !pass { ok = false }
+    }
+
+    if let f = model.failure {
+        print("GUI-CHECK FAIL 启动就失败了：\(f)")
+        return 1
+    }
+    // 事实库还没建起来是**正常的首次启动**，不是失败 —— 那时该显示 SetupView
+    if model.needsSetup {
+        print("GUI-CHECK OK 首次启动：事实库还不存在，停在生成模板那一屏")
+        return 0
+    }
+    check("连上 sidecar", model.context != nil, model.status)
+    check("今日读回", model.today != nil,
+          model.today.map { "未打分 \(Int($0.unscored))" } ?? "(空)")
+    check("岗位池读回", !model.jobs.isEmpty || model.context?.claimCount == 0,
+          "\(model.jobs.count) 行")
+    check("事实库读回", model.facts != nil,
+          model.facts.map { "档案 \($0.profile.fields.count) 字段" } ?? "(空)")
+    // 窗口真的在屏幕上 —— 「起来了」和「看得见」是两回事
+    check("窗口在屏上", NSApp.windows.contains { $0.isVisible },
+          "\(NSApp.windows.count) 个窗口")
+
+    print((ok ? "GUI-CHECK OK" : "GUI-CHECK FAIL") + "\n" + out.joined(separator: "\n"))
+    await model.client.stop()
+    return ok ? 0 : 1
+}
+
+@main
+struct Main {
+    static func main() async {
+        if let i = CommandLine.arguments.firstIndex(of: "--shot"),
+           i + 1 < CommandLine.arguments.count {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            // `--shot <图> [面板]`，面板名就是 Panel 的 rawValue，默认岗位池。
+            // 底下还分栏的面板（练习、面经）写成 `practice.tracks`、`review.recordings`
+            let arg = CommandLine.arguments.count > i + 2 ? CommandLine.arguments[i + 2] : ""
+            let parts = arg.split(separator: ".", maxSplits: 1).map(String.init)
+            let wanted = Panel(rawValue: parts.first ?? "") ?? .jobs
+            let code = await runShot(to: CommandLine.arguments[i + 1],
+                                     panel: wanted, subTab: parts.count > 1 ? parts[1] : "")
+            exit(code)
+        }
+        if CommandLine.arguments.contains("--ui-check") {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            let code = await runUICheck()
+            exit(code)
+        }
+        let model = await AppModel()
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        _ = await MainActor.run { openMainWindow(model) }
+        await MainActor.run { app.activate(ignoringOtherApps: true) }
+
+        // **在 app.run() 之前把 sidecar 起起来，不要靠视图的 `.task`。**
+        //
+        // `app.run()` 一接管主线程，挂在 SwiftUI 视图上的那个 task 就再也没被排上 ——
+        // 结果是窗口开着、面板画着，但一条数据都没有。这个 bug 活了很久没被发现：
+        // `--ui-check` 和 `--shot` 都是显式 `await model.boot()`，
+        // 唯独真窗口这条路没有任何自检覆盖。`--gui-check` 就是补这一条的。
+        await model.boot()
+
+        if CommandLine.arguments.contains("--gui-check") {
+            exit(await runGuiCheck(model))
+        }
+        app.run()
+    }
+}

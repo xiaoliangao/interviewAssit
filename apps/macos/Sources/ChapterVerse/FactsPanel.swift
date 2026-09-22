@@ -1,0 +1,408 @@
+import SwiftUI
+
+/// 12 列的表单网格。
+///
+/// **`Grid` + `gridCellColumns(n)` 本身构不成一个 12 列网格。** SwiftUI 的列宽是按
+/// 内容算的 —— 一个 span 4 的格子和一个 span 6 的格子谁宽，取决于里面装了什么，
+/// 而不是 4 和 6 的比例。这一页之前就栽在这儿：注释写着「分界都落在第 6 列，
+/// 三段扫下来是一条竖线」，实际渲染出来每一行的右边缘都不在一处，
+/// 付了网格的成本没拿到网格的好处。
+///
+/// 加一行零高度的标尺就真了：12 个都想占满宽度的空格子把可用宽度均分，
+/// 此后 `gridCellColumns(n)` 才真的是 n/12。**改这里之前先截图看**，
+/// 对齐这种事读代码看不出来。
+struct FormGrid<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 14) {
+            GridRow {
+                ForEach(0..<12, id: \.self) { _ in
+                    Color.clear.frame(height: 0)
+                }
+            }
+            content
+        }
+    }
+}
+
+/// 事实库：档案与求职偏好。
+///
+/// 这是整条链路的源头 —— 简历里的每一个字段、打分用的每一条口径，都从这里来。
+/// 两件事写在界面上：
+///
+/// 1. **文件是真源。** 保存写回 `data/facts/profile.yaml` 和 rubric，DB 只是索引。
+///    所以保存之后要 `sync` 才会影响打分。
+/// 2. **档案字段永不经过改写模型。** 这里没有「帮我润色」按钮，以后也不该有。
+struct FactsPanel: View {
+    @ObservedObject var model: AppModel
+
+    /// 网申表单最常问的那一批，顺序照着真实表单排。
+    ///
+    /// `span` 一律取 3 的倍数（共 12 列）。不是为了整齐好看 —— 是因为
+    /// 只要所有分界都落在 3/6/9 上，四段扫下来就只有三条竖线；
+    /// 而「按内容各取各的宽」会让每一行都长出一条自己的边。
+    private struct Field {
+        let key: String, label: String
+        var required = false
+        var placeholder = ""
+        var options: [String]? = nil
+        var span = 3
+    }
+
+    private static let basic: [Field] = [
+        .init(key: "name.zh", label: "姓名", required: true, placeholder: "身份证上的名字"),
+        .init(key: "name.en", label: "英文名 / 拼音", placeholder: "San Zhang"),
+        .init(key: "gender", label: "性别", options: ["", "男", "女"]),
+        .init(key: "birth", label: "出生年月", placeholder: "1998-05"),
+        .init(key: "phone", label: "手机", required: true, placeholder: "13800000000"),
+        .init(key: "email", label: "邮箱", required: true, placeholder: "you@example.com", span: 6),
+        .init(key: "political", label: "政治面貌",
+              options: ["", "群众", "共青团员", "中共党员", "民主党派", "其他"]),
+        .init(key: "city", label: "现居城市", placeholder: "杭州", span: 6),
+        .init(key: "hometown", label: "籍贯", placeholder: "浙江 杭州", span: 6),
+        .init(key: "github", label: "GitHub", placeholder: "https://github.com/…", span: 6),
+        .init(key: "website", label: "个人主页 / 博客", placeholder: "https://…", span: 6),
+    ]
+
+    /// 教育经历允许「其他」，rubric 的最高学历不允许 —— contract 里就是两个枚举。
+    /// rubric 那份不写在这里：`RubricDraft_degree` 已经是生成出来的，多写一份就会漂移
+    private static let eduDegrees = ["大专", "本科", "硕士", "博士", "其他"]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: D.group) {
+                if let v = model.facts {
+                    PanelHeader(title: "事实库", summary: summary(v)) {
+                        HStack(spacing: D.inline) {
+                            Button("保存") { Task { await model.saveFacts() } }
+                                .buttonStyle(.borderedProminent).controlSize(.small)
+                                .disabled(!model.factsDirty)
+                            // 保存只写文件；打分读的是库。两步分开是故意的
+                            Button("同步到库") { Task { await model.syncFacts() } }
+                                .controlSize(.small)
+                        }
+                    }
+                    .padding(.bottom, D.group)
+                    basicSection(v)
+                    rubricSection(v)
+                    recordsSection("教育经历", kind: .education)
+                    recordsSection("工作与实习", kind: .employment)
+                    findingsSection(v)
+                } else {
+                    Empty(text: model.status)
+                }
+            }
+            .panelSurface()
+        }
+        .background(D.paper)
+    }
+
+    private func summary(_ v: FactsView) -> String {
+        var parts = [v.domain.name]
+        if model.factsDirty { parts.append("有未保存的改动") }
+        let errs = v.findings.filter { $0.severity == .error }.count
+        if errs > 0 { parts.append("\(errs) 处不合规范") }
+        return parts.joined(separator: "　")
+    }
+
+    // MARK: 基本信息
+
+    @ViewBuilder private func basicSection(_ v: FactsView) -> some View {
+        section("基本信息", note: "这里的每个值都会被原样照抄到简历和表单里，永远不经过模型") {
+            FormGrid {
+                ForEach(Self.rows(Self.basic), id: \.first!.key) { row in
+                    GridRow {
+                        ForEach(row, id: \.key) { f in
+                            fieldCell(f).gridCellColumns(f.span)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 把字段按 span 凑成每行正好 12 列
+    private static func rows(_ fs: [Field]) -> [[Field]] {
+        var out: [[Field]] = []
+        var cur: [Field] = []
+        var width = 0
+        for f in fs {
+            if width + f.span > 12 { out.append(cur); cur = []; width = 0 }
+            cur.append(f); width += f.span
+        }
+        if !cur.isEmpty { out.append(cur) }
+        return out
+    }
+
+    /// 网格里的一格：标签在上、控件填满格子。
+    ///
+    /// 抽出来是因为一个界面里出现两套表单排法，眼睛每次都要重新找基线 ——
+    /// 而这正是这一页之前的样子：基本信息走网格，底下几段靠手写宽度
+    @ViewBuilder private func cell<C: View>(
+        _ label: String, _ span: Int, @ViewBuilder _ content: () -> C
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(D.tiny).foregroundStyle(D.quiet)
+            content()
+        }
+        .gridCellColumns(span)
+    }
+
+    @ViewBuilder private func fieldCell(_ f: Field) -> some View {
+        // 必填星标只在还空着的时候上朱 —— 填好了它就不欠你什么了
+        let owed = f.required && (model.draft.fields[f.key] ?? "").isEmpty
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 3) {
+                Text(f.label).font(D.tiny).foregroundStyle(D.quiet)
+                if f.required {
+                    Text("必填").font(D.tiny)
+                        .foregroundStyle(owed ? D.vermilion : D.faint)
+                }
+            }
+            if let opts = f.options {
+                Picker("", selection: model.fieldBinding(f.key)) {
+                    ForEach(opts, id: \.self) { Text($0.isEmpty ? "未填" : $0).tag($0) }
+                }
+                .labelsHidden()
+            } else {
+                TextField(f.placeholder, text: model.fieldBinding(f.key))
+                    .textFieldStyle(.roundedBorder)
+            }
+        }
+    }
+
+    // MARK: 求职偏好
+
+    @ViewBuilder private func rubricSection(_ v: FactsView) -> some View {
+        section("求职口径", note: "它改的是打分怎么算，不是一个标签") {
+            FormGrid {
+                GridRow {
+                    cell("求职类型", 3) {
+                        // 改的是打分口径，不是一个标签：实习/校招下「工作年限」这一维不适用
+                        Picker("", selection: model.rubricSeeking) {
+                            ForEach(["实习", "校招", "社招"], id: \.self) { Text($0).tag($0) }
+                        }.labelsHidden()
+                    }
+                    cell("最高学历", 3) {
+                        Picker("", selection: model.rubricDegree) {
+                            Text("未填").tag("")
+                            // 只有这四档 —— 教育经历那边的「其他」在这里 schema 不收
+                            ForEach(RubricDraft_degree.allCasesList, id: \.self) { Text($0).tag($0) }
+                        }.labelsHidden()
+                    }
+                    cell("工作年限", 3) {
+                        TextField("3", text: model.rubricExpYears)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    // 勾选框自带标签，上面再挂一个「接受远程」就是同一句话说两遍。
+                    // 标签位留空是为了让它和同一行的输入框底边对齐
+                    cell(" ", 3) {
+                        Toggle(isOn: model.rubricRemote) {
+                            Text("接受远程").font(D.small)
+                        }
+                    }
+                }
+                GridRow {
+                    cell("月薪下限", 3) {
+                        TextField("25000", text: model.rubricSalaryFloor)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    cell("月薪目标", 3) {
+                        TextField("40000", text: model.rubricSalaryTarget)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    cell("意向城市（逗号分隔）", 6) {
+                        TextField("杭州, 上海", text: model.rubricCities)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                }
+                // 说明跟着它解释的那一行走，不吊在整段末尾 ——
+                // 吊在末尾的说明谁也不知道在说哪一个框
+                GridRow {
+                    hint("低于下限这一项记 0 分；到目标这一项满分。空着表示不参与打分。")
+                }
+                GridRow {
+                    cell("意向职能（逗号分隔，空 = 不限）", 12) {
+                        TextField("backend, sre", text: model.rubricRoles)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                }
+                GridRow {
+                    cell("\(v.domain.skillLabel)（逗号分隔）", 12) {
+                        TextField("Go, Kubernetes, PostgreSQL", text: model.rubricStack)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                }
+                GridRow {
+                    hint("打分时拿它和 JD 的要求求交。词表里有 \(v.stackCatalog.reduce(0) { $0 + $1.items.count }) 项，写得对得上才算命中。")
+                }
+            }
+        }
+    }
+
+    /// 网格里横跨整行的一句说明
+    @ViewBuilder private func hint(_ text: String) -> some View {
+        Prose(text: text, font: D.tiny)
+            .foregroundStyle(D.faint)
+            .gridCellColumns(12)
+    }
+
+    // MARK: 经历
+
+    enum RecordKind { case education, employment }
+
+    @ViewBuilder private func recordsSection(_ title: String, kind: RecordKind) -> some View {
+        // **列表长度取自草稿，不是取自读回来的快照。**
+        // 以前这里读 `v.profile.records`，于是「加一条」点了不出现（新行只进了草稿），
+        // 删除更糟：卡片数不变、草稿少了一行，剩下的卡片整体错位一格 ——
+        // 你以为删掉了第一条，实际看到的是第二条的数据顶了上来。
+        let rows = kind == .education ? model.draft.education : model.draft.employment
+        section(title, count: rows.count) {
+            VStack(alignment: .leading, spacing: D.group) {
+                if rows.isEmpty {
+                    Text("还没有记录。这一段空着，简历上就没有这一栏。")
+                        .font(D.small).foregroundStyle(D.quiet)
+                }
+                ForEach(rows.indices, id: \.self) { i in
+                    recordCard(kind: kind, index: i)
+                    if i < rows.count - 1 { Divider().overlay(D.rule) }
+                }
+                Button("加一条") { model.addRecord(kind) }.controlSize(.small)
+            }
+        }
+    }
+
+    /// 一条经历。
+    ///
+    /// **每一格都要有标签。** 以前这里只有占位符，而占位符在填上值之后就消失了 ——
+    /// 于是一条填好的教育经历是两个日期框，你分不出哪个是入学哪个是毕业。
+    /// 这些值会被原样抄进简历和网申表单，抄错的代价不是「不好看」。
+    @ViewBuilder private func recordCard(kind: RecordKind, index: Int) -> some View {
+        VStack(alignment: .leading, spacing: D.inline) {
+            // 删除挪到卡片抬头。它以前占着网格最后一列，于是那一行只能凑到 11 列，
+            // 右边缘和上下两行差一格 —— 一个按钮把整段的对齐搅了
+            HStack {
+                Text("第 \(index + 1) 条").font(D.tiny).foregroundStyle(D.faint)
+                Spacer()
+                Button(role: .destructive) { model.removeRecord(kind, index) } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.borderless)
+                .help("删掉这一条")
+            }
+            FormGrid {
+                if kind == .education {
+                    GridRow {
+                        recordCell(kind, index, "school", "学校全称", "浙江大学", 6)
+                        recordCell(kind, index, "degree", "学历", nil, 3, opts: Self.eduDegrees)
+                        recordCell(kind, index, "major", "专业", "计算机科学与技术", 3)
+                    }
+                    GridRow {
+                        recordCell(kind, index, "start_at", "入学", "2016-09", 3)
+                        recordCell(kind, index, "end_at", "毕业", "2020-06", 3)
+                    }
+                } else {
+                    // kind 单独列出来：网申表单几乎都把「工作经历」和「实习经历」分成两张表，
+                    // 混成一栏的后果很实际
+                    GridRow {
+                        recordCell(kind, index, "company", "公司全称", "某某科技有限公司", 6)
+                        recordCell(kind, index, "title", "职位", "后端开发工程师", 3)
+                        recordCell(kind, index, "kind", "性质", nil, 3, opts: ["工作", "实习"])
+                    }
+                    GridRow {
+                        recordCell(kind, index, "department", "部门", "基础架构", 6)
+                        recordCell(kind, index, "city", "城市", "杭州", 6)
+                    }
+                    GridRow {
+                        recordCell(kind, index, "start_at", "入职", "2020-07", 3)
+                        recordCell(kind, index, "end_at", "离职", "2023-08", 3)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func recordCell(
+        _ kind: RecordKind, _ i: Int, _ key: String, _ label: String,
+        _ placeholder: String?, _ span: Int, opts: [String]? = nil
+    ) -> some View {
+        cell(label, span) {
+            if let opts {
+                Picker("", selection: model.recordBinding(kind, i, key)) {
+                    ForEach(opts, id: \.self) { Text($0).tag($0) }
+                }.labelsHidden()
+            } else {
+                TextField(placeholder ?? "", text: model.recordBinding(kind, i, key))
+                    .textFieldStyle(.roundedBorder)
+            }
+        }
+    }
+
+    // MARK: 校验
+
+    @ViewBuilder private func findingsSection(_ v: FactsView) -> some View {
+        if !v.findings.isEmpty || !v.fieldRequests.isEmpty {
+            section("校验") {
+                VStack(alignment: .leading, spacing: D.inline) {
+                    ForEach(v.findings.indices, id: \.self) { i in
+                        let f = v.findings[i]
+                        LedgerRow(dense: true) {
+                            StateWord(text: f.severity == .error ? "不合规范" : "提醒",
+                                      owed: f.severity == .error)
+                        } content: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Prose(text: f.message, font: D.small)
+                                if let h = f.hint {
+                                    Prose(text: h, font: D.tiny).foregroundStyle(D.faint)
+                                }
+                            }
+                        }
+                        Divider().overlay(D.rule)
+                    }
+                    let pending = v.fieldRequests.filter { $0.status == .pending }
+                    if !pending.isEmpty {
+                        Prose(text: "网申表单问过、但档案里还没有的：\(pending.map(\.label).joined(separator: "、"))",
+                              font: D.small)
+                            .foregroundStyle(D.quiet)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: 零件
+
+    /// 一段就是一张卡。
+    ///
+    /// 之前四段是平铺的，25 个输入框连成一堵墙，视线找不到落脚点 ——
+    /// 而这四段本来就是四件事（照抄进表单的 / 决定打分的 / 两段履历）。
+    /// 底色沉一档，输入框自带的浅底就浮出来了，不用再加边框。
+    @ViewBuilder private func section<C: View>(
+        _ title: String, note: String? = nil, count: Int? = nil, @ViewBuilder _ content: () -> C
+    ) -> some View {
+        VStack(alignment: .leading, spacing: D.group) {
+            VStack(alignment: .leading, spacing: 2) {
+                SectionHead(text: title, count: count)
+                if let note {
+                    Text(note).font(D.tiny).foregroundStyle(D.faint)
+                }
+            }
+            content()
+        }
+        .padding(D.between - D.inline)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // 极淡的底 + 一条发丝边，不用 D.sunken：那一档在浅色下是块实灰，
+        // 四张卡铺下来整页发暗，看着像全被禁用了。卡片只需要划出边界，
+        // 不需要自己成为页面上最重的东西
+        .background(Color.primary.opacity(0.025))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(D.rule))
+    }
+}
+
+extension RubricDraft_degree {
+    /// 生成的枚举没有 CaseIterable（生成器不加协议，免得和 core 的改动打架），
+    /// 这里补一份给下拉框用
+    static let allCasesList = ["大专", "本科", "硕士", "博士"]
+}
