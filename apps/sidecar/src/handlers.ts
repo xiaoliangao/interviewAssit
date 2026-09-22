@@ -1,7 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import pathMod from 'node:path';
-import { app, dialog, ipcMain, nativeTheme, shell } from 'electron';
-import { printToPdf } from './pdf.js';
 import {
   DEFAULT_PROVIDERS,
   screenResume,
@@ -37,7 +35,6 @@ import {
   removeRepo,
   repoStatuses,
   updateRepo,
-  appendChunk,
   applicationSnapshot,
   claimDrillStats,
   addQuestion,
@@ -54,6 +51,11 @@ import {
   acceptProposal,
   parseMarkdownQuestions,
   importMarkdownQuestions,
+  readVaultConfig,
+  saveVaultConfig,
+  forgetVault,
+  scanVault,
+  importVaultQuestions,
   designTrackFromMarkdown,
   removeCustomTrack,
   currentProfileVersion,
@@ -71,7 +73,6 @@ import {
   targetRoles as ucTargetRoles,
   seeking,
   listRecordings,
-  liveRecordings,
   loadFactsOrThrow,
   loadSources,
   markTurnPublic,
@@ -104,9 +105,11 @@ import {
   preflight,
   paths,
   pruneRecordings,
+  importRecording,
+  readTranscript,
+  transcribeRecording,
   queryJobs,
   recordApplication,
-  recoverStale,
   reconcileFieldRequests,
   routesWithConfig,
   saveProfileDraft,
@@ -136,27 +139,31 @@ import {
   probeProvider,
   readProviderConfig,
   readProviderKey,
+  normalizeBaseUrl,
+  visibilityForEndpoint,
   recordAttempt,
   saveProviderConfig,
   saveProviderKey,
   providerSpecOf,
   type ProviderEntry,
   type QuestionKind,
-  startRecording,
-  stopRecording,
   todaySummary,
   deleteRecordingAudio,
   validateFacts,
   type Db,
   type JobFilter,
 } from '@assit/core';
+import type { Channel, ParamsOf, ResultOf } from '@assit/core';
+import { host } from './host.js';
+import { on } from './registry.js';
 
 /**
- * 主进程直接 import core，没有 sidecar、没有本地 HTTP 服务。
+ * 137 个通道的实现。**这个进程是唯一碰数据库的那一个。**
  *
- * core 不知道自己跑在哪：它不 import Electron，也不起服务。
- * 这一层只做三件事：开库、把调用转给 core、把异常转成结构化结果。
- * 任何领域逻辑写到这里都是错的，那会让 CLI 和 UI 的行为开始分叉。
+ * 它不认识任何外壳，所以换外壳时这里一行都不用改。需要外壳能力的地方
+ * （弹对话框、出 PDF、重启）走 `host()` 反向调用，见 core 的 HostProtocol。
+ *
+ * 领域逻辑写到这里同样是错的 —— 它属于 core，否则 CLI 和 UI 会开始分叉。
  */
 
 /** 正在念的那一句。开口下一句之前先把上一句掐掉 */
@@ -175,24 +182,6 @@ interface Versions {
 
 function versions(): Versions {
   return ucVersions();
-}
-
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
-
-/**
- * 每个 handler 都包一层。
- *
- * 不包的话，rubric 文件没配好这类再正常不过的情况会变成渲染进程里
- * 一个没人接的 rejected promise：界面卡在 loading，控制台里什么也没有。
- */
-function handle<T>(channel: string, fn: (...args: any[]) => T | Promise<T>): void {
-  ipcMain.handle(channel, async (_e, ...args) => {
-    try {
-      return { ok: true, data: await fn(...args) } satisfies Result<T>;
-    } catch (e) {
-      return { ok: false, error: (e as Error).message } satisfies Result<T>;
-    }
-  });
 }
 
 /**
@@ -214,14 +203,10 @@ async function runTask<T>(kind: string, fn: (signal: AbortSignal) => Promise<T>)
   }
 }
 
-export function registerIpc(): void {
-  // 启动先收拾上次的残局：崩溃留下的半截录音入库，过期的音频删掉。
-  // 放在这里而不是懒加载，是因为这两件事都不该等到用户点进某个面板才发生。
+export function registerHandlers(): void {
+  // 启动先做过期清理。放在这里而不是懒加载，是因为「N 天后删掉音频」
+  // 是对你自己的一个承诺，不该等到你点进某个面板才兑现。
   try {
-    const r = recoverStale(getDb());
-    if (r.recovered.length || r.failed.length) {
-      console.log(`[rec] 恢复 ${r.recovered.length} 份，判定失败 ${r.failed.length} 份`);
-    }
     const p = pruneRecordings(getDb());
     if (p.purged.length) console.log(`[rec] 过期清理 ${p.purged.length} 份音频`);
   } catch (e) {
@@ -230,12 +215,8 @@ export function registerIpc(): void {
 
   // 主题。渲染层负责自己的配色，这里只管窗口边框 / 原生滚动条 / 右键菜单 ——
   // 它们归 Chromium 管，不设的话深色界面会配一圈白边。
-  handle('app:theme', (choice: string) => {
-    nativeTheme.themeSource = choice === 'light' || choice === 'dark' ? choice : 'system';
-    return true;
-  });
-
-  handle('app:context', () => {
+  
+  on('app:context', () => {
     const facts = validateFacts();
     // rubric 坏了不该让整个应用打不开 —— 但错误要原样带到界面上，
     // 因为它的后果是「所有岗位静默地没有分数」
@@ -260,75 +241,71 @@ export function registerIpc(): void {
     };
   });
 
-  handle('today:get', (threshold?: number) =>
+  on('today:get', (threshold?: number) =>
     todaySummary(getDb(), versions(), { threshold: threshold ?? 70 }),
   );
 
-  handle('jobs:query', (filter: JobFilter) => queryJobs(getDb(), versions(), filter ?? {}));
-  handle('jobs:detail', (jobId: string) => jobDetail(getDb(), versions(), jobId));
-  handle('jobs:facets', () => facets(getDb()));
-  handle('jobs:grouped', (filter: JobFilter) => groupedJobs(getDb(), versions(), filter ?? {}));
+  on('jobs:query', (filter: JobFilter) => queryJobs(getDb(), versions(), filter ?? {}));
+  on('jobs:detail', (jobId: string) => jobDetail(getDb(), versions(), jobId));
+  on('jobs:facets', () => facets(getDb()));
+  on('jobs:grouped', (filter: JobFilter) => groupedJobs(getDb(), versions(), filter ?? {}));
 
-  handle('jobs:ignore', (jobId: string, reason: string, score: number | null) => {
-    ucJobs.ignore(getDb(), { jobId, reason, score });
+  on('jobs:ignore', (jobId: string, reason: string, score: number | null, note: string | null) => {
+    ucJobs.ignore(getDb(), { jobId, reason, score, note });
     return true;
   });
-  handle('jobs:unignore', (jobId: string) => {
+  on('jobs:unignore', (jobId: string) => {
     ucJobs.unignore(getDb(), jobId);
     return true;
   });
+  on('jobs:review', (opts: { highThreshold?: number; lowThreshold?: number }) =>
+    ucJobs.review(getDb(), opts ?? {}));
 
-  handle('sources:health', () => sourceHealth(getDb(), loadSources()));
+  on('sources:health', () => sourceHealth(getDb(), loadSources()));
 
-  handle('sources:collect', (sourceId?: string) => ucIngest.collect(getDb(), { sourceId }));
+  on('sources:collect', (sourceId?: string) => ucIngest.collect(getDb(), { sourceId }));
 
-  handle('score:run', (force?: boolean) => ucIngest.scoreAll(getDb(), { force: Boolean(force) }));
+  on('score:run', (force?: boolean) => ucIngest.scoreAll(getDb(), { force: Boolean(force) }));
 
-  // ── 面试录音（DESIGN §8.5）─────────────────────────────────────────────
+  // ── 面试录音：导入与本地转写（DESIGN §8.5）────────────────────────────
   //
-  // 采集在渲染进程（getDisplayMedia / getUserMedia 是 Web API），
-  // 落盘在主进程。PCM 分片经 IPC 过来，不经过任何模型、不出本机。
+  // 这个工具不录音。录音是你自己的录音笔/手机的事，这里只做之后的那一半：
+  // 存档、本地转写、复盘。音频不出本机，转写也没有云端兜底。
 
-  handle('rec:start', (input: { label: string; jobId?: string | null; sources?: string }) =>
-    // 同意时间戳在主进程盖章，不接受渲染层传进来的值 ——
-    // 它是一条将来可能要拿出来说事的记录，不能由被它约束的那一方自己填。
-    startRecording(getDb(), { ...input, consentConfirmedAt: new Date().toISOString() }),
-  );
-
-  // chunk 走 ipcMain.on 而不是 handle：一场面试每 100ms 一帧，
-  // 逐帧等一个 ack 毫无意义，而且会把渲染层的音频回调拖慢。
-  ipcMain.on('rec:chunk', (_e, id: string, chunk: ArrayBuffer) => {
-    try {
-      appendChunk(id, Buffer.from(chunk));
-    } catch {
-      // 会话已停止时残留的几帧会走到这里。录音已经收尾了，丢掉是对的。
-    }
+  on('rec:import', async (input: { label?: string; jobId?: string | null; recordedAt?: string }) => {
+    const file = await host('host:pick-file', [
+      { title: '选一份面试录音', extensions: ['wav', 'm4a', 'mp3', 'aac', 'flac', 'ogg', 'mp4'] },
+    ]);
+    if (!file) return null;
+    // 确认时间戳在这边盖章，不接受界面传进来的值 —— 它是一条将来可能要
+    // 拿出来说事的记录，不能由被它约束的那一方自己填。
+    return importRecording(getDb(), { ...input, file, consentConfirmedAt: new Date().toISOString() });
   });
 
-  handle('rec:stop', (id: string) => stopRecording(getDb(), id));
-  handle('rec:live', () => liveRecordings());
-  handle('rec:list', () => listRecordings(getDb()));
-  handle('rec:keep', (id: string, keep: boolean) => {
+  on('rec:transcribe', (id: string) => transcribeRecording(getDb(), id));
+  on('rec:transcript', (id: string) => readTranscript(getDb(), id));
+  on('rec:list', () => listRecordings(getDb()));
+  on('rec:keep', (id: string, keep: boolean) => {
     setRecordingKeep(getDb(), id, keep);
     return true;
   });
-  handle('rec:link-job', (id: string, jobId: string | null) => {
+  on('rec:link-job', (id: string, jobId: string | null) => {
     setRecordingJob(getDb(), id, jobId);
     return true;
   });
-  handle('rec:delete-audio', (id: string) => deleteRecordingAudio(getDb(), id));
+  on('rec:delete-audio', (id: string) => deleteRecordingAudio(getDb(), id));
 
   // ── 投递管线（DESIGN §7.1）────────────────────────────────────────────
-  handle('apply:preflight', (postingId: string) => preflight(getDb(), { jobId: '', postingId }));
-  handle('apply:pipeline', () => pipeline(getDb()));
-  handle('apply:funnel', (dim: 'score' | 'channel' | 'role' | 'version') => funnel(getDb(), dim));
-  handle('apply:snapshot', (id: string) => {
+  on('apply:preflight', (postingId: string) => preflight(getDb(), { jobId: '', postingId }));
+  on('apply:pipeline', () => pipeline(getDb()));
+  on('apply:funnel', (dim: 'score' | 'channel' | 'role' | 'version') => funnel(getDb(), dim));
+  on('apply:snapshot', (id: string) => {
     const s = applicationSnapshot(getDb(), id);
     // 简历是二进制，不往渲染层送 —— 那一屏要的是「当时写了什么」，不是 PDF 字节
     return { hasResume: s.resume !== null, resumeBytes: s.resume?.length ?? 0,
       jd: s.jd, greeting: s.greeting, forms: s.forms };
   });
-  handle('apply:record', (input: {
+  on('apply:record', (input: {
     postingId: string; channel: string; resumePath: string;
     greeting?: string; overrideCooldown?: boolean; resumeVersionId?: string;
   }) => {
@@ -355,12 +332,12 @@ export function registerIpc(): void {
   // 在这之前，投出去的那一刻就是终点：界面能记下「我投了」，却没有任何地方
   // 能记「对方回了」。管线页上那个「N 条待确认」的标签尤其糟 ——
   // 它明示有东西等你处理，而屏幕上没有可点的东西。
-  handle('apply:events', (id: string) => timeline(getDb(), id));
-  handle('apply:event-types', () => [...APPLICATION_EVENT_TYPES]);
+  on('apply:events', (id: string) => timeline(getDb(), id));
+  on('apply:event-types', () => [...APPLICATION_EVENT_TYPES]);
   // source 恒为 user，不接受渲染层传值。「我记得他说下周面」和「系统里躺着
   // 一封约面信」在可信度上差一个量级，一个能自己声明「我是平台回执」的接口
   // 等于没有这个区分（apply/pipeline.ts 开头那段）。
-  handle('apply:add-event', (input: {
+  on('apply:add-event', (input: {
     applicationId: string; type: string; occurredAt?: string; detail?: string;
   }) => {
     ucApply.addEvent(getDb(), {
@@ -374,27 +351,27 @@ export function registerIpc(): void {
     });
     return true;
   });
-  handle('apply:confirm-event', (eventId: number) => ucApply.confirmEvent(getDb(), eventId));
-  handle('apply:reject-event', (eventId: number) => ucApply.rejectEvent(getDb(), eventId));
-  handle('apply:provenance', (id: string) => provenance(getDb(), id));
+  on('apply:confirm-event', (eventId: number) => ucApply.confirmEvent(getDb(), eventId));
+  on('apply:reject-event', (eventId: number) => ucApply.rejectEvent(getDb(), eventId));
+  on('apply:provenance', (id: string) => provenance(getDb(), id));
 
   // ── 面试排期（DESIGN §7.4）────────────────────────────────────────────
   //
   // 本地排期是真源，.ics 只是导出物。不回读系统日历 —— 那要自动化权限，
   // 而且一个悄悄往你工作日历里塞条目的工具，第一次塞错地方你就再也不会信它。
-  handle('sched:for', (applicationId: string) => schedulesFor(getDb(), applicationId));
-  handle('sched:upcoming', (days?: number) => upcomingSchedules(getDb(), { days: days ?? 14 }));
-  handle('sched:history', (id: string) => scheduleHistory(getDb(), id));
-  handle('sched:add', (input: {
+  on('sched:for', (applicationId: string) => schedulesFor(getDb(), applicationId));
+  on('sched:upcoming', (days?: number) => upcomingSchedules(getDb(), { days: days ?? 14 }));
+  on('sched:history', (id: string) => scheduleHistory(getDb(), id));
+  on('sched:add', (input: {
     applicationId: string; round: string; startAt: string;
     durationMin?: number; location?: string; note?: string; sourceEventId?: number | null;
   }) => scheduleInterview(getDb(), input));
-  handle('sched:move', (id: string, startAt: string, reason?: string) =>
+  on('sched:move', (id: string, startAt: string, reason?: string) =>
     reschedule(getDb(), id, startAt, reason),
   );
-  handle('sched:cancel', (id: string, reason?: string) => cancelSchedule(getDb(), id, reason));
+  on('sched:cancel', (id: string, reason?: string) => cancelSchedule(getDb(), id, reason));
   // 导出并交给系统日历接管导入。写哪个日历由你在那边选，我们不替你决定
-  handle('sched:ics', (id: string) => {
+  on('sched:ics', (id: string) => {
     const file = writeScheduleIcs(getDb(), id);
     return { file, opened: openIcs(file) };
   });
@@ -404,16 +381,16 @@ export function registerIpc(): void {
   // 只读：不标已读、不移动、不删除。这是你自己也在用的邮箱。
   // 密码只进钥匙串，这一层拿不到也不回传 —— `mail:status` 只回答
   // 「有没有」，不回答「是什么」。
-  handle('mail:status', () => mailStatus(getDb()));
-  handle('mail:save', (input: {
+  on('mail:status', () => mailStatus(getDb()));
+  on('mail:save', (input: {
     user: string; host: string; port?: number; secure?: boolean; mailbox?: string; password?: string;
   }) => saveMailAccount(getDb(), input));
-  handle('mail:forget', () => forgetMailAccount(getDb()));
+  on('mail:forget', () => forgetMailAccount(getDb()));
   // 扫描要连网，可能卡住。走受控任务，界面上能取消
-  handle('mail:scan', (days?: number) =>
+  on('mail:scan', (days?: number) =>
     runTask('扫邮箱', () => scanMail(getDb(), { days: days ?? 7 })),
   );
-  handle('mail:attach', (proposal: EventProposal, applicationId: string) =>
+  on('mail:attach', (proposal: EventProposal, applicationId: string) =>
     attachProposal(getDb(), proposal, applicationId),
   );
 
@@ -421,12 +398,12 @@ export function registerIpc(): void {
   //
   // 「我今天要投这几个」和「池子里有这些岗位」是两件事。前者是你已经做过
   // 一次判断的短名单，后者是原料。没有这层的后果是每天早上重新筛一遍。
-  handle('queue:list', () => listQueue(getDb()));
-  handle('queue:add', (jobId: string, note?: string) => {
+  on('queue:list', () => listQueue(getDb()));
+  on('queue:add', (jobId: string, note?: string) => {
     queueJob(getDb(), jobId, note);
     return true;
   });
-  handle('queue:remove', (jobId: string) => {
+  on('queue:remove', (jobId: string) => {
     unqueueJob(getDb(), jobId);
     return true;
   });
@@ -437,23 +414,23 @@ export function registerIpc(): void {
   // 主张、这个岗位 JD 里的技术要求、你答错过的题、你自己录的题库）。
   // 让模型「生成一套面试题」的坏处不是它做不到，是你没法回答
   // 「它为什么问我这道」—— 而那恰恰是模拟面试唯一的价值。
-  handle('mock:plan', (input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }) =>
+  on('mock:plan', (input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }) =>
     planMock(getDb(), { ...input, seeking: seeking() }),
   );
-  handle('mock:start', (input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }) =>
+  on('mock:start', (input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }) =>
     startMock(getDb(), { ...input, seeking: seeking() }),
   );
 
   // 面试官把题念出来。只有本机语音 ——
   // 题面里带着你简历上的内容（「你提到把超卖工单从每周 12 单降到 0」），
   // 发给云端 TTS 等于把账本里那条主张发出去（§10.3）。
-  handle('tts:voices', () => ({ available: hasLocalVoice(), voices: chineseVoices() }));
-  handle('tts:speak', (text: string, voice?: string | null) => {
+  on('tts:voices', () => ({ available: hasLocalVoice(), voices: chineseVoices() }));
+  on('tts:speak', (text: string, voice?: string | null) => {
     speaking?.stop();
     speaking = speak(text, { voice, rate: 180 });
     return true;
   });
-  handle('tts:stop', () => {
+  on('tts:stop', () => {
     speaking?.stop();
     speaking = null;
     return true;
@@ -462,12 +439,12 @@ export function registerIpc(): void {
   // ── 题库与复习（DESIGN §9）────────────────────────────────────────────
   // 复习队列按当前招聘类型过滤：实习面两轮问八股、社招面四轮问架构，
   // 共用一个队列的结果是两头都不对（plan：三档口径）
-  handle('drill:due', (limit?: number) => dueToday(getDb(), limit ?? 20, new Date(), seeking()));
-  handle('drill:board', () => drillBoard(getDb()));
+  on('drill:due', (limit?: number) => dueToday(getDb(), limit ?? 20, new Date(), seeking()));
+  on('drill:board', () => drillBoard(getDb()));
   // 题库扩展：按招聘类型 + 难度从已有的题往下长（drill/expand.ts）。
   // 产出是提案，不入库 —— 库里每道题都必须有来源，而模型生成的题
   // 来源就是模型。人点过「收进来」才写进去，那时来源才是真话。
-  handle('drill:expand', (input: {
+  on('drill:expand', (input: {
     seeking: '实习' | '校招' | '社招';
     difficulty: 'easy' | 'medium' | 'hard';
     topic?: string;
@@ -482,17 +459,15 @@ export function registerIpc(): void {
   }));
   // Markdown 导入。选文件、读、解析，一步在主进程里做完 ——
   // 不给渲染层开一个「读任意本地文件」的通道（同 plan S0.6）。
-  handle('drill:pick-md', async () => {
-    const r = await dialog.showOpenDialog({
-      title: '选一份 Markdown 笔记',
-      filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }],
-      properties: ['openFile'],
-    });
-    if (r.canceled || !r.filePaths[0]) return null;
-    pickedMd = r.filePaths[0];
+  on('drill:pick-md', async () => {
+    const file = await host('host:pick-file', [
+      { title: '选一份 Markdown 笔记', extensions: ['md', 'markdown', 'txt'] },
+    ]);
+    if (!file) return null;
+    pickedMd = file;
     return parseMarkdownQuestions(getDb(), pickedMd);
   });
-  handle('drill:import-md', (input: {
+  on('drill:import-md', (input: {
     lines?: number[]; kind?: string; fromRealInterview?: boolean;
   }) => {
     if (!pickedMd) throw new Error('先选一份文件');
@@ -506,7 +481,7 @@ export function registerIpc(): void {
 
   // 从同一份文件设计一条学习路线。这一步要调模型 ——
   // 「该按什么顺序学」没写在文件里，要有人读完之后想。
-  handle('tracks:design-md', async (input: { id: string; label: string; stackTerms?: string[] }) => {
+  on('tracks:design-md', async (input: { id: string; label: string; stackTerms?: string[] }) => {
     if (!pickedMd) throw new Error('先选一份文件');
     const r = await designTrackFromMarkdown({
       file: pickedMd, id: input.id, label: input.label, stackTerms: input.stackTerms,
@@ -516,25 +491,61 @@ export function registerIpc(): void {
       file: r.file, provider: r.provider, readings: r.readings, dropped: r.dropped,
     };
   });
-  handle('tracks:remove-custom', (id: string) => removeCustomTrack(id));
+  on('tracks:remove-custom', (id: string) => removeCustomTrack(id));
 
-  handle('drill:accept-expanded', (input: {
+  // ── 个人知识库 ──────────────────────────────────────────────
+  // 接一个已经建好的 Obsidian / Markdown 知识库当八股素材源。
+  // **这一组里没有任何写通道**，而且不该有：知识库归用户自己维护，
+  // CV 只读它，排期和状态留在 CV 这边（见 drill/vault.ts 的文件头）。
+  on('vault:config', () => readVaultConfig());
+  on('vault:pick', async () => {
+    const dir = await host('host:pick-dir', [{ title: '选你的知识库目录' }]);
+    if (!dir) return null;
+    // 先保留已经配好的扫描规则 —— 换目录不该把 marker 和 include 一起清掉
+    const prev = readVaultConfig();
+    return saveVaultConfig({
+      version: 1,
+      root: dir,
+      include: prev?.include ?? ['wiki'],
+      marker: prev?.marker ?? '面试',
+    });
+  });
+  on('vault:save', (cfg: { root: string; include?: string[]; marker?: string }) =>
+    saveVaultConfig({
+      version: 1,
+      root: cfg.root,
+      include: cfg.include ?? ['wiki'],
+      marker: cfg.marker?.trim() || '面试',
+    }),
+  );
+  on('vault:forget', () => { forgetVault(); return true; });
+  on('vault:scan', () => {
+    const cfg = readVaultConfig();
+    return cfg ? scanVault(getDb(), cfg) : null;
+  });
+  on('vault:import', (input: { ids?: string[] }) => {
+    const cfg = readVaultConfig();
+    if (!cfg) throw new Error('还没有接知识库');
+    return importVaultQuestions(getDb(), cfg, { ids: input?.ids });
+  });
+
+  on('drill:accept-expanded', (input: {
     content: string;
     fromId: string;
     seeking: '实习' | '校招' | '社招';
     difficulty: 'easy' | 'medium' | 'hard';
   }) => acceptProposal(getDb(), input));
 
-  handle('drill:grade', (id: string, grade: number) =>
+  on('drill:grade', (id: string, grade: number) =>
     gradeQuestion(getDb(), id, grade as 0 | 1 | 2 | 3 | 4 | 5, new Date(), seeking()),
   );
-  handle('drill:claims', () => claimDrillStats(getDb()));
+  on('drill:claims', () => claimDrillStats(getDb()));
 
   // ── 事实库（DESIGN §5）───────────────────────────────────────────────
   //
   // 写的是 data/facts/*.yaml，不是 SQLite。文件是真源 ——
   // 一旦分叉你就有两份档案，而且永远说不清哪份是对的。
-  handle('facts:read', () => {
+  on('facts:read', () => {
     const validation = validateFacts();
     const rubric = readRubricDraft();
     // 主张不在这里读：工作台有自己的通道（claims:list），而且它读的是索引表 ——
@@ -561,49 +572,51 @@ export function registerIpc(): void {
       provinces: PROVINCES,
     };
   });
-  handle('facts:save-profile', (draft: any) => {
+  on('facts:save-profile', (draft: any) => {
     const r = saveProfileDraft(draft);
     // 存完对一次账：填上的标成已填，被清空的变回待填。
     // 「待填写」的真源是档案文件里有没有值，不是那张提醒表。
     reconcileFieldRequests(getDb(), draft.fields ?? {});
     return r;
   });
-  handle('facts:field-status', (key: string, status: 'pending' | 'filled' | 'ignored') => {
+  on('facts:field-status', (key: string, status: 'pending' | 'filled' | 'ignored') => {
     setFieldRequestStatus(getDb(), key, status);
     return true;
   });
-  handle('facts:save-rubric', (draft: any) => saveRubricDraft(draft));
+  on('facts:save-rubric', (draft: any) => saveRubricDraft(draft));
   // 同步是「文件 → SQLite」。档案不合法时 loadFactsOrThrow 会拒绝，
   // 错误信息直接回到界面上 —— 那正是你要修的东西。
-  handle('facts:sync', () => syncFacts(getDb(), loadFactsOrThrow()));
+  on('facts:sync', () => syncFacts(getDb(), loadFactsOrThrow()));
 
   // ── 生成简历（DESIGN §5.6 / plan-v2 A2）────────────────────────────────
   //
-  // PDF 走 Electron 自带的 Chromium（printToPDF），不拉系统 Chrome：
+  // PDF 由外壳排版（host:pdf），不拉系统 Chrome：
   // 打包成 .app 发给一台没装 Chrome 的机器，拼路径那条路就断了，
   // 而这是整条主链路的最后一步。
-  handle('resume:generate', (input: {
+  on('resume:generate', (input: {
     jobId?: string; jdText?: string; targetRole?: string;
     mode?: 'draft' | 'final'; rewrite?: boolean; max?: number; template?: string;
-  }) => ucResume.generateForJob(getDb(), { ...input, pdf: printToPdf }));
+  }) => ucResume.generateForJob(getDb(), {
+    ...input,
+    // 排版成 PDF 是外壳的本行（macOS 外壳用 WKWebView 按页截 + 自建断点）。
+    // core 只要一个「给我 HTML、还我 PDF」的函数，不关心谁实现
+    pdf: (html: string, outPdf: string) => host('host:pdf', [html, outPdf]),
+  }));
   // ── 简历模板 ──────────────────────────────────────────────────────────
   //
   // 十套内置（HTML 五、LaTeX 五）+ 自己导入的。
   // LaTeX 需要本机有 tectonic / xelatex，没装不是失败 ——
   // 界面据此说明白该装什么，生成时会退回 HTML 排版而不是报错。
-  handle('templates:list', () => allTemplates());
-  handle('templates:latex-probe', () => probeLatex());
+  on('templates:list', () => allTemplates());
+  on('templates:latex-probe', () => probeLatex());
   // 选文件、读、导入，一步在主进程里做完。
   // 不开一个「读任意文本文件」的通道给渲染层 —— 那是 plan S0.6 明确要挡的
   // 「拒绝任意本地路径」。路径从对话框来，到 importTemplate 结束，渲染层碰不到。
-  handle('templates:import-file', async (engine: string) => {
+  on('templates:import-file', async (engine: string) => {
     const latex = engine === 'latex';
-    const r = await dialog.showOpenDialog({
-      title: latex ? '选择一个 .tex 模板' : '选择一段 CSS',
-      properties: ['openFile'],
-      filters: [{ name: latex ? 'LaTeX' : 'CSS', extensions: [latex ? 'tex' : 'css'] }],
-    });
-    const file = r.canceled ? null : (r.filePaths[0] ?? null);
+    const file = await host('host:pick-file', [
+      { title: latex ? '选择一个 .tex 模板' : '选择一段 CSS', extensions: [latex ? 'tex' : 'css'] },
+    ]);
     if (!file) return null;
     const st = statSync(file);
     // 一份简历模板不该有兆字节。超了多半是选错了文件
@@ -617,34 +630,29 @@ export function registerIpc(): void {
       content: readFileSync(file, 'utf8'),
     });
   });
-  handle('templates:remove', (id: string) => removeTemplate(id));
+  on('templates:remove', (id: string) => removeTemplate(id));
 
   // ── 简历版本与采用（plan S1.2）─────────────────────────────────────────
   //
   // 「采用」是一个明确的人工动作：生成很便宜，所以一个岗位下会躺着好几版，
   // 文件名还长得差不多。采用把其中一版钉死成「要发给这家的那一份」，
   // 于是记录投递时不用再去文件夹里认一次。
-  handle('resume:versions', (jobId?: string) =>
+  on('resume:versions', (jobId?: string) =>
     ucResume.listVersions(getDb(), jobId ? { jobId } : {}));
-  handle('resume:version-bullets', (id: string) => ucResume.versionBullets(getDb(), id));
-  handle('resume:adopted-for', (jobId: string) => ucResume.adoptedFor(getDb(), jobId));
-  handle('resume:adopt', (id: string) => ucResume.adoptVersion(getDb(), id));
-  handle('resume:unadopt', (id: string) => ucResume.unadoptVersion(getDb(), id));
-  handle('resume:diff', (a: string, b: string) => ucResume.diffVersions(getDb(), a, b));
+  on('resume:version-bullets', (id: string) => ucResume.versionBullets(getDb(), id));
+  on('resume:adopted-for', (jobId: string) => ucResume.adoptedFor(getDb(), jobId));
+  on('resume:adopt', (id: string) => ucResume.adoptVersion(getDb(), id));
+  on('resume:unadopt', (id: string) => ucResume.unadoptVersion(getDb(), id));
+  on('resume:diff', (a: string, b: string) => ucResume.diffVersions(getDb(), a, b));
 
   // 简历初筛：这一版简历投这个岗，第一印象几分。
   // 和岗位打分是两个问题 —— 前者问「他们会不会给我面试机会」，
   // 后者问「我该不该投」。合成一个分数就再也分不清是岗位不合适
   // 还是简历没讲清楚。
-  handle('resume:screen', (versionId: string, skeletonOnly?: boolean) =>
+  on('resume:screen', (versionId: string, skeletonOnly?: boolean) =>
     screenResume(getDb(), { resumeVersionId: versionId, extraTech: ucExtraTech(), skeletonOnly }));
-  handle('resume:screens', (versionId: string) => screensFor(getDb(), versionId));
-  handle('resume:open', async (file: string) => {
-    const err = await shell.openPath(file);
-    if (err) throw new Error(err);
-    return true;
-  });
-
+  on('resume:screens', (versionId: string) => screensFor(getDb(), versionId));
+  
   /**
    * 生成好的简历 HTML，给界面内预览用。
    *
@@ -654,7 +662,7 @@ export function registerIpc(): void {
    * 路径必须落在 out/ 里面。这个通道会把文件内容原样送进渲染层，
    * 不限制的话它就成了一个「读任意本地文件」的接口（plan S0.6 明确要挡的）。
    */
-  handle('resume:preview', (file: string) => {
+  on('resume:preview', (file: string) => {
     const abs = pathMod.resolve(file);
     const root = pathMod.resolve(paths.out);
     if (abs !== root && !abs.startsWith(root + pathMod.sep)) {
@@ -668,22 +676,22 @@ export function registerIpc(): void {
   //
   // 改状态一律走 setClaimField：库、事件、文件三者同生共死（§11.4）。
   // 责任等级不在这里改 —— 它只能由真实面试的结果改，或者在复盘页撤销。
-  handle('claims:list', () => ucClaims.listClaims(getDb()));
-  handle('claims:stats', () => ucClaims.claimStats(getDb()));
-  handle('claims:set-status', (id: string, status: string, note?: string) =>
+  on('claims:list', () => ucClaims.listClaims(getDb()));
+  on('claims:stats', () => ucClaims.claimStats(getDb()));
+  on('claims:set-status', (id: string, status: string, note?: string) =>
     ucClaims.setStatus(getDb(), id, status as never, note),
   );
-  handle('claims:set-wording', (id: string, wording: string) =>
+  on('claims:set-wording', (id: string, wording: string) =>
     ucClaims.setWording(getDb(), id, wording),
   );
-  handle('claims:undo', (eventId: number, note?: string) => ucClaims.undo(getDb(), eventId, note));
+  on('claims:undo', (eventId: number, note?: string) => ucClaims.undo(getDb(), eventId, note));
 
   // ── 长任务：可取消、可查（code-review R10）────────────────────────────
   //
   // 克隆一个大仓库要几分钟，中途改主意是常态。注册表存的是 AbortController，
   // 取消之后底层进程收 SIGTERM，写了一半的目录由各自的实现清掉。
-  handle('tasks:list', () => [...tasks.keys()]);
-  handle('tasks:cancel', (kind: string) => {
+  on('tasks:list', () => [...tasks.keys()]);
+  on('tasks:cancel', (kind: string) => {
     const c = tasks.get(kind);
     if (!c) return false;
     c.abort();
@@ -697,7 +705,7 @@ export function registerIpc(): void {
   //
   // 这里不做 GitHub OAuth：私有仓库靠你本机已有的凭据（gh / git credential helper），
   // 我们不碰、不存、也不转发 token。
-  handle('repos:list', () => repoStatuses({ maxCommits: 3000 }));
+  on('repos:list', () => repoStatuses({ maxCommits: 3000 }));
   // 从你自己的 GitHub 里挑，而不是手打地址。借的是本机 gh 已经登录的身份 ——
   // 我们一行凭据都不经手。没装 gh 不是错误，是一种状态，所以返回原因给界面写提示。
   // 三档：gh（凭据不经我们的手）→ PAT（存钥匙串）→ 匿名（只列公开仓库）。
@@ -709,17 +717,17 @@ export function registerIpc(): void {
       return null;
     }
   };
-  handle('repos:gh-status', () => ghStatus({ profileGithub: profileGithub() }));
-  handle('repos:gh-list', async () => {
+  on('repos:gh-status', () => ghStatus({ profileGithub: profileGithub() }));
+  on('repos:gh-list', async () => {
     const mine = new Set((await repoStatuses()).map((r) => r.full_name));
     const rows = await listMyRepos(100, { profileGithub: profileGithub() });
     return rows.map((r) => ({ ...r, imported: mine.has(r.fullName) }));
   });
   // token 只进钥匙串。这个通道只收不发 —— 没有任何一条 IPC 能把它读回来。
-  handle('repos:gh-save-token', (t: string) => ghSaveToken(t));
-  handle('repos:gh-forget-token', () => ghForgetToken());
+  on('repos:gh-save-token', (t: string) => ghSaveToken(t));
+  on('repos:gh-forget-token', () => ghForgetToken());
   // 压缩包：没有提交历史 → 做不了归因，只能出结构和解读。
-  handle('repos:import-archive', async (input: { file: string; name?: string; visibility?: string }) => {
+  on('repos:import-archive', async (input: { file: string; name?: string; visibility?: string }) => {
     const r = await runTask('import-archive', (signal) =>
       importArchiveRepo(input.file, {
         name: input.name,
@@ -729,7 +737,7 @@ export function registerIpc(): void {
     );
     return { fullName: r.entry.full_name, files: r.files, bytes: r.bytes };
   });
-  handle('repos:add-local', (input: { localPath: string; visibility?: string; authors?: string[] }) =>
+  on('repos:add-local', (input: { localPath: string; visibility?: string; authors?: string[] }) =>
     addLocalRepo({
       localPath: input.localPath,
       visibility: (input.visibility ?? 'private') as 'public' | 'private' | 'nda',
@@ -740,7 +748,7 @@ export function registerIpc(): void {
   // 原来写的是 `Promise.resolve(cloneRepo(...))`，而同步函数在 Promise
   // 被创建之前就跑完了 —— 主进程照样卡住，界面上那句「克隆中」
   // 只是渲染进程还在动（code-review R10）。
-  handle('repos:clone', (input: { ref: string; visibility?: string; authors?: string[] }) =>
+  on('repos:clone', (input: { ref: string; visibility?: string; authors?: string[] }) =>
     runTask('clone', async (signal) => {
       const r = await cloneRepo(input.ref, {
         visibility: (input.visibility ?? 'private') as 'public' | 'private' | 'nda',
@@ -750,10 +758,14 @@ export function registerIpc(): void {
       return { fullName: r.entry.full_name, localPath: r.localPath, via: r.via, alreadyThere: r.alreadyThere };
     }),
   );
-  handle('repos:set', (fullName: string, patch: Record<string, unknown>) =>
+  on('repos:set', (fullName: string, patch: Record<string, unknown>) =>
     updateRepo(fullName, patch as never),
   );
-  handle('repos:remove', (fullName: string) => {
+  on('repos:set-visibility', (fullName: string, visibility: 'public' | 'private' | 'nda') => {
+    updateRepo(fullName, { visibility } as never);
+    return true;
+  });
+  on('repos:remove', (fullName: string) => {
     // 扫描结果绑在仓库上，仓库没了它也就没有意义了
     ucRepomap.dropScan(fullName);
     return removeRepo(fullName);
@@ -766,14 +778,14 @@ export function registerIpc(): void {
   //
   // 取消的语义要说准：它在下一个模块开始前生效，杀不掉已经发出去的那次请求。
   // 界面上就是这么写的，不写成「立即停止」。
-  handle('repomap:scan', (fullName: string, opts?: { minShare?: number; minCommits?: number; maxCommits?: number }) =>
+  on('repomap:scan', (fullName: string, opts?: { minShare?: number; minCommits?: number; maxCommits?: number }) =>
     runTask('repo-scan', () => ucRepomap.scan(getDb(), fullName, opts ?? {})),
   );
-  handle('repomap:session', (fullName: string) => ucRepomap.sessionOf(fullName));
-  handle('repomap:explain', (fullName: string, modulePath: string, maxFiles?: number) =>
+  on('repomap:session', (fullName: string) => ucRepomap.sessionOf(fullName));
+  on('repomap:explain', (fullName: string, modulePath: string, maxFiles?: number) =>
     ucRepomap.explain(getDb(), fullName, modulePath, { maxFiles }),
   );
-  handle('repomap:propose', (fullName: string, force?: boolean) =>
+  on('repomap:propose', (fullName: string, force?: boolean) =>
     ucRepomap.propose(getDb(), fullName, { force: Boolean(force) }),
   );
 
@@ -784,30 +796,23 @@ export function registerIpc(): void {
   //
   // `repomap:map-preview` 存在的唯一理由是：放宽之前得让人看见要发什么。
   // 「相信我，只有结构」和「这就是全文，你自己看」是两回事。
-  handle('repomap:map-preview', (fullName: string) => ucRepomap.mapPreview(fullName));
-  handle('repomap:map', (fullName: string, skeletonOnly?: boolean) =>
+  on('repomap:map-preview', (fullName: string) => ucRepomap.mapPreview(fullName));
+  on('repomap:map', (fullName: string, skeletonOnly?: boolean) =>
     runTask('repo-map', (signal) =>
       ucRepomap.buildMap(getDb(), fullName, { skeletonOnly: Boolean(skeletonOnly), signal }),
     ),
   );
   // 只收仓库名，路径在这里算 —— 于是这个通道天然打不开别的文件。
-  handle('repomap:open-map', async (fullName: string) => {
+  on('repomap:open-map', async (fullName: string) => {
     const file = ucRepomap.mapFileOf(fullName);
     if (!existsSync(file)) throw new Error('还没有生成这个仓库的地图。');
-    const err = await shell.openPath(file);
+    const err = await host('host:open-path', [file]);
     if (err) throw new Error(err);
     return true;
   });
 
   // 目录选择框。仓库接入要的是一个目录，不是一个文件。
-  handle('dialog:pick-dir', async (opts: { title?: string }) => {
-    const r = await dialog.showOpenDialog({
-      title: opts?.title ?? '选择仓库目录',
-      properties: ['openDirectory'],
-    });
-    return r.canceled ? null : (r.filePaths[0] ?? null);
-  });
-
+  
   // ── 备份与恢复（plan S0.1）─────────────────────────────────────────────
   //
   // 打包后的应用没有命令行，而「我的数据还在吗」恰恰是最不该只能在终端里
@@ -819,14 +824,10 @@ export function registerIpc(): void {
   /** 上一次选中的 Markdown。路径留在主进程，渲染层拿不到也传不了 */
   let pickedMd: string | null = null;
 
-  handle('backup:create', async (opts: { withAudio?: boolean }) => {
-    const r = await dialog.showOpenDialog({
-      title: '选一个空目录放备份',
-      properties: ['openDirectory', 'createDirectory'],
-      buttonLabel: '备份到这里',
-    });
-    if (r.canceled || !r.filePaths[0]) return null;
-    const out = await createBackup(r.filePaths[0], { db: getDb(), withAudio: opts?.withAudio });
+  on('backup:create', async (opts?: { withAudio?: boolean }) => {
+    const dest = await host('host:pick-dir', [{ title: '选一个空目录放备份', createDirectory: true }]);
+    if (!dest) return null;
+    const out = await createBackup(dest, { db: getDb(), withAudio: opts?.withAudio });
     return {
       dest: out.dest,
       fileCount: out.fileCount,
@@ -836,18 +837,14 @@ export function registerIpc(): void {
     };
   });
 
-  handle('backup:pick', async () => {
-    const r = await dialog.showOpenDialog({
-      title: '选择一份备份',
-      properties: ['openDirectory'],
-      buttonLabel: '就用这份',
-    });
-    if (r.canceled || !r.filePaths[0]) return null;
+  on('backup:pick', async () => {
+    const dir = await host('host:pick-dir', [{ title: '选择一份备份' }]);
+    if (!dir) return null;
     // 先核对再记住：记住一份核不过的备份，等于把问题推到点「恢复」那一刻
-    const v = verifyBackup(r.filePaths[0]);
-    pickedBackup = v.ok ? r.filePaths[0] : null;
+    const v = verifyBackup(dir);
+    pickedBackup = v.ok ? dir : null;
     return {
-      dir: r.filePaths[0],
+      dir,
       ok: v.ok,
       createdAt: v.manifest.createdAt,
       counts: v.manifest.counts,
@@ -866,56 +863,45 @@ export function registerIpc(): void {
    * 而恢复会把整个目录挪走再放一个新的进来。不重启的话，之后每一次写入
    * 都写到一个已经被挪走的文件里 —— 界面一切正常，改动全部落在孤儿文件上。
    */
-  handle('backup:restore', async () => {
+  on('backup:restore', async () => {
     if (!pickedBackup) throw new Error('先选一份备份');
-    const confirm = await dialog.showMessageBox({
-      type: 'warning',
-      buttons: ['取消', '恢复并重启'],
-      defaultId: 0,
-      cancelId: 0,
+    const pressed = await host('host:confirm', [{
       title: '确认恢复',
       message: '用这份备份替换当前数据？',
       detail:
         `当前的 ${paths.data} 会被整个挪到旁边（不会删），然后应用重启。\n\n` +
         'API key 和 GitHub token 不在备份里，恢复后要重新填一次。',
-    });
-    if (confirm.response !== 1) return null;
+      confirmLabel: '恢复并重启',
+    }]);
+    if (pressed !== 1) return null;
 
     // 先关库再动目录：句柄还开着的时候挪走文件，后果见上面那段
     db?.close();
     db = null;
     const r = restoreBackup(pickedBackup, paths.data, { force: true });
-    app.relaunch();
-    app.exit(0);
+    // 重启由外壳做。sidecar 自己退不掉宿主，也不该知道宿主怎么重启
+    await host('host:relaunch', []);
     return { movedAside: r.movedAside, invalidated: r.invalidated };
   });
 
   // ── 设置（DESIGN §10）─────────────────────────────────────────────────
   // 打包后的应用没有命令行，所以「缺了就补一份」必须能在界面里发生。
   // 只补缺的，绝不覆盖已有文件。
-  handle('facts:ensure', (which: string[]) => {
+  on('facts:ensure', (which: string[]) => {
     const r = scaffold(false, which);
     return { created: r.created.length, backedUp: r.backedUp.length };
   });
 
   // 通道 0：粘贴入库。零风险、覆盖一切平台，而且是桌面端唯一
   // 不依赖采集器就能往池子里加岗位的路径。
-  handle('jobs:paste', (input: {
+  on('jobs:paste', (input: {
     jdText: string; url?: string; company?: string; title?: string; city?: string; salaryRaw?: string;
   }) => ucIngest.pasteJob(getDb(), input));
 
   // 原生文件选择框。渲染进程拿不到真实路径（浏览器的 File 只给文件名），
   // 而记录一次投递需要读那个 PDF 的字节。
-  handle('dialog:pick-file', async (opts: { title?: string; extensions?: string[] }) => {
-    const r = await dialog.showOpenDialog({
-      title: opts?.title ?? '选择文件',
-      properties: ['openFile'],
-      filters: opts?.extensions ? [{ name: '文件', extensions: opts.extensions }] : undefined,
-    });
-    return r.canceled ? null : (r.filePaths[0] ?? null);
-  });
-
-  handle('drill:add', (input: {
+  
+  on('drill:add', (input: {
     content: string; topic?: string; sourceType: string; sourceRef: string;
     kind?: QuestionKind; difficulty?: 'easy' | 'medium' | 'hard' | null; url?: string | null;
     answerStandard?: string; answerMine?: string;
@@ -925,7 +911,7 @@ export function registerIpc(): void {
   //
   // 这一页只做一件事：把 API 配起来。只能看不能改的东西（路由表、隐私约束、
   // 版本号）不往这里堆，否则唯一需要操作的那件事会淹在解释文字中间。
-  handle('settings:read', async () => {
+  on('settings:read', async () => {
     let entries: ProviderEntry[] = [];
     let configError: string | null = null;
     try {
@@ -964,6 +950,11 @@ export function registerIpc(): void {
         routeId: spec.id,
         kind: spec.kind,
         maxVisibility: spec.max_visibility,
+        localEngine: e.local_engine ?? null,
+        acceptsPrivate: e.accepts_private,
+        // 地址是不是回环，和「够不够 nda」分开给。界面要能说清
+        // 「地址够了，但你没说明这上面跑的是什么」这个中间状态
+        loopback: visibilityForEndpoint(normalizeBaseUrl(e.base_url)).kind === 'local',
         hasKey,
         keyHint: hint,
         usedFor: usedBy(spec.id),
@@ -1000,14 +991,23 @@ export function registerIpc(): void {
       base_url: String(p.baseUrl ?? '').trim(),
       model: String(p.model ?? '').trim(),
       enabled: p.enabled !== false,
+      // 只有回环地址才收这一项。非回环地址填了也不该给 nda ——
+      // 存下来会变成一句看着像生效、其实不生效的配置
+      local_engine:
+        visibilityForEndpoint(normalizeBaseUrl(String(p.baseUrl ?? '').trim())).kind === 'local'
+          ? (ENGINES.includes(p.localEngine) ? p.localEngine : undefined)
+          : undefined,
+      accepts_private: p.acceptsPrivate === true,
     };
   }
+
+  const ENGINES = ['ollama', 'lmstudio', 'vllm', 'llamacpp', 'other'];
 
   /**
    * 存一个接入点。key 在这一跳里走完最后一段路进钥匙串，之后再也不出现 ——
    * 读回来的永远只有「配了没有」和尾四位。
    */
-  handle('providers:save', (p: any, key: string | null) => {
+  on('providers:save', (p: any, key: string | null) => {
     const e = toEntry(p);
     if (!e.id) throw new Error('给它起个名字（英文小写，如 deepseek）');
     if (!e.base_url) throw new Error('base_url 不能为空');
@@ -1021,7 +1021,7 @@ export function registerIpc(): void {
     return true;
   });
 
-  handle('providers:remove', (id: string) => {
+  on('providers:remove', (id: string) => {
     const cfg = readProviderConfig();
     cfg.providers = cfg.providers.filter((x) => x.id !== id);
     saveProviderConfig(cfg);
@@ -1029,12 +1029,12 @@ export function registerIpc(): void {
     return true;
   });
 
-  handle('providers:test', (p: any) => {
+  on('providers:test', (p: any) => {
     const e = toEntry(p);
     return probeProvider(e, readProviderKey(e.id));
   });
 
-  handle('providers:models', (p: any) => {
+  on('providers:models', (p: any) => {
     const e = toEntry(p);
     return listModels(e, readProviderKey(e.id));
   });
@@ -1048,50 +1048,50 @@ export function registerIpc(): void {
   //
   // 路线里只有指针和我自己写的练习题面，没有任何第三方站点的内容：
   // JavaGuide / 卡码笔记 / 廖雪峰都是有版权的，抄进来既违规又会立刻过时。
-  handle('tracks:board', () => trackBoard(getDb(), ucExtraTech()));
-  handle('tracks:add-exercise', (trackId: string, stageId: string, exerciseId: string) =>
+  on('tracks:board', () => trackBoard(getDb(), ucExtraTech()));
+  on('tracks:add-exercise', (trackId: string, stageId: string, exerciseId: string) =>
     addExerciseToLibrary(getDb(), trackId, stageId, exerciseId),
   );
-  handle('tracks:add-point', (trackId: string, stageId: string, index: number) =>
+  on('tracks:add-point', (trackId: string, stageId: string, index: number) =>
     addPointToLibrary(getDb(), trackId, stageId, index),
   );
 
   // ── 面试复盘（DESIGN §8.6）────────────────────────────────────────────
   // 面完当天你记得最清楚，一周后就只剩「那场不太行」，所以入口要好按。
-  handle('iv:sessions', () => listSessions(getDb()));
+  on('iv:sessions', () => listSessions(getDb()));
   // 面经 → 练习。这条路以前不存在：面完一场记下来的题进不了复习队列，
   // 而那恰恰是最该复习的一批 —— 有人真的拿它筛过你。
-  handle('iv:absorb-turn', (turnId: string, answerStandard?: string) =>
+  on('iv:absorb-turn', (turnId: string, answerStandard?: string) =>
     absorbTurn(getDb(), turnId, { answerStandard }));
-  handle('iv:absorb-session', (sessionId: string) => absorbSession(getDb(), sessionId));
-  handle('iv:absorbed', (sessionId: string) => absorbedIn(getDb(), sessionId));
-  handle('iv:start', (input: { kind: string; label: string; jobId?: string | null; recordingId?: string | null }) => {
+  on('iv:absorb-session', (sessionId: string) => absorbSession(getDb(), sessionId));
+  on('iv:absorbed', (sessionId: string) => absorbedIn(getDb(), sessionId));
+  on('iv:start', (input: { kind: string; label: string; jobId?: string | null; recordingId?: string | null }) => {
     if (!input.label?.trim()) throw new Error('给这场面试起个名字，如「某某科技 · 后端一面」');
     return startSession(getDb(), { ...input, kind: input.kind as never, label: input.label.trim() });
   });
-  handle('iv:turns', (sessionId: string) => sessionTurns(getDb(), sessionId));
-  handle('iv:add-turn', (input: { sessionId: string; question: string; claimId?: string | null }) => {
+  on('iv:turns', (sessionId: string) => sessionTurns(getDb(), sessionId));
+  on('iv:add-turn', (input: { sessionId: string; question: string; claimId?: string | null }) => {
     if (!input.question?.trim()) throw new Error('题目不能为空');
     return addTurn(getDb(), { ...input, question: input.question.trim() });
   });
-  handle('iv:answer', (input: { turnId: string; answer: string; verdict: string }) =>
+  on('iv:answer', (input: { turnId: string; answer: string; verdict: string }) =>
     recordAnswer(getDb(), { ...input, verdict: input.verdict as never }),
   );
-  handle('iv:analyze', (sessionId: string, redo: boolean) =>
+  on('iv:analyze', (sessionId: string, redo: boolean) =>
     analyzeSession(getDb(), sessionId, { redo }),
   );
   // 公开导出的唯一入口：逐轮审阅。新内容一律 private —— 不挂主张
   // 也不等于可公开，那正是最容易脱口而出内部信息的一类回答（R11）。
-  handle('iv:mark-public', (turnId: string) => markTurnPublic(getDb(), turnId));
-  handle('iv:unmark-public', (turnId: string) => { unmarkTurnPublic(getDb(), turnId); return true; });
-  handle('iv:writeup', (sessionId: string, publicOnly: boolean) =>
+  on('iv:mark-public', (turnId: string) => markTurnPublic(getDb(), turnId));
+  on('iv:unmark-public', (turnId: string) => { unmarkTurnPublic(getDb(), turnId); return true; });
+  on('iv:writeup', (sessionId: string, publicOnly: boolean) =>
     saveWriteup(getDb(), sessionId, { publicOnly }),
   );
 
   // ── 平台闸门 ──────────────────────────────────────────────────────────
   // 首轮闸门是需要人动手的事，所以它必须出现在「今日」里，
   // 而不是只活在一条命令行输出里。
-  handle('guard:list', () =>
+  on('guard:list', () =>
     ucGuard.board(getDb()).map((st) => ({
       platform: st.platform,
       locked: st.locked,
@@ -1105,32 +1105,23 @@ export function registerIpc(): void {
     })),
   );
 
-  handle('guard:bless', (platform: string, note: string) => {
+  on('guard:bless', (platform: string, note: string) => {
     const st = blessFirstRun(getDb(), platform, note ?? '');
     return { clearedAt: st.clearedAt };
   });
 
-  handle('guard:unlock', (platform: string) => {
+  on('guard:unlock', (platform: string) => {
     clearLock(getDb(), platform);
     return true;
   });
 
-  handle('practice:board', (kind: QuestionKind) => practiceBoard(getDb(), kind, myRoles()));
-  handle('practice:queue', (q: any) => practiceQueue(getDb(), q));
-  handle('practice:attempt', (input: any) => recordAttempt(getDb(), input));
-  handle('practice:history', (questionId: string) => attemptHistory(getDb(), questionId));
+  on('practice:board', (kind: QuestionKind) => practiceBoard(getDb(), kind, myRoles()));
+  on('practice:queue', (q: any) => practiceQueue(getDb(), q));
+  on('practice:attempt', (input: any) => recordAttempt(getDb(), input));
+  on('practice:history', (questionId: string) => attemptHistory(getDb(), questionId));
 
-  handle('shell:open', async (url: string) => {
-    if (!/^https?:\/\//i.test(url)) throw new Error('只允许打开 http(s) 链接');
-    await shell.openExternal(url);
-    return true;
-  });
-
-  handle('shell:reveal', (p: string) => {
-    shell.showItemInFolder(p);
-    return true;
-  });
-}
+  
+  }
 
 export function closeDb(): void {
   db?.close();

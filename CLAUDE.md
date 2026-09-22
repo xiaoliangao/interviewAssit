@@ -1,0 +1,486 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## 项目
+
+Chapter & Verse（CV）—— 本地优先的个人求职工作台。主链路：
+
+> 真实经历与代码证据 → 事实库 → 按 JD 定制简历 → 采集岗位并可解释打分 → 人工确认投递并冻结快照 → 邮箱追踪与排期 → 面试训练 → 错题回流事实库
+
+名字取自英文成语 *chapter and verse*：把出处一字不差地指出来。缩写恰好是 CV，也就是简历本身 —— **名字说的是方法，缩写说的是产物**。
+
+**2026-09-20 从「知履 Zhilv」改过来。改的只有用户看得见的那一层**：显示名与窗口标题（`Chapter & Verse`）、`.app`、Swift 模块与可执行文件（`ChapterVerse`）、外壳自检开关（`ZHILV_*` → `CV_*`）、应用图标。
+
+**下面这些一个都没动，也别去动**：
+
+| 标识 | 值 | 动了会怎样 |
+|---|---|---|
+| 应用 ID | `dev.assit.interview` | 换 ID 等于换一个应用，系统按新应用对待 |
+| 数据目录 | `ASSIT_DATA_DIR` / `~/.assit-interview/data` | 旧库当场认不回来 |
+| 命令 | `assit` | —— |
+| 包名 | `@assit/*` | —— |
+| `.ics` 的 `PRODID` | `-//assit-interview//CN` | 已经发出去的日历条目靠它认来源 |
+
+三份文档是权威来源，改动前先读相关章节：
+- [docs/DESIGN.md](docs/DESIGN.md) —— 产品与架构决策（本文件中的 §N 引用均指这里）
+- [docs/plan.md](docs/plan.md) —— **唯一**实施计划（S0–S5）。正文里残留的 M0–M5 是历史阶段代号，不代表当前排期
+- [docs/code-review.md](docs/code-review.md) —— 缺陷 R01–R11 的定位与复现
+
+### 是什么，不是什么（§0.1）
+
+**是**：跑在你自己机器上、给你自己用的求职工作台。数据落本地，采集借你自己已登录的浏览器会话，投递永远经过你亲手确认。
+
+**不是**：岗位数据服务、代投 SaaS、无人值守海投机器人。
+
+这条边界不是道德姿态，它直接决定架构 —— 后面「边界」一节里每一条都是它的推论。
+
+### 四条设计原则（§0.2）
+
+1. **本地优先，数据不出机器。** 只有明确脱敏后的片段才发给模型
+2. **采集不造轮子，借用户自己的浏览器会话。** 串行、限频、遇风控即停
+3. **一切判断可追溯。** 存在路径不等于证实结论
+4. **未知就是未知。** 未披露 / 未解析 / 不可归因 / 未验证是不同状态，不能互相冒充
+
+### 最关键的判断（§0.4）
+
+**差异化在「证据」，不在「AI 写简历」。** 谁都能让模型改简历。这个项目要的是：简历表述指回真实事实与证据，面试追问从本人贡献生成，复盘结果回流到备战状态。**这条链路是护城河，也是事实库排在最前面的原因。**
+
+### 最短主线（plan §1）
+
+> 审阅真实经历 → 生成可信最终 PDF → 人工完成投递并记录原件 → 用当时版本备战 → 复盘回流
+
+扩展、多平台、内置 agent 都是这条主线的**增强**，不是开始使用桌面工作台的前置条件。
+
+### 产品形态：八个面板（§2.1）
+
+面板按**使用节奏**切分，不按后端模块切 —— 后者会切出一堆互相不通的孤岛。侧栏分两段：
+
+```
+今日                    ← 每天的入口，不属于任何一段
+── 投递 ──
+岗位池 / 投递管线 / 事实库 & 简历
+── 面试 ──
+练习 / 题库 & 复习 / 录音存档 / 复盘
+─────────
+⚙ 设置                  ← 钉在最底，只放真配置，不放运营数据
+```
+
+每个面板回答**唯一一个问题**（今日「今天该干什么」、岗位池「市场上有什么值得投」、投递管线「我投出去的东西现在怎么样了」…）。**别合并岗位池和投递管线** —— 两者去重键不同，合并会让你分不清「这个岗位我见过」和「这家这类岗我投过」。
+
+### 阶段与当前位置（plan §3）
+
+顺序：**S0 → S1 → S2 → S3 完成桌面主线**；S1 → S4 可在核心验收后按需插入；S5 与限时实验不阻塞主线。
+
+| 阶段 | 内容 |
+|---|---|
+| **S0** | 正确性、隐私与可恢复性 —— 对应 R01–R11 那 11 个已复现缺陷 |
+| **S1** | 可信桌面投递流程（事实复核、简历采用与版本、投递管线、最小安装包） |
+| **S2** | 跟踪、排期与版本化备战 |
+| **S3** | 面试、复盘与复习闭环 |
+| **S4** | 采集与浏览器扩展（CDP 详情、本地桥配对、扩展、三类网申字段） |
+| **S5** | 增强、接口与分发（图谱、MCP、内置动作助手、正式打包） |
+
+**每阶段只有验收通过才算关闭；已有功能主要补连线与缺陷，不重建模块。**
+
+## 常用命令
+
+```bash
+pnpm install                 # corepack enable 之后
+pnpm test                    # vitest run，只跑 tests/**/*.test.ts
+pnpm test:watch
+pnpm typecheck               # tsc -b --force + tests tsconfig
+pnpm build
+pnpm check                   # typecheck && build && test，提交前跑这个
+pnpm gen:migrations          # 改过 migrations/*.sql 之后必须跑
+pnpm gen:swift               # 改过 protocol/ 之后必须跑（生成 macOS 外壳的类型）
+pnpm package:macos           # 打出 apps/macos/dist/ChapterVerse.app（见「打包」一节）
+pnpm assit <命令>            # CLI（tsx 直跑源码），61 个子命令，参数以 --help 为准
+```
+
+**没有 linter。** 仓库里没有 eslint / prettier / biome 配置，`pnpm check` 就是全部闸门，不用去找也不要顺手加一个。
+
+跑单个测试文件或单条用例：
+
+```bash
+pnpm exec vitest run tests/schedule.test.ts
+pnpm exec vitest run -t "同一场永远是同一个 UID"
+```
+
+图形外壳（SwiftUI，macOS）：
+
+```bash
+cd apps/macos && swift build
+./.build/debug/ChapterVerse                 # 开发期直接跑，sidecar 用仓库里的 tsx 起
+```
+
+> **编不过的时候先看工具链，别改代码。** macOS 26+ 的 SDK 把 `@State` / `@Binding`
+> 实现成了宏，而宏插件 `libSwiftUIMacros.dylib` **只随 Xcode 分发**（在
+> `Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins/`），Command Line Tools
+> 里没有。报错是「plugin for module 'SwiftUIMacros' not found」，看着像项目的问题，
+> 其实**任何一个用了 `@State` 的四行 SwiftUI 文件都编不过**。
+>
+> 三件事按顺序查：`xcode-select -p` 指向 Xcode.app 而不是 CommandLineTools；
+> `sudo xcodebuild -license accept`（没同意的话连 `git` 都会报这一句）；
+> 换过工具链要 `rm -rf apps/macos/.build` 再编 —— 旧缓存记着上一套 SDK。
+
+`docs/review/` 下的两个可执行脚本。**它们不在 `pnpm test` 里**（一个慢、一个要 Chrome），
+但 `pnpm typecheck` 收了它们 —— 见 `tests/tsconfig.json` 的 include：
+
+```bash
+pnpm exec tsx docs/review/reproduce.ts   # R01–R12：observed: true 表示缺陷仍存在
+pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，23 项，要本机 Chrome
+```
+
+`s1-exit.ts` 是 plan §S1 出口条款的可执行版本：在临时目录里走完
+「确认事实→指定 JD→最终 PDF→记录投递→看冻结快照→**改掉 JD 和 claim**→重启→备份→恢复」。
+**先改再读是这条剧本的关键** —— 冻结是个时间性不变量，只有在源头已经变了之后回头看，
+才能区分「真冻住了」和「每次都去读当前值，恰好还没人改过」。
+
+> **这两个脚本烂过。** `reproduce.ts` 曾经悄悄挂在两处签名变更上（`recordApplication`
+> 新增必填 `approval`、`scanRepo` 改成 async），一跑就崩 —— 而 CLAUDE.md 当时正指着它
+> 当 S0 的进度尺。根因是 `docs/review/` 从来没进过类型检查。现在进了，
+> API 一漂 `pnpm typecheck` 当场红。
+
+外壳自检开关（不在 `pnpm check` 里，坏了没人知道，所以改过界面要手动跑一遍）：
+
+| 开关 | 验什么 |
+|---|---|
+| `--ui-check` | 起真的 sidecar、走真实调用、把读回来的正文打出来。**「没有报错」不等于「渲染出了内容」**，一棵空的视图树同样安安静静。顺带扫路径泄漏（`/Users/`、`assit `、`.yaml`、`sqlite`、`CLI`、`终端`） |
+| `--shot <图> [面板]` | 离屏渲染成 PNG。视觉问题读代码看不出来 —— 对比度、一屏挤不挤、哪块文字糊了，只有看图才知道。`CV_APPEARANCE=light\|dark` 可以指定外观 |
+| `--gui-check` | **照双击那条路启动**，再问「窗口里到底有没有东西」。和 `--ui-check` 的区别不是查得更细，是**入口不同** —— 后者自己调 `boot()`，所以真启动路径根本不 boot 时它照样全绿。这个坑真出过：窗口开着、面板画着，一条数据都没有 |
+
+```bash
+cd apps/macos && swift build
+./.build/debug/ChapterVerse --ui-check                 # 读回真实数据
+./.build/debug/ChapterVerse --gui-check                # 真窗口这条路有没有数据
+./.build/debug/ChapterVerse --shot out.png             # 离屏渲染成图（默认岗位池）
+./.build/debug/ChapterVerse --shot out.png practice.tracks   # 指定面板；练习底下四栏写成 practice.<栏>
+CV_WRITE_CHECK=1 ASSIT_DATA_DIR=<临时目录> ./.build/debug/ChapterVerse --ui-check   # 连写路径一起验
+```
+
+`--ui-check` 的写路径默认不跑：它会真的改账本、写文件。要跑就**复制一份数据目录**
+指过去，而且 `assit.sqlite-wal` 必须跟着复制 —— 只拷主库文件会丢掉还在 WAL 里的那些
+提交，读起来一切正常，一写就报外键失败。
+
+## 仓库结构
+
+pnpm workspace（`packages/*` + `apps/*`），TypeScript 全栈，ESM（`"type": "module"`，`module: NodeNext`，**相对 import 必须带 `.js` 后缀**）。
+
+```
+packages/contract/   Zod schema，三端共用的类型（claim / posting / profile / rubric / codemap / registry / sources）
+packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/index.ts（TS 源码，不预编译）
+  └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
+apps/cli/            assit 命令（commander）
+apps/sidecar/        领域进程。136 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/macos/          SwiftUI 外壳（唯一的图形外壳）。.build/ 已 gitignore
+vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
+tests/               55 个测试文件，全部在根 tests/ 下，不与源码同目录
+docs/                DESIGN / plan / code-review / review / spike / archive
+                     plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
+data/                gitignore，见下
+```
+
+`tsconfig.json` 是 project references（contract → core → cli → sidecar，均 `composite: true`）。tests 另有一份独立 tsconfig，所以根 `typecheck` 要串两段。
+
+## 架构要点
+
+### core 不知道自己跑在哪
+
+不认识任何外壳，不起 HTTP 服务。**CLI 直接 import；图形外壳经 sidecar 进程。** 这样没有外壳也能全功能跑，而换外壳时被替换的只有外壳那一侧。
+
+### 调用契约：一张表，管住每一个外壳
+
+`packages/core/src/protocol/` 是**唯一真源**：
+
+- `index.ts` —— `IpcProtocol`（142 个通道的参数与返回类型）、`HostProtocol`（6 项反向能力）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
+- `wire.ts` —— stdio 上一行一个 JSON 的帧格式
+
+sidecar 的 `on()` 对着这张表做类型检查，**对不上就编译不过**；Swift 那边靠生成物（见下）。加通道只改这一个文件。
+
+这张表是补出来的：在它之前通道名是裸 string、参数是 `any[]`，两端没有任何类型关系 —— 当时的外壳因此手抄了 69 个 interface，其中 19 个已经和 core 漂移，**而漂移不报错**，只是让界面静默看不见某些字段。
+
+**给 SwiftUI 外壳的类型是生成的，不是手写的**：`pnpm gen:swift` 从 `IpcProtocol` 产出 `apps/macos/Sources/ChapterVerse/Generated/Protocol.swift`。改了协议忘了跑，`tests/protocol.test.ts` 会红。
+
+### sidecar：唯一开库的进程
+
+`apps/sidecar/` 用 stdio 上的 JSON 帧和外壳说话。几条不能松的纪律：
+
+- **外壳绝对不要自己开数据库。** `db/file-ops.ts` 的 prepared → committed → published 协议和 `openDb()` 的启动恢复都假设只有一个所有者，第二个连接会制造出 core 看不见的中间状态
+- **sidecar 不认识任何外壳。** 一旦 import 了外壳侧的东西，「换外壳时它一行不用改」就不成立 —— 而这种依赖是悄悄长出来的（要弹个对话框，顺手 import 一下就通了）。`tests/protocol.test.ts` 直接扫源码拦这条
+- 需要外壳能力的地方走 `host()` 反向调用（PDF、文件对话框、确认框、`openPath`、重启）。这六条就是外壳可替换性的分界线
+- 录音只有导入，没有录制：`audio/recording.ts` 里那个模块级的 `live` Map 和 `startRecording` / `appendChunk` / `stopRecording` 已经删掉了（§8.5 改过一次方向，别照着旧代码找）
+- **绝对不要 `console.log` 到 stdout** —— 那会往帧流里插一行不是 JSON 的字，宿主的解析器就此错位。日志走 `log()` 包成帧，或者走 stderr
+
+Swift 外壳开发期直接用仓库里的 `tsx` 跑 sidecar 的 TS 源码，工作目录固定在仓库根 —— 否则「从哪儿启动的」会决定你看到哪个数据库。
+
+### SwiftUI 外壳不在 plan.md 里
+
+plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**」。`apps/macos/` 是 2026-09 用户另行决定的方向，**不是 plan 里的任何一个 S 阶段**；2026-09-18 Electron 外壳已整个删除，SwiftUI 成为唯一的图形外壳。
+
+它和 plan 的关系要分清：
+
+- **一致的部分**：plan §2.1 说「一个 core，按能力增加外壳；CLI 与 IPC 直接消费 core；HTTP、扩展和 MCP 后续复用相同用例」。sidecar + 调用契约正是这句话的落地 —— 外壳换掉的时候，被换的只有外壳那一侧
+- **不一致的部分**：plan 的剩余工作量几乎都在 core（S0 的 11 个缺陷、S1 的版本冻结、S2 的事件归约），**换外壳一条都不解决**
+
+所以：**别把「Swift 外壳翻完了 N 个面板」当成 plan 的进度。** 两者是正交的，S0–S3 的验收项一条都不会因为换了外壳而关闭。
+
+### usecases 是壳之间的共用层
+
+`packages/core/src/usecases/`（`ucIngest` / `ucJobs` / `ucApply` / `ucGuard` / `ucClaims` / `ucResume` / `ucRepomap`）：
+
+- 输入纯数据、输出可 JSON 序列化的纯数据；不认识外壳、不 print、不读 argv
+- **不写只是转发一行的壳函数。** 搬上来的标准是「这段编排在两个壳里都出现过」或「它含 SQL / 含 `loadRubric()` 这类壳不该知道的东西」
+- 测试写在这一层，CLI / IPC 只做冒烟
+
+新增跨模块功能时先问这段编排会不会在第二个壳里再写一遍；会，就进 usecases。
+
+### 数据分层与「谁是真源」
+
+| 数据 | 真源 | 规则 |
+|---|---|---|
+| 档案、主张、repos、rubric | `data/facts/` 文件 | 可 diff、可手编；DB 是索引 |
+| 投递、事件与决策、题库、会话/回答、录音元数据 | SQLite | **不能靠重采恢复** |
+| 当时的 JD / PDF / 表单、导入原始资料 | `data/artifacts/` 内容寻址 | 历史版本不可覆盖 |
+| 评分、结构图、检索索引 | 可重算派生 | 已被历史投递引用的版本仍不可变，重算产生新 revision |
+| 个人知识库（Obsidian 等） | **别人的目录** | 只读。CV 存的只有一个路径和扫描规则，内容不复制、不同步、不写回 |
+
+**动主张状态之前先看这张表**（§11.4）。文件真源不等于数据库可丢弃：改 claim 状态要走 `setClaimField`，不能只改 DB（会被 `sync` 覆盖），也不能把 `writeFileSync` 塞进 SQLite 事务里当成能一起回滚（R08 就是这个）。跨介质写入走 `db/file-ops.ts` 的 prepared → committed → published 协议，`openDb()` 启动时自动恢复未完成的操作。
+
+### 数据目录
+
+`ASSIT_DATA_DIR` → 仓库下的 `data/` → `~/.assit-interview/data`（三层优先级见 `util/paths.ts`）。CLI 和外壳必须看到同一个库，否则会出现「采了 200 个岗位，打开应用一个都没有」这种极难自查的不一致。路径一律从 `paths.*` 取，不要自己拼。
+
+`data/` 整个 gitignore；`data/facts/` 建议自己是一个独立私有 git 仓库；克隆的仓库落在 `data/repos/`（不放 facts/，否则那个私有仓库会变成几个 GB）。
+
+环境变量一共这些：
+
+| 变量 | 用处 |
+|---|---|
+| `ASSIT_DATA_DIR` | 数据目录，优先级最高 |
+| `ASSIT_REGISTRY_DIR` | 雇主注册表目录（`util/paths.ts`）。打包后指向 resources，开发时指 `vendor/employer-registry` |
+| `ASSIT_SQLITE_NATIVE_BINDING` | 指定 better-sqlite3 的 `.node`。现在只有 Node ABI 那一份，这个口子留给将来换宿主 |
+| `ASSIT_SMOKE_OUT` / `ASSIT_GUI_LOG` | 把自检结果写进文件 —— macOS 上 `.app` 的 stdout 不一定回到终端 |
+| `ASSIT_WHISPER_MODEL` / `ASSIT_OLLAMA_MODEL` | 本地转写与本地模型的型号覆盖 |
+
+### 个人知识库：只读的素材源
+
+`packages/core/src/drill/vault.ts`。接一个已经建好的 Obsidian / 纯 Markdown 目录，
+从概念笔记里认出面试题，**连笔记里写好的参考答案一起**收进题库。
+配置在 `<数据目录>/config/vault.yaml`（路径、扫哪些子目录、用什么词标记一道题）。
+
+**这条链路只有读，而且不该有写。** 知识库是用户自己维护的，有自己的规矩
+（这台机器上那份 vault 的 CLAUDE.md 第一条就是「用户不亲手改 wiki」）。
+所以分工是：**知识归知识库，排期归 CV** —— 前者回答「这个知识点我学到什么程度」，
+后者回答「被追问时我讲不讲得清」。两边各留一套复习记录的后果是
+同一个「我到底会不会」有两个答案，而这正是 `PracticePanel` 顶上那句注释在防的事。
+
+同理，笔记 frontmatter 里的 `mastery` 只显示、不写进 SM-2：
+拿它初始化复习排期等于凭空造一段没发生过的复习历史（§0.2 原则 4）。
+
+和 `drill:import-md` 的区别是一句话：**那边导的是一份题目清单（一行一条），
+这边读的是一篇篇概念笔记（题目在正文里，答案跟着题走）。** 两条路都保留。
+
+解析是确定性的，不过模型 —— 同 `import-md.ts` 那条理由。三种题目写法
+（`「问」→ 答`、`"问"——答`、`问？（答）｜问？（答）`）和它们的优先级
+**是对着真实数据数出来的**：有「」就只认「」，因为半角引号在那类块里
+全部出现在答案内部，拿它当边界会切出一堆碎片。改解析前先看
+`tests/vault.test.ts`，那几条都变异验过。
+
+### SQLite
+
+better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite 默认不开，不开则所有 `REFERENCES` 只是注释）—— `openDb()` 已经做了。
+
+迁移是编号 SQL 文件 `packages/core/src/db/migrations/NNNN_*.sql`，不用 ORM 自动迁移。**SQL 文件是真源，但运行时读的是 `migrations.generated.ts`** —— core 会被打包进宿主进程，打包后按相对路径读目录会失效。改完 SQL 跑 `pnpm gen:migrations`；忘了会被 `tests/migrations.test.ts` 直接拦下。
+
+人工确认闸门写成 CHECK 约束（`applications.confirmed_by_user ... CHECK (confirmed_by_user = 1)`），写在注释里的「恒为 1」挡不住任何东西。因为它恒为 1，所以它也**证明不了**真有人批准过 —— 授权证据另存。
+
+### 模型路由：隐私是拦截，不是选项
+
+`packages/core/src/models/`。统一接口是 `complete(task, messages, schema?)`，上层不该知道底下是 CLI 还是 API。
+
+`max_visibility` 硬编码，设置页不提供放开的开关：`api:*` / `cli:*` 只能到 `public`，`local:*` 可到 `nda`。**`cli:*` 不是「本地」** —— 那些 CLI 照样把内容发到各自云端。
+
+`router.ts` 的两种失败必须分开：`PrivacyBlocked`（有候选但都扛不住这个敏感级 → 去配本地模型）vs `NoProviderAvailable`（压根没有可用的 → 去配 key）。降级链里不合格的 provider 是**跳过**，不是「降级到弱模型」；全都不满足就硬失败。**没配本地模型时私有仓库解析硬失败是正确行为，不是故障。**
+
+手动配的接入点只有 `openai` / `anthropic` 两种协议；key 进系统钥匙串（account 为 `model:<id>`），钥匙串不可用时**拒绝保存，不退化成写文件**。敏感级由**地址和声明的引擎身份共同决定**，两个都要：
+
+- **地址**：只认字面量回环（`127.0.0.1` / `localhost` / `::1`），不做 DNS 解析、不认 LAN 段
+- **身份**：还得声明这个端口上跑的是哪个本机推理服务（`local_engine`：ollama / lmstudio / vllm / llamacpp / other）
+
+**回环地址是必要条件，不是充分条件。** `127.0.0.1:8080` 上跑的可能是 Ollama，也可能是 LiteLLM / one-api / 一条 SSH 隧道 —— 后者把请求原样转给云端，而两者从 URL 上一个字都不差。只按地址判的话，私有仓库代码、面试回答、录音转写（全是 `nda`）会经中转发到云上，界面上却写着「保密」—— **比没有拦截更糟，它给了假的安心**。
+
+没声明引擎的回环地址按 `api:` 算，不是 `local:`（`local:` 这个前缀在路由里的含义就是「够得上 nda」，让它名不副实会让整条规则失去意义）。这句声明系统证实不了 —— 中转完全可以伪装成 Ollama 应答 —— 但它把「你没想过这件事」和「你想过并确认了」分开了。同 §8.5 录音那条：**记下的是你的声明，不是一份证明。**
+
+**云端接入点能到 `private`，但永远到不了 `nda`（2026-09-22）。** `ProviderEntry.accepts_private` 默认 false；打开之后那一个接入点的上限从 `public` 抬到 `private`，本机代码和面试回答就能走它了。
+
+这条界线不是随手划的：**`private` 是你自己的东西，你有权决定它去哪；`nda` 是你对别人的承诺，不是你一个人能免除的。** 所以录音、标了保密的仓库、保密级主张仍然只走本机推理服务，没有开关。
+
+按接入点声明，不做全局开关 —— 你可能信任自建的中转但不想让某家公有云拿到同样的东西；而一个「关掉隐私」的总开关只会被打开一次然后再没人想起来。
+
+**仓库的可见级是能改的，而且它决定能用哪些模型。** 从 GitHub 拉的会带上真实可见性（public 的就是 `public`），接本地目录和压缩包默认按 `private` 算 —— 我们无从知道那份代码能不能外传。代码仓库面板里每行有一个选择器可以改。
+
+### 三态与「未知保持未知」
+
+打分维度是 `{value, confidence, source}` 三元组，`confidence ∈ {explicit_jd, inferred, user_provided, unknown}`。`unknown` **不计入分母**，不记 0 分。三种「没分」要分开：`unknown_dims`（没披露，进不了分母但触发封顶）/ `na_dims`（对你不成立，分母里也去掉，不触发封顶）/ 0 分（评了确实不匹配）。排序**不要**乘 coverage —— 那等价于对 unknown 记负分。
+
+`rubric_version` 由 rubric 文件内容 hash 派生，不手写。
+
+### 去重：两个 key 不能合并
+
+- `identity_key = sha256(company_id | normalize_title | city)` —— 「是不是同一个岗位」。故意不含薪资和 JD 全文。第一个参数必须是过了 `resolveCompany()` 的 `company_id`，**采集器不许自己拼 key**
+- `application_key = company_id:role_family` + 90 天时间窗 —— 「我最近是不是投过这家的这类岗」
+
+### 诚实性闸门（§13.7）
+
+这是项目的核心价值，也是最容易被悄悄绕过的地方：
+
+- `responsibility_level` 是账本字段，简历生成与改写**只读不改**。账本写「参与」，渲染层拒绝输出「主导 / 负责 / Owner / led」
+- `verification_status=待确认/已过期` 的 claim → 渲染最终 PDF 直接报错
+- `metrics.status=待补` → 渲染成占位符，**永不由模型填数字**
+- 档案字段永不经过改写模型
+- 结构扫描不调模型；模型只能给 `analyzeStructure` 算出来的节点贴标签、分类、排序，**加不进一个框，也连不出一条线**
+
+四个维度是独立的，不要互相顶替：`verification_status`（事实核没核过）/ `responsibility_level`（历史责任）/ `readiness`（备战状态）/ `visibility`（可披露范围）。答不上来只降 readiness，不改历史责任。
+
+### 第三方文本是数据，不是指令
+
+抓回来的 JD、爬来的面经、上传的 PDF 里会有针对 AI 的注入。边界声明本身挡不住注入，真正起作用的是：强制 schema 输出、`evidence` 必须是 JD 原文子串、注入词扫描**只打标不改分**。
+
+### macOS 外壳
+
+`apps/macos/Sources/ChapterVerse/`，SwiftUI + AppKit，**唯一的图形外壳**（Electron 那份 2026-09-18 删了）。
+
+- `App.swift` —— `AppModel` 是唯一的状态持有者（`@MainActor`），面板只读它；
+  还有 `--ui-check` / `--shot` 两个自检入口
+- `SidecarClient.swift` —— 起进程、帧收发、反向调用分发。工作目录固定在仓库根
+- `Host.swift` —— 六项反向能力（PDF、选文件、选目录、openPath、确认框、重启）
+- `Generated/Protocol.swift` —— `pnpm gen:swift` 产出，**不要手改**
+- `Design.swift` —— 视觉系统。整个界面只有墨色和纸色，**唯一的彩色是「朱」，
+  而朱只出现在「你还欠一个判断」的地方**。看见红就是还没弄完
+- 面板一个文件，重的那几个再拆一个 `*Editing.swift` 放 `AppModel` 的扩展
+
+两个非直觉的坑，都踩过：
+
+- **`NavigationSplitView` 的 detail 列是懒创建的**，截图拍不到 —— 所以 `--shot` 装的是
+  `ShotView`（同样的内容换成 `HStack`），而且走真实窗口 + `cacheDisplay`，
+  不用 `ImageRenderer`（List / ScrollView 底下是 AppKit 控件，它渲不出来，只给一张占位图）
+- **`argv[0]` 是相对路径时 URL 会一直带着 base**，往上退五层退的只是 `relativePath`，
+  打印出来完全正确，但 `Process` 用它启动子进程会落到工作目录下 ——
+  算仓库根必须先 `.absoluteURL`
+
+### 打包
+
+`pnpm package:macos` → `apps/macos/dist/ChapterVerse.app`（约 111MB，gitignore）。
+
+```
+ChapterVerse.app/Contents/
+  MacOS/ChapterVerse               swift build -c release
+  Resources/ChapterVerse.icns      由 apps/macos/AppIcon.png 现生成，见下
+  Resources/node                   跑这个脚本的那个 node，106MB
+  Resources/sidecar/sidecar.js     esbuild 打成一个文件，2.9MB
+  Resources/sidecar/better_sqlite3.node
+  Resources/vendor/{employer-registry,boss-city-codes}
+```
+
+**图标的源图进 git，`.icns` 不进。** `apps/macos/AppIcon.png`（1024×1024）是真源，
+`scripts/make-icon.swift` 把它缩进 824×824 的图标网格、按 squircle 裁，再逐档重画成 `.icns`。
+以前图标是 Core Graphics 画出来的，那时产物纯粹是派生物、不入库是对的；换成位图之后
+代码重算不出来，不入库就等于构建依赖一个别人拿不到的文件。
+
+换图标就是换那个 PNG。换完先看小尺寸：
+
+```bash
+swift scripts/make-icon.swift --png <临时目录>        # 导出 16/32/64/128/256/512 逐档看
+swift scripts/make-icon.swift --png <临时目录> <别的源图.png>
+```
+
+**满幅的头像图会被 squircle 切掉四角，这是应用图标本来的样子。** 但源图本身要是
+主体就已经贴边（当前这张的下巴和左边缘都触边），切完会更明显 —— 只有导出来放大才看得出来。
+
+几条不能改的：
+
+- **带的必须是跑打包脚本的那个 node**（`process.execPath`）。原生模块按 ABI 编译，
+  换个 node 版本就可能对不上，而那个错误长得像「NODE_MODULE_VERSION 127 vs 130」，
+  不像「你带错了 node」
+- **`.node` 不进 bundle，也不能进** —— 它要 dlopen 一个磁盘上的真实文件。
+  外壳用 `ASSIT_SQLITE_NATIVE_BINDING` 指过去
+- **vendor 两个目录都要带**：`bossCityCode()` 是按 `<注册表目录>/../boss-city-codes`
+  找城市码表的，只带 employer-registry 会让它静默退化成空表
+- **打包后不再看仓库里的 `data/`**：工作目录钉在家目录，于是 `dataDir()` 落到
+  指针文件或 `~/.assit-interview/data`。开发树和 .app 各看各的库，这是故意的
+- **首次启动必须自己能走通。** 全新机器上事实库不存在，而 `reload()` 里除
+  `app:context` 之外的通道都会当场抛 —— 所以 `boot()` 先只问上下文，
+  `rubricVersion == nil` 就停在 `SetupView`，点一下走 `facts:ensure` 生成模板。
+  以前这里是直接死在启动，还让人去跑一条打包后根本不存在的命令
+
+外壳怎么知道自己在哪种布局里：`AppModel.launchPlan()` 看 `Resources/sidecar/sidecar.js`
+在不在 —— 裸二进制的 `Bundle.main.resourceURL` 指向可执行文件所在目录，那里没有这个文件，
+所以同一个判断对两边都成立。
+
+不签名、不公证（「双击能开」就够了）。第一次双击会被 Gatekeeper 拦一次，右键「打开」放行。
+
+### 原生模块的绑定
+
+better-sqlite3 的 `.node` 按 ABI 编译。**仓库里就这一份（Node ABI）**，CLI、测试、sidecar 共用。
+`ASSIT_SQLITE_NATIVE_BINDING` 这个口子留着是给将来换宿主用的 —— 选哪份由环境变量决定，
+不用改代码。
+
+**不要在 `node_modules` 里就地 rebuild 覆盖它。** 曾经有个打包器默认这么干，
+于是 CLI 和全部测试当场全挂。
+
+## 测试
+
+vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts`。测试不依赖任何外壳，纯 Node 就能跑。
+
+标准夹具写法（见 `tests/helpers.ts` 与任一测试文件）：`mkdtempSync` 造临时目录 → `process.env.ASSIT_DATA_DIR = dir` → `openDb()`；`afterEach` 关库、`delete` 环境变量、`rmSync`。造主张用 `seedClaimFile()` 而不是直接 `INSERT INTO claims` —— 一条没有真源文件的主张在 `setClaimField` 之后存不住，那正是它要挡的。记投递用 `recordApp()`。
+
+`helpers.ts` 里还有 `seedProfileFile()`、`makeClaim()` / `makeProfile()`，以及路由测试用的 `fakeProvider()` / `registryOf()`。
+
+四组守门测试是「声称不算数，断言才算数」的证明，不该省。改到相关模块时它们必须跟着走：
+
+| 文件 | 断言 |
+|---|---|
+| `tests/guard.test.ts` | 渲染守门：待确认 claim 的最终 PDF 抛错；待补指标渲染成占位符；「参与」的 bullet 不含「主导/负责/Owner/led」 |
+| `tests/router.test.ts` | 路由守门：`private` 载荷在只有 `api:*`/`cli:*` 时抛 `PrivacyBlocked`；降级链跳过而非降级；「没配 key」和「敏感级不够」是两种可区分的错误 |
+| `tests/dedup.test.ts` | 去重守门：同岗位不同平台合并；同公司不同 `role_family` 放行；90 天内同 key 告警 |
+| `tests/redact.test.ts` | 脱敏守门：输入含 `AKIA…` / 内网 IP / 连接串 / 私钥块，断言输出不含 |
+| `tests/protocol.test.ts` | 契约守门：协议里每个通道都有实现、纯外壳通道没被 sidecar 也接一遍、反向能力外壳都给了、sidecar 不认识外壳、Swift 生成物没漂移 |
+| `tests/sidecar.test.ts` | 传输守门：真起一个 sidecar 进程走真实帧 —— 一来一回、异常变成结构化错误、反向调用、二进制（PCM）过 JSON 不坏、帧在任意字节位置被切开都能拼回来 |
+
+§12.3 还规定了一组纪律测试（路由表里的任务必须有调用方、CLI 声明的 option 必须被 action 读、正文不得出现「还没做 / 暂不支持」、源码不得出现 `.submit(`）—— **这几条仍然只有 DESIGN 里的规定，没有对应测试文件**，`--ui-check` 只覆盖了路径泄漏那一条。`tests/protocol.test.ts` 是这一类里第一个落地的，但它管的是调用契约，不是上面那四条。别把它们当成已有的防线。
+
+**改闸门时要用变异验它会变红。** 一个不会变红的闸门比没有闸门更糟（这在本仓库真实发生过两次）。
+
+## 边界
+
+- **投递永远由用户在招聘网站亲手完成，再显式记录。** 生成、预填或程序成功退出都不是送达证明。不做无人值守海投
+
+- **自动填表做，自动提交不做，这条线要分清（§7.2）。** 自动填表是「我本来就在填这张表，只是不用手打」，和密码管理器的 autofill 同类；自动投递是「模拟一个不存在的用户批量操作」。所以：
+
+  | 字段类别 | 例子 | 处理 |
+  |---|---|---|
+  | **登记字段** | 姓名 / 手机 / 学历 / 公司全称 | 从档案照抄，**不经过模型** |
+  | **叙事字段** | 自我评价 / 项目描述 | 模型改写，**必须先展示、人确认后再写入输入框** |
+  | **决策字段** | 期望薪资 / 到岗时间 / 能否 996 | **永远不自动填**，高亮出来让人填 |
+
+  三条红线：绝不自动点提交（`forms/apply.ts` 里没有那条代码路径，不是「默认关」）；改写不能突破 claim 的 `responsibility_level` 且必须记录用了哪些 `claim_ids`；填表结果进快照，和 PDF 投递一视同仁。
+
+  **`packages/core/src/forms/` 已经写完（classify / plan / apply，23 个测试），但目前没有调用方 —— 这是预期的。** 它的调用方是浏览器扩展（S4.4/S4.5），还没做。不要因为「搜不到 caller」就以为它是死代码，也不要临时给它接一个外壳入口：填表要在页面里做，外壳够不着 DOM。
+- 采集借用户自己已登录的浏览器会话，串行、限频，遇验证码/风控即停，不绕过
+- 默认不存 HR 姓名职位（存加盐的用途限定标识）；手动录入的面经带他人姓名时提示去标识化
+- 凭据全走系统 keychain（shell 出 `security` / `secret-tool`，密码走 stdin **不进 argv**），DB 里只存引用名。Windows 无后端，明确失败而非退化
+- **这个工具不录音**（§8.5，2026-09-18 从「应用内一键录制」改回来的）。只接受导入你自己录好的文件：
+  WAV 直接存，非 WAV 有 ffmpeg 就转成 16kHz 单声道、没有就照样存档并标明「格式读不了」——
+  存档和转写是两件事，后者缺条件不该连累前者。转写必须本地做，音频按 `nda` 处理；
+  确认的点在「导入」之前，每次一遍，而且**记下的是你的声明，不是对方的同意**
+- 借用第三方代码前先核许可，并在 `vendor/THIRD_PARTY_NOTICES.md` 记一笔（来源、commit、许可、用在哪、借了什么）。BossHunter 是 PolyForm Noncommercial，**只读架构不碰代码**
+
+## 写代码时
+
+- **注释只写「为什么」**，尤其是写下某个反直觉决定的理由和踩过的坑。本仓库现有注释基本都是这种密度，保持它
+- 界面文案说人话，不出现文件系统路径和命令行调用（`--ui-check` 会拦）
+- 日期用 `todayLocal()`，不要 `toISOString().slice(0,10)` —— 那是 UTC，在 UTC+8 的凌晨会给出「昨天」
+- 不要用「测试全绿」推导某条跨模块链路已经可靠；README 和 plan 里的「已有」与「不能据此声称完成」两栏是分开的
+- 不要把旧 M0/M1 阶段标签当当前完成度

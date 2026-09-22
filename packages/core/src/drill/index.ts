@@ -310,4 +310,5 @@ export function parseSplitOutput(text: string): SplitCandidate[] {
 }
 export * from './expand.js';
 export * from './import-md.js';
+export * from './vault.js';
 export * from './md-track.js';

@@ -1,0 +1,4633 @@
+// 由 scripts/gen-swift-protocol.mjs 从 packages/core/src/protocol/index.ts 生成。
+// 不要手改 —— 改 TS 那边然后重新生成（pnpm gen:swift）。
+//
+// 只生成了当前 SwiftUI 外壳用到的通道；迁移到新面板时把通道名加进命令行参数。
+// 这一份的意义是让 core 的类型改动在 Swift 侧变成编译错误，而不是运行时解析失败。
+
+import Foundation
+
+public struct AppContext: Codable, Sendable {
+    public let dataDir: String
+    public let dbPath: String
+    public let rubricFile: String?
+    public let rubricVersion: String?
+    public let rubricError: String?
+    public let profileVersion: String
+    public let factsOk: Bool
+    public let factsErrors: Double
+    public let claimCount: Double
+    public let sourceCount: Double
+
+    public init(dataDir: String, dbPath: String, rubricFile: String? = nil, rubricVersion: String? = nil, rubricError: String? = nil, profileVersion: String, factsOk: Bool, factsErrors: Double, claimCount: Double, sourceCount: Double) {
+        self.dataDir = dataDir
+        self.dbPath = dbPath
+        self.rubricFile = rubricFile
+        self.rubricVersion = rubricVersion
+        self.rubricError = rubricError
+        self.profileVersion = profileVersion
+        self.factsOk = factsOk
+        self.factsErrors = factsErrors
+        self.claimCount = claimCount
+        self.sourceCount = sourceCount
+    }
+}
+
+public struct ApplicationProvenance: Codable, Sendable {
+    public let approval: ApprovalRow?
+    public let materialsMatch: Bool?
+    public let mismatch: [String]
+
+    public init(approval: ApprovalRow? = nil, materialsMatch: Bool? = nil, mismatch: [String]) {
+        self.approval = approval
+        self.materialsMatch = materialsMatch
+        self.mismatch = mismatch
+    }
+}
+
+public struct ApplyAddEventArg0: Codable, Sendable {
+    public let applicationId: String
+    public let type: String
+    public let occurredAt: String?
+    public let detail: String?
+
+    public init(applicationId: String, type: String, occurredAt: String? = nil, detail: String? = nil) {
+        self.applicationId = applicationId
+        self.type = type
+        self.occurredAt = occurredAt
+        self.detail = detail
+    }
+}
+
+public struct ApplyConfirmEventResult: Codable, Sendable {
+    public let applicationId: String
+    public let type: String
+
+    public init(applicationId: String, type: String) {
+        self.applicationId = applicationId
+        self.type = type
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ApplyFunnelArg0: String, Codable, Sendable, CaseIterable {
+    case score = "score"
+    case channel = "channel"
+    case role = "role"
+    case version = "version"
+}
+
+public struct ApplyRecordArg0: Codable, Sendable {
+    public let postingId: String
+    public let channel: String
+    public let resumePath: String
+    public let greeting: String?
+    public let overrideCooldown: Bool?
+    public let resumeVersionId: String?
+
+    public init(postingId: String, channel: String, resumePath: String, greeting: String? = nil, overrideCooldown: Bool? = nil, resumeVersionId: String? = nil) {
+        self.postingId = postingId
+        self.channel = channel
+        self.resumePath = resumePath
+        self.greeting = greeting
+        self.overrideCooldown = overrideCooldown
+        self.resumeVersionId = resumeVersionId
+    }
+}
+
+public struct ApplyRecordResult: Codable, Sendable {
+    public let id: String
+    public let snapshots: [ApplyRecordResult_snapshotsItem]
+
+    public init(id: String, snapshots: [ApplyRecordResult_snapshotsItem]) {
+        self.id = id
+        self.snapshots = snapshots
+    }
+}
+
+public struct ApplyRecordResult_snapshotsItem: Codable, Sendable {
+    public let kind: String
+    public let sha256: String
+
+    public init(kind: String, sha256: String) {
+        self.kind = kind
+        self.sha256 = sha256
+    }
+}
+
+public struct ApprovalRow: Codable, Sendable {
+    public let id: String
+    public let actor: String
+    public let gesture: String
+    public let postingId: String
+    public let resumeSha256: String?
+    public let jdSha256: String?
+    public let greetingSha256: String?
+    public let resumeVersionId: String?
+    public let approvedAt: String
+    public let note: String?
+    public let usedBy: String?
+
+    public init(id: String, actor: String, gesture: String, postingId: String, resumeSha256: String? = nil, jdSha256: String? = nil, greetingSha256: String? = nil, resumeVersionId: String? = nil, approvedAt: String, note: String? = nil, usedBy: String? = nil) {
+        self.id = id
+        self.actor = actor
+        self.gesture = gesture
+        self.postingId = postingId
+        self.resumeSha256 = resumeSha256
+        self.jdSha256 = jdSha256
+        self.greetingSha256 = greetingSha256
+        self.resumeVersionId = resumeVersionId
+        self.approvedAt = approvedAt
+        self.note = note
+        self.usedBy = usedBy
+    }
+}
+
+public struct AppSnapshot: Codable, Sendable {
+    public let hasResume: Bool
+    public let resumeBytes: Double
+    public let jd: String?
+    public let greeting: String?
+    public let forms: [AppSnapshot_formsItem]
+
+    public init(hasResume: Bool, resumeBytes: Double, jd: String? = nil, greeting: String? = nil, forms: [AppSnapshot_formsItem]) {
+        self.hasResume = hasResume
+        self.resumeBytes = resumeBytes
+        self.jd = jd
+        self.greeting = greeting
+        self.forms = forms
+    }
+}
+
+public struct AppSnapshot_formsItem: Codable, Sendable {
+    public let domain: String
+    public let url: String?
+    public let data: JSONValue?
+
+    public init(domain: String, url: String? = nil, data: JSONValue? = nil) {
+        self.domain = domain
+        self.url = url
+        self.data = data
+    }
+}
+
+public struct AttemptResult: Codable, Sendable {
+    public let counted: Bool
+    public let reason: String
+    public let dueInDays: Double?
+    public let nextReviewAt: String?
+
+    public init(counted: Bool, reason: String, dueInDays: Double? = nil, nextReviewAt: String? = nil) {
+        self.counted = counted
+        self.reason = reason
+        self.dueInDays = dueInDays
+        self.nextReviewAt = nextReviewAt
+    }
+}
+
+public struct BackupCounts: Codable, Sendable {
+    public let claims: Double
+    public let applications: Double
+    public let questions: Double
+    public let reviews: Double
+    public let sessions: Double
+    public let artifacts: Double
+    public let jobs: Double
+
+    public init(claims: Double, applications: Double, questions: Double, reviews: Double, sessions: Double, artifacts: Double, jobs: Double) {
+        self.claims = claims
+        self.applications = applications
+        self.questions = questions
+        self.reviews = reviews
+        self.sessions = sessions
+        self.artifacts = artifacts
+        self.jobs = jobs
+    }
+}
+
+public struct BackupCreateArg0: Codable, Sendable {
+    public let withAudio: Bool?
+
+    public init(withAudio: Bool? = nil) {
+        self.withAudio = withAudio
+    }
+}
+
+public struct BackupCreateResult: Codable, Sendable {
+    public let dest: String
+    public let fileCount: Double
+    public let bytes: Double
+    public let counts: BackupCounts
+    public let excluded: [BackupCreateResult_excludedItem]
+
+    public init(dest: String, fileCount: Double, bytes: Double, counts: BackupCounts, excluded: [BackupCreateResult_excludedItem]) {
+        self.dest = dest
+        self.fileCount = fileCount
+        self.bytes = bytes
+        self.counts = counts
+        self.excluded = excluded
+    }
+}
+
+public struct BackupCreateResult_excludedItem: Codable, Sendable {
+    public let what: String
+    public let why: String
+
+    public init(what: String, why: String) {
+        self.what = what
+        self.why = why
+    }
+}
+
+public struct BackupPickResult: Codable, Sendable {
+    public let dir: String
+    public let ok: Bool
+    public let createdAt: String
+    public let counts: BackupCounts
+    public let fileCount: Double
+    public let schemaHead: String?
+    public let missing: [String]
+    public let corrupt: [String]
+    public let extra: Double
+
+    public init(dir: String, ok: Bool, createdAt: String, counts: BackupCounts, fileCount: Double, schemaHead: String? = nil, missing: [String], corrupt: [String], extra: Double) {
+        self.dir = dir
+        self.ok = ok
+        self.createdAt = createdAt
+        self.counts = counts
+        self.fileCount = fileCount
+        self.schemaHead = schemaHead
+        self.missing = missing
+        self.corrupt = corrupt
+        self.extra = extra
+    }
+}
+
+public struct BackupRestoreResult: Codable, Sendable {
+    public let movedAside: String?
+    public let invalidated: [String]
+
+    public init(movedAside: String? = nil, invalidated: [String]) {
+        self.movedAside = movedAside
+        self.invalidated = invalidated
+    }
+}
+
+public struct ClaimDrillStat: Codable, Sendable {
+    public let claimId: String
+    public let fact: String
+    public let level: ClaimDrillStat_level
+    public let status: ClaimDrillStat_status
+    public let asked: Double
+    public let solid: Double
+    public let failed: Double
+    public let lastAsked: String?
+
+    public init(claimId: String, fact: String, level: ClaimDrillStat_level, status: ClaimDrillStat_status, asked: Double, solid: Double, failed: Double, lastAsked: String? = nil) {
+        self.claimId = claimId
+        self.fact = fact
+        self.level = level
+        self.status = status
+        self.asked = asked
+        self.solid = solid
+        self.failed = failed
+        self.lastAsked = lastAsked
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ClaimDrillStat_level: String, Codable, Sendable, CaseIterable {
+    case 参与 = "参与"
+    case 负责模块 = "负责模块"
+    case 主导方案或交付 = "主导方案或交付"
+    case 项目负责人 = "项目负责人"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ClaimDrillStat_status: String, Codable, Sendable, CaseIterable {
+    case 已确认 = "已确认"
+    case 待确认 = "待确认"
+    case 已过期 = "已过期"
+    case 不采用 = "不采用"
+}
+
+public struct ClaimEventRow: Codable, Sendable {
+    public let id: Double
+    public let field: String
+    public let from: String?
+    public let to: String?
+    public let source: String
+    public let note: String?
+    public let occurredAt: String
+
+    public init(id: Double, field: String, from: String? = nil, to: String? = nil, source: String, note: String? = nil, occurredAt: String) {
+        self.id = id
+        self.field = field
+        self.from = from
+        self.to = to
+        self.source = source
+        self.note = note
+        self.occurredAt = occurredAt
+    }
+}
+
+public struct ClaimFieldChange: Codable, Sendable {
+    public let claimId: String
+    public let field: ClaimFieldChange_field
+    public let from: String
+    public let to: String
+    public let file: String
+
+    public init(claimId: String, field: ClaimFieldChange_field, from: String, to: String, file: String) {
+        self.claimId = claimId
+        self.field = field
+        self.from = from
+        self.to = to
+        self.file = file
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ClaimFieldChange_field: String, Codable, Sendable, CaseIterable {
+    case verification_status = "verification_status"
+    case responsibility_level = "responsibility_level"
+    case last_verified = "last_verified"
+    case candidate_wording = "candidate_wording"
+}
+
+public struct ClaimRow: Codable, Sendable {
+    public let id: String
+    public let sourceFact: String
+    public let wording: String?
+    public let level: String
+    public let status: String
+    public let boundary: String
+    public let visibility: String
+    public let lastVerified: String?
+    public let tags: [String]
+    public let riskNotes: String?
+    public let evidence: ClaimRow_evidence?
+    public let details: [ClaimRow_detailsItem]
+    public let pendingMetrics: [String]
+    public let sourcePath: String?
+    public let events: [ClaimEventRow]
+
+    public init(id: String, sourceFact: String, wording: String? = nil, level: String, status: String, boundary: String, visibility: String, lastVerified: String? = nil, tags: [String], riskNotes: String? = nil, evidence: ClaimRow_evidence? = nil, details: [ClaimRow_detailsItem], pendingMetrics: [String], sourcePath: String? = nil, events: [ClaimEventRow]) {
+        self.id = id
+        self.sourceFact = sourceFact
+        self.wording = wording
+        self.level = level
+        self.status = status
+        self.boundary = boundary
+        self.visibility = visibility
+        self.lastVerified = lastVerified
+        self.tags = tags
+        self.riskNotes = riskNotes
+        self.evidence = evidence
+        self.details = details
+        self.pendingMetrics = pendingMetrics
+        self.sourcePath = sourcePath
+        self.events = events
+    }
+}
+
+public struct ClaimRow_detailsItem: Codable, Sendable {
+    public let key: String
+    public let label: String
+    public let value: String?
+
+    public init(key: String, label: String, value: String? = nil) {
+        self.key = key
+        self.label = label
+        self.value = value
+    }
+}
+
+public struct ClaimRow_evidence: Codable, Sendable {
+    public let repo: String?
+    public let modules: [String]
+    public let prs: [String]
+    public let commits: [String]
+    public let filesTouched: [String]
+    public let authorShare: Double?
+
+    public init(repo: String? = nil, modules: [String], prs: [String], commits: [String], filesTouched: [String], authorShare: Double? = nil) {
+        self.repo = repo
+        self.modules = modules
+        self.prs = prs
+        self.commits = commits
+        self.filesTouched = filesTouched
+        self.authorShare = authorShare
+    }
+}
+
+public struct ClaimStats: Codable, Sendable {
+    public let total: Double
+    public let byStatus: [String: Double]
+    public let usable: Double
+    public let withEvidence: Double
+    public let noDetails: Double
+
+    public init(total: Double, byStatus: [String: Double], usable: Double, withEvidence: Double, noDetails: Double) {
+        self.total = total
+        self.byStatus = byStatus
+        self.usable = usable
+        self.withEvidence = withEvidence
+        self.noDetails = noDetails
+    }
+}
+
+public struct Component: Codable, Sendable {
+    public let score: Double
+    public let max_score: Double
+    public let evidence: String
+    public let jd_quote: String?
+    public let suspicious: Bool?
+
+    public init(score: Double, max_score: Double, evidence: String, jd_quote: String? = nil, suspicious: Bool? = nil) {
+        self.score = score
+        self.max_score = max_score
+        self.evidence = evidence
+        self.jd_quote = jd_quote
+        self.suspicious = suspicious
+    }
+}
+
+public struct ConnectionTest: Codable, Sendable {
+    public let ok: Bool
+    public let latencyMs: Double
+    public let detail: String
+    public let model: String?
+
+    public init(ok: Bool, latencyMs: Double, detail: String, model: String? = nil) {
+        self.ok = ok
+        self.latencyMs = latencyMs
+        self.detail = detail
+        self.model = model
+    }
+}
+
+public struct CooldownHit: Codable, Sendable {
+    public let blocked: Bool
+    public let reason: String
+    public let daysAgo: Double?
+
+    public init(blocked: Bool, reason: String, daysAgo: Double? = nil) {
+        self.blocked = blocked
+        self.reason = reason
+        self.daysAgo = daysAgo
+    }
+}
+
+public struct DomainView: Codable, Sendable {
+    public let id: String
+    public let name: String
+    public let note: String
+    public let roles: [DomainView_rolesItem]
+    public let roleLabels: [String: String]
+    public let skillGroups: [DomainView_skillGroupsItem]
+    public let skillLabel: String
+    public let evidence: DomainView_evidence
+    public let questionKinds: [DomainView_questionKindsItem]
+
+    public init(id: String, name: String, note: String, roles: [DomainView_rolesItem], roleLabels: [String: String], skillGroups: [DomainView_skillGroupsItem], skillLabel: String, evidence: DomainView_evidence, questionKinds: [DomainView_questionKindsItem]) {
+        self.id = id
+        self.name = name
+        self.note = note
+        self.roles = roles
+        self.roleLabels = roleLabels
+        self.skillGroups = skillGroups
+        self.skillLabel = skillLabel
+        self.evidence = evidence
+        self.questionKinds = questionKinds
+    }
+}
+
+public struct DomainView_evidence: Codable, Sendable {
+    public let codeRepos: Bool
+    public let portfolio: Bool
+    public let publications: Bool
+
+    public init(codeRepos: Bool, portfolio: Bool, publications: Bool) {
+        self.codeRepos = codeRepos
+        self.portfolio = portfolio
+        self.publications = publications
+    }
+}
+
+public struct DomainView_questionKindsItem: Codable, Sendable {
+    public let value: String
+    public let label: String
+    public let note: String
+
+    public init(value: String, label: String, note: String) {
+        self.value = value
+        self.label = label
+        self.note = note
+    }
+}
+
+public struct DomainView_rolesItem: Codable, Sendable {
+    public let value: String
+    public let label: String
+
+    public init(value: String, label: String) {
+        self.value = value
+        self.label = label
+    }
+}
+
+public struct DomainView_skillGroupsItem: Codable, Sendable {
+    public let label: String
+    public let items: [String]
+
+    public init(label: String, items: [String]) {
+        self.label = label
+        self.items = items
+    }
+}
+
+public struct DrillAcceptExpandedArg0: Codable, Sendable {
+    public let content: String
+    public let fromId: String
+    public let seeking: DrillAcceptExpandedArg0_seeking
+    public let difficulty: DrillAcceptExpandedArg0_difficulty
+
+    public init(content: String, fromId: String, seeking: DrillAcceptExpandedArg0_seeking, difficulty: DrillAcceptExpandedArg0_difficulty) {
+        self.content = content
+        self.fromId = fromId
+        self.seeking = seeking
+        self.difficulty = difficulty
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DrillAcceptExpandedArg0_difficulty: String, Codable, Sendable, CaseIterable {
+    case easy = "easy"
+    case medium = "medium"
+    case hard = "hard"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DrillAcceptExpandedArg0_seeking: String, Codable, Sendable, CaseIterable {
+    case 实习 = "实习"
+    case 校招 = "校招"
+    case 社招 = "社招"
+}
+
+public struct DrillAcceptExpandedResult: Codable, Sendable {
+    public let id: String
+    public let created: Bool
+
+    public init(id: String, created: Bool) {
+        self.id = id
+        self.created = created
+    }
+}
+
+public struct DrillAddArg0: Codable, Sendable {
+    public let content: String
+    public let topic: String?
+    public let sourceType: String
+    public let sourceRef: String
+    public let kind: DrillAddArg0_kind?
+    public let difficulty: DrillAddArg0_difficulty?
+    public let url: String?
+
+    public init(content: String, topic: String? = nil, sourceType: String, sourceRef: String, kind: DrillAddArg0_kind? = nil, difficulty: DrillAddArg0_difficulty? = nil, url: String? = nil) {
+        self.content = content
+        self.topic = topic
+        self.sourceType = sourceType
+        self.sourceRef = sourceRef
+        self.kind = kind
+        self.difficulty = difficulty
+        self.url = url
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DrillAddArg0_difficulty: String, Codable, Sendable, CaseIterable {
+    case easy = "easy"
+    case medium = "medium"
+    case hard = "hard"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DrillAddArg0_kind: String, Codable, Sendable, CaseIterable {
+    case concept = "concept"
+    case algorithm = "algorithm"
+    case coding = "coding"
+}
+
+public struct DrillAddResult: Codable, Sendable {
+    public let id: String
+    public let created: Bool
+    public let upgraded: Bool
+
+    public init(id: String, created: Bool, upgraded: Bool) {
+        self.id = id
+        self.created = created
+        self.upgraded = upgraded
+    }
+}
+
+public struct DrillBoard: Codable, Sendable {
+    public let total: Double
+    public let dueNow: Double
+    public let byTopic: [DrillBoard_byTopicItem]
+    public let byCredibility: [String: Double]
+    public let weakest: [DrillBoard_weakestItem]
+    public let todayGraded: Double
+
+    public init(total: Double, dueNow: Double, byTopic: [DrillBoard_byTopicItem], byCredibility: [String: Double], weakest: [DrillBoard_weakestItem], todayGraded: Double) {
+        self.total = total
+        self.dueNow = dueNow
+        self.byTopic = byTopic
+        self.byCredibility = byCredibility
+        self.weakest = weakest
+        self.todayGraded = todayGraded
+    }
+}
+
+public struct DrillBoard_byTopicItem: Codable, Sendable {
+    public let topic: String
+    public let total: Double
+    public let due: Double
+
+    public init(topic: String, total: Double, due: Double) {
+        self.topic = topic
+        self.total = total
+        self.due = due
+    }
+}
+
+public struct DrillBoard_weakestItem: Codable, Sendable {
+    public let id: String
+    public let content: String
+    public let origin: String?
+    public let lastGrade: Double?
+
+    public init(id: String, content: String, origin: String? = nil, lastGrade: Double? = nil) {
+        self.id = id
+        self.content = content
+        self.origin = origin
+        self.lastGrade = lastGrade
+    }
+}
+
+public struct DrillExpandArg0: Codable, Sendable {
+    public let seeking: DrillExpandArg0_seeking
+    public let difficulty: DrillExpandArg0_difficulty
+    public let topic: String?
+    public let kind: String?
+    public let max: Double?
+
+    public init(seeking: DrillExpandArg0_seeking, difficulty: DrillExpandArg0_difficulty, topic: String? = nil, kind: String? = nil, max: Double? = nil) {
+        self.seeking = seeking
+        self.difficulty = difficulty
+        self.topic = topic
+        self.kind = kind
+        self.max = max
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DrillExpandArg0_difficulty: String, Codable, Sendable, CaseIterable {
+    case easy = "easy"
+    case medium = "medium"
+    case hard = "hard"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DrillExpandArg0_seeking: String, Codable, Sendable, CaseIterable {
+    case 实习 = "实习"
+    case 校招 = "校招"
+    case 社招 = "社招"
+}
+
+public struct DrillGradeResult: Codable, Sendable {
+    public let dueInDays: Double
+    public let nextReviewAt: String
+
+    public init(dueInDays: Double, nextReviewAt: String) {
+        self.dueInDays = dueInDays
+        self.nextReviewAt = nextReviewAt
+    }
+}
+
+public struct DrillImportMdArg0: Codable, Sendable {
+    public let lines: [Double]?
+    public let kind: String?
+    public let fromRealInterview: Bool?
+
+    public init(lines: [Double]? = nil, kind: String? = nil, fromRealInterview: Bool? = nil) {
+        self.lines = lines
+        self.kind = kind
+        self.fromRealInterview = fromRealInterview
+    }
+}
+
+public struct DrillImportMdResult: Codable, Sendable {
+    public let added: Double
+    public let skippedDuplicates: Double
+    public let sourceRef: String
+
+    public init(added: Double, skippedDuplicates: Double, sourceRef: String) {
+        self.added = added
+        self.skippedDuplicates = skippedDuplicates
+        self.sourceRef = sourceRef
+    }
+}
+
+public struct DueQuestion: Codable, Sendable {
+    public let id: String
+    public let content: String
+    public let topic: String?
+    public let sourceType: DueQuestion_sourceType
+    public let sourceRef: String
+    public let credibility: DueQuestion_credibility
+    public let claimId: String?
+    public let answerStandard: String?
+    public let answerMine: String?
+    public let origin: String?
+    public let repetitions: Double
+    public let nextReviewAt: String
+
+    public init(id: String, content: String, topic: String? = nil, sourceType: DueQuestion_sourceType, sourceRef: String, credibility: DueQuestion_credibility, claimId: String? = nil, answerStandard: String? = nil, answerMine: String? = nil, origin: String? = nil, repetitions: Double, nextReviewAt: String) {
+        self.id = id
+        self.content = content
+        self.topic = topic
+        self.sourceType = sourceType
+        self.sourceRef = sourceRef
+        self.credibility = credibility
+        self.claimId = claimId
+        self.answerStandard = answerStandard
+        self.answerMine = answerMine
+        self.origin = origin
+        self.repetitions = repetitions
+        self.nextReviewAt = nextReviewAt
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DueQuestion_credibility: String, Codable, Sendable, CaseIterable {
+    case verified = "verified"
+    case secondhand = "secondhand"
+    case unverified = "unverified"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DueQuestion_sourceType: String, Codable, Sendable, CaseIterable {
+    case web_scrape = "web_scrape"
+    case manual = "manual"
+    case real_interview = "real_interview"
+    case claim_derived = "claim_derived"
+    case official_doc = "official_doc"
+}
+
+public struct EventProposal: Codable, Sendable {
+    public let messageId: String
+    public let subject: String
+    public let from: String
+    public let date: String
+    public let category: EventProposal_category?
+    public let eventType: String?
+    public let applicationId: String?
+    public let candidates: Double
+    public let company: String?
+    public let blocked: String
+
+    public init(messageId: String, subject: String, from: String, date: String, category: EventProposal_category? = nil, eventType: String? = nil, applicationId: String? = nil, candidates: Double, company: String? = nil, blocked: String) {
+        self.messageId = messageId
+        self.subject = subject
+        self.from = from
+        self.date = date
+        self.category = category
+        self.eventType = eventType
+        self.applicationId = applicationId
+        self.candidates = candidates
+        self.company = company
+        self.blocked = blocked
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum EventProposal_category: String, Codable, Sendable, CaseIterable {
+    case application_ack = "application_ack"
+    case interview_invite = "interview_invite"
+    case rejection = "rejection"
+    case offer = "offer"
+    case assessment = "assessment"
+    case recruiter_outreach = "recruiter_outreach"
+    case unrelated = "unrelated"
+}
+
+public struct ExpandResult: Codable, Sendable {
+    public let proposals: [ProposedQuestion]
+    public let basedOn: [ExpandResult_basedOnItem]
+    public let dropped: [ExpandResult_droppedItem]
+    public let provider: String
+    public let visibility: ExpandResult_visibility
+
+    public init(proposals: [ProposedQuestion], basedOn: [ExpandResult_basedOnItem], dropped: [ExpandResult_droppedItem], provider: String, visibility: ExpandResult_visibility) {
+        self.proposals = proposals
+        self.basedOn = basedOn
+        self.dropped = dropped
+        self.provider = provider
+        self.visibility = visibility
+    }
+}
+
+public struct ExpandResult_basedOnItem: Codable, Sendable {
+    public let id: String
+    public let content: String
+
+    public init(id: String, content: String) {
+        self.id = id
+        self.content = content
+    }
+}
+
+public struct ExpandResult_droppedItem: Codable, Sendable {
+    public let reason: String
+    public let text: String
+
+    public init(reason: String, text: String) {
+        self.reason = reason
+        self.text = text
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ExpandResult_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
+public struct Facets: Codable, Sendable {
+    public let roleFamilies: [String]
+    public let platforms: [String]
+    public let cities: [String]
+
+    public init(roleFamilies: [String], platforms: [String], cities: [String]) {
+        self.roleFamilies = roleFamilies
+        self.platforms = platforms
+        self.cities = cities
+    }
+}
+
+public struct FactsEnsureResult: Codable, Sendable {
+    public let created: Double
+
+    public init(created: Double) {
+        self.created = created
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum FactsFieldStatusArg1: String, Codable, Sendable, CaseIterable {
+    case pending = "pending"
+    case filled = "filled"
+    case ignored = "ignored"
+}
+
+public struct FactsView: Codable, Sendable {
+    public let profile: ProfileDraft
+    public let profileFile: String
+    public let fieldRequests: [FieldRequest]
+    public let rubric: RubricDraft
+    public let rubricFile: String?
+    public let findings: [Finding]
+    public let domain: DomainView
+    public let domains: [FactsView_domainsItem]
+    public let stackCatalog: [FactsView_stackCatalogItem]
+    public let roleChoices: [FactsView_roleChoicesItem]
+    public let provinces: [FactsView_provincesItem]
+
+    public init(profile: ProfileDraft, profileFile: String, fieldRequests: [FieldRequest], rubric: RubricDraft, rubricFile: String? = nil, findings: [Finding], domain: DomainView, domains: [FactsView_domainsItem], stackCatalog: [FactsView_stackCatalogItem], roleChoices: [FactsView_roleChoicesItem], provinces: [FactsView_provincesItem]) {
+        self.profile = profile
+        self.profileFile = profileFile
+        self.fieldRequests = fieldRequests
+        self.rubric = rubric
+        self.rubricFile = rubricFile
+        self.findings = findings
+        self.domain = domain
+        self.domains = domains
+        self.stackCatalog = stackCatalog
+        self.roleChoices = roleChoices
+        self.provinces = provinces
+    }
+}
+
+public struct FactsView_domainsItem: Codable, Sendable {
+    public let id: String
+    public let name: String
+    public let note: String
+
+    public init(id: String, name: String, note: String) {
+        self.id = id
+        self.name = name
+        self.note = note
+    }
+}
+
+public struct FactsView_provincesItem: Codable, Sendable {
+    public let name: String
+    public let cities: [String]
+
+    public init(name: String, cities: [String]) {
+        self.name = name
+        self.cities = cities
+    }
+}
+
+public struct FactsView_roleChoicesItem: Codable, Sendable {
+    public let value: String
+    public let label: String
+
+    public init(value: String, label: String) {
+        self.value = value
+        self.label = label
+    }
+}
+
+public struct FactsView_stackCatalogItem: Codable, Sendable {
+    public let label: String
+    public let items: [String]
+
+    public init(label: String, items: [String]) {
+        self.label = label
+        self.items = items
+    }
+}
+
+public struct FieldRequest: Codable, Sendable {
+    public let key: String
+    public let label: String
+    public let fieldClass: String
+    public let firstDomain: String?
+    public let lastDomain: String?
+    public let seenCount: Double
+    public let example: String?
+    public let status: FieldRequest_status
+    public let firstSeenAt: String
+    public let lastSeenAt: String
+
+    public init(key: String, label: String, fieldClass: String, firstDomain: String? = nil, lastDomain: String? = nil, seenCount: Double, example: String? = nil, status: FieldRequest_status, firstSeenAt: String, lastSeenAt: String) {
+        self.key = key
+        self.label = label
+        self.fieldClass = fieldClass
+        self.firstDomain = firstDomain
+        self.lastDomain = lastDomain
+        self.seenCount = seenCount
+        self.example = example
+        self.status = status
+        self.firstSeenAt = firstSeenAt
+        self.lastSeenAt = lastSeenAt
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum FieldRequest_status: String, Codable, Sendable, CaseIterable {
+    case pending = "pending"
+    case filled = "filled"
+    case ignored = "ignored"
+}
+
+public struct Finding: Codable, Sendable {
+    public let severity: Finding_severity
+    public let file: String
+    public let `where`: String?
+    public let message: String
+    public let hint: String?
+
+    public init(severity: Finding_severity, file: String, `where`: String? = nil, message: String, hint: String? = nil) {
+        self.severity = severity
+        self.file = file
+        self.`where` = `where`
+        self.message = message
+        self.hint = hint
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum Finding_severity: String, Codable, Sendable, CaseIterable {
+    case error = "error"
+    case warn = "warn"
+    case info = "info"
+}
+
+public struct FunnelBucket: Codable, Sendable {
+    public let key: String
+    public let label: String
+    public let sent: Double
+    public let replied: Double
+    public let interviewed: Double
+    public let offered: Double
+    public let replyRate: Double?
+
+    public init(key: String, label: String, sent: Double, replied: Double, interviewed: Double, offered: Double, replyRate: Double? = nil) {
+        self.key = key
+        self.label = label
+        self.sent = sent
+        self.replied = replied
+        self.interviewed = interviewed
+        self.offered = offered
+        self.replyRate = replyRate
+    }
+}
+
+public struct GateResult: Codable, Sendable {
+    public let key: String
+    public let status: GateResult_status
+    public let detail: String
+    public let jd_quote: String?
+
+    public init(key: String, status: GateResult_status, detail: String, jd_quote: String? = nil) {
+        self.key = key
+        self.status = status
+        self.detail = detail
+        self.jd_quote = jd_quote
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum GateResult_status: String, Codable, Sendable, CaseIterable {
+    case pass = "pass"
+    case fail = "fail"
+    case unknown = "unknown"
+}
+
+public struct GenerateForJobResult: Codable, Sendable {
+    public let jobId: String?
+    public let company: String?
+    public let title: String?
+    public let resumeVersionId: String
+    public let templateUsed: String
+    public let templateNote: String?
+    public let bullets: [GenerateForJobResult_bulletsItem]
+    public let violations: [Violation]
+    public let htmlPath: String
+    public let pdfPath: String?
+    public let mappingPath: String
+    public let jdSha256: String
+    public let resumeSha256: String?
+    public let pdfError: String?
+    public let rewriteSkipped: [GenerateForJobResult_rewriteSkippedItem]
+    public let droppedMetrics: [GenerateForJobResult_droppedMetricsItem]
+    public let excludedClaims: [GenerateForJobResult_excludedClaimsItem]
+
+    public init(jobId: String? = nil, company: String? = nil, title: String? = nil, resumeVersionId: String, templateUsed: String, templateNote: String? = nil, bullets: [GenerateForJobResult_bulletsItem], violations: [Violation], htmlPath: String, pdfPath: String? = nil, mappingPath: String, jdSha256: String, resumeSha256: String? = nil, pdfError: String? = nil, rewriteSkipped: [GenerateForJobResult_rewriteSkippedItem], droppedMetrics: [GenerateForJobResult_droppedMetricsItem], excludedClaims: [GenerateForJobResult_excludedClaimsItem]) {
+        self.jobId = jobId
+        self.company = company
+        self.title = title
+        self.resumeVersionId = resumeVersionId
+        self.templateUsed = templateUsed
+        self.templateNote = templateNote
+        self.bullets = bullets
+        self.violations = violations
+        self.htmlPath = htmlPath
+        self.pdfPath = pdfPath
+        self.mappingPath = mappingPath
+        self.jdSha256 = jdSha256
+        self.resumeSha256 = resumeSha256
+        self.pdfError = pdfError
+        self.rewriteSkipped = rewriteSkipped
+        self.droppedMetrics = droppedMetrics
+        self.excludedClaims = excludedClaims
+    }
+}
+
+public struct GenerateForJobResult_bulletsItem: Codable, Sendable {
+    public let claimId: String
+    public let section: String
+    public let text: String
+    public let score: Double
+    public let matched: [String]
+    public let rewritten: Bool
+
+    public init(claimId: String, section: String, text: String, score: Double, matched: [String], rewritten: Bool) {
+        self.claimId = claimId
+        self.section = section
+        self.text = text
+        self.score = score
+        self.matched = matched
+        self.rewritten = rewritten
+    }
+}
+
+public struct GenerateForJobResult_droppedMetricsItem: Codable, Sendable {
+    public let claimId: String
+    public let names: [String]
+
+    public init(claimId: String, names: [String]) {
+        self.claimId = claimId
+        self.names = names
+    }
+}
+
+public struct GenerateForJobResult_excludedClaimsItem: Codable, Sendable {
+    public let claimId: String
+    public let sourceFact: String
+    public let status: String
+
+    public init(claimId: String, sourceFact: String, status: String) {
+        self.claimId = claimId
+        self.sourceFact = sourceFact
+        self.status = status
+    }
+}
+
+public struct GenerateForJobResult_rewriteSkippedItem: Codable, Sendable {
+    public let claimId: String
+    public let reason: String
+
+    public init(claimId: String, reason: String) {
+        self.claimId = claimId
+        self.reason = reason
+    }
+}
+
+public struct GhRepo: Codable, Sendable {
+    public let fullName: String
+    public let description: String?
+    public let isPrivate: Bool
+    public let language: String?
+    public let updatedAt: String
+    public let url: String
+    public let imported: Bool?
+
+    public init(fullName: String, description: String? = nil, isPrivate: Bool, language: String? = nil, updatedAt: String, url: String, imported: Bool? = nil) {
+        self.fullName = fullName
+        self.description = description
+        self.isPrivate = isPrivate
+        self.language = language
+        self.updatedAt = updatedAt
+        self.url = url
+        self.imported = imported
+    }
+}
+
+public struct GhStatus: Codable, Sendable {
+    public let tier: GhStatus_tier
+    public let available: Bool
+    public let login: String?
+    public let canSeePrivate: Bool
+    public let reason: String?
+    public let keychain: GhStatus_keychain
+    public let hasToken: Bool
+    public let rateRemaining: Double?
+
+    public init(tier: GhStatus_tier, available: Bool, login: String? = nil, canSeePrivate: Bool, reason: String? = nil, keychain: GhStatus_keychain, hasToken: Bool, rateRemaining: Double? = nil) {
+        self.tier = tier
+        self.available = available
+        self.login = login
+        self.canSeePrivate = canSeePrivate
+        self.reason = reason
+        self.keychain = keychain
+        self.hasToken = hasToken
+        self.rateRemaining = rateRemaining
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum GhStatus_keychain: String, Codable, Sendable, CaseIterable {
+    case macos_security = "macos-security"
+    case libsecret = "libsecret"
+    case none = "none"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum GhStatus_tier: String, Codable, Sendable, CaseIterable {
+    case none = "none"
+    case gh = "gh"
+    case pat = "pat"
+    case anonymous = "anonymous"
+}
+
+public struct GuardBlessResult: Codable, Sendable {
+    public let clearedAt: String?
+
+    public init(clearedAt: String? = nil) {
+        self.clearedAt = clearedAt
+    }
+}
+
+public struct GuardRow: Codable, Sendable {
+    public let platform: String
+    public let locked: Bool
+    public let lockKind: String?
+    public let lockReason: String?
+    public let usedToday: Double
+    public let dailyLimit: Double
+    public let firstRunPending: Bool
+    public let firstRunAttempts: Double
+    public let firstRunClearedAt: String?
+
+    public init(platform: String, locked: Bool, lockKind: String? = nil, lockReason: String? = nil, usedToday: Double, dailyLimit: Double, firstRunPending: Bool, firstRunAttempts: Double, firstRunClearedAt: String? = nil) {
+        self.platform = platform
+        self.locked = locked
+        self.lockKind = lockKind
+        self.lockReason = lockReason
+        self.usedToday = usedToday
+        self.dailyLimit = dailyLimit
+        self.firstRunPending = firstRunPending
+        self.firstRunAttempts = firstRunAttempts
+        self.firstRunClearedAt = firstRunClearedAt
+    }
+}
+
+public struct ImportedRecording: Codable, Sendable {
+    public let id: String
+    public let sha256: String
+    public let file: String
+    public let bytes: Double
+    public let durationSec: Double
+    public let deduped: Bool
+    public let transcodedFrom: String?
+    public let needsConversion: Bool
+    public let note: String?
+
+    public init(id: String, sha256: String, file: String, bytes: Double, durationSec: Double, deduped: Bool, transcodedFrom: String? = nil, needsConversion: Bool, note: String? = nil) {
+        self.id = id
+        self.sha256 = sha256
+        self.file = file
+        self.bytes = bytes
+        self.durationSec = durationSec
+        self.deduped = deduped
+        self.transcodedFrom = transcodedFrom
+        self.needsConversion = needsConversion
+        self.note = note
+    }
+}
+
+public struct IvAbsorbedResultItem: Codable, Sendable {
+    public let turnId: String
+    public let questionId: String?
+
+    public init(turnId: String, questionId: String? = nil) {
+        self.turnId = turnId
+        self.questionId = questionId
+    }
+}
+
+public struct IvAbsorbSessionResult: Codable, Sendable {
+    public let absorbed: [IvAbsorbSessionResult_absorbedItem]
+    public let skipped: [IvAbsorbSessionResult_skippedItem]
+
+    public init(absorbed: [IvAbsorbSessionResult_absorbedItem], skipped: [IvAbsorbSessionResult_skippedItem]) {
+        self.absorbed = absorbed
+        self.skipped = skipped
+    }
+}
+
+public struct IvAbsorbSessionResult_absorbedItem: Codable, Sendable {
+    public let turnId: String
+    public let questionId: String
+    public let sourceRef: String
+
+    public init(turnId: String, questionId: String, sourceRef: String) {
+        self.turnId = turnId
+        self.questionId = questionId
+        self.sourceRef = sourceRef
+    }
+}
+
+public struct IvAbsorbSessionResult_skippedItem: Codable, Sendable {
+    public let turnId: String
+    public let why: String
+
+    public init(turnId: String, why: String) {
+        self.turnId = turnId
+        self.why = why
+    }
+}
+
+public struct IvAbsorbTurnResult: Codable, Sendable {
+    public let id: String
+    public let created: Bool
+    public let sourceRef: String
+
+    public init(id: String, created: Bool, sourceRef: String) {
+        self.id = id
+        self.created = created
+        self.sourceRef = sourceRef
+    }
+}
+
+public struct IvAddTurnArg0: Codable, Sendable {
+    public let sessionId: String
+    public let question: String
+    public let claimId: String?
+
+    public init(sessionId: String, question: String, claimId: String? = nil) {
+        self.sessionId = sessionId
+        self.question = question
+        self.claimId = claimId
+    }
+}
+
+public struct IvAnalyzeResult: Codable, Sendable {
+    public let analyzed: [String]
+    public let skipped: [IvAnalyzeResult_skippedItem]
+
+    public init(analyzed: [String], skipped: [IvAnalyzeResult_skippedItem]) {
+        self.analyzed = analyzed
+        self.skipped = skipped
+    }
+}
+
+public struct IvAnalyzeResult_skippedItem: Codable, Sendable {
+    public let turnId: String
+    public let reason: String
+
+    public init(turnId: String, reason: String) {
+        self.turnId = turnId
+        self.reason = reason
+    }
+}
+
+public struct IvAnswerArg0: Codable, Sendable {
+    public let turnId: String
+    public let answer: String
+    public let verdict: String
+
+    public init(turnId: String, answer: String, verdict: String) {
+        self.turnId = turnId
+        self.answer = answer
+        self.verdict = verdict
+    }
+}
+
+public struct IvStartArg0: Codable, Sendable {
+    public let kind: String
+    public let label: String
+    public let jobId: String?
+    public let recordingId: String?
+
+    public init(kind: String, label: String, jobId: String? = nil, recordingId: String? = nil) {
+        self.kind = kind
+        self.label = label
+        self.jobId = jobId
+        self.recordingId = recordingId
+    }
+}
+
+public struct JobDetail: Codable, Sendable {
+    public let postingId: String?
+    public let applyChannel: String?
+    public let trace: ScoreTrace?
+    public let attrs: StoredAttrs
+    public let jdText: String?
+    public let jdSha256: String?
+    public let postings: [JobDetail_postingsItem]
+    public let jobId: String
+    public let company: String
+    public let title: String
+    public let city: String?
+    public let salaryRaw: String?
+    public let roleFamily: String?
+    public let finalScore: Double?
+    public let rawScore: Double?
+    public let coverage: Double?
+    public let hardGaps: [String]
+    public let caps: [String]
+    public let cappedBy: String?
+    public let unknownDims: [String]
+    public let injectionFlags: [String]
+    public let platforms: [String]
+    public let urls: [String]
+    public let firstSeenAt: String
+    public let lastSeenAt: String?
+    public let jdVersions: Double
+    public let ignoredReason: String?
+    public let applied: Bool
+
+    public init(postingId: String? = nil, applyChannel: String? = nil, trace: ScoreTrace? = nil, attrs: StoredAttrs, jdText: String? = nil, jdSha256: String? = nil, postings: [JobDetail_postingsItem], jobId: String, company: String, title: String, city: String? = nil, salaryRaw: String? = nil, roleFamily: String? = nil, finalScore: Double? = nil, rawScore: Double? = nil, coverage: Double? = nil, hardGaps: [String], caps: [String], cappedBy: String? = nil, unknownDims: [String], injectionFlags: [String], platforms: [String], urls: [String], firstSeenAt: String, lastSeenAt: String? = nil, jdVersions: Double, ignoredReason: String? = nil, applied: Bool) {
+        self.postingId = postingId
+        self.applyChannel = applyChannel
+        self.trace = trace
+        self.attrs = attrs
+        self.jdText = jdText
+        self.jdSha256 = jdSha256
+        self.postings = postings
+        self.jobId = jobId
+        self.company = company
+        self.title = title
+        self.city = city
+        self.salaryRaw = salaryRaw
+        self.roleFamily = roleFamily
+        self.finalScore = finalScore
+        self.rawScore = rawScore
+        self.coverage = coverage
+        self.hardGaps = hardGaps
+        self.caps = caps
+        self.cappedBy = cappedBy
+        self.unknownDims = unknownDims
+        self.injectionFlags = injectionFlags
+        self.platforms = platforms
+        self.urls = urls
+        self.firstSeenAt = firstSeenAt
+        self.lastSeenAt = lastSeenAt
+        self.jdVersions = jdVersions
+        self.ignoredReason = ignoredReason
+        self.applied = applied
+    }
+}
+
+public struct JobDetail_postingsItem: Codable, Sendable {
+    public let platform: String
+    public let url: String?
+    public let collectedAt: String
+    public let collectedBy: String?
+    public let jdVersions: Double
+
+    public init(platform: String, url: String? = nil, collectedAt: String, collectedBy: String? = nil, jdVersions: Double) {
+        self.platform = platform
+        self.url = url
+        self.collectedAt = collectedAt
+        self.collectedBy = collectedBy
+        self.jdVersions = jdVersions
+    }
+}
+
+public struct JobFilter: Codable, Sendable {
+    public let minScore: Double?
+    public let minCoverage: Double?
+    public let roleFamilies: [String]?
+    public let platforms: [String]?
+    public let search: String?
+    public let includeIgnored: Bool?
+    public let hideHardGaps: Bool?
+    public let limit: Double?
+    public let offset: Double?
+    public let firstSeenSince: String?
+
+    public init(minScore: Double? = nil, minCoverage: Double? = nil, roleFamilies: [String]? = nil, platforms: [String]? = nil, search: String? = nil, includeIgnored: Bool? = nil, hideHardGaps: Bool? = nil, limit: Double? = nil, offset: Double? = nil, firstSeenSince: String? = nil) {
+        self.minScore = minScore
+        self.minCoverage = minCoverage
+        self.roleFamilies = roleFamilies
+        self.platforms = platforms
+        self.search = search
+        self.includeIgnored = includeIgnored
+        self.hideHardGaps = hideHardGaps
+        self.limit = limit
+        self.offset = offset
+        self.firstSeenSince = firstSeenSince
+    }
+}
+
+public struct JobRow: Codable, Sendable {
+    public let jobId: String
+    public let company: String
+    public let title: String
+    public let city: String?
+    public let salaryRaw: String?
+    public let roleFamily: String?
+    public let finalScore: Double?
+    public let rawScore: Double?
+    public let coverage: Double?
+    public let hardGaps: [String]
+    public let caps: [String]
+    public let cappedBy: String?
+    public let unknownDims: [String]
+    public let injectionFlags: [String]
+    public let platforms: [String]
+    public let urls: [String]
+    public let firstSeenAt: String
+    public let lastSeenAt: String?
+    public let jdVersions: Double
+    public let ignoredReason: String?
+    public let applied: Bool
+
+    public init(jobId: String, company: String, title: String, city: String? = nil, salaryRaw: String? = nil, roleFamily: String? = nil, finalScore: Double? = nil, rawScore: Double? = nil, coverage: Double? = nil, hardGaps: [String], caps: [String], cappedBy: String? = nil, unknownDims: [String], injectionFlags: [String], platforms: [String], urls: [String], firstSeenAt: String, lastSeenAt: String? = nil, jdVersions: Double, ignoredReason: String? = nil, applied: Bool) {
+        self.jobId = jobId
+        self.company = company
+        self.title = title
+        self.city = city
+        self.salaryRaw = salaryRaw
+        self.roleFamily = roleFamily
+        self.finalScore = finalScore
+        self.rawScore = rawScore
+        self.coverage = coverage
+        self.hardGaps = hardGaps
+        self.caps = caps
+        self.cappedBy = cappedBy
+        self.unknownDims = unknownDims
+        self.injectionFlags = injectionFlags
+        self.platforms = platforms
+        self.urls = urls
+        self.firstSeenAt = firstSeenAt
+        self.lastSeenAt = lastSeenAt
+        self.jdVersions = jdVersions
+        self.ignoredReason = ignoredReason
+        self.applied = applied
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum JobsIgnoreArg1: String, Codable, Sendable, CaseIterable {
+    case 外包或驻场 = "外包或驻场"
+    case 薪资不合适 = "薪资不合适"
+    case 技术栈不对口 = "技术栈不对口"
+    case 城市不合适 = "城市不合适"
+    case 通勤太远 = "通勤太远"
+    case 作息或加班 = "作息或加班"
+    case 公司本身不想去 = "公司本身不想去"
+    case 这家这类岗投过了 = "这家这类岗投过了"
+    case 其它 = "其它"
+}
+
+public struct JobsPasteArg0: Codable, Sendable {
+    public let jdText: String
+    public let url: String?
+    public let company: String?
+    public let title: String?
+    public let city: String?
+    public let salaryRaw: String?
+
+    public init(jdText: String, url: String? = nil, company: String? = nil, title: String? = nil, city: String? = nil, salaryRaw: String? = nil) {
+        self.jdText = jdText
+        self.url = url
+        self.company = company
+        self.title = title
+        self.city = city
+        self.salaryRaw = salaryRaw
+    }
+}
+
+public struct JobsPasteResult: Codable, Sendable {
+    public let outcome: String
+    public let jobId: String
+    public let postingId: String
+
+    public init(outcome: String, jobId: String, postingId: String) {
+        self.outcome = outcome
+        self.jobId = jobId
+        self.postingId = postingId
+    }
+}
+
+public struct JobsReviewArg0: Codable, Sendable {
+    public let highThreshold: Double?
+    public let lowThreshold: Double?
+
+    public init(highThreshold: Double? = nil, lowThreshold: Double? = nil) {
+        self.highThreshold = highThreshold
+        self.lowThreshold = lowThreshold
+    }
+}
+
+public struct LatexProbe: Codable, Sendable {
+    public let engine: LatexProbe_engine?
+    public let reason: String?
+    public let install: [String]
+
+    public init(engine: LatexProbe_engine? = nil, reason: String? = nil, install: [String]) {
+        self.engine = engine
+        self.reason = reason
+        self.install = install
+    }
+}
+
+public struct LatexProbe_engine: Codable, Sendable {
+    public let cmd: String
+    public let kind: String
+    public let version: String
+
+    public init(cmd: String, kind: String, version: String) {
+        self.cmd = cmd
+        self.kind = kind
+        self.version = version
+    }
+}
+
+public struct MailAccountRow: Codable, Sendable {
+    public let user: String
+    public let host: String
+    public let port: Double
+    public let secure: Bool
+    public let mailbox: String
+    public let enabled: Bool
+    public let lastScanAt: String?
+    public let lastUid: Double?
+    public let lastError: String?
+    public let lastSeen: Double
+    public let lastWritten: Double
+
+    public init(user: String, host: String, port: Double, secure: Bool, mailbox: String, enabled: Bool, lastScanAt: String? = nil, lastUid: Double? = nil, lastError: String? = nil, lastSeen: Double, lastWritten: Double) {
+        self.user = user
+        self.host = host
+        self.port = port
+        self.secure = secure
+        self.mailbox = mailbox
+        self.enabled = enabled
+        self.lastScanAt = lastScanAt
+        self.lastUid = lastUid
+        self.lastError = lastError
+        self.lastSeen = lastSeen
+        self.lastWritten = lastWritten
+    }
+}
+
+public struct MailSaveArg0: Codable, Sendable {
+    public let user: String
+    public let host: String
+    public let port: Double?
+    public let secure: Bool?
+    public let mailbox: String?
+    public let password: String?
+
+    public init(user: String, host: String, port: Double? = nil, secure: Bool? = nil, mailbox: String? = nil, password: String? = nil) {
+        self.user = user
+        self.host = host
+        self.port = port
+        self.secure = secure
+        self.mailbox = mailbox
+        self.password = password
+    }
+}
+
+public struct MailScanResult: Codable, Sendable {
+    public let seen: Double
+    public let kept: Double
+    public let written: Double
+    public let ambiguous: Double
+    public let unmatched: [EventProposal]
+    public let skippedReasons: [String: Double]
+    public let since: String
+
+    public init(seen: Double, kept: Double, written: Double, ambiguous: Double, unmatched: [EventProposal], skippedReasons: [String: Double], since: String) {
+        self.seen = seen
+        self.kept = kept
+        self.written = written
+        self.ambiguous = ambiguous
+        self.unmatched = unmatched
+        self.skippedReasons = skippedReasons
+        self.since = since
+    }
+}
+
+public struct MailStatus: Codable, Sendable {
+    public let account: MailAccountRow?
+    public let hasPassword: Bool
+    public let keychain: MailStatus_keychain
+
+    public init(account: MailAccountRow? = nil, hasPassword: Bool, keychain: MailStatus_keychain) {
+        self.account = account
+        self.hasPassword = hasPassword
+        self.keychain = keychain
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum MailStatus_keychain: String, Codable, Sendable, CaseIterable {
+    case macos_security = "macos-security"
+    case libsecret = "libsecret"
+    case none = "none"
+}
+
+public struct MdParseResult: Codable, Sendable {
+    public let file: String
+    public let questions: [MdQuestion]
+    public let skipped: [MdParseResult_skippedItem]
+
+    public init(file: String, questions: [MdQuestion], skipped: [MdParseResult_skippedItem]) {
+        self.file = file
+        self.questions = questions
+        self.skipped = skipped
+    }
+}
+
+public struct MdParseResult_skippedItem: Codable, Sendable {
+    public let reason: String
+    public let count: Double
+
+    public init(reason: String, count: Double) {
+        self.reason = reason
+        self.count = count
+    }
+}
+
+public struct MdQuestion: Codable, Sendable {
+    public let content: String
+    public let topic: String?
+    public let line: Double
+    public let duplicate: Bool
+
+    public init(content: String, topic: String? = nil, line: Double, duplicate: Bool) {
+        self.content = content
+        self.topic = topic
+        self.line = line
+        self.duplicate = duplicate
+    }
+}
+
+public struct MockPlan: Codable, Sendable {
+    public let jobId: String?
+    public let company: String?
+    public let title: String?
+    public let resumeVersionId: String?
+    public let seeking: String
+    public let questions: [MockQuestion]
+    public let shortfall: [String]
+
+    public init(jobId: String? = nil, company: String? = nil, title: String? = nil, resumeVersionId: String? = nil, seeking: String, questions: [MockQuestion], shortfall: [String]) {
+        self.jobId = jobId
+        self.company = company
+        self.title = title
+        self.resumeVersionId = resumeVersionId
+        self.seeking = seeking
+        self.questions = questions
+        self.shortfall = shortfall
+    }
+}
+
+public struct MockPlanArg0: Codable, Sendable {
+    public let jobId: String?
+    public let resumeVersionId: String?
+    public let rounds: Double?
+
+    public init(jobId: String? = nil, resumeVersionId: String? = nil, rounds: Double? = nil) {
+        self.jobId = jobId
+        self.resumeVersionId = resumeVersionId
+        self.rounds = rounds
+    }
+}
+
+public struct MockQuestion: Codable, Sendable {
+    public let source: MockQuestion_source
+    public let content: String
+    public let why: String
+    public let claimId: String?
+    public let questionId: String?
+    public let difficulty: MockQuestion_difficulty?
+
+    public init(source: MockQuestion_source, content: String, why: String, claimId: String? = nil, questionId: String? = nil, difficulty: MockQuestion_difficulty? = nil) {
+        self.source = source
+        self.content = content
+        self.why = why
+        self.claimId = claimId
+        self.questionId = questionId
+        self.difficulty = difficulty
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum MockQuestion_difficulty: String, Codable, Sendable, CaseIterable {
+    case easy = "easy"
+    case medium = "medium"
+    case hard = "hard"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum MockQuestion_source: String, Codable, Sendable, CaseIterable {
+    case stack = "stack"
+    case opener = "opener"
+    case claim = "claim"
+    case gap = "gap"
+    case weak = "weak"
+    case library = "library"
+    case closer = "closer"
+}
+
+public struct MockStartArg0: Codable, Sendable {
+    public let jobId: String?
+    public let resumeVersionId: String?
+    public let rounds: Double?
+
+    public init(jobId: String? = nil, resumeVersionId: String? = nil, rounds: Double? = nil) {
+        self.jobId = jobId
+        self.resumeVersionId = resumeVersionId
+        self.rounds = rounds
+    }
+}
+
+public struct MockStartResult: Codable, Sendable {
+    public let sessionId: String
+    public let plan: MockPlan
+
+    public init(sessionId: String, plan: MockPlan) {
+        self.sessionId = sessionId
+        self.plan = plan
+    }
+}
+
+public struct ModuleRow: Codable, Sendable {
+    public let path: String
+    public let fileCount: Double
+    public let testFileCount: Double
+    public let languages: [String]
+    public let myCommits: Double
+    public let myAdded: Double
+    public let myDeleted: Double
+    public let myShare: Double?
+    public let totalCommits: Double
+    public let otherAuthors: Double
+    public let dependsOn: [String]
+    public let dependedBy: [String]
+    public let firstTouch: String?
+    public let lastTouch: String?
+    public let touchedByMe: Bool
+    public let proposable: Bool
+    public let topCommits: [ModuleRow_topCommitsItem]
+    public let topFiles: [String]
+    public let explained: Bool
+
+    public init(path: String, fileCount: Double, testFileCount: Double, languages: [String], myCommits: Double, myAdded: Double, myDeleted: Double, myShare: Double? = nil, totalCommits: Double, otherAuthors: Double, dependsOn: [String], dependedBy: [String], firstTouch: String? = nil, lastTouch: String? = nil, touchedByMe: Bool, proposable: Bool, topCommits: [ModuleRow_topCommitsItem], topFiles: [String], explained: Bool) {
+        self.path = path
+        self.fileCount = fileCount
+        self.testFileCount = testFileCount
+        self.languages = languages
+        self.myCommits = myCommits
+        self.myAdded = myAdded
+        self.myDeleted = myDeleted
+        self.myShare = myShare
+        self.totalCommits = totalCommits
+        self.otherAuthors = otherAuthors
+        self.dependsOn = dependsOn
+        self.dependedBy = dependedBy
+        self.firstTouch = firstTouch
+        self.lastTouch = lastTouch
+        self.touchedByMe = touchedByMe
+        self.proposable = proposable
+        self.topCommits = topCommits
+        self.topFiles = topFiles
+        self.explained = explained
+    }
+}
+
+public struct ModuleRow_topCommitsItem: Codable, Sendable {
+    public let sha: String
+    public let date: String
+    public let subject: String
+
+    public init(sha: String, date: String, subject: String) {
+        self.sha = sha
+        self.date = date
+        self.subject = subject
+    }
+}
+
+public struct PipelineRow: Codable, Sendable {
+    public let id: String
+    public let company: String
+    public let title: String
+    public let channel: String
+    public let sentAt: String
+    public let status: String
+    public let finalScore: Double?
+    public let daysSince: Double
+    public let lastEvent: PipelineRow_lastEvent?
+    public let unconfirmedEvents: Double
+
+    public init(id: String, company: String, title: String, channel: String, sentAt: String, status: String, finalScore: Double? = nil, daysSince: Double, lastEvent: PipelineRow_lastEvent? = nil, unconfirmedEvents: Double) {
+        self.id = id
+        self.company = company
+        self.title = title
+        self.channel = channel
+        self.sentAt = sentAt
+        self.status = status
+        self.finalScore = finalScore
+        self.daysSince = daysSince
+        self.lastEvent = lastEvent
+        self.unconfirmedEvents = unconfirmedEvents
+    }
+}
+
+public struct PipelineRow_lastEvent: Codable, Sendable {
+    public let type: String
+    public let at: String
+    public let confirmed: Bool
+
+    public init(type: String, at: String, confirmed: Bool) {
+        self.type = type
+        self.at = at
+        self.confirmed = confirmed
+    }
+}
+
+public struct PracticeAttemptArg0: Codable, Sendable {
+    public let questionId: String
+    public let grade: Double
+    public let seconds: Double?
+    public let note: String?
+
+    public init(questionId: String, grade: Double, seconds: Double? = nil, note: String? = nil) {
+        self.questionId = questionId
+        self.grade = grade
+        self.seconds = seconds
+        self.note = note
+    }
+}
+
+public struct PracticeBoard: Codable, Sendable {
+    public let kind: PracticeBoard_kind
+    public let topics: [TopicCoverage]
+    public let offSyllabus: [TopicCoverage]
+    public let total: Double
+    public let due: Double
+    public let emptyTopics: Double
+
+    public init(kind: PracticeBoard_kind, topics: [TopicCoverage], offSyllabus: [TopicCoverage], total: Double, due: Double, emptyTopics: Double) {
+        self.kind = kind
+        self.topics = topics
+        self.offSyllabus = offSyllabus
+        self.total = total
+        self.due = due
+        self.emptyTopics = emptyTopics
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum PracticeBoard_kind: String, Codable, Sendable, CaseIterable {
+    case concept = "concept"
+    case algorithm = "algorithm"
+    case coding = "coding"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum PracticeBoardArg0: String, Codable, Sendable, CaseIterable {
+    case concept = "concept"
+    case algorithm = "algorithm"
+    case coding = "coding"
+}
+
+public struct PracticeItem: Codable, Sendable {
+    public let id: String
+    public let content: String
+    public let topic: String?
+    public let kind: String
+    public let difficulty: String?
+    public let url: String?
+    public let sourceType: String
+    public let sourceRef: String
+    public let credibility: String
+    public let answerStandard: String?
+    public let answerMine: String?
+    public let origin: String?
+    public let repetitions: Double
+    public let nextReviewAt: String
+    public let due: Bool
+    public let attempts: Double
+    public let lastGrade: Double?
+
+    public init(id: String, content: String, topic: String? = nil, kind: String, difficulty: String? = nil, url: String? = nil, sourceType: String, sourceRef: String, credibility: String, answerStandard: String? = nil, answerMine: String? = nil, origin: String? = nil, repetitions: Double, nextReviewAt: String, due: Bool, attempts: Double, lastGrade: Double? = nil) {
+        self.id = id
+        self.content = content
+        self.topic = topic
+        self.kind = kind
+        self.difficulty = difficulty
+        self.url = url
+        self.sourceType = sourceType
+        self.sourceRef = sourceRef
+        self.credibility = credibility
+        self.answerStandard = answerStandard
+        self.answerMine = answerMine
+        self.origin = origin
+        self.repetitions = repetitions
+        self.nextReviewAt = nextReviewAt
+        self.due = due
+        self.attempts = attempts
+        self.lastGrade = lastGrade
+    }
+}
+
+public struct PracticeQuery: Codable, Sendable {
+    public let kind: PracticeQuery_kind
+    public let topic: String?
+    public let difficulty: String?
+    public let weakOnly: Bool?
+    public let limit: Double?
+
+    public init(kind: PracticeQuery_kind, topic: String? = nil, difficulty: String? = nil, weakOnly: Bool? = nil, limit: Double? = nil) {
+        self.kind = kind
+        self.topic = topic
+        self.difficulty = difficulty
+        self.weakOnly = weakOnly
+        self.limit = limit
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum PracticeQuery_kind: String, Codable, Sendable, CaseIterable {
+    case concept = "concept"
+    case algorithm = "algorithm"
+    case coding = "coding"
+}
+
+public struct Preflight: Codable, Sendable {
+    public let jobId: String
+    public let postingId: String
+    public let company: String
+    public let companyId: String
+    public let title: String
+    public let roleFamily: String
+    public let applicationKey: String
+    public let alreadyApplied: Preflight_alreadyApplied?
+    public let cooldown: CooldownHit
+    public let scoreId: String?
+    public let finalScore: Double?
+    public let jdSha256: String?
+
+    public init(jobId: String, postingId: String, company: String, companyId: String, title: String, roleFamily: String, applicationKey: String, alreadyApplied: Preflight_alreadyApplied? = nil, cooldown: CooldownHit, scoreId: String? = nil, finalScore: Double? = nil, jdSha256: String? = nil) {
+        self.jobId = jobId
+        self.postingId = postingId
+        self.company = company
+        self.companyId = companyId
+        self.title = title
+        self.roleFamily = roleFamily
+        self.applicationKey = applicationKey
+        self.alreadyApplied = alreadyApplied
+        self.cooldown = cooldown
+        self.scoreId = scoreId
+        self.finalScore = finalScore
+        self.jdSha256 = jdSha256
+    }
+}
+
+public struct Preflight_alreadyApplied: Codable, Sendable {
+    public let id: String
+    public let sentAt: String
+
+    public init(id: String, sentAt: String) {
+        self.id = id
+        self.sentAt = sentAt
+    }
+}
+
+public struct ProfileDraft: Codable, Sendable {
+    public let fields: [String: String]
+    public let records: ProfileDraft_records
+    public let preferences: [String: JSONValue?]
+
+    public init(fields: [String: String], records: ProfileDraft_records, preferences: [String: JSONValue?]) {
+        self.fields = fields
+        self.records = records
+        self.preferences = preferences
+    }
+}
+
+public struct ProfileDraft_records: Codable, Sendable {
+    public let education: [[String: JSONValue?]]
+    public let employment: [[String: JSONValue?]]
+    public let certificate: [[String: JSONValue?]]
+    public let language: [[String: JSONValue?]]
+    public let award: [[String: JSONValue?]]
+
+    public init(education: [[String: JSONValue?]], employment: [[String: JSONValue?]], certificate: [[String: JSONValue?]], language: [[String: JSONValue?]], award: [[String: JSONValue?]]) {
+        self.education = education
+        self.employment = employment
+        self.certificate = certificate
+        self.language = language
+        self.award = award
+    }
+}
+
+public struct ProposedQuestion: Codable, Sendable {
+    public let content: String
+    public let fromId: String
+    public let fromContent: String
+    public let rationale: String
+    public let duplicate: Bool
+
+    public init(content: String, fromId: String, fromContent: String, rationale: String, duplicate: Bool) {
+        self.content = content
+        self.fromId = fromId
+        self.fromContent = fromContent
+        self.rationale = rationale
+        self.duplicate = duplicate
+    }
+}
+
+public struct ProposeView: Codable, Sendable {
+    public let proposed: Double
+    public let worksheetPath: String
+    public let claimFiles: [String]
+    public let skipped: [ProposeView_skippedItem]
+    public let boundaryTodo: Bool
+
+    public init(proposed: Double, worksheetPath: String, claimFiles: [String], skipped: [ProposeView_skippedItem], boundaryTodo: Bool) {
+        self.proposed = proposed
+        self.worksheetPath = worksheetPath
+        self.claimFiles = claimFiles
+        self.skipped = skipped
+        self.boundaryTodo = boundaryTodo
+    }
+}
+
+public struct ProposeView_skippedItem: Codable, Sendable {
+    public let module: String
+    public let reason: String
+
+    public init(module: String, reason: String) {
+        self.module = module
+        self.reason = reason
+    }
+}
+
+public struct ProvidersModelsResult: Codable, Sendable {
+    public let models: [String]
+    public let note: String
+
+    public init(models: [String], note: String) {
+        self.models = models
+        self.note = note
+    }
+}
+
+public struct ProviderView: Codable, Sendable {
+    public let id: String
+    public let label: String
+    public let `protocol`: ProviderView_protocol
+    public let baseUrl: String
+    public let model: String
+    public let enabled: Bool
+    public let routeId: String?
+    public let kind: ProviderView_kind?
+    public let maxVisibility: ProviderView_maxVisibility?
+    public let localEngine: ProviderView_localEngine?
+    public let loopback: Bool?
+    public let acceptsPrivate: Bool?
+    public let hasKey: Bool?
+    public let keyHint: String?
+    public let usedFor: [String]?
+
+    public init(id: String, label: String, `protocol`: ProviderView_protocol, baseUrl: String, model: String, enabled: Bool, routeId: String? = nil, kind: ProviderView_kind? = nil, maxVisibility: ProviderView_maxVisibility? = nil, localEngine: ProviderView_localEngine? = nil, loopback: Bool? = nil, acceptsPrivate: Bool? = nil, hasKey: Bool? = nil, keyHint: String? = nil, usedFor: [String]? = nil) {
+        self.id = id
+        self.label = label
+        self.`protocol` = `protocol`
+        self.baseUrl = baseUrl
+        self.model = model
+        self.enabled = enabled
+        self.routeId = routeId
+        self.kind = kind
+        self.maxVisibility = maxVisibility
+        self.localEngine = localEngine
+        self.loopback = loopback
+        self.acceptsPrivate = acceptsPrivate
+        self.hasKey = hasKey
+        self.keyHint = keyHint
+        self.usedFor = usedFor
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ProviderView_kind: String, Codable, Sendable, CaseIterable {
+    case api = "api"
+    case local = "local"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ProviderView_localEngine: String, Codable, Sendable, CaseIterable {
+    case ollama = "ollama"
+    case lmstudio = "lmstudio"
+    case vllm = "vllm"
+    case llamacpp = "llamacpp"
+    case other = "other"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ProviderView_maxVisibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ProviderView_protocol: String, Codable, Sendable, CaseIterable {
+    case openai = "openai"
+    case anthropic = "anthropic"
+}
+
+public struct QueuedJob: Codable, Sendable {
+    public let jobId: String
+    public let company: String
+    public let title: String
+    public let city: String?
+    public let score: Double?
+    public let note: String?
+    public let queuedAt: String
+    public let applied: Bool
+
+    public init(jobId: String, company: String, title: String, city: String? = nil, score: Double? = nil, note: String? = nil, queuedAt: String, applied: Bool) {
+        self.jobId = jobId
+        self.company = company
+        self.title = title
+        self.city = city
+        self.score = score
+        self.note = note
+        self.queuedAt = queuedAt
+        self.applied = applied
+    }
+}
+
+public struct ReadingRef: Codable, Sendable {
+    public let site: String
+    public let title: String
+    public let url: String
+
+    public init(site: String, title: String, url: String) {
+        self.site = site
+        self.title = title
+        self.url = url
+    }
+}
+
+public struct RecImportArg0: Codable, Sendable {
+    public let label: String?
+    public let jobId: String?
+    public let recordedAt: String?
+
+    public init(label: String? = nil, jobId: String? = nil, recordedAt: String? = nil) {
+        self.label = label
+        self.jobId = jobId
+        self.recordedAt = recordedAt
+    }
+}
+
+public struct RecordingRow: Codable, Sendable {
+    public let id: String
+    public let jobId: String?
+    public let label: String
+    public let status: String
+    public let sources: String
+    public let consentConfirmedAt: String
+    public let startedAt: String
+    public let stoppedAt: String?
+    public let durationSec: Double
+    public let bytes: Double
+    public let sha256: String?
+    public let file: String?
+    public let purgeAfter: String?
+    public let keep: Bool
+    public let hasTranscript: Bool
+    public let note: String?
+    public let error: String?
+    public let fileExists: Bool
+    public let needsConversion: Bool
+
+    public init(id: String, jobId: String? = nil, label: String, status: String, sources: String, consentConfirmedAt: String, startedAt: String, stoppedAt: String? = nil, durationSec: Double, bytes: Double, sha256: String? = nil, file: String? = nil, purgeAfter: String? = nil, keep: Bool, hasTranscript: Bool, note: String? = nil, error: String? = nil, fileExists: Bool, needsConversion: Bool) {
+        self.id = id
+        self.jobId = jobId
+        self.label = label
+        self.status = status
+        self.sources = sources
+        self.consentConfirmedAt = consentConfirmedAt
+        self.startedAt = startedAt
+        self.stoppedAt = stoppedAt
+        self.durationSec = durationSec
+        self.bytes = bytes
+        self.sha256 = sha256
+        self.file = file
+        self.purgeAfter = purgeAfter
+        self.keep = keep
+        self.hasTranscript = hasTranscript
+        self.note = note
+        self.error = error
+        self.fileExists = fileExists
+        self.needsConversion = needsConversion
+    }
+}
+
+public struct RepomapScanArg1: Codable, Sendable {
+    public let minShare: Double?
+    public let minCommits: Double?
+    public let maxCommits: Double?
+
+    public init(minShare: Double? = nil, minCommits: Double? = nil, maxCommits: Double? = nil) {
+        self.minShare = minShare
+        self.minCommits = minCommits
+        self.maxCommits = maxCommits
+    }
+}
+
+public struct ReposAddLocalArg0: Codable, Sendable {
+    public let localPath: String
+    public let visibility: String?
+    public let authors: [String]?
+
+    public init(localPath: String, visibility: String? = nil, authors: [String]? = nil) {
+        self.localPath = localPath
+        self.visibility = visibility
+        self.authors = authors
+    }
+}
+
+public struct ReposAddLocalResult: Codable, Sendable {
+    public let full_name: String
+
+    public init(full_name: String) {
+        self.full_name = full_name
+    }
+}
+
+public struct ReposCloneArg0: Codable, Sendable {
+    public let ref: String
+    public let visibility: String?
+    public let authors: [String]?
+
+    public init(ref: String, visibility: String? = nil, authors: [String]? = nil) {
+        self.ref = ref
+        self.visibility = visibility
+        self.authors = authors
+    }
+}
+
+public struct ReposCloneResult: Codable, Sendable {
+    public let fullName: String
+    public let localPath: String
+    public let via: String
+    public let alreadyThere: Bool
+
+    public init(fullName: String, localPath: String, via: String, alreadyThere: Bool) {
+        self.fullName = fullName
+        self.localPath = localPath
+        self.via = via
+        self.alreadyThere = alreadyThere
+    }
+}
+
+public struct RepoSession: Codable, Sendable {
+    public let fullName: String
+    public let explained: [String]
+    public let scannedAt: String
+
+    public init(fullName: String, explained: [String], scannedAt: String) {
+        self.fullName = fullName
+        self.explained = explained
+        self.scannedAt = scannedAt
+    }
+}
+
+public struct ReposGhSaveTokenResult: Codable, Sendable {
+    public let login: String
+
+    public init(login: String) {
+        self.login = login
+    }
+}
+
+public struct ReposImportArchiveArg0: Codable, Sendable {
+    public let file: String
+    public let name: String?
+    public let visibility: String?
+
+    public init(file: String, name: String? = nil, visibility: String? = nil) {
+        self.file = file
+        self.name = name
+        self.visibility = visibility
+    }
+}
+
+public struct ReposImportArchiveResult: Codable, Sendable {
+    public let fullName: String
+    public let files: Double
+    public let bytes: Double
+
+    public init(fullName: String, files: Double, bytes: Double) {
+        self.fullName = fullName
+        self.files = files
+        self.bytes = bytes
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ReposSetVisibilityArg1: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
+public struct RepoStatus: Codable, Sendable {
+    public let full_name: String
+    public let local_path: String
+    public let visibility: RepoStatus_visibility
+    public let source: RepoStatus_source
+    public let authors: [String]
+    public let since: String?
+    public let exists: Bool
+    public let isGit: Bool
+    public let head: String?
+    public let identities: [RepoStatus_identitiesItem]
+    public let myCommits: Double
+    public let totalCommits: Double
+
+    public init(full_name: String, local_path: String, visibility: RepoStatus_visibility, source: RepoStatus_source, authors: [String], since: String? = nil, exists: Bool, isGit: Bool, head: String? = nil, identities: [RepoStatus_identitiesItem], myCommits: Double, totalCommits: Double) {
+        self.full_name = full_name
+        self.local_path = local_path
+        self.visibility = visibility
+        self.source = source
+        self.authors = authors
+        self.since = since
+        self.exists = exists
+        self.isGit = isGit
+        self.head = head
+        self.identities = identities
+        self.myCommits = myCommits
+        self.totalCommits = totalCommits
+    }
+}
+
+public struct RepoStatus_identitiesItem: Codable, Sendable {
+    public let identity: String
+    public let commits: Double
+
+    public init(identity: String, commits: Double) {
+        self.identity = identity
+        self.commits = commits
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum RepoStatus_source: String, Codable, Sendable, CaseIterable {
+    case git = "git"
+    case archive = "archive"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum RepoStatus_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
+public struct ResumeGenerateArg0: Codable, Sendable {
+    public let jobId: String?
+    public let jdText: String?
+    public let targetRole: String?
+    public let mode: ResumeGenerateArg0_mode?
+    public let rewrite: Bool?
+    public let max: Double?
+    public let template: String?
+
+    public init(jobId: String? = nil, jdText: String? = nil, targetRole: String? = nil, mode: ResumeGenerateArg0_mode? = nil, rewrite: Bool? = nil, max: Double? = nil, template: String? = nil) {
+        self.jobId = jobId
+        self.jdText = jdText
+        self.targetRole = targetRole
+        self.mode = mode
+        self.rewrite = rewrite
+        self.max = max
+        self.template = template
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ResumeGenerateArg0_mode: String, Codable, Sendable, CaseIterable {
+    case draft = "draft"
+    case final = "final"
+}
+
+public struct ResumeTemplate: Codable, Sendable {
+    public let id: String
+    public let name: String
+    public let note: String
+    public let engine: ResumeTemplate_engine
+    public let credit: TemplateCredit?
+    public let custom: Bool?
+
+    public init(id: String, name: String, note: String, engine: ResumeTemplate_engine, credit: TemplateCredit? = nil, custom: Bool? = nil) {
+        self.id = id
+        self.name = name
+        self.note = note
+        self.engine = engine
+        self.credit = credit
+        self.custom = custom
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ResumeTemplate_engine: String, Codable, Sendable, CaseIterable {
+    case html = "html"
+    case latex = "latex"
+}
+
+public struct ResumeVersionRow: Codable, Sendable {
+    public let id: String
+    public let label: String
+    public let jobId: String?
+    public let company: String?
+    public let jobTitle: String?
+    public let targetRole: String?
+    public let mode: String?
+    public let template: String?
+    public let jdSha256: String?
+    public let renderedSha256: String?
+    public let createdAt: String
+    public let adoptedAt: String?
+    public let bulletCount: Double
+    public let sentCount: Double
+    public let staleReasons: [String]
+
+    public init(id: String, label: String, jobId: String? = nil, company: String? = nil, jobTitle: String? = nil, targetRole: String? = nil, mode: String? = nil, template: String? = nil, jdSha256: String? = nil, renderedSha256: String? = nil, createdAt: String, adoptedAt: String? = nil, bulletCount: Double, sentCount: Double, staleReasons: [String]) {
+        self.id = id
+        self.label = label
+        self.jobId = jobId
+        self.company = company
+        self.jobTitle = jobTitle
+        self.targetRole = targetRole
+        self.mode = mode
+        self.template = template
+        self.jdSha256 = jdSha256
+        self.renderedSha256 = renderedSha256
+        self.createdAt = createdAt
+        self.adoptedAt = adoptedAt
+        self.bulletCount = bulletCount
+        self.sentCount = sentCount
+        self.staleReasons = staleReasons
+    }
+}
+
+public struct ReverseEdgeEffect: Codable, Sendable {
+    public let claimId: String
+    public let field: ReverseEdgeEffect_field
+    public let from: String
+    public let to: String
+    public let reason: String
+
+    public init(claimId: String, field: ReverseEdgeEffect_field, from: String, to: String, reason: String) {
+        self.claimId = claimId
+        self.field = field
+        self.from = from
+        self.to = to
+        self.reason = reason
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ReverseEdgeEffect_field: String, Codable, Sendable, CaseIterable {
+    case verification_status = "verification_status"
+    case responsibility_level = "responsibility_level"
+}
+
+public struct ReviewRow: Codable, Sendable {
+    public let jobId: String
+    public let company: String
+    public let title: String
+    public let score: Double?
+    public let reason: String?
+    public let note: String?
+    public let at: String
+
+    public init(jobId: String, company: String, title: String, score: Double? = nil, reason: String? = nil, note: String? = nil, at: String) {
+        self.jobId = jobId
+        self.company = company
+        self.title = title
+        self.score = score
+        self.reason = reason
+        self.note = note
+        self.at = at
+    }
+}
+
+public struct RoutePreview: Codable, Sendable {
+    public let ok: Bool
+    public let provider: String?
+    public let model: String?
+    public let kind: String?
+    public let reason: String?
+    public let privacy: Bool
+
+    public init(ok: Bool, provider: String? = nil, model: String? = nil, kind: String? = nil, reason: String? = nil, privacy: Bool) {
+        self.ok = ok
+        self.provider = provider
+        self.model = model
+        self.kind = kind
+        self.reason = reason
+        self.privacy = privacy
+    }
+}
+
+public struct RubricDraft: Codable, Sendable {
+    public let domain: String?
+    public let seeking: RubricDraft_seeking?
+    public let cities: [String]?
+    public let accept_remote: Bool?
+    public let stack: [String]?
+    public let target_roles: [String]?
+    public let acceptable_schedules: [String]?
+    public let degree: RubricDraft_degree?
+    public let exp_years: Double?
+    public let salary_floor_yuan: Double?
+    public let salary_target_yuan: Double?
+
+    public init(domain: String? = nil, seeking: RubricDraft_seeking? = nil, cities: [String]? = nil, accept_remote: Bool? = nil, stack: [String]? = nil, target_roles: [String]? = nil, acceptable_schedules: [String]? = nil, degree: RubricDraft_degree? = nil, exp_years: Double? = nil, salary_floor_yuan: Double? = nil, salary_target_yuan: Double? = nil) {
+        self.domain = domain
+        self.seeking = seeking
+        self.cities = cities
+        self.accept_remote = accept_remote
+        self.stack = stack
+        self.target_roles = target_roles
+        self.acceptable_schedules = acceptable_schedules
+        self.degree = degree
+        self.exp_years = exp_years
+        self.salary_floor_yuan = salary_floor_yuan
+        self.salary_target_yuan = salary_target_yuan
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum RubricDraft_degree: String, Codable, Sendable, CaseIterable {
+    case 大专 = "大专"
+    case 本科 = "本科"
+    case 硕士 = "硕士"
+    case 博士 = "博士"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum RubricDraft_seeking: String, Codable, Sendable, CaseIterable {
+    case 实习 = "实习"
+    case 校招 = "校招"
+    case 社招 = "社招"
+}
+
+public struct RubricReview: Codable, Sendable {
+    public let highScoreIgnored: [ReviewRow]
+    public let lowScoreApplied: [ReviewRow]
+    public let reasonClusters: [RubricReview_reasonClustersItem]
+    public let profileVersion: String
+    public let rubricVersion: String
+
+    public init(highScoreIgnored: [ReviewRow], lowScoreApplied: [ReviewRow], reasonClusters: [RubricReview_reasonClustersItem], profileVersion: String, rubricVersion: String) {
+        self.highScoreIgnored = highScoreIgnored
+        self.lowScoreApplied = lowScoreApplied
+        self.reasonClusters = reasonClusters
+        self.profileVersion = profileVersion
+        self.rubricVersion = rubricVersion
+    }
+}
+
+public struct RubricReview_reasonClustersItem: Codable, Sendable {
+    public let reason: String
+    public let count: Double
+    public let avgScore: Double?
+
+    public init(reason: String, count: Double, avgScore: Double? = nil) {
+        self.reason = reason
+        self.count = count
+        self.avgScore = avgScore
+    }
+}
+
+public struct SavedTranscript: Codable, Sendable {
+    public let recordingId: String
+    public let sha256: String
+    public let text: String
+    public let segments: [TranscriptSegment]
+
+    public init(recordingId: String, sha256: String, text: String, segments: [TranscriptSegment]) {
+        self.recordingId = recordingId
+        self.sha256 = sha256
+        self.text = text
+        self.segments = segments
+    }
+}
+
+public struct SavedWriteup: Codable, Sendable {
+    public let file: String
+    public let markdown: String
+    public let included: Double
+    public let excluded: Double
+    public let maxVisibility: SavedWriteup_maxVisibility
+
+    public init(file: String, markdown: String, included: Double, excluded: Double, maxVisibility: SavedWriteup_maxVisibility) {
+        self.file = file
+        self.markdown = markdown
+        self.included = included
+        self.excluded = excluded
+        self.maxVisibility = maxVisibility
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum SavedWriteup_maxVisibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
+public struct SaveResult: Codable, Sendable {
+    public let file: String
+    public let issues: [SaveResult_issuesItem]
+
+    public init(file: String, issues: [SaveResult_issuesItem]) {
+        self.file = file
+        self.issues = issues
+    }
+}
+
+public struct SaveResult_issuesItem: Codable, Sendable {
+    public let path: String
+    public let message: String
+
+    public init(path: String, message: String) {
+        self.path = path
+        self.message = message
+    }
+}
+
+public struct ScanView: Codable, Sendable {
+    public let fullName: String
+    public let localPath: String
+    public let visibility: String
+    public let source: String
+    public let attribution: ScanView_attribution
+    public let files: Double
+    public let moduleCount: Double
+    public let myCommits: Double
+    public let totalCommits: Double
+    public let headSha: String?
+    public let diagnostics: [String]
+    public let modules: [ModuleRow]
+    public let route: RoutePreview
+    public let scannedAt: String
+
+    public init(fullName: String, localPath: String, visibility: String, source: String, attribution: ScanView_attribution, files: Double, moduleCount: Double, myCommits: Double, totalCommits: Double, headSha: String? = nil, diagnostics: [String], modules: [ModuleRow], route: RoutePreview, scannedAt: String) {
+        self.fullName = fullName
+        self.localPath = localPath
+        self.visibility = visibility
+        self.source = source
+        self.attribution = attribution
+        self.files = files
+        self.moduleCount = moduleCount
+        self.myCommits = myCommits
+        self.totalCommits = totalCommits
+        self.headSha = headSha
+        self.diagnostics = diagnostics
+        self.modules = modules
+        self.route = route
+        self.scannedAt = scannedAt
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ScanView_attribution: String, Codable, Sendable, CaseIterable {
+    case git = "git"
+    case unavailable = "unavailable"
+}
+
+public struct SchedAddArg0: Codable, Sendable {
+    public let applicationId: String
+    public let round: String
+    public let startAt: String
+    public let durationMin: Double?
+    public let location: String?
+    public let note: String?
+    public let sourceEventId: Double?
+
+    public init(applicationId: String, round: String, startAt: String, durationMin: Double? = nil, location: String? = nil, note: String? = nil, sourceEventId: Double? = nil) {
+        self.applicationId = applicationId
+        self.round = round
+        self.startAt = startAt
+        self.durationMin = durationMin
+        self.location = location
+        self.note = note
+        self.sourceEventId = sourceEventId
+    }
+}
+
+public struct SchedIcsResult: Codable, Sendable {
+    public let file: String
+    public let opened: Bool
+
+    public init(file: String, opened: Bool) {
+        self.file = file
+        self.opened = opened
+    }
+}
+
+public struct ScheduleRow: Codable, Sendable {
+    public let id: String
+    public let applicationId: String
+    public let company: String
+    public let title: String
+    public let round: String
+    public let startAt: String
+    public let tz: String
+    public let durationMin: Double
+    public let location: String?
+    public let status: ScheduleRow_status
+    public let icsUid: String
+    public let icsSequence: Double
+    public let sourceEventId: Double?
+    public let note: String?
+    public let hoursAway: Double
+
+    public init(id: String, applicationId: String, company: String, title: String, round: String, startAt: String, tz: String, durationMin: Double, location: String? = nil, status: ScheduleRow_status, icsUid: String, icsSequence: Double, sourceEventId: Double? = nil, note: String? = nil, hoursAway: Double) {
+        self.id = id
+        self.applicationId = applicationId
+        self.company = company
+        self.title = title
+        self.round = round
+        self.startAt = startAt
+        self.tz = tz
+        self.durationMin = durationMin
+        self.location = location
+        self.status = status
+        self.icsUid = icsUid
+        self.icsSequence = icsSequence
+        self.sourceEventId = sourceEventId
+        self.note = note
+        self.hoursAway = hoursAway
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ScheduleRow_status: String, Codable, Sendable, CaseIterable {
+    case confirmed = "confirmed"
+    case cancelled = "cancelled"
+}
+
+public struct ScoreRunResult: Codable, Sendable {
+    public let count: Double
+    public let rubricVersion: String
+
+    public init(count: Double, rubricVersion: String) {
+        self.count = count
+        self.rubricVersion = rubricVersion
+    }
+}
+
+public struct ScoreTrace: Codable, Sendable {
+    public let schema_version: Double
+    public let rubric_version: String
+    public let profile_version: String
+    public let components: [String: Component]
+    public let unknown_dims: [ScoreTrace_unknown_dimsItem]
+    public let na_dims: [ScoreTrace_na_dimsItem]?
+    public let seeking: String?
+    public let tiered_weights: Bool?
+    public let gates: [GateResult]
+    public let hard_gaps: [String]
+    public let caps: [String]
+    public let capped_by: String?
+    public let raw_score: Double
+    public let final_score: Double
+    public let coverage: Double
+    public let injection_flags: [String]
+
+    public init(schema_version: Double, rubric_version: String, profile_version: String, components: [String: Component], unknown_dims: [ScoreTrace_unknown_dimsItem], na_dims: [ScoreTrace_na_dimsItem]? = nil, seeking: String? = nil, tiered_weights: Bool? = nil, gates: [GateResult], hard_gaps: [String], caps: [String], capped_by: String? = nil, raw_score: Double, final_score: Double, coverage: Double, injection_flags: [String]) {
+        self.schema_version = schema_version
+        self.rubric_version = rubric_version
+        self.profile_version = profile_version
+        self.components = components
+        self.unknown_dims = unknown_dims
+        self.na_dims = na_dims
+        self.seeking = seeking
+        self.tiered_weights = tiered_weights
+        self.gates = gates
+        self.hard_gaps = hard_gaps
+        self.caps = caps
+        self.capped_by = capped_by
+        self.raw_score = raw_score
+        self.final_score = final_score
+        self.coverage = coverage
+        self.injection_flags = injection_flags
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ScoreTrace_na_dimsItem: String, Codable, Sendable, CaseIterable {
+    case core_stack = "core_stack"
+    case experience = "experience"
+    case salary = "salary"
+    case location = "location"
+    case schedule = "schedule"
+    case company = "company"
+    case education = "education"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ScoreTrace_unknown_dimsItem: String, Codable, Sendable, CaseIterable {
+    case core_stack = "core_stack"
+    case experience = "experience"
+    case salary = "salary"
+    case location = "location"
+    case schedule = "schedule"
+    case company = "company"
+    case education = "education"
+}
+
+public struct SessionRow: Codable, Sendable {
+    public let id: String
+    public let kind: SessionRow_kind
+    public let label: String
+    public let jobId: String?
+    public let recordingId: String?
+    public let startedAt: String
+    public let endedAt: String?
+    public let turns: Double
+    public let answered: Double
+    public let failed: Double
+    public let claimChanges: Double
+
+    public init(id: String, kind: SessionRow_kind, label: String, jobId: String? = nil, recordingId: String? = nil, startedAt: String, endedAt: String? = nil, turns: Double, answered: Double, failed: Double, claimChanges: Double) {
+        self.id = id
+        self.kind = kind
+        self.label = label
+        self.jobId = jobId
+        self.recordingId = recordingId
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.turns = turns
+        self.answered = answered
+        self.failed = failed
+        self.claimChanges = claimChanges
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum SessionRow_kind: String, Codable, Sendable, CaseIterable {
+    case mock = "mock"
+    case real = "real"
+    case drill = "drill"
+}
+
+public struct SettingsView: Codable, Sendable {
+    public let providers: [ProviderView]
+    public let builtins: [SettingsView_builtinsItem]
+    public let configError: String?
+    public let keychain: SettingsView_keychain
+    public let dbPath: String
+
+    public init(providers: [ProviderView], builtins: [SettingsView_builtinsItem], configError: String? = nil, keychain: SettingsView_keychain, dbPath: String) {
+        self.providers = providers
+        self.builtins = builtins
+        self.configError = configError
+        self.keychain = keychain
+        self.dbPath = dbPath
+    }
+}
+
+public struct SettingsView_builtinsItem: Codable, Sendable {
+    public let id: String
+    public let kind: String
+    public let model: String
+    public let available: Bool
+
+    public init(id: String, kind: String, model: String, available: Bool) {
+        self.id = id
+        self.kind = kind
+        self.model = model
+        self.available = available
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum SettingsView_keychain: String, Codable, Sendable, CaseIterable {
+    case macos_security = "macos-security"
+    case libsecret = "libsecret"
+    case none = "none"
+}
+
+public struct SourceRunResult: Codable, Sendable {
+    public let sourceId: String
+    public let platform: String
+    public let ok: Bool
+    public let fetched: Double
+    public let ingested: Double
+    public let newJobs: Double
+    public let rejected: [SourceRunResult_rejectedItem]
+    public let error: String?
+    public let durationMs: Double
+
+    public init(sourceId: String, platform: String, ok: Bool, fetched: Double, ingested: Double, newJobs: Double, rejected: [SourceRunResult_rejectedItem], error: String? = nil, durationMs: Double) {
+        self.sourceId = sourceId
+        self.platform = platform
+        self.ok = ok
+        self.fetched = fetched
+        self.ingested = ingested
+        self.newJobs = newJobs
+        self.rejected = rejected
+        self.error = error
+        self.durationMs = durationMs
+    }
+}
+
+public struct SourceRunResult_rejectedItem: Codable, Sendable {
+    public let reason: String
+    public let sample: String?
+
+    public init(reason: String, sample: String? = nil) {
+        self.reason = reason
+        self.sample = sample
+    }
+}
+
+public struct StaleFileWarning: Codable, Sendable {
+    public let claimId: String
+    public let field: String
+    public let fileValue: String
+    public let dbValue: String
+    public let source: String
+    public let occurredAt: String
+    public let note: String?
+
+    public init(claimId: String, field: String, fileValue: String, dbValue: String, source: String, occurredAt: String, note: String? = nil) {
+        self.claimId = claimId
+        self.field = field
+        self.fileValue = fileValue
+        self.dbValue = dbValue
+        self.source = source
+        self.occurredAt = occurredAt
+        self.note = note
+    }
+}
+
+public struct StoredAttrs: Codable, Sendable {
+    public let salary_months_confidence: StoredAttrs_salary_months_confidence?
+    public let salary_conflict: Bool?
+    public let education: TristateOfString?
+    public let exp_years_min: TristateOfDouble?
+    public let hire_type: TristateOfTristateArg?
+    public let work_schedule: TristateOfString?
+    public let tech_stack: TristateOfArrayOfString?
+    public let tech_requirements: TristateOfTechRequirements?
+    public let remote: TristateOfString?
+    public let outsourcing: TristateOfDouble?
+
+    public init(salary_months_confidence: StoredAttrs_salary_months_confidence? = nil, salary_conflict: Bool? = nil, education: TristateOfString? = nil, exp_years_min: TristateOfDouble? = nil, hire_type: TristateOfTristateArg? = nil, work_schedule: TristateOfString? = nil, tech_stack: TristateOfArrayOfString? = nil, tech_requirements: TristateOfTechRequirements? = nil, remote: TristateOfString? = nil, outsourcing: TristateOfDouble? = nil) {
+        self.salary_months_confidence = salary_months_confidence
+        self.salary_conflict = salary_conflict
+        self.education = education
+        self.exp_years_min = exp_years_min
+        self.hire_type = hire_type
+        self.work_schedule = work_schedule
+        self.tech_stack = tech_stack
+        self.tech_requirements = tech_requirements
+        self.remote = remote
+        self.outsourcing = outsourcing
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum StoredAttrs_salary_months_confidence: String, Codable, Sendable, CaseIterable {
+    case unknown = "unknown"
+    case explicit_jd = "explicit_jd"
+    case inferred = "inferred"
+    case user_provided = "user_provided"
+}
+
+public struct SyncReport: Codable, Sendable {
+    public let profileFields: Double
+    public let profileRecords: Double
+    public let claimsInserted: Double
+    public let claimsUpdated: Double
+    public let claimsUnchanged: Double
+    public let events: Double
+    public let repos: Double
+    public let staleFiles: [StaleFileWarning]
+
+    public init(profileFields: Double, profileRecords: Double, claimsInserted: Double, claimsUpdated: Double, claimsUnchanged: Double, events: Double, repos: Double, staleFiles: [StaleFileWarning]) {
+        self.profileFields = profileFields
+        self.profileRecords = profileRecords
+        self.claimsInserted = claimsInserted
+        self.claimsUpdated = claimsUpdated
+        self.claimsUnchanged = claimsUnchanged
+        self.events = events
+        self.repos = repos
+        self.staleFiles = staleFiles
+    }
+}
+
+public struct TechRequirements: Codable, Sendable {
+    public let all: [String]
+    public let anyOf: [[String]]
+    public let nice: [String]
+
+    public init(all: [String], anyOf: [[String]], nice: [String]) {
+        self.all = all
+        self.anyOf = anyOf
+        self.nice = nice
+    }
+}
+
+public struct TemplateCredit: Codable, Sendable {
+    public let source: String
+    public let url: String
+    public let license: String
+
+    public init(source: String, url: String, license: String) {
+        self.source = source
+        self.url = url
+        self.license = license
+    }
+}
+
+public struct TimelineEntry: Codable, Sendable {
+    public let id: Double
+    public let type: String
+    public let source: String
+    public let sourceLabel: String
+    public let externalEvidence: Bool
+    public let confirmed: Bool
+    public let rejectedAt: String?
+    public let occurredAt: String
+    public let recordedAt: String
+    public let detail: String?
+    public let evidenceRef: String?
+    public let isCurrent: Bool
+
+    public init(id: Double, type: String, source: String, sourceLabel: String, externalEvidence: Bool, confirmed: Bool, rejectedAt: String? = nil, occurredAt: String, recordedAt: String, detail: String? = nil, evidenceRef: String? = nil, isCurrent: Bool) {
+        self.id = id
+        self.type = type
+        self.source = source
+        self.sourceLabel = sourceLabel
+        self.externalEvidence = externalEvidence
+        self.confirmed = confirmed
+        self.rejectedAt = rejectedAt
+        self.occurredAt = occurredAt
+        self.recordedAt = recordedAt
+        self.detail = detail
+        self.evidenceRef = evidenceRef
+        self.isCurrent = isCurrent
+    }
+}
+
+public struct TodaySummary: Codable, Sendable {
+    public let newToday: Double
+    public let newHighScore: Double
+    public let highScoreThreshold: Double
+    public let unscored: Double
+    public let brokenSources: [TodaySummary_brokenSourcesItem]
+    public let pendingAliases: Double
+    public let topNew: [JobRow]
+
+    public init(newToday: Double, newHighScore: Double, highScoreThreshold: Double, unscored: Double, brokenSources: [TodaySummary_brokenSourcesItem], pendingAliases: Double, topNew: [JobRow]) {
+        self.newToday = newToday
+        self.newHighScore = newHighScore
+        self.highScoreThreshold = highScoreThreshold
+        self.unscored = unscored
+        self.brokenSources = brokenSources
+        self.pendingAliases = pendingAliases
+        self.topNew = topNew
+    }
+}
+
+public struct TodaySummary_brokenSourcesItem: Codable, Sendable {
+    public let sourceId: String
+    public let consecutiveFailures: Double
+    public let lastError: String?
+
+    public init(sourceId: String, consecutiveFailures: Double, lastError: String? = nil) {
+        self.sourceId = sourceId
+        self.consecutiveFailures = consecutiveFailures
+        self.lastError = lastError
+    }
+}
+
+public struct TopicCoverage: Codable, Sendable {
+    public let topic: String
+    public let points: [String]
+    public let total: Double
+    public let due: Double
+    public let solid: Double
+    public let weak: Double
+    public let real: Double
+    public let lastPracticedAt: String?
+
+    public init(topic: String, points: [String], total: Double, due: Double, solid: Double, weak: Double, real: Double, lastPracticedAt: String? = nil) {
+        self.topic = topic
+        self.points = points
+        self.total = total
+        self.due = due
+        self.solid = solid
+        self.weak = weak
+        self.real = real
+        self.lastPracticedAt = lastPracticedAt
+    }
+}
+
+public struct TrackExercise: Codable, Sendable {
+    public let id: String
+    public let task: String
+    public let checks: [String]
+    public let difficulty: TrackExercise_difficulty
+
+    public init(id: String, task: String, checks: [String], difficulty: TrackExercise_difficulty) {
+        self.id = id
+        self.task = task
+        self.checks = checks
+        self.difficulty = difficulty
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TrackExercise_difficulty: String, Codable, Sendable, CaseIterable {
+    case easy = "easy"
+    case medium = "medium"
+    case hard = "hard"
+}
+
+public struct TracksAddExerciseResult: Codable, Sendable {
+    public let id: String
+    public let created: Bool
+
+    public init(id: String, created: Bool) {
+        self.id = id
+        self.created = created
+    }
+}
+
+public struct TracksAddPointResult: Codable, Sendable {
+    public let id: String
+    public let created: Bool
+
+    public init(id: String, created: Bool) {
+        self.id = id
+        self.created = created
+    }
+}
+
+public struct TracksDesignMdArg0: Codable, Sendable {
+    public let id: String
+    public let label: String
+    public let stackTerms: [String]?
+
+    public init(id: String, label: String, stackTerms: [String]? = nil) {
+        self.id = id
+        self.label = label
+        self.stackTerms = stackTerms
+    }
+}
+
+public struct TracksDesignMdResult: Codable, Sendable {
+    public let id: String
+    public let label: String
+    public let stages: Double
+    public let file: String
+    public let provider: String
+    public let readings: Double
+    public let dropped: [TracksDesignMdResult_droppedItem]
+
+    public init(id: String, label: String, stages: Double, file: String, provider: String, readings: Double, dropped: [TracksDesignMdResult_droppedItem]) {
+        self.id = id
+        self.label = label
+        self.stages = stages
+        self.file = file
+        self.provider = provider
+        self.readings = readings
+        self.dropped = dropped
+    }
+}
+
+public struct TracksDesignMdResult_droppedItem: Codable, Sendable {
+    public let reason: String
+    public let text: String
+
+    public init(reason: String, text: String) {
+        self.reason = reason
+        self.text = text
+    }
+}
+
+public struct TrackView: Codable, Sendable {
+    public let id: String
+    public let label: String
+    public let note: String
+    public let mine: Bool
+    public let custom: Bool
+    public let inLibrary: Double
+    public let due: Double
+    public let stages: [TrackView_stagesItem]
+
+    public init(id: String, label: String, note: String, mine: Bool, custom: Bool, inLibrary: Double, due: Double, stages: [TrackView_stagesItem]) {
+        self.id = id
+        self.label = label
+        self.note = note
+        self.mine = mine
+        self.custom = custom
+        self.inLibrary = inLibrary
+        self.due = due
+        self.stages = stages
+    }
+}
+
+public struct TrackView_stagesItem: Codable, Sendable {
+    public let coding: Double
+    public let weak: Double
+    public let stageId: String
+    public let title: String
+    public let topic: String
+    public let exercises: Double
+    public let inLibrary: Double
+    public let due: Double
+    public let addedExercises: [String]
+    public let pointList: [String]
+    public let reading: [ReadingRef]
+    public let exerciseList: [TrackExercise]
+    public let points: Double
+
+    public init(coding: Double, weak: Double, stageId: String, title: String, topic: String, exercises: Double, inLibrary: Double, due: Double, addedExercises: [String], pointList: [String], reading: [ReadingRef], exerciseList: [TrackExercise], points: Double) {
+        self.coding = coding
+        self.weak = weak
+        self.stageId = stageId
+        self.title = title
+        self.topic = topic
+        self.exercises = exercises
+        self.inLibrary = inLibrary
+        self.due = due
+        self.addedExercises = addedExercises
+        self.pointList = pointList
+        self.reading = reading
+        self.exerciseList = exerciseList
+        self.points = points
+    }
+}
+
+public struct TranscribeRecordingResult: Codable, Sendable {
+    public let recordingId: String
+    public let sha256: String
+    public let chars: Double
+    public let segments: Double
+    public let engine: TranscribeRecordingResult_engine
+
+    public init(recordingId: String, sha256: String, chars: Double, segments: Double, engine: TranscribeRecordingResult_engine) {
+        self.recordingId = recordingId
+        self.sha256 = sha256
+        self.chars = chars
+        self.segments = segments
+        self.engine = engine
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TranscribeRecordingResult_engine: String, Codable, Sendable, CaseIterable {
+    case whisper_cpp = "whisper-cpp"
+    case faster_whisper = "faster-whisper"
+}
+
+public struct TranscriptSegment: Codable, Sendable {
+    public let startSec: Double
+    public let endSec: Double
+    public let text: String
+
+    public init(startSec: Double, endSec: Double, text: String) {
+        self.startSec = startSec
+        self.endSec = endSec
+        self.text = text
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TristateArg: String, Codable, Sendable, CaseIterable {
+    case 实习 = "实习"
+    case 校招 = "校招"
+    case 社招 = "社招"
+}
+
+public struct TristateOfArrayOfString: Codable, Sendable {
+    public let value: [String]?
+    public let confidence: TristateOfArrayOfString_confidence
+    public let source: String?
+
+    public init(value: [String]? = nil, confidence: TristateOfArrayOfString_confidence, source: String? = nil) {
+        self.value = value
+        self.confidence = confidence
+        self.source = source
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TristateOfArrayOfString_confidence: String, Codable, Sendable, CaseIterable {
+    case unknown = "unknown"
+    case explicit_jd = "explicit_jd"
+    case inferred = "inferred"
+    case user_provided = "user_provided"
+}
+
+public struct TristateOfDouble: Codable, Sendable {
+    public let value: Double?
+    public let confidence: TristateOfDouble_confidence
+    public let source: String?
+
+    public init(value: Double? = nil, confidence: TristateOfDouble_confidence, source: String? = nil) {
+        self.value = value
+        self.confidence = confidence
+        self.source = source
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TristateOfDouble_confidence: String, Codable, Sendable, CaseIterable {
+    case unknown = "unknown"
+    case explicit_jd = "explicit_jd"
+    case inferred = "inferred"
+    case user_provided = "user_provided"
+}
+
+public struct TristateOfString: Codable, Sendable {
+    public let value: String?
+    public let confidence: TristateOfString_confidence
+    public let source: String?
+
+    public init(value: String? = nil, confidence: TristateOfString_confidence, source: String? = nil) {
+        self.value = value
+        self.confidence = confidence
+        self.source = source
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TristateOfString_confidence: String, Codable, Sendable, CaseIterable {
+    case unknown = "unknown"
+    case explicit_jd = "explicit_jd"
+    case inferred = "inferred"
+    case user_provided = "user_provided"
+}
+
+public struct TristateOfTechRequirements: Codable, Sendable {
+    public let value: TechRequirements?
+    public let confidence: TristateOfTechRequirements_confidence
+    public let source: String?
+
+    public init(value: TechRequirements? = nil, confidence: TristateOfTechRequirements_confidence, source: String? = nil) {
+        self.value = value
+        self.confidence = confidence
+        self.source = source
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TristateOfTechRequirements_confidence: String, Codable, Sendable, CaseIterable {
+    case unknown = "unknown"
+    case explicit_jd = "explicit_jd"
+    case inferred = "inferred"
+    case user_provided = "user_provided"
+}
+
+public struct TristateOfTristateArg: Codable, Sendable {
+    public let value: TristateOfTristateArg_value?
+    public let confidence: TristateOfTristateArg_confidence
+    public let source: String?
+
+    public init(value: TristateOfTristateArg_value? = nil, confidence: TristateOfTristateArg_confidence, source: String? = nil) {
+        self.value = value
+        self.confidence = confidence
+        self.source = source
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TristateOfTristateArg_confidence: String, Codable, Sendable, CaseIterable {
+    case unknown = "unknown"
+    case explicit_jd = "explicit_jd"
+    case inferred = "inferred"
+    case user_provided = "user_provided"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TristateOfTristateArg_value: String, Codable, Sendable, CaseIterable {
+    case 实习 = "实习"
+    case 校招 = "校招"
+    case 社招 = "社招"
+}
+
+public struct TtsVoicesResult: Codable, Sendable {
+    public let available: Bool
+    public let voices: [TtsVoicesResult_voicesItem]
+
+    public init(available: Bool, voices: [TtsVoicesResult_voicesItem]) {
+        self.available = available
+        self.voices = voices
+    }
+}
+
+public struct TtsVoicesResult_voicesItem: Codable, Sendable {
+    public let id: String
+    public let label: String
+
+    public init(id: String, label: String) {
+        self.id = id
+        self.label = label
+    }
+}
+
+public struct TurnRow: Codable, Sendable {
+    public let id: String
+    public let seq: Double
+    public let question: String
+    public let questionBasis: String?
+    public let answer: String?
+    public let verdict: TurnRow_verdict?
+    public let modelFeedback: String?
+    public let claimId: String?
+    public let claimFact: String?
+    public let claimBoundary: String?
+    public let claimLevel: String?
+    public let visibility: TurnRow_visibility
+    public let publicReviewedAt: String?
+
+    public init(id: String, seq: Double, question: String, questionBasis: String? = nil, answer: String? = nil, verdict: TurnRow_verdict? = nil, modelFeedback: String? = nil, claimId: String? = nil, claimFact: String? = nil, claimBoundary: String? = nil, claimLevel: String? = nil, visibility: TurnRow_visibility, publicReviewedAt: String? = nil) {
+        self.id = id
+        self.seq = seq
+        self.question = question
+        self.questionBasis = questionBasis
+        self.answer = answer
+        self.verdict = verdict
+        self.modelFeedback = modelFeedback
+        self.claimId = claimId
+        self.claimFact = claimFact
+        self.claimBoundary = claimBoundary
+        self.claimLevel = claimLevel
+        self.visibility = visibility
+        self.publicReviewedAt = publicReviewedAt
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TurnRow_verdict: String, Codable, Sendable, CaseIterable {
+    case solid = "solid"
+    case shaky = "shaky"
+    case failed = "failed"
+    case skipped = "skipped"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TurnRow_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
+public struct VaultConfigResult: Codable, Sendable {
+    public let version: Double
+    public let root: String
+    public let include: [String]
+    public let marker: String
+
+    public init(version: Double, root: String, include: [String], marker: String) {
+        self.version = version
+        self.root = root
+        self.include = include
+        self.marker = marker
+    }
+}
+
+public struct VaultImportArg0: Codable, Sendable {
+    public let ids: [String]?
+
+    public init(ids: [String]? = nil) {
+        self.ids = ids
+    }
+}
+
+public struct VaultImportResult: Codable, Sendable {
+    public let added: Double
+    public let skippedDuplicates: Double
+    public let withAnswer: Double
+
+    public init(added: Double, skippedDuplicates: Double, withAnswer: Double) {
+        self.added = added
+        self.skippedDuplicates = skippedDuplicates
+        self.withAnswer = withAnswer
+    }
+}
+
+public struct VaultNote: Codable, Sendable {
+    public let file: String
+    public let title: String
+    public let mastery: String?
+    public let tags: [String]
+    public let sources: [String]
+    public let questions: Double
+
+    public init(file: String, title: String, mastery: String? = nil, tags: [String], sources: [String], questions: Double) {
+        self.file = file
+        self.title = title
+        self.mastery = mastery
+        self.tags = tags
+        self.sources = sources
+        self.questions = questions
+    }
+}
+
+public struct VaultPickResult: Codable, Sendable {
+    public let version: Double
+    public let root: String
+    public let include: [String]
+    public let marker: String
+
+    public init(version: Double, root: String, include: [String], marker: String) {
+        self.version = version
+        self.root = root
+        self.include = include
+        self.marker = marker
+    }
+}
+
+public struct VaultQuestion: Codable, Sendable {
+    public let id: String
+    public let content: String
+    public let answer: String?
+    public let topic: String
+    public let file: String
+    public let line: Double
+    public let duplicate: Bool
+
+    public init(id: String, content: String, answer: String? = nil, topic: String, file: String, line: Double, duplicate: Bool) {
+        self.id = id
+        self.content = content
+        self.answer = answer
+        self.topic = topic
+        self.file = file
+        self.line = line
+        self.duplicate = duplicate
+    }
+}
+
+public struct VaultSaveArg0: Codable, Sendable {
+    public let root: String
+    public let include: [String]?
+    public let marker: String?
+
+    public init(root: String, include: [String]? = nil, marker: String? = nil) {
+        self.root = root
+        self.include = include
+        self.marker = marker
+    }
+}
+
+public struct VaultSaveResult: Codable, Sendable {
+    public let version: Double
+    public let root: String
+    public let include: [String]
+    public let marker: String
+
+    public init(version: Double, root: String, include: [String], marker: String) {
+        self.version = version
+        self.root = root
+        self.include = include
+        self.marker = marker
+    }
+}
+
+public struct VaultScan: Codable, Sendable {
+    public let root: String
+    public let filesSeen: Double
+    public let filesWithQuestions: Double
+    public let notes: [VaultNote]
+    public let questions: [VaultQuestion]
+    public let skipped: [VaultScan_skippedItem]
+
+    public init(root: String, filesSeen: Double, filesWithQuestions: Double, notes: [VaultNote], questions: [VaultQuestion], skipped: [VaultScan_skippedItem]) {
+        self.root = root
+        self.filesSeen = filesSeen
+        self.filesWithQuestions = filesWithQuestions
+        self.notes = notes
+        self.questions = questions
+        self.skipped = skipped
+    }
+}
+
+public struct VaultScan_skippedItem: Codable, Sendable {
+    public let reason: String
+    public let count: Double
+
+    public init(reason: String, count: Double) {
+        self.reason = reason
+        self.count = count
+    }
+}
+
+public struct VersionBullet: Codable, Sendable {
+    public let claimId: String
+    public let section: String
+    public let text: String
+    public let sortOrder: Double
+    public let claimNow: VersionBullet_claimNow?
+
+    public init(claimId: String, section: String, text: String, sortOrder: Double, claimNow: VersionBullet_claimNow? = nil) {
+        self.claimId = claimId
+        self.section = section
+        self.text = text
+        self.sortOrder = sortOrder
+        self.claimNow = claimNow
+    }
+}
+
+public struct VersionBullet_claimNow: Codable, Sendable {
+    public let wording: String?
+    public let level: String
+    public let status: String
+
+    public init(wording: String? = nil, level: String, status: String) {
+        self.wording = wording
+        self.level = level
+        self.status = status
+    }
+}
+
+public struct Violation: Codable, Sendable {
+    public let kind: Violation_kind
+    public let claimId: String?
+    public let message: String
+    public let detail: String?
+
+    public init(kind: Violation_kind, claimId: String? = nil, message: String, detail: String? = nil) {
+        self.kind = kind
+        self.claimId = claimId
+        self.message = message
+        self.detail = detail
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum Violation_kind: String, Codable, Sendable, CaseIterable {
+    case unconfirmed_claim = "unconfirmed_claim"
+    case expired_claim = "expired_claim"
+    case dropped_claim = "dropped_claim"
+    case level_overreach = "level_overreach"
+    case unfilled_metric = "unfilled_metric"
+    case unsupported_number = "unsupported_number"
+    case unwritten_boundary = "unwritten_boundary"
+    case expired_certificate = "expired_certificate"
+}
+
+public struct NoResult: Codable, Sendable {}
+
+public extension SidecarClient {
+    /// `app:context`
+    public func appContext() async throws -> AppContext {
+        let args: [JSONValue] = []
+        return try await call("app:context", args)
+    }
+
+    /// `apply:add-event`
+    public func applyAddEvent(_ a0: ApplyAddEventArg0) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("apply:add-event", args)
+    }
+
+    /// `apply:confirm-event`
+    public func applyConfirmEvent(_ a0: Double) async throws -> ApplyConfirmEventResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("apply:confirm-event", args)
+    }
+
+    /// `apply:event-types`
+    public func applyEventTypes() async throws -> [String] {
+        let args: [JSONValue] = []
+        return try await call("apply:event-types", args)
+    }
+
+    /// `apply:events`
+    public func applyEvents(_ a0: String) async throws -> [TimelineEntry] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("apply:events", args)
+    }
+
+    /// `apply:funnel`
+    public func applyFunnel(_ a0: ApplyFunnelArg0) async throws -> [FunnelBucket] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("apply:funnel", args)
+    }
+
+    /// `apply:pipeline`
+    public func applyPipeline() async throws -> [PipelineRow] {
+        let args: [JSONValue] = []
+        return try await call("apply:pipeline", args)
+    }
+
+    /// `apply:preflight`
+    public func applyPreflight(_ a0: String) async throws -> Preflight {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("apply:preflight", args)
+    }
+
+    /// `apply:provenance`
+    public func applyProvenance(_ a0: String) async throws -> ApplicationProvenance {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("apply:provenance", args)
+    }
+
+    /// `apply:record`
+    public func applyRecord(_ a0: ApplyRecordArg0) async throws -> ApplyRecordResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("apply:record", args)
+    }
+
+    /// `apply:reject-event`
+    public func applyRejectEvent(_ a0: Double) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("apply:reject-event", args)
+    }
+
+    /// `apply:snapshot`
+    public func applySnapshot(_ a0: String) async throws -> AppSnapshot {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("apply:snapshot", args)
+    }
+
+    /// `backup:create`
+    public func backupCreate(_ a0: BackupCreateArg0?) async throws -> BackupCreateResult? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("backup:create", args)
+    }
+
+    /// `backup:pick`
+    public func backupPick() async throws -> BackupPickResult? {
+        let args: [JSONValue] = []
+        return try await call("backup:pick", args)
+    }
+
+    /// `backup:restore`
+    public func backupRestore() async throws -> BackupRestoreResult? {
+        let args: [JSONValue] = []
+        return try await call("backup:restore", args)
+    }
+
+    /// `claims:list`
+    public func claimsList() async throws -> [ClaimRow] {
+        let args: [JSONValue] = []
+        return try await call("claims:list", args)
+    }
+
+    /// `claims:set-status`
+    public func claimsSetStatus(_ a0: String, _ a1: String, _ a2: String?) async throws -> ClaimFieldChange? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        args.append(try JSONValue(a2))
+        return try await call("claims:set-status", args)
+    }
+
+    /// `claims:set-wording`
+    public func claimsSetWording(_ a0: String, _ a1: String) async throws -> ClaimFieldChange? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("claims:set-wording", args)
+    }
+
+    /// `claims:stats`
+    public func claimsStats() async throws -> ClaimStats {
+        let args: [JSONValue] = []
+        return try await call("claims:stats", args)
+    }
+
+    /// `claims:undo`
+    public func claimsUndo(_ a0: Double, _ a1: String?) async throws -> ClaimFieldChange? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("claims:undo", args)
+    }
+
+    /// `drill:accept-expanded`
+    public func drillAcceptExpanded(_ a0: DrillAcceptExpandedArg0) async throws -> DrillAcceptExpandedResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("drill:accept-expanded", args)
+    }
+
+    /// `drill:add`
+    public func drillAdd(_ a0: DrillAddArg0) async throws -> DrillAddResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("drill:add", args)
+    }
+
+    /// `drill:board`
+    public func drillBoard() async throws -> DrillBoard {
+        let args: [JSONValue] = []
+        return try await call("drill:board", args)
+    }
+
+    /// `drill:claims`
+    public func drillClaims() async throws -> [ClaimDrillStat] {
+        let args: [JSONValue] = []
+        return try await call("drill:claims", args)
+    }
+
+    /// `drill:due`
+    public func drillDue(_ a0: Double?) async throws -> [DueQuestion] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("drill:due", args)
+    }
+
+    /// `drill:expand`
+    public func drillExpand(_ a0: DrillExpandArg0) async throws -> ExpandResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("drill:expand", args)
+    }
+
+    /// `drill:grade`
+    public func drillGrade(_ a0: String, _ a1: Double) async throws -> DrillGradeResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("drill:grade", args)
+    }
+
+    /// `drill:import-md`
+    public func drillImportMd(_ a0: DrillImportMdArg0) async throws -> DrillImportMdResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("drill:import-md", args)
+    }
+
+    /// `drill:pick-md`
+    public func drillPickMd() async throws -> MdParseResult? {
+        let args: [JSONValue] = []
+        return try await call("drill:pick-md", args)
+    }
+
+    /// `facts:ensure`
+    public func factsEnsure(_ a0: [String]) async throws -> FactsEnsureResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("facts:ensure", args)
+    }
+
+    /// `facts:field-status`
+    public func factsFieldStatus(_ a0: String, _ a1: FactsFieldStatusArg1) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("facts:field-status", args)
+    }
+
+    /// `facts:read`
+    public func factsRead() async throws -> FactsView {
+        let args: [JSONValue] = []
+        return try await call("facts:read", args)
+    }
+
+    /// `facts:save-profile`
+    public func factsSaveProfile(_ a0: ProfileDraft) async throws -> SaveResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("facts:save-profile", args)
+    }
+
+    /// `facts:save-rubric`
+    public func factsSaveRubric(_ a0: RubricDraft) async throws -> SaveResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("facts:save-rubric", args)
+    }
+
+    /// `facts:sync`
+    public func factsSync() async throws -> SyncReport {
+        let args: [JSONValue] = []
+        return try await call("facts:sync", args)
+    }
+
+    /// `guard:bless`
+    public func guardBless(_ a0: String, _ a1: String) async throws -> GuardBlessResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("guard:bless", args)
+    }
+
+    /// `guard:list`
+    public func guardList() async throws -> [GuardRow] {
+        let args: [JSONValue] = []
+        return try await call("guard:list", args)
+    }
+
+    /// `guard:unlock`
+    public func guardUnlock(_ a0: String) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("guard:unlock", args)
+    }
+
+    /// `iv:absorb-session`
+    public func ivAbsorbSession(_ a0: String) async throws -> IvAbsorbSessionResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("iv:absorb-session", args)
+    }
+
+    /// `iv:absorb-turn`
+    public func ivAbsorbTurn(_ a0: String, _ a1: String?) async throws -> IvAbsorbTurnResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("iv:absorb-turn", args)
+    }
+
+    /// `iv:absorbed`
+    public func ivAbsorbed(_ a0: String) async throws -> [IvAbsorbedResultItem] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("iv:absorbed", args)
+    }
+
+    /// `iv:add-turn`
+    public func ivAddTurn(_ a0: IvAddTurnArg0) async throws -> String {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("iv:add-turn", args)
+    }
+
+    /// `iv:analyze`
+    public func ivAnalyze(_ a0: String, _ a1: Bool) async throws -> IvAnalyzeResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("iv:analyze", args)
+    }
+
+    /// `iv:answer`
+    public func ivAnswer(_ a0: IvAnswerArg0) async throws -> [ReverseEdgeEffect] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("iv:answer", args)
+    }
+
+    /// `iv:mark-public`
+    public func ivMarkPublic(_ a0: String) async throws -> String {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("iv:mark-public", args)
+    }
+
+    /// `iv:sessions`
+    public func ivSessions() async throws -> [SessionRow] {
+        let args: [JSONValue] = []
+        return try await call("iv:sessions", args)
+    }
+
+    /// `iv:start`
+    public func ivStart(_ a0: IvStartArg0) async throws -> String {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("iv:start", args)
+    }
+
+    /// `iv:turns`
+    public func ivTurns(_ a0: String) async throws -> [TurnRow] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("iv:turns", args)
+    }
+
+    /// `iv:unmark-public`
+    public func ivUnmarkPublic(_ a0: String) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("iv:unmark-public", args)
+    }
+
+    /// `iv:writeup`
+    public func ivWriteup(_ a0: String, _ a1: Bool) async throws -> SavedWriteup {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("iv:writeup", args)
+    }
+
+    /// `jobs:detail`
+    public func jobsDetail(_ a0: String) async throws -> JobDetail? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("jobs:detail", args)
+    }
+
+    /// `jobs:facets`
+    public func jobsFacets() async throws -> Facets {
+        let args: [JSONValue] = []
+        return try await call("jobs:facets", args)
+    }
+
+    /// `jobs:ignore`
+    public func jobsIgnore(_ a0: String, _ a1: JobsIgnoreArg1, _ a2: Double?, _ a3: String?) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        args.append(try JSONValue(a2))
+        args.append(try JSONValue(a3))
+        return try await call("jobs:ignore", args)
+    }
+
+    /// `jobs:paste`
+    public func jobsPaste(_ a0: JobsPasteArg0) async throws -> JobsPasteResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("jobs:paste", args)
+    }
+
+    /// `jobs:query`
+    public func jobsQuery(_ a0: JobFilter) async throws -> [JobRow] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("jobs:query", args)
+    }
+
+    /// `jobs:review`
+    public func jobsReview(_ a0: JobsReviewArg0) async throws -> RubricReview {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("jobs:review", args)
+    }
+
+    /// `jobs:unignore`
+    public func jobsUnignore(_ a0: String) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("jobs:unignore", args)
+    }
+
+    /// `mail:forget`
+    public func mailForget() async throws -> Bool {
+        let args: [JSONValue] = []
+        return try await call("mail:forget", args)
+    }
+
+    /// `mail:save`
+    public func mailSave(_ a0: MailSaveArg0) async throws -> MailAccountRow {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("mail:save", args)
+    }
+
+    /// `mail:scan`
+    public func mailScan(_ a0: Double?) async throws -> MailScanResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("mail:scan", args)
+    }
+
+    /// `mail:status`
+    public func mailStatus() async throws -> MailStatus {
+        let args: [JSONValue] = []
+        return try await call("mail:status", args)
+    }
+
+    /// `mock:plan`
+    public func mockPlan(_ a0: MockPlanArg0) async throws -> MockPlan {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("mock:plan", args)
+    }
+
+    /// `mock:start`
+    public func mockStart(_ a0: MockStartArg0) async throws -> MockStartResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("mock:start", args)
+    }
+
+    /// `practice:attempt`
+    public func practiceAttempt(_ a0: PracticeAttemptArg0) async throws -> AttemptResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("practice:attempt", args)
+    }
+
+    /// `practice:board`
+    public func practiceBoard(_ a0: PracticeBoardArg0) async throws -> PracticeBoard {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("practice:board", args)
+    }
+
+    /// `practice:queue`
+    public func practiceQueue(_ a0: PracticeQuery) async throws -> [PracticeItem] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("practice:queue", args)
+    }
+
+    /// `providers:models`
+    public func providersModels(_ a0: ProviderView) async throws -> ProvidersModelsResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("providers:models", args)
+    }
+
+    /// `providers:remove`
+    public func providersRemove(_ a0: String) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("providers:remove", args)
+    }
+
+    /// `providers:save`
+    public func providersSave(_ a0: ProviderView, _ a1: String?) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("providers:save", args)
+    }
+
+    /// `providers:test`
+    public func providersTest(_ a0: ProviderView) async throws -> ConnectionTest {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("providers:test", args)
+    }
+
+    /// `queue:add`
+    public func queueAdd(_ a0: String, _ a1: String?) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("queue:add", args)
+    }
+
+    /// `queue:list`
+    public func queueList() async throws -> [QueuedJob] {
+        let args: [JSONValue] = []
+        return try await call("queue:list", args)
+    }
+
+    /// `queue:remove`
+    public func queueRemove(_ a0: String) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("queue:remove", args)
+    }
+
+    /// `rec:delete-audio`
+    public func recDeleteAudio(_ a0: String) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("rec:delete-audio", args)
+    }
+
+    /// `rec:import`
+    public func recImport(_ a0: RecImportArg0) async throws -> ImportedRecording? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("rec:import", args)
+    }
+
+    /// `rec:keep`
+    public func recKeep(_ a0: String, _ a1: Bool) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("rec:keep", args)
+    }
+
+    /// `rec:link-job`
+    public func recLinkJob(_ a0: String, _ a1: String?) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("rec:link-job", args)
+    }
+
+    /// `rec:list`
+    public func recList() async throws -> [RecordingRow] {
+        let args: [JSONValue] = []
+        return try await call("rec:list", args)
+    }
+
+    /// `rec:transcribe`
+    public func recTranscribe(_ a0: String) async throws -> TranscribeRecordingResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("rec:transcribe", args)
+    }
+
+    /// `rec:transcript`
+    public func recTranscript(_ a0: String) async throws -> SavedTranscript? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("rec:transcript", args)
+    }
+
+    /// `repomap:propose`
+    public func repomapPropose(_ a0: String, _ a1: Bool?) async throws -> ProposeView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("repomap:propose", args)
+    }
+
+    /// `repomap:scan`
+    public func repomapScan(_ a0: String, _ a1: RepomapScanArg1?) async throws -> ScanView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("repomap:scan", args)
+    }
+
+    /// `repomap:session`
+    public func repomapSession(_ a0: String) async throws -> RepoSession? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("repomap:session", args)
+    }
+
+    /// `repos:add-local`
+    public func reposAddLocal(_ a0: ReposAddLocalArg0) async throws -> ReposAddLocalResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("repos:add-local", args)
+    }
+
+    /// `repos:clone`
+    public func reposClone(_ a0: ReposCloneArg0) async throws -> ReposCloneResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("repos:clone", args)
+    }
+
+    /// `repos:gh-forget-token`
+    public func reposGhForgetToken() async throws -> Bool {
+        let args: [JSONValue] = []
+        return try await call("repos:gh-forget-token", args)
+    }
+
+    /// `repos:gh-list`
+    public func reposGhList() async throws -> [GhRepo] {
+        let args: [JSONValue] = []
+        return try await call("repos:gh-list", args)
+    }
+
+    /// `repos:gh-save-token`
+    public func reposGhSaveToken(_ a0: String) async throws -> ReposGhSaveTokenResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("repos:gh-save-token", args)
+    }
+
+    /// `repos:gh-status`
+    public func reposGhStatus() async throws -> GhStatus {
+        let args: [JSONValue] = []
+        return try await call("repos:gh-status", args)
+    }
+
+    /// `repos:import-archive`
+    public func reposImportArchive(_ a0: ReposImportArchiveArg0) async throws -> ReposImportArchiveResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("repos:import-archive", args)
+    }
+
+    /// `repos:list`
+    public func reposList() async throws -> [RepoStatus] {
+        let args: [JSONValue] = []
+        return try await call("repos:list", args)
+    }
+
+    /// `repos:remove`
+    public func reposRemove(_ a0: String) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("repos:remove", args)
+    }
+
+    /// `repos:set-visibility`
+    public func reposSetVisibility(_ a0: String, _ a1: ReposSetVisibilityArg1) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("repos:set-visibility", args)
+    }
+
+    /// `resume:adopt`
+    public func resumeAdopt(_ a0: String) async throws -> ResumeVersionRow {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("resume:adopt", args)
+    }
+
+    /// `resume:adopted-for`
+    public func resumeAdoptedFor(_ a0: String) async throws -> ResumeVersionRow? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("resume:adopted-for", args)
+    }
+
+    /// `resume:generate`
+    public func resumeGenerate(_ a0: ResumeGenerateArg0) async throws -> GenerateForJobResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("resume:generate", args)
+    }
+
+    /// `resume:preview`
+    public func resumePreview(_ a0: String) async throws -> String {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("resume:preview", args)
+    }
+
+    /// `resume:unadopt`
+    public func resumeUnadopt(_ a0: String) async throws -> ResumeVersionRow {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("resume:unadopt", args)
+    }
+
+    /// `resume:version-bullets`
+    public func resumeVersionBullets(_ a0: String) async throws -> [VersionBullet] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("resume:version-bullets", args)
+    }
+
+    /// `resume:versions`
+    public func resumeVersions(_ a0: String?) async throws -> [ResumeVersionRow] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("resume:versions", args)
+    }
+
+    /// `sched:add`
+    public func schedAdd(_ a0: SchedAddArg0) async throws -> ScheduleRow {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("sched:add", args)
+    }
+
+    /// `sched:cancel`
+    public func schedCancel(_ a0: String, _ a1: String?) async throws -> ScheduleRow {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("sched:cancel", args)
+    }
+
+    /// `sched:for`
+    public func schedFor(_ a0: String) async throws -> [ScheduleRow] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("sched:for", args)
+    }
+
+    /// `sched:ics`
+    public func schedIcs(_ a0: String) async throws -> SchedIcsResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("sched:ics", args)
+    }
+
+    /// `sched:move`
+    public func schedMove(_ a0: String, _ a1: String, _ a2: String?) async throws -> ScheduleRow {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        args.append(try JSONValue(a2))
+        return try await call("sched:move", args)
+    }
+
+    /// `sched:upcoming`
+    public func schedUpcoming(_ a0: Double?) async throws -> [ScheduleRow] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("sched:upcoming", args)
+    }
+
+    /// `score:run`
+    public func scoreRun(_ a0: Bool?) async throws -> ScoreRunResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("score:run", args)
+    }
+
+    /// `settings:read`
+    public func settingsRead() async throws -> SettingsView {
+        let args: [JSONValue] = []
+        return try await call("settings:read", args)
+    }
+
+    /// `sources:collect`
+    public func sourcesCollect(_ a0: String?) async throws -> [SourceRunResult] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("sources:collect", args)
+    }
+
+    /// `tasks:cancel`
+    public func tasksCancel(_ a0: String) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("tasks:cancel", args)
+    }
+
+    /// `templates:latex-probe`
+    public func templatesLatexProbe() async throws -> LatexProbe {
+        let args: [JSONValue] = []
+        return try await call("templates:latex-probe", args)
+    }
+
+    /// `templates:list`
+    public func templatesList() async throws -> [ResumeTemplate] {
+        let args: [JSONValue] = []
+        return try await call("templates:list", args)
+    }
+
+    /// `today:get`
+    public func todayGet(_ a0: Double?) async throws -> TodaySummary {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("today:get", args)
+    }
+
+    /// `tracks:add-exercise`
+    public func tracksAddExercise(_ a0: String, _ a1: String, _ a2: String) async throws -> TracksAddExerciseResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        args.append(try JSONValue(a2))
+        return try await call("tracks:add-exercise", args)
+    }
+
+    /// `tracks:add-point`
+    public func tracksAddPoint(_ a0: String, _ a1: String, _ a2: Double) async throws -> TracksAddPointResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        args.append(try JSONValue(a2))
+        return try await call("tracks:add-point", args)
+    }
+
+    /// `tracks:board`
+    public func tracksBoard() async throws -> [TrackView] {
+        let args: [JSONValue] = []
+        return try await call("tracks:board", args)
+    }
+
+    /// `tracks:design-md`
+    public func tracksDesignMd(_ a0: TracksDesignMdArg0) async throws -> TracksDesignMdResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("tracks:design-md", args)
+    }
+
+    /// `tracks:remove-custom`
+    public func tracksRemoveCustom(_ a0: String) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("tracks:remove-custom", args)
+    }
+
+    /// `tts:speak`
+    public func ttsSpeak(_ a0: String, _ a1: String?) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("tts:speak", args)
+    }
+
+    /// `tts:stop`
+    public func ttsStop() async throws -> Bool {
+        let args: [JSONValue] = []
+        return try await call("tts:stop", args)
+    }
+
+    /// `tts:voices`
+    public func ttsVoices() async throws -> TtsVoicesResult {
+        let args: [JSONValue] = []
+        return try await call("tts:voices", args)
+    }
+
+    /// `vault:config`
+    public func vaultConfig() async throws -> VaultConfigResult? {
+        let args: [JSONValue] = []
+        return try await call("vault:config", args)
+    }
+
+    /// `vault:forget`
+    public func vaultForget() async throws -> Bool {
+        let args: [JSONValue] = []
+        return try await call("vault:forget", args)
+    }
+
+    /// `vault:import`
+    public func vaultImport(_ a0: VaultImportArg0) async throws -> VaultImportResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("vault:import", args)
+    }
+
+    /// `vault:pick`
+    public func vaultPick() async throws -> VaultPickResult? {
+        let args: [JSONValue] = []
+        return try await call("vault:pick", args)
+    }
+
+    /// `vault:save`
+    public func vaultSave(_ a0: VaultSaveArg0) async throws -> VaultSaveResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("vault:save", args)
+    }
+
+    /// `vault:scan`
+    public func vaultScan() async throws -> VaultScan? {
+        let args: [JSONValue] = []
+        return try await call("vault:scan", args)
+    }
+}

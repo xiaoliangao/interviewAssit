@@ -1,0 +1,521 @@
+import type {
+  ApplicationProvenance, AttemptResult, BackupCounts, AttemptRow, ChannelGroup, ClaimDrillStat, ClaimFieldChange,
+  ImportedRecording, SavedTranscript, TranscribeRecordingResult,
+  ConnectionTest, DrillBoard, DueQuestion, EventProposal, ExpandResult,
+  FunnelBucket, GhRepo, GhStatus, JobDetail, JobFilter, JobRow, MailAccountRow,
+  MailScanResult, MailStatus, MdParseResult, MockPlan, PipelineRow,
+  PracticeBoard, PracticeItem, PracticeQuery, Preflight, ProfileDraft, QuestionKind,
+  QueuedJob, RecordingRow, RepoStatus, ResumeTemplate, ResumeVersionRow,
+  ReverseEdgeEffect, RubricDraft, SaveResult, SavedWriteup, ScheduleRevision, ScheduleRow,
+  ScreenResult, ScreenRow, SessionRow, SourceHealth, SourceRunResult, SyncReport,
+  PdfResult, TimelineEntry, TodaySummary, TrackView, TurnRow, VaultConfig, VaultScan,
+  VersionBullet, VersionDiff,
+} from '../index.js';
+import type {
+  AppContext, AppSnapshot, DomainView, Facets, FactsView, GuardRow, LatexProbe, ProviderView,
+  RepoSession, SettingsView, TrackStageView,
+} from './types.js';
+// usecases/index.ts 用的是 `export * as ucClaims` 命名空间导出，
+// 裸名字在 core 根上取不到 —— 直接连源模块，省掉一层限定名噪音。
+import type { IgnoreReason } from '@assit/contract';
+import type { RubricReview } from '../scoring/review.js';
+import type { ClaimRow, ClaimStats } from '../usecases/claims.js';
+import type { ExplainRow, MapPreview, MapView, ProposeView, ScanView } from '../usecases/repomap.js';
+// 简历生成的返回形状就是 usecase 的返回形状 —— preload 曾手抄一份叫 ResumeResult，
+// 里面的 bullet 又和 core 的 ResumeBullet 同名不同义。不再留第二份。
+import type { GenerateForJobResult } from '../usecases/resume.js';
+
+/**
+ * 外壳 ⟷ core 的调用契约。**这是唯一真源**：main 的 `handle()` 和 preload 的
+ * `invoke()` 都对着它做类型检查，两边对不上就编译不过。
+ *
+ * 为什么放在 core 而不是 desktop：这张表描述的是 core 对外暴露的调用面，
+ * 不是 Electron 的实现细节。桌面端之外还会有第二个消费者（sidecar → SwiftUI），
+ * 那时它们读的是同一张表，而不是各自手抄一份。
+ *
+ * 在这之前，`handle(channel: string, fn: (...args: any[]) => T)` 里 channel 是裸
+ * string、参数是 any[] —— preload 和 main 之间没有任何类型关系。preload 因此手抄了
+ * 69 个 interface，其中 19 个已经和 core 漂移（`ResumeBullet` 丢了 placeholders、
+ * `SyncReport` 丢了 staleFiles、`JobFilter` 丢了 firstSeenSince）。
+ * 漂移不报错，只是让渲染层看不见那些字段。
+ */
+export interface IpcProtocol {
+  // ── app ─────────────────────────────────────────────────────
+  'app:context': { params: []; result: AppContext };
+  'app:theme': { params: [choice: 'system' | 'light' | 'dark']; result: boolean };
+
+  // ── apply ───────────────────────────────────────────────────
+  'apply:add-event': { params: [input: { applicationId: string; type: string; occurredAt?: string; detail?: string }]; result: boolean };
+  'apply:confirm-event': { params: [eventId: number]; result: { applicationId: string; type: string } };
+  'apply:event-types': { params: []; result: string[] };
+  'apply:events': { params: [id: string]; result: TimelineEntry[] };
+  'apply:funnel': { params: [dim: 'score' | 'channel' | 'role' | 'version']; result: FunnelBucket[] };
+  'apply:pipeline': { params: []; result: PipelineRow[] };
+  'apply:preflight': { params: [postingId: string]; result: Preflight };
+  'apply:provenance': { params: [id: string]; result: ApplicationProvenance };
+  'apply:record': { params: [input: { postingId: string; channel: string; resumePath: string; greeting?: string; overrideCooldown?: boolean; resumeVersionId?: string }]; result: { id: string; snapshots: { kind: string; sha256: string }[] } };
+  'apply:reject-event': { params: [eventId: number]; result: boolean };
+  'apply:snapshot': { params: [id: string]; result: AppSnapshot };
+
+  // ── backup ──────────────────────────────────────────────────
+  'backup:create': { params: [opts?: { withAudio?: boolean }]; result: {
+      dest: string;
+      fileCount: number;
+      bytes: number;
+      counts: BackupCounts;
+      excluded: { what: string; why: string }[];
+    } | null };
+  'backup:pick': { params: []; result: {
+      dir: string;
+      ok: boolean;
+      createdAt: string;
+      counts: BackupCounts;
+      fileCount: number;
+      schemaHead: string | null;
+      missing: string[];
+      corrupt: string[];
+      extra: number;
+    } | null };
+  'backup:restore': { params: []; result: { movedAside: string | null; invalidated: string[] } | null };
+
+  // ── claims ──────────────────────────────────────────────────
+  'claims:list': { params: []; result: ClaimRow[] };
+  'claims:set-status': { params: [id: string, status: string, note?: string]; result: ClaimFieldChange | null };
+  'claims:set-wording': { params: [id: string, wording: string]; result: ClaimFieldChange | null };
+  'claims:stats': { params: []; result: ClaimStats };
+  'claims:undo': { params: [eventId: number, note?: string]; result: ClaimFieldChange | null };
+
+  // ── dialog ──────────────────────────────────────────────────
+  'dialog:pick-dir': { params: [opts?: { title?: string }]; result: string | null };
+  'dialog:pick-file': { params: [opts?: { title?: string; extensions?: string[] }]; result: string | null };
+
+  // ── drill ───────────────────────────────────────────────────
+  'drill:accept-expanded': { params: [input: { content: string; fromId: string; seeking: '实习' | '校招' | '社招'; difficulty: 'easy' | 'medium' | 'hard'; }]; result: { id: string; created: boolean } };
+  'drill:add': { params: [input: { content: string; topic?: string; sourceType: string; sourceRef: string; kind?: QuestionKind; difficulty?: 'easy' | 'medium' | 'hard' | null; url?: string | null; }]; result: { id: string; created: boolean; upgraded: boolean } };
+  'drill:board': { params: []; result: DrillBoard };
+  'drill:claims': { params: []; result: ClaimDrillStat[] };
+  'drill:due': { params: [limit?: number]; result: DueQuestion[] };
+  'drill:expand': { params: [input: { seeking: '实习' | '校招' | '社招'; difficulty: 'easy' | 'medium' | 'hard'; topic?: string; kind?: string; max?: number; }]; result: ExpandResult };
+  'drill:grade': { params: [id: string, grade: number]; result: { dueInDays: number; nextReviewAt: string } };
+  'drill:import-md': { params: [input: { lines?: number[]; kind?: string; fromRealInterview?: boolean }]; result: { added: number; skippedDuplicates: number; sourceRef: string } };
+  'drill:pick-md': { params: []; result: MdParseResult | null };
+
+  // ── facts ───────────────────────────────────────────────────
+  'facts:ensure': { params: [which: string[]]; result: { created: number } };
+  'facts:field-status': { params: [key: string, status: 'pending' | 'filled' | 'ignored']; result: boolean };
+  'facts:read': { params: []; result: FactsView };
+  'facts:save-profile': { params: [d: ProfileDraft]; result: SaveResult };
+  'facts:save-rubric': { params: [d: RubricDraft]; result: SaveResult };
+  'facts:sync': { params: []; result: SyncReport };
+
+  // ── guard ───────────────────────────────────────────────────
+  'guard:bless': { params: [platform: string, note: string]; result: { clearedAt: string | null } };
+  'guard:list': { params: []; result: GuardRow[] };
+  'guard:unlock': { params: [platform: string]; result: boolean };
+
+  // ── iv ──────────────────────────────────────────────────────
+  'iv:absorb-session': { params: [sessionId: string]; result: {
+      absorbed: { turnId: string; questionId: string; sourceRef: string }[];
+      skipped: { turnId: string; why: string }[];
+    } };
+  'iv:absorb-turn': { params: [turnId: string, answerStandard?: string]; result: { id: string; created: boolean; sourceRef: string } };
+  'iv:absorbed': { params: [sessionId: string]; result: { turnId: string; questionId: string | null }[] };
+  'iv:add-turn': { params: [input: { sessionId: string; question: string; claimId?: string | null }]; result: string };
+  'iv:analyze': { params: [sessionId: string, redo: boolean]; result: { analyzed: string[]; skipped: { turnId: string; reason: string }[] } };
+  'iv:answer': { params: [input: { turnId: string; answer: string; verdict: string }]; result: ReverseEdgeEffect[] };
+  'iv:mark-public': { params: [turnId: string]; result: string };
+  'iv:sessions': { params: []; result: SessionRow[] };
+  'iv:start': { params: [input: { kind: string; label: string; jobId?: string | null; recordingId?: string | null }]; result: string };
+  'iv:turns': { params: [sessionId: string]; result: TurnRow[] };
+  'iv:unmark-public': { params: [turnId: string]; result: boolean };
+  'iv:writeup': { params: [sessionId: string, publicOnly: boolean]; result: SavedWriteup };
+
+  // ── jobs ────────────────────────────────────────────────────
+  'jobs:detail': { params: [jobId: string]; result: JobDetail | null };
+  'jobs:facets': { params: []; result: Facets };
+  'jobs:grouped': { params: [filter: JobFilter]; result: ChannelGroup[] };
+  /** reason 是枚举不是自由文本 —— 见 contract 的 IgnoreReason。外壳手抄一份枚举就会漂移，所以这里把类型带过去，让生成器产出 Swift 枚举 */
+  'jobs:ignore': { params: [jobId: string, reason: IgnoreReason, score: number | null, note: string | null]; result: boolean };
+  'jobs:paste': { params: [input: { jdText: string; url?: string; company?: string; title?: string; city?: string; salaryRaw?: string }]; result: { outcome: string; jobId: string; postingId: string } };
+  'jobs:query': { params: [filter: JobFilter]; result: JobRow[] };
+  /** 每周复盘：你的 rubric 和真实偏好差在哪。高分却被忽略 / 低分却投了 / 忽略原因分布 */
+  'jobs:review': { params: [opts: { highThreshold?: number; lowThreshold?: number }]; result: RubricReview };
+  'jobs:unignore': { params: [jobId: string]; result: boolean };
+
+  // ── mail ────────────────────────────────────────────────────
+  'mail:attach': { params: [proposal: EventProposal, applicationId: string]; result: boolean };
+  'mail:forget': { params: []; result: boolean };
+  'mail:save': { params: [input: { user: string; host: string; port?: number; secure?: boolean; mailbox?: string; password?: string; }]; result: MailAccountRow };
+  'mail:scan': { params: [days?: number]; result: MailScanResult };
+  'mail:status': { params: []; result: MailStatus };
+
+  // ── mock ────────────────────────────────────────────────────
+  'mock:plan': { params: [input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }]; result: MockPlan };
+  'mock:start': { params: [input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }]; result: { sessionId: string; plan: MockPlan } };
+
+  // ── practice ────────────────────────────────────────────────
+  'practice:attempt': { params: [input: { questionId: string; grade: number; seconds?: number | null; note?: string }]; result: AttemptResult };
+  'practice:board': { params: [kind: QuestionKind]; result: PracticeBoard };
+  'practice:history': { params: [questionId: string]; result: AttemptRow[] };
+  'practice:queue': { params: [q: PracticeQuery]; result: PracticeItem[] };
+
+  // ── providers ───────────────────────────────────────────────
+  'providers:models': { params: [p: ProviderView]; result: { models: string[]; note: string } };
+  'providers:remove': { params: [id: string]; result: boolean };
+  'providers:save': { params: [p: ProviderView, key: string | null]; result: boolean };
+  'providers:test': { params: [p: ProviderView]; result: ConnectionTest };
+
+  // ── queue ───────────────────────────────────────────────────
+  'queue:add': { params: [jobId: string, note?: string]; result: boolean };
+  'queue:list': { params: []; result: QueuedJob[] };
+  'queue:remove': { params: [jobId: string]; result: boolean };
+
+  // ── rec ─────────────────────────────────────────────────────
+  'rec:delete-audio': { params: [id: string]; result: boolean };
+  /** 选一份你自己录好的音频导进来。返回 null 表示选文件那一步被取消了 */
+  'rec:import': {
+    params: [input: { label?: string; jobId?: string | null; recordedAt?: string }];
+    result: ImportedRecording | null;
+  };
+  'rec:keep': { params: [id: string, keep: boolean]; result: boolean };
+  'rec:link-job': { params: [id: string, jobId: string | null]; result: boolean };
+  'rec:list': { params: []; result: RecordingRow[] };
+  /** 本机转写。没有本地引擎时硬失败 —— 没有云端兜底，见 audio/transcribe.ts */
+  'rec:transcribe': { params: [id: string]; result: TranscribeRecordingResult };
+  'rec:transcript': { params: [id: string]; result: SavedTranscript | null };
+
+  // ── repomap ─────────────────────────────────────────────────
+  'repomap:explain': { params: [fullName: string, modulePath: string, maxFiles?: number]; result: ExplainRow };
+  'repomap:map': { params: [fullName: string, skeletonOnly?: boolean]; result: MapView };
+  'repomap:map-preview': { params: [fullName: string]; result: MapPreview };
+  'repomap:open-map': { params: [fullName: string]; result: boolean };
+  'repomap:propose': { params: [fullName: string, force?: boolean]; result: ProposeView };
+  'repomap:scan': { params: [fullName: string, opts?: { minShare?: number; minCommits?: number; maxCommits?: number }]; result: ScanView };
+  'repomap:session': { params: [fullName: string]; result: RepoSession | null };
+
+  // ── repos ───────────────────────────────────────────────────
+  'repos:add-local': { params: [input: { localPath: string; visibility?: string; authors?: string[] }]; result: { full_name: string } };
+  'repos:clone': { params: [input: { ref: string; visibility?: string; authors?: string[] }]; result: { fullName: string; localPath: string; via: string; alreadyThere: boolean } };
+  'repos:gh-forget-token': { params: []; result: boolean };
+  'repos:gh-list': { params: []; result: GhRepo[] };
+  'repos:gh-save-token': { params: [token: string]; result: { login: string } };
+  'repos:gh-status': { params: []; result: GhStatus };
+  'repos:import-archive': { params: [input: { file: string; name?: string; visibility?: string }]; result: { fullName: string; files: number; bytes: number } };
+  'repos:list': { params: []; result: RepoStatus[] };
+  'repos:remove': { params: [fullName: string]; result: boolean };
+  'repos:set': { params: [fullName: string, patch: Record<string, unknown>]; result: { full_name: string } };
+  /**
+   * 改一个仓库的可见级。**这直接决定解析它时能用哪些模型** ——
+   * `public` 走云端接入点，`private` / `nda` 只走本机推理服务。
+   * 单开一条而不是复用 `repos:set` 的无类型 patch：可见级是枚举，
+   * 让生成器产出 Swift 枚举，外壳就不用手抄一份。
+   */
+  'repos:set-visibility': { params: [fullName: string, visibility: 'public' | 'private' | 'nda']; result: boolean };
+
+  // ── resume ──────────────────────────────────────────────────
+  'resume:adopt': { params: [id: string]; result: ResumeVersionRow };
+  'resume:adopted-for': { params: [jobId: string]; result: ResumeVersionRow | null };
+  'resume:diff': { params: [a: string, b: string]; result: VersionDiff };
+  'resume:generate': { params: [input: { jobId?: string; jdText?: string; targetRole?: string; mode?: 'draft' | 'final'; rewrite?: boolean; max?: number; template?: string; }]; result: GenerateForJobResult };
+  'resume:open': { params: [file: string]; result: boolean };
+  'resume:preview': { params: [htmlPath: string]; result: string };
+  'resume:screen': { params: [versionId: string, skeletonOnly?: boolean]; result: ScreenResult };
+  'resume:screens': { params: [versionId: string]; result: ScreenRow[] };
+  'resume:unadopt': { params: [id: string]; result: ResumeVersionRow };
+  'resume:version-bullets': { params: [id: string]; result: VersionBullet[] };
+  'resume:versions': { params: [jobId?: string]; result: ResumeVersionRow[] };
+
+  // ── sched ───────────────────────────────────────────────────
+  'sched:add': { params: [input: { applicationId: string; round: string; startAt: string; durationMin?: number; location?: string; note?: string; sourceEventId?: number | null; }]; result: ScheduleRow };
+  'sched:cancel': { params: [id: string, reason?: string]; result: ScheduleRow };
+  'sched:for': { params: [applicationId: string]; result: ScheduleRow[] };
+  'sched:history': { params: [id: string]; result: ScheduleRevision[] };
+  'sched:ics': { params: [id: string]; result: { file: string; opened: boolean } };
+  'sched:move': { params: [id: string, startAt: string, reason?: string]; result: ScheduleRow };
+  'sched:upcoming': { params: [days?: number]; result: ScheduleRow[] };
+
+  // ── score ───────────────────────────────────────────────────
+  'score:run': { params: [force?: boolean]; result: { count: number; rubricVersion: string } };
+
+  // ── settings ────────────────────────────────────────────────
+  'settings:read': { params: []; result: SettingsView };
+
+  // ── shell ───────────────────────────────────────────────────
+  'shell:open': { params: [url: string]; result: boolean };
+  'shell:reveal': { params: [p: string]; result: boolean };
+
+  // ── sources ─────────────────────────────────────────────────
+  'sources:collect': { params: [sourceId?: string]; result: SourceRunResult[] };
+  'sources:health': { params: []; result: SourceHealth[] };
+
+  // ── tasks ───────────────────────────────────────────────────
+  'tasks:cancel': { params: [kind: string]; result: boolean };
+  'tasks:list': { params: []; result: string[] };   // 目前没有调用方
+
+  // ── templates ───────────────────────────────────────────────
+  'templates:import-file': { params: [engine: 'html' | 'latex']; result: ResumeTemplate | null };
+  'templates:latex-probe': { params: []; result: LatexProbe };
+  'templates:list': { params: []; result: ResumeTemplate[] };
+  'templates:remove': { params: [id: string]; result: boolean };
+
+  // ── today ───────────────────────────────────────────────────
+  'today:get': { params: [threshold?: number]; result: TodaySummary };
+
+  // ── tracks ──────────────────────────────────────────────────
+  'tracks:add-exercise': { params: [trackId: string, stageId: string, exerciseId: string]; result: { id: string; created: boolean } };
+  'tracks:add-point': { params: [trackId: string, stageId: string, index: number]; result: { id: string; created: boolean } };
+  'tracks:board': { params: []; result: TrackView[] };
+  'tracks:design-md': { params: [input: { id: string; label: string; stackTerms?: string[] }]; result: {
+      id: string; label: string; stages: number; file: string;
+      provider: string; readings: number; dropped: { reason: string; text: string }[];
+    } };
+  'tracks:remove-custom': { params: [id: string]; result: boolean };
+
+  // ── tts ─────────────────────────────────────────────────────
+  'tts:speak': { params: [text: string, voice?: string | null]; result: boolean };
+  'tts:stop': { params: []; result: boolean };
+  'tts:voices': { params: []; result: { available: boolean; voices: { id: string; label: string }[] } };
+
+  // ── vault ───────────────────────────────────────────────────
+  // 个人知识库（Obsidian 之类）。**只读** —— 这里没有任何往回写的通道，
+  // 而这不是「暂时还没做」：知识库是用户自己维护的，CV 不动它。
+  'vault:config': { params: []; result: VaultConfig | null };
+  'vault:pick': { params: []; result: VaultConfig | null };
+  'vault:save': { params: [cfg: { root: string; include?: string[]; marker?: string }]; result: VaultConfig };
+  'vault:forget': { params: []; result: boolean };
+  'vault:scan': { params: []; result: VaultScan | null };
+  'vault:import': { params: [input: { ids?: string[] }]; result: { added: number; skippedDuplicates: number; withAnswer: number } };
+}
+
+
+/**
+ * 反向契约：**sidecar 向宿主要的能力**。
+ *
+ * 领域逻辑跑在 sidecar 里，但有几件事它做不了 —— 弹一个文件对话框、把 HTML 排成
+ * PDF、重启应用。这些是外壳的本行，不是 core 的。所以调用方向在这里反过来：
+ * sidecar 发起，宿主实现。
+ *
+ * 这组能力是外壳可替换性的分界线。Electron 用 dialog / BrowserWindow.printToPDF
+ * 实现它们，将来的 SwiftUI 外壳用 NSOpenPanel / WKWebView 实现同样这六条，
+ * 而 sidecar 里的 137 个 handler 一行都不用改。
+ */
+export interface HostProtocol {
+  /** 把 HTML 排成 PDF。Electron 用自带 Chromium，Swift 用 WKWebView 的分页打印 */
+  'host:pdf': { params: [html: string, outPdf: string]; result: PdfResult };
+  'host:pick-file': {
+    params: [opts: { title?: string; extensions?: string[] }];
+    result: string | null;
+  };
+  'host:pick-dir': { params: [opts: { title?: string; createDirectory?: boolean }]; result: string | null };
+  /** 用系统默认程序打开。返回空串表示成功，非空是错误信息（照搬 shell.openPath 的约定） */
+  'host:open-path': { params: [path: string]; result: string };
+  /** 模态确认。返回按下的是第几个按钮，0 永远是取消 */
+  'host:confirm': {
+    params: [opts: { title: string; message: string; detail?: string; confirmLabel: string }];
+    result: number;
+  };
+  /** 恢复备份之后重启。宿主自己决定怎么重启 */
+  'host:relaunch': { params: []; result: void };
+}
+
+export type HostChannel = keyof HostProtocol;
+export type HostParamsOf<C extends HostChannel> = HostProtocol[C]['params'];
+export type HostResultOf<C extends HostChannel> = HostProtocol[C]['result'];
+
+export const HOST_CHANNELS = [
+  'host:pdf',
+  'host:pick-file',
+  'host:pick-dir',
+  'host:open-path',
+  'host:confirm',
+  'host:relaunch',
+] as const satisfies readonly HostChannel[];
+
+/**
+ * 只有外壳能接、sidecar 里没有的通道。
+ *
+ * 它们零领域逻辑：换主题、开外部链接、在访达里显示。搬进 sidecar 只会让它
+ * 反手把每一次调用都转回来，白绕一圈。
+ */
+export type ShellOnlyChannel = (typeof SHELL_ONLY)[number];
+/** sidecar 能实现的通道 —— 也就是除了纯外壳那几个之外的全部 */
+export type SidecarChannel = Exclude<Channel, ShellOnlyChannel>;
+
+export const SHELL_ONLY = [
+  'app:theme',
+  'shell:open',
+  'shell:reveal',
+  'dialog:pick-dir',
+  'dialog:pick-file',
+  'resume:open',
+] as const satisfies readonly Channel[];
+
+export type Channel = keyof IpcProtocol;
+export type ParamsOf<C extends Channel> = IpcProtocol[C]['params'];
+export type ResultOf<C extends Channel> = IpcProtocol[C]['result'];
+
+/**
+ * 不等回执的单向通道。它们由 `ipcMain.on` 接，不走 `handle()` ——
+ * 录音每 100ms 一帧，往返确认只会白白增加延迟。
+ */
+/**
+ * 不等回执的单向通道。
+ *
+ * 现在是空的：唯一用过它的是录音的 PCM 分片（每 100ms 一帧，逐帧等 ack
+ * 毫无意义），而应用内录制已经去掉了（DESIGN §8.5）。表和两端的分支都留着 ——
+ * 这条语义是传输层的一部分，不该因为暂时没人用就被拆掉再重写一遍。
+ */
+export const ONE_WAY = [] as const satisfies readonly Channel[];
+
+/** 运行时要用的通道名清单（sidecar 注册、纪律测试都读它）。 */
+export const CHANNELS = [
+  'app:context',
+  'app:theme',
+  'apply:add-event',
+  'apply:confirm-event',
+  'apply:event-types',
+  'apply:events',
+  'apply:funnel',
+  'apply:pipeline',
+  'apply:preflight',
+  'apply:provenance',
+  'apply:record',
+  'apply:reject-event',
+  'apply:snapshot',
+  'backup:create',
+  'backup:pick',
+  'backup:restore',
+  'claims:list',
+  'claims:set-status',
+  'claims:set-wording',
+  'claims:stats',
+  'claims:undo',
+  'dialog:pick-dir',
+  'dialog:pick-file',
+  'drill:accept-expanded',
+  'drill:add',
+  'drill:board',
+  'drill:claims',
+  'drill:due',
+  'drill:expand',
+  'drill:grade',
+  'drill:import-md',
+  'drill:pick-md',
+  'facts:ensure',
+  'facts:field-status',
+  'facts:read',
+  'facts:save-profile',
+  'facts:save-rubric',
+  'facts:sync',
+  'guard:bless',
+  'guard:list',
+  'guard:unlock',
+  'iv:absorb-session',
+  'iv:absorb-turn',
+  'iv:absorbed',
+  'iv:add-turn',
+  'iv:analyze',
+  'iv:answer',
+  'iv:mark-public',
+  'iv:sessions',
+  'iv:start',
+  'iv:turns',
+  'iv:unmark-public',
+  'iv:writeup',
+  'jobs:detail',
+  'jobs:facets',
+  'jobs:grouped',
+  'jobs:ignore',
+  'jobs:paste',
+  'jobs:query',
+  'jobs:review',
+  'jobs:unignore',
+  'mail:attach',
+  'mail:forget',
+  'mail:save',
+  'mail:scan',
+  'mail:status',
+  'mock:plan',
+  'mock:start',
+  'practice:attempt',
+  'practice:board',
+  'practice:history',
+  'practice:queue',
+  'providers:models',
+  'providers:remove',
+  'providers:save',
+  'providers:test',
+  'queue:add',
+  'queue:list',
+  'queue:remove',
+  'rec:delete-audio',
+  'rec:import',
+  'rec:keep',
+  'rec:link-job',
+  'rec:list',
+  'rec:transcribe',
+  'rec:transcript',
+  'repomap:explain',
+  'repomap:map',
+  'repomap:map-preview',
+  'repomap:open-map',
+  'repomap:propose',
+  'repomap:scan',
+  'repomap:session',
+  'repos:add-local',
+  'repos:clone',
+  'repos:gh-forget-token',
+  'repos:gh-list',
+  'repos:gh-save-token',
+  'repos:gh-status',
+  'repos:import-archive',
+  'repos:list',
+  'repos:remove',
+  'repos:set',
+  'repos:set-visibility',
+  'resume:adopt',
+  'resume:adopted-for',
+  'resume:diff',
+  'resume:generate',
+  'resume:open',
+  'resume:preview',
+  'resume:screen',
+  'resume:screens',
+  'resume:unadopt',
+  'resume:version-bullets',
+  'resume:versions',
+  'sched:add',
+  'sched:cancel',
+  'sched:for',
+  'sched:history',
+  'sched:ics',
+  'sched:move',
+  'sched:upcoming',
+  'score:run',
+  'settings:read',
+  'shell:open',
+  'shell:reveal',
+  'sources:collect',
+  'sources:health',
+  'tasks:cancel',
+  'tasks:list',
+  'templates:import-file',
+  'templates:latex-probe',
+  'templates:list',
+  'templates:remove',
+  'today:get',
+  'tracks:add-exercise',
+  'tracks:add-point',
+  'tracks:board',
+  'tracks:design-md',
+  'tracks:remove-custom',
+  'tts:speak',
+  'tts:stop',
+  'tts:voices',
+  'vault:config',
+  'vault:forget',
+  'vault:import',
+  'vault:pick',
+  'vault:save',
+  'vault:scan',
+] as const satisfies readonly Channel[];

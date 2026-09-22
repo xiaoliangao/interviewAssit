@@ -67,7 +67,7 @@ export function writeDataPointer(dir: string): string {
  * 雇主注册表目录（`vendor/employer-registry/`）。
  *
  * 它和 data/ 不同：注册表进 git、随代码分发，是共享事实而不是你的私人数据。
- * 所以不能挂在 ASSIT_DATA_DIR 下面。从 cwd 往上找，Electron 里由主进程显式设环境变量。
+ * 所以不能挂在 ASSIT_DATA_DIR 下面。从 cwd 往上找；打包之后由宿主显式设环境变量。
  */
 export function registryDir(): string {
   const env = process.env.ASSIT_REGISTRY_DIR;
@@ -102,6 +102,11 @@ export const paths = {
   get out() { return path.join(dataDir(), 'out'); },
   /** 模型接入点配置。不含 key —— key 在系统钥匙串。 */
   get providers() { return path.join(dataDir(), 'config', 'providers.yaml'); },
+  /**
+   * 个人知识库（Obsidian 之类）接在哪。只记路径和扫描规则，不复制内容 ——
+   * 知识库是用户自己维护的，CV 只读它。
+   */
+  get vault() { return path.join(dataDir(), 'config', 'vault.yaml'); },
   get registry() { return registryDir(); },
 };
 
