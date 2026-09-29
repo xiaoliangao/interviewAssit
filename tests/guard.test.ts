@@ -1,14 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   GuardViolation,
   assertRenderable,
   checkLevelOverreach,
+  generateResume,
   inspect,
+  loadFactsOrThrow,
+  openDb,
   renderHtml,
   renderMetric,
+  setClaimField,
   usableCertificates,
+  type Db,
 } from '@assit/core';
-import { makeClaim, makeProfile } from './helpers.js';
+import { makeClaim, makeProfile, seedClaimFile, seedProfileFile } from './helpers.js';
 
 /**
  * 渲染守门（plan §7.2）。
@@ -156,5 +164,90 @@ describe('渲染守门：只有扛得住核实的内容能进最终 PDF', () => 
       bullets: [{ claimId: 'claim-test-001', section: '项目', text: '降低 __（需补充：延迟）__' }],
     });
     expect(html).toContain('class="placeholder"');
+  });
+});
+
+/**
+ * 被降级的主张必须说出来（2026-09-21 从 S1 出口验收里发现的）。
+ *
+ * 最终稿只收「已确认」，而这个过滤发生在**选取阶段** —— 于是被降级的那条
+ * 压根进不了草稿，`assertRenderable` 也就没有东西可拦。结果是：你把一条事实
+ * 改成待确认，重新生成，简历悄悄少一段经历，而三处清单
+ * （violations / rewriteSkipped / droppedMetrics）一个字都不提它。
+ *
+ * 「这条没匹配上」和「这条被你自己降级了」是两个状态。让它们长一样，
+ * 就是「未知冒充已知」的那种错（§0.2）。
+ */
+describe('渲染守门：没进最终稿的主张不许无声消失', () => {
+  let dir: string;
+  let db: Db;
+  const JD = '负责订单状态机与交易链路稳定性，推动发布前回归改造为流量录制。熟悉 Go。';
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assit-excl-'));
+    process.env.ASSIT_DATA_DIR = dir;
+    db = openDb();
+    seedProfileFile(dir);
+    seedClaimFile(db, dir, {
+      id: 'claim-order-001', visibility: 'public', verification_status: '已确认',
+      source_fact: '重构订单状态机，收敛 7 个服务的状态判断',
+      candidate_wording: '重构订单状态机，收敛多服务状态判断',
+    });
+    seedClaimFile(db, dir, {
+      id: 'claim-regr-002', visibility: 'public', verification_status: '已确认',
+      source_fact: '把发布前回归改成可重放的流量录制',
+      candidate_wording: '将发布前回归改造为流量录制回放',
+    });
+  });
+  afterEach(() => {
+    db.close();
+    delete process.env.ASSIT_DATA_DIR;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const gen = (): ReturnType<typeof generateResume> =>
+    generateResume(db, loadFactsOrThrow(), {
+      jdText: JD, mode: 'final', rewrite: false, label: 't',
+      pdf: async (_html, out) => { fs.writeFileSync(out, '%PDF-1.4 fixture'); return { ok: true, pdfPath: out }; },
+    });
+
+  it('两条都已确认时，没有人被排除', async () => {
+    const r = await gen();
+    expect(r.bullets).toHaveLength(2);
+    expect(r.excludedClaims).toEqual([]);
+  });
+
+  it('降级一条之后，它从正文里消失，但出现在 excludedClaims 里', async () => {
+    setClaimField(db, 'claim-order-001', 'verification_status', '待确认', { source: 'manual', note: '测试：制造一次状态变更' });
+    const r = await gen();
+    expect(r.bullets).toHaveLength(1);
+    expect(r.excludedClaims.map((c) => c.claimId)).toEqual(['claim-order-001']);
+    expect(r.excludedClaims[0]!.status).toBe('待确认');
+    // 光有 id 不够 —— 界面上要能看出「少的是哪段经历」
+    expect(r.excludedClaims[0]!.sourceFact).toContain('订单状态机');
+  });
+
+  it('「不采用」是你已经做过的决定，不算欠你一个判断，不进这张清单', async () => {
+    setClaimField(db, 'claim-order-001', 'verification_status', '不采用', { source: 'manual', note: '测试：制造一次状态变更' });
+    const r = await gen();
+    expect(r.bullets).toHaveLength(1);
+    expect(r.excludedClaims).toEqual([]);
+  });
+
+  it('全都降级时不能只说「事实库太薄」—— 那会让人跑去写新主张', async () => {
+    for (const id of ['claim-order-001', 'claim-regr-002']) {
+      setClaimField(db, id, 'verification_status', '待确认', { source: 'manual', note: '测试：制造一次状态变更' });
+    }
+    await expect(gen()).rejects.toThrow(/不是「已确认」/);
+  });
+
+  it('草稿模式本来就收待确认，不报排除', async () => {
+    setClaimField(db, 'claim-order-001', 'verification_status', '待确认', { source: 'manual', note: '测试：制造一次状态变更' });
+    const r = await generateResume(db, loadFactsOrThrow(), {
+      jdText: JD, mode: 'draft', rewrite: false, label: 'd',
+      pdf: async (_html, out) => { fs.writeFileSync(out, '%PDF-1.4 fixture'); return { ok: true, pdfPath: out }; },
+    });
+    expect(r.bullets).toHaveLength(2);
+    expect(r.excludedClaims).toEqual([]);
   });
 });

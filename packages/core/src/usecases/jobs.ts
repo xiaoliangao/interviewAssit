@@ -1,3 +1,4 @@
+import { IgnoreReason } from '@assit/contract';
 import type { Db } from '../db/index.js';
 import { currentProfileVersion } from '../facts/version.js';
 import { ignoreJob, rubricReview, type RubricReview } from '../scoring/review.js';
@@ -14,8 +15,20 @@ import { unignoreJob } from '../jobs/query.js';
  *
  * 这段补分数的 SQL 以前抄在 CLI 里。壳不该知道 `job_scores` 这张表存在。
  */
-export function ignore(db: Db, input: { jobId: string; reason: string; score?: number | null }): void {
-  if (!input.reason?.trim()) throw new Error('要写一条原因 —— 它是 rubric-review 的输入');
+export function ignore(
+  db: Db,
+  input: { jobId: string; reason: string; note?: string | null; score?: number | null },
+): void {
+  // 只收枚举值。自由文本会让 reasonClusters 聚成 N 个 1 条的簇，
+  // 「你最常因为什么放弃一个岗位」就再也答不出来 —— 而那是这份数据
+  // 唯一的用处。个案细节写 note，不要拼进 reason
+  const parsed = IgnoreReason.safeParse(input.reason?.trim());
+  if (!parsed.success) {
+    throw new Error(
+      `忽略原因要从这几个里选：${IgnoreReason.options.join(' / ')}。` +
+        '具体情况写在备注里 —— 原因要能归类，归不了类的统计等于没有。',
+    );
+  }
   const score =
     input.score !== undefined
       ? input.score
@@ -24,7 +37,7 @@ export function ignore(db: Db, input: { jobId: string; reason: string; score?: n
             .prepare('SELECT final_score FROM job_scores WHERE job_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1')
             .get(input.jobId) as { final_score: number } | undefined
         )?.final_score ?? null);
-  ignoreJob(db, input.jobId, input.reason, score);
+  ignoreJob(db, input.jobId, parsed.data, score, input.note);
 }
 
 export function unignore(db: Db, jobId: string): void {

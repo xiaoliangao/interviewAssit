@@ -40,6 +40,13 @@ export interface TurnRow {
   claimBoundary: string | null;
   claimLevel: string | null;
   /**
+   * 这一问是从哪一问追出来的（`null` = 计划里的题）。
+   *
+   * 界面靠它把「原题 → 你的回答 → 追问 → 你的回答」缩进成一串。
+   * 拆开一条条看的时候，每一句听着都答得挺好 —— 塌的地方在第三轮
+   */
+  parentTurnId: string | null;
+  /**
    * 这一轮内容的敏感级。
    *
    * 不挂主张不等于可公开（code-review R11）：一场真实面试里最容易
@@ -72,10 +79,16 @@ function highest(...levels: (string | null | undefined)[]): Visibility {
 export function sessionTurns(db: Db, sessionId: string): TurnRow[] {
   const rows = db
     .prepare(
+      // 排序按「块」来，不是按 seq。追问是聊到一半才长出来的，
+      // 它的 seq 比后面所有计划题都大 —— 直接按 seq 排的话，
+      // 「第 1 题的追问」会排到整场最后去，而当前该答哪一题正是按这个顺序取第一条没答的
       `SELECT t.*, c.source_fact, c.boundary, c.responsibility_level,
               c.visibility AS claim_visibility
-         FROM interview_turns t LEFT JOIN claims c ON c.id = t.claim_id
-        WHERE t.session_id = ? ORDER BY t.seq`,
+         FROM interview_turns t
+         LEFT JOIN claims c ON c.id = t.claim_id
+         LEFT JOIN interview_turns p ON p.id = t.parent_turn_id
+        WHERE t.session_id = ?
+        ORDER BY COALESCE(p.seq, t.seq), t.seq`,
     )
     .all(sessionId) as any[];
   return rows.map((r) => ({
@@ -90,6 +103,7 @@ export function sessionTurns(db: Db, sessionId: string): TurnRow[] {
     claimFact: r.source_fact ?? null,
     claimBoundary: r.boundary ?? null,
     claimLevel: r.responsibility_level ?? null,
+    parentTurnId: r.parent_turn_id ?? null,
     visibility: highest(r.visibility ?? 'private', r.claim_visibility),
     publicReviewedAt: r.public_reviewed_at ?? null,
   }));
@@ -208,6 +222,7 @@ function sessionTurnById(db: Db, turnId: string): TurnRow | null {
     answer: r.answer, verdict: r.verdict, modelFeedback: r.model_feedback,
     claimId: r.claim_id, claimFact: r.source_fact ?? null, claimBoundary: r.boundary ?? null,
     claimLevel: r.responsibility_level ?? null,
+    parentTurnId: r.parent_turn_id ?? null,
     visibility: highest(r.visibility ?? 'private', r.claim_visibility),
     publicReviewedAt: r.public_reviewed_at ?? null,
   };

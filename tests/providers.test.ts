@@ -34,6 +34,7 @@ const entry = (over: Partial<ProviderEntry> = {}): ProviderEntry => ({
   label: '深度求索',
   protocol: 'openai',
   base_url: 'https://api.deepseek.com',
+  accepts_private: false,
   model: 'deepseek-chat',
   enabled: true,
   ...over,
@@ -80,10 +81,81 @@ describe('敏感级从 URL 推导', () => {
     expect(visibilityForEndpoint('不是个地址').max).toBe('public');
   });
 
-  it('spec 的 id 前缀跟着推导结果走', () => {
-    expect(providerSpecOf(entry()).id).toBe('api:deepseek');
-    expect(providerSpecOf(entry({ base_url: 'http://127.0.0.1:1234' })).id).toBe('local:deepseek');
-    expect(providerSpecOf(entry({ base_url: 'http://127.0.0.1:1234' })).max_visibility).toBe('nda');
+  it('visibilityForEndpoint 给的是天花板，不是结论', () => {
+    // 这个函数只回答「地址允不允许」。够不够得上要看 providerVisibility
+    expect(visibilityForEndpoint('http://127.0.0.1:1234/v1')).toEqual({ kind: 'local', max: 'nda' });
+  });
+});
+
+/**
+ * 回环地址是必要条件，不是充分条件。
+ *
+ * `http://127.0.0.1:8080/v1` 上跑的可能是 Ollama，也可能是 LiteLLM / one-api /
+ * 一条 SSH 隧道 —— 后者把请求原样转给云端，而两者从 URL 上一个字都不差。
+ * 只按地址判的后果是：私有仓库代码、面试回答、录音转写（全是 nda）经中转
+ * 发到云上，界面上却写着「保密」。**比没有拦截更糟，它给了假的安心。**
+ */
+describe('本机身份：地址够了还不算，得说明跑的是什么', () => {
+  const loop = { base_url: 'http://127.0.0.1:8080' };
+
+  it('回环但没声明引擎 → 按 api/public 对待，不是 local', () => {
+    const spec = providerSpecOf(entry(loop));
+    expect(spec.kind).toBe('api');
+    expect(spec.max_visibility).toBe('public');
+    expect(spec.id).toBe('api:deepseek');
+  });
+
+  it('回环 + 声明了引擎 → 才够 local/nda', () => {
+    const spec = providerSpecOf(entry({ ...loop, local_engine: 'ollama' }));
+    expect(spec.kind).toBe('local');
+    expect(spec.max_visibility).toBe('nda');
+    expect(spec.id).toBe('local:deepseek');
+  });
+
+  it('云中转和真本地，声明前分不开、声明后分得开', () => {
+    const proxy = providerSpecOf(entry({ base_url: 'http://127.0.0.1:8080' }));
+    const ollama = providerSpecOf(entry({ base_url: 'http://127.0.0.1:11434', local_engine: 'ollama' }));
+    expect(proxy.max_visibility).toBe('public');
+    expect(ollama.max_visibility).toBe('nda');
+  });
+
+  it('非回环地址声明了引擎也没用 —— 字节确实离开了这台机器', () => {
+    const spec = providerSpecOf(entry({ base_url: 'https://api.deepseek.com', local_engine: 'ollama' }));
+    expect(spec.kind).toBe('api');
+    expect(spec.max_visibility).toBe('public');
+  });
+
+  it('声明 accepts_private 之后，云端接入点能到 private —— 但到不了 nda', () => {
+    // private 是你自己的东西，你有权决定它去哪；
+    // nda 是你对别人的承诺，不是你一个人能免除的
+    const spec = providerSpecOf(entry({ accepts_private: true }));
+    expect(spec.kind).toBe('api');
+    expect(spec.max_visibility).toBe('private');
+  });
+
+  it('不声明时还是 public —— 默认不放行', () => {
+    expect(providerSpecOf(entry()).max_visibility).toBe('public');
+  });
+
+  it('accepts_private 不影响本机接入点 —— 它本来就更高', () => {
+    const spec = providerSpecOf(entry({
+      base_url: 'http://127.0.0.1:11434', local_engine: 'ollama', accepts_private: true,
+    }));
+    expect(spec.kind).toBe('local');
+    expect(spec.max_visibility).toBe('nda');
+  });
+
+  it('回环但没声明引擎 + accepts_private：按云端算，到 private 为止', () => {
+    // 这正是「127.0.0.1 上的云中转」那个场景 —— 它可能真在转发，
+    // 所以拿不到 nda；但你既然声明了接受 private，就给到 private
+    const spec = providerSpecOf(entry({ base_url: 'http://127.0.0.1:8080', accepts_private: true }));
+    expect(spec.kind).toBe('api');
+    expect(spec.max_visibility).toBe('private');
+  });
+
+  it('局域网上的 Ollama 也不行 —— 那是同事的机器', () => {
+    const spec = providerSpecOf(entry({ base_url: 'http://192.168.1.9:11434', local_engine: 'ollama' }));
+    expect(spec.max_visibility).toBe('public');
   });
 });
 
@@ -135,7 +207,9 @@ describe('路由插入', () => {
 
   it('代码解析和邮件分类让本机接入点优先', () => {
     const r = routesWithConfig(
-      cfg([entry(), entry({ id: 'lmstudio', base_url: 'http://127.0.0.1:1234', model: 'qwen' })]),
+      // local_engine 是必须的 —— 没有它，回环地址也只按 api/public 算，
+      // 这一条本来要测的是路由优先级，不是可见级规则本身
+      cfg([entry(), entry({ id: 'lmstudio', base_url: 'http://127.0.0.1:1234', model: 'qwen', local_engine: 'lmstudio' })]),
     );
     expect(r.code_analysis.provider).toBe('local:lmstudio');
     expect(r.resume_rewrite.provider).toBe('api:deepseek');

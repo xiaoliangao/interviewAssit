@@ -50,6 +50,11 @@ export interface AddTurnInput {
   question: string;
   claimId?: string | null;
   questionBasis?: string | null;
+  /**
+   * 这一问是从哪一问追出来的。计划里的题没有父，追问指向**根问题**而不是上一问 ——
+   * 复盘要看的是「这一块聊了几轮」，一条链表每次都得从头走一遍才知道自己属于哪块
+   */
+  parentTurnId?: string | null;
   /** 显式抬高这一轮的敏感级（只升不降：最终取所有来源的最高） */
   visibility?: 'public' | 'private' | 'nda';
 }
@@ -75,11 +80,12 @@ export function addTurn(db: Db, input: AddTurnInput): string {
     .reduce((a, b) => ((rank[b] ?? 1) > (rank[a] ?? 1) ? b : a), 'private');
 
   db.prepare(
-    `INSERT INTO interview_turns (id, session_id, seq, claim_id, question, question_basis, visibility)
-     VALUES (?,?,?,?,?,?,?)`,
+    `INSERT INTO interview_turns
+       (id, session_id, seq, claim_id, question, question_basis, visibility, parent_turn_id)
+     VALUES (?,?,?,?,?,?,?,?)`,
   ).run(
     id, input.sessionId, seq, input.claimId ?? null, input.question,
-    input.questionBasis ?? null, visibility,
+    input.questionBasis ?? null, visibility, input.parentTurnId ?? null,
   );
   return id;
 }

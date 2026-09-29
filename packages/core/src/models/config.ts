@@ -29,8 +29,31 @@ export const ProviderEntry = z.object({
   base_url: z.string().min(1),
   model: z.string().default(''),
   enabled: z.boolean().default(true),
+  /**
+   * 跑在这个回环地址上的，是哪个本机推理服务。
+   *
+   * **这是你的声明，不是系统证实的事实**，但没有它就够不上 `nda`。
+   * 理由见 `providerVisibility()`：一个 `127.0.0.1:8080` 上的云中转
+   * （LiteLLM / one-api / SSH 隧道）和一个真的 Ollama，从地址上完全分不开。
+   *
+   * 非回环地址填了也没用 —— 那种情况下字节确实离开了这台机器。
+   */
+  local_engine: z.enum(['ollama', 'lmstudio', 'vllm', 'llamacpp', 'other']).optional(),
+  /**
+   * 你明确允许这个云端接入点处理**私有**内容（本机代码、面试回答这类）。
+   *
+   * 默认 false。打开之后这个接入点的上限从 `public` 抬到 `private` ——
+   * 抬不到 `nda`，那一档永远只走本机。区别在于：`private` 是你自己的东西，
+   * 你有权决定它去哪；`nda` 是你对别人的承诺，不是你一个人能免除的。
+   *
+   * 按接入点声明而不是做一个全局开关：你可能信任自建的中转，
+   * 但不想让某家公有云拿到同样的东西。一个「关掉隐私」的总开关
+   * 只会被打开一次然后再没人想起来。
+   */
+  accepts_private: z.boolean().default(false),
 });
 export type ProviderEntry = z.infer<typeof ProviderEntry>;
+export type LocalEngine = NonNullable<ProviderEntry['local_engine']>;
 
 export const ProviderConfig = z.object({
   version: z.literal(1).default(1),
@@ -62,15 +85,15 @@ export function normalizeBaseUrl(raw: string): string {
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '0.0.0.0', '[::1]']);
 
 /**
- * 这个接入点能处理到哪个敏感级 —— 从 URL 推导，不给开关。
- *
- * 和 DEFAULT_PROVIDERS 里硬编码 max_visibility 是同一条规则的延伸：
- * 上限不是偏好，是事实。字节出没出这台机器，URL 已经回答了。
+ * 光看地址，这个接入点**最多**可能到哪个敏感级。
  *
  * 只认字面量回环地址。刻意不做 DNS 解析、不认 LAN 段：
  *   - `http://192.168.1.9:11434` 是同事的机器，数据确实离开了你这台
  *   - 一个解析到 127.0.0.1 的域名今天是本机，改一条 DNS 记录就不是了
  * 判断标准必须是看一眼就能复核的，否则「它是本地的」会变成一句没人验证过的话。
+ *
+ * **注意这只是天花板，不是结论。** 回环地址是必要条件不是充分条件 ——
+ * 结论要走 `providerVisibility()`。
  */
 export function visibilityForEndpoint(baseUrl: string): { kind: ProviderKind; max: Visibility } {
   let host = '';
@@ -82,6 +105,34 @@ export function visibilityForEndpoint(baseUrl: string): { kind: ProviderKind; ma
   return LOOPBACK.has(host) ? { kind: 'local', max: 'nda' } : { kind: 'api', max: 'public' };
 }
 
+/**
+ * 这个接入点实际能处理到哪个敏感级。**地址 + 声明的引擎身份，缺一不可。**
+ *
+ * 为什么光有回环地址不够：`http://127.0.0.1:8080/v1` 上跑的可能是 Ollama，
+ * 也可能是 LiteLLM / one-api / 一条 SSH 隧道 —— 后者把请求原样转给云端。
+ * 两者从 URL 上一个字都不差。只按地址判的后果是：私有仓库代码、面试回答、
+ * 录音转写（全是 nda）经中转发到云上，而界面上写着「保密」。
+ * 这比没有隐私拦截更糟 —— 它给了一个假的安心。
+ *
+ * 所以要到 `nda`，用户必须另外说明「跑在这儿的是哪个本机推理服务」。
+ * 这句声明系统证实不了（中转完全可以伪装成 Ollama 应答），但它把
+ * 「你没想过这件事」和「你想过并且确认了」分开了 —— 前者是默认，后者要动手。
+ * 这和录音导入那条是同一个形状：**记下的是你的声明，不是一份证明。**
+ *
+ * 没声明的回环地址按 `api:` 对待，不是 `local:` —— `local:` 这个前缀在
+ * 路由里的含义就是「够得上 nda」，让它名不副实会让整条规则失去意义。
+ */
+export function providerVisibility(e: ProviderEntry): { kind: ProviderKind; max: Visibility } {
+  const addr = visibilityForEndpoint(normalizeBaseUrl(e.base_url));
+  const cloud: { kind: ProviderKind; max: Visibility } = {
+    kind: 'api',
+    // 你可以放行自己的私有内容，但放不了 nda —— 那是对别人的承诺
+    max: e.accepts_private ? 'private' : 'public',
+  };
+  if (addr.kind !== 'local') return cloud;
+  return e.local_engine ? addr : cloud;
+}
+
 /** 钥匙串账号名。带前缀是为了和邮箱账号（就是邮箱地址）分开。 */
 export function keyAccount(id: string): string {
   return `model:${id}`;
@@ -89,7 +140,7 @@ export function keyAccount(id: string): string {
 
 export function providerSpecOf(e: ProviderEntry): ProviderSpec & { protocol: Protocol } {
   const base = normalizeBaseUrl(e.base_url);
-  const { kind, max } = visibilityForEndpoint(base);
+  const { kind, max } = providerVisibility(e);
   return {
     id: `${kind === 'local' ? 'local' : 'api'}:${e.id}`,
     kind,
@@ -123,8 +174,12 @@ export function readProviderConfig(file = providersFile()): ProviderConfig {
 }
 
 const HEADER = `# 模型接入点。key 不在这里 —— 在系统钥匙串。
-# 能处理的最高敏感级由 base_url 推导：只有回环地址（127.0.0.1 / localhost）
-# 才算本机、才能处理 private / nda。这不是开关，改不了。
+#
+# 能处理的最高敏感级由两件事决定，不是一个偏好：
+#   - nda    只走本机：回环地址 + 声明了 local_engine。这一档没有开关
+#   - private 云端接入点也能处理，但要你显式写 accepts_private: true
+#   - public  默认
+# 区别在于 private 是你自己的东西，nda 是你对别人的承诺。
 `;
 
 export function saveProviderConfig(cfg: ProviderConfig, file = providersFile()): void {

@@ -284,24 +284,26 @@ hard_gates:
 # 封顶规则。when 是封闭枚举，不是可写表达式：
 #   core_stack_below_half | core_stack_zero | hard_gate_failed
 #   outsourcing_likely | schedule_bad | salary_below_floor | coverage_low
+# label 会**原样显示在界面上**（「封顶规则「X」把分数从 90 压到 55」），
+# 所以写人话，不要写标识符。when 那一栏才是给程序看的。
 caps:
-  - label: missing_core_stack
+  - label: 核心技术栈命中不到一半
     when: core_stack_below_half
     final_score_max: 55
-  - label: likely_outsourcing
+  - label: 八成是外包或驻场
     when: outsourcing_likely
     threshold: 0.6
     final_score_max: 50
-  - label: schedule_unacceptable
+  - label: 作息不能接受
     when: schedule_bad
     final_score_max: 45
-  - label: role_mismatch
+  - label: 岗位类型不对口
     when: role_mismatch
     final_score_max: 25
-  - label: cannot_evaluate    # JD 里一个技术词都没有，评不了
+  - label: 评不了：JD 没写技术栈
     when: core_stack_unknown
     final_score_max: 40
-  - label: hire_type_mismatch # 你要实习，它是社招岗（反过来也一样）
+  - label: 招聘类型不对（你要实习，它是社招岗，反过来也一样）
     when: hire_type_mismatch
     final_score_max: 20
 

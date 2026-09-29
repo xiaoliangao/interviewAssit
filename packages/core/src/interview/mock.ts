@@ -1,6 +1,6 @@
 import type { Db } from '../db/index.js';
 import { attr, type StoredAttrs } from '../jobs/parse.js';
-import { startSession } from './session.js';
+import { addTurn, startSession } from './session.js';
 
 /**
  * 模拟面试的出题（DESIGN §2.2 复盘 · 模拟面试 / plan S3.2）。
@@ -371,6 +371,22 @@ export function startMock(db: Db, input: PlanMockInput = {}): StartedMock {
   const label = plan.company && plan.title
     ? `模拟 · ${plan.company} ${plan.title}`
     : `模拟 · ${new Date().toISOString().slice(0, 10)}`;
-  const sessionId = startSession(db, { kind: 'mock', label, jobId: plan.jobId ?? undefined });
-  return { sessionId, plan };
+  // 出题和落库必须一起成或一起不成。只开了会话没写题，界面上是
+  // 「进行中　第 1 / 0 题」紧接着「这一场答完了」—— 一场开场即结束的面试
+  return db.transaction(() => {
+    const sessionId = startSession(db, { kind: 'mock', label, jobId: plan.jobId ?? undefined });
+    // 计划里的题**就是这一场的题**。不落库的话它只活在这一次调用的返回值里，
+    // 刷新一下就没了 —— 而答题、复盘、错题回流读的全是 interview_turns
+    for (const q of plan.questions) {
+      addTurn(db, {
+        sessionId,
+        question: q.content,
+        claimId: q.claimId,
+        // 「为什么问你这道」要跟着题一起存。它是这套题唯一的价值，
+        // 而它只在出题的那一刻算得出来
+        questionBasis: q.why,
+      });
+    }
+    return { sessionId, plan };
+  })();
 }

@@ -10,10 +10,8 @@ data/
 .env
 .env.*
 
-# Electron ABI 的原生模块：平台相关、绑 Electron 版本。
-# 用 pnpm desktop:native 重新拉，别提交。
-apps/desktop/native/
-apps/desktop/out/
+# Swift 外壳的构建产物
+apps/macos/.build/
 
-# 打包产物：257MB 的 Electron 运行时，不进 git
-apps/desktop/release/
+# 打包产物：里面有一份 100MB 出头的 node 二进制，不进 git
+apps/macos/dist/

@@ -2,7 +2,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { putArtifact } from '../artifacts.js';
+import { putArtifact, readArtifact } from '../artifacts.js';
 import type { Db } from '../db/index.js';
 import { ensureDir, paths } from '../util/paths.js';
 
@@ -149,6 +149,39 @@ export async function transcribeFile(
   return { text, segments, engine: engine.engine };
 }
 
+export interface SavedTranscript {
+  recordingId: string;
+  sha256: string;
+  text: string;
+  segments: TranscriptSegment[];
+}
+
+/**
+ * 读回已经转写过的文本。
+ *
+ * 音频 30 天后自动删，转写留着 —— 所以这个函数在音频早就不在了的行上
+ * 仍然要能工作，复盘看的正是这份文字。
+ */
+export function readTranscript(db: Db, recordingId: string): SavedTranscript | null {
+  const r = db
+    .prepare(
+      'SELECT transcript_sha256, transcript_segments_sha256 FROM interview_recordings WHERE id = ?',
+    )
+    .get(recordingId) as
+    | { transcript_sha256: string | null; transcript_segments_sha256: string | null }
+    | undefined;
+  if (!r?.transcript_sha256) return null;
+  const text = readArtifact(r.transcript_sha256, 'transcript.txt').toString('utf8');
+  // 分段那份是可选的：认不出时间戳的引擎只留了整段文本
+  let segments: TranscriptSegment[] = [];
+  if (r.transcript_segments_sha256) {
+    segments = JSON.parse(
+      readArtifact(r.transcript_segments_sha256, 'segments.json').toString('utf8'),
+    ) as TranscriptSegment[];
+  }
+  return { recordingId, sha256: r.transcript_sha256, text, segments };
+}
+
 export interface TranscribeRecordingResult {
   recordingId: string;
   sha256: string;
@@ -178,14 +211,21 @@ export async function transcribeRecording(
 
   const t = await transcribeFile(r.file, opts);
   const stored = putArtifact(db, 'interview_transcript', 'transcript.txt', t.text);
-  db.prepare('UPDATE interview_recordings SET transcript_sha256 = ? WHERE id = ?')
-    .run(stored.sha256, recordingId);
 
-  // 分段带时间戳的那份也留一份，逐答分析要靠它定位
+  // 分段带时间戳的那份也留一份，逐答分析要靠它定位。
+  // 它的 hash 必须单独记 —— 内容不同，落的就是另一个目录，
+  // 不记下来等于写进去就找不回来了
+  let segmentsSha: string | null = null;
   if (t.segments.length > 0) {
     ensureDir(paths.artifacts);
-    putArtifact(db, 'interview_transcript_segments', 'segments.json', JSON.stringify(t.segments, null, 2));
+    segmentsSha = putArtifact(
+      db, 'interview_transcript_segments', 'segments.json',
+      JSON.stringify(t.segments, null, 2),
+    ).sha256;
   }
+  db.prepare(
+    'UPDATE interview_recordings SET transcript_sha256 = ?, transcript_segments_sha256 = ? WHERE id = ?',
+  ).run(stored.sha256, segmentsSha, recordingId);
 
   return {
     recordingId,

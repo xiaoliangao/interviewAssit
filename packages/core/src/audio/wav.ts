@@ -1,24 +1,22 @@
-import fs from 'node:fs';
-
 /**
- * 增量写 WAV（DESIGN §8.5）。
+ * WAV 的读取（DESIGN §8.5）。
  *
- * 为什么不攒在内存里最后一次写：一场面试 60 分钟、16kHz 单声道 PCM16
- * 就是 115MB。攒内存意味着「录到一半崩了 = 什么都没有」，
- * 而面试录音是不可重来的数据 —— 这一条决定了整个写入策略。
+ * 这个文件曾经是个增量写入器 —— 那时录音在应用内进行，边录边写。
+ * 改成「只接受导入别处录好的文件」之后，需要的正好相反：**读**。
+ * 导入一份 WAV 时要知道它多长、什么采样率，而这两件事只能从头里解析出来。
  *
- * WAV 的头里有两个长度字段，写的时候还不知道最终值。常见做法是
- * 收尾时回填一次；这里额外每隔一段就回填一次，代价是几次 write，
- * 换来的是崩溃/断电后文件仍然能播 —— 只是尾巴少几秒。
+ * 不引入音频库：WAV 头是一段固定布局的字节，解析它是三十行的事，
+ * 而为了这三十行拖进一个能解 mp3/aac 的依赖，代价完全不成比例。
+ * 非 WAV 的格式交给 ffmpeg（有就转码，没有就明说），不在这里解。
  */
 
 export const WAV_HEADER_BYTES = 44;
 
 export interface WavFormat {
   sampleRate: number;
-  /** 声道数。面试录音固定 1：双声道只是把同一份数据存两遍 */
+  /** 声道数。转写引擎吃单声道 */
   channels: number;
-  /** 位深。固定 16 —— whisper 系模型吃的就是 PCM16 */
+  /** 位深。whisper 系模型吃的是 PCM16 */
   bitsPerSample: number;
 }
 
@@ -28,107 +26,58 @@ export const DEFAULT_WAV_FORMAT: WavFormat = {
   bitsPerSample: 16,
 };
 
-/**
- * 生成 44 字节的规范 WAV 头。
- *
- * 单独抽出来是因为这段里全是「减 8」「减 36」这类偏移量常数，
- * 写错了播放器通常不报错，只是播出噪音或长度显示不对 ——
- * 所以它必须能被单测逐字节锁住。
- */
-export function wavHeader(fmt: WavFormat, dataBytes: number): Buffer {
-  const { sampleRate, channels, bitsPerSample } = fmt;
-  const blockAlign = (channels * bitsPerSample) / 8;
-  const byteRate = sampleRate * blockAlign;
-  const h = Buffer.alloc(WAV_HEADER_BYTES);
-
-  h.write('RIFF', 0, 'ascii');
-  // RIFF 块大小 = 整个文件 - 'RIFF' 和这个字段自己（共 8 字节）
-  h.writeUInt32LE(36 + dataBytes, 4);
-  h.write('WAVE', 8, 'ascii');
-
-  h.write('fmt ', 12, 'ascii');
-  h.writeUInt32LE(16, 16); // PCM 的 fmt 块固定 16 字节
-  h.writeUInt16LE(1, 20); // 1 = PCM，无压缩
-  h.writeUInt16LE(channels, 22);
-  h.writeUInt32LE(sampleRate, 24);
-  h.writeUInt32LE(byteRate, 28);
-  h.writeUInt16LE(blockAlign, 32);
-  h.writeUInt16LE(bitsPerSample, 34);
-
-  h.write('data', 36, 'ascii');
-  h.writeUInt32LE(dataBytes, 40);
-  return h;
-}
-
-/** 已写入的 PCM 字节数 → 秒。UI 上的计时器和保留期清理都用它。 */
+/** PCM 字节数 → 秒。保留期清理和界面上的时长都用它。 */
 export function wavDurationSec(fmt: WavFormat, dataBytes: number): number {
   const bytesPerSec = (fmt.sampleRate * fmt.channels * fmt.bitsPerSample) / 8;
   return bytesPerSec === 0 ? 0 : dataBytes / bytesPerSec;
 }
 
-export interface WavWriterOptions {
-  format?: WavFormat;
-  /** 每写这么多字节就回填一次头。默认约 5 秒 —— 崩溃最多丢这么多 */
-  syncEveryBytes?: number;
+export interface WavInfo {
+  format: WavFormat;
+  /** data 块里的字节数 —— 不含任何头 */
+  dataBytes: number;
+  durationSec: number;
 }
 
-export class WavWriter {
-  readonly format: WavFormat;
-  private fd: number | null;
-  private dataBytes = 0;
-  private sinceSync = 0;
-  private readonly syncEvery: number;
+/**
+ * 解析 WAV 头。不是 WAV 就返回 null，不抛错 ——
+ * 调用方拿它来判断「这份文件要不要先转码」，那是正常分支不是异常。
+ *
+ * 必须逐块走而不是直接读固定偏移：录音笔和剪辑软件常在 `fmt ` 和 `data`
+ * 之间塞 `LIST`/`fact` 块，按 44 字节的经典布局硬读会把块头当成音频数据，
+ * 算出来的时长偏长，而文件本身完全正常。
+ */
+export function readWavInfo(buf: Buffer): WavInfo | null {
+  if (buf.length < 12) return null;
+  if (buf.toString('ascii', 0, 4) !== 'RIFF') return null;
+  if (buf.toString('ascii', 8, 12) !== 'WAVE') return null;
 
-  constructor(readonly file: string, opts: WavWriterOptions = {}) {
-    this.format = opts.format ?? DEFAULT_WAV_FORMAT;
-    const bytesPerSec =
-      (this.format.sampleRate * this.format.channels * this.format.bitsPerSample) / 8;
-    this.syncEvery = opts.syncEveryBytes ?? bytesPerSec * 5;
-    this.fd = fs.openSync(file, 'w');
-    // 先占位。长度未知，先按 0 写，后面回填。
-    fs.writeSync(this.fd, wavHeader(this.format, 0), 0, WAV_HEADER_BYTES, 0);
-  }
+  let fmt: WavFormat | null = null;
+  let dataBytes: number | null = null;
 
-  get bytesWritten(): number {
-    return this.dataBytes;
-  }
+  let at = 12;
+  while (at + 8 <= buf.length) {
+    const id = buf.toString('ascii', at, at + 4);
+    const size = buf.readUInt32LE(at + 4);
+    const body = at + 8;
 
-  get durationSec(): number {
-    return wavDurationSec(this.format, this.dataBytes);
-  }
-
-  get closed(): boolean {
-    return this.fd === null;
-  }
-
-  write(pcm: Buffer): void {
-    if (this.fd === null) throw new Error('WavWriter 已关闭');
-    if (pcm.length === 0) return;
-    fs.writeSync(this.fd, pcm, 0, pcm.length, WAV_HEADER_BYTES + this.dataBytes);
-    this.dataBytes += pcm.length;
-    this.sinceSync += pcm.length;
-    if (this.sinceSync >= this.syncEvery) {
-      this.syncHeader();
-      this.sinceSync = 0;
+    if (id === 'fmt ' && body + 16 <= buf.length) {
+      fmt = {
+        channels: buf.readUInt16LE(body + 2),
+        sampleRate: buf.readUInt32LE(body + 4),
+        bitsPerSample: buf.readUInt16LE(body + 14),
+      };
+    } else if (id === 'data') {
+      // 头里写的长度可能比实际大 —— 录制中途断电的文件就是这样。
+      // 取两者的小值，宁可少算几秒也不要报一个不存在的时长
+      dataBytes = Math.min(size, Math.max(0, buf.length - body));
+      break;
     }
+    // 块是字对齐的：奇数长度后面补一个填充字节
+    at = body + size + (size % 2);
   }
 
-  /** 回填长度字段。中途调用是为了让崩溃后的半截文件仍然可播。 */
-  private syncHeader(): void {
-    if (this.fd === null) return;
-    fs.writeSync(this.fd, wavHeader(this.format, this.dataBytes), 0, WAV_HEADER_BYTES, 0);
-  }
-
-  close(): { file: string; bytes: number; durationSec: number } {
-    if (this.fd !== null) {
-      this.syncHeader();
-      fs.closeSync(this.fd);
-      this.fd = null;
-    }
-    return {
-      file: this.file,
-      bytes: WAV_HEADER_BYTES + this.dataBytes,
-      durationSec: this.durationSec,
-    };
-  }
+  if (!fmt || dataBytes === null) return null;
+  if (fmt.sampleRate <= 0 || fmt.channels <= 0 || fmt.bitsPerSample <= 0) return null;
+  return { format: fmt, dataBytes, durationSec: wavDurationSec(fmt, dataBytes) };
 }

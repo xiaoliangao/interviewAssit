@@ -93,10 +93,20 @@ export class PrivacyBlocked extends Error {
     readonly visibility: Visibility,
     readonly rejected: { id: string; max: Visibility }[],
   ) {
+    // 这句话会原样显示在界面上，而且它是**唯一**告诉人「下一步做什么」的地方。
+    // 两种情况的出路完全不同，混成一句的后果是按着错的那条去弄：
+    //   private  → 你自己的东西，给某个接入点打开开关就行
+    //   nda      → 你对别人的承诺，云端接入点永远不行，没有开关
+    const label: Record<string, string> = { public: '可公开', private: '私有', nda: '保密' };
+    const out =
+      visibility === 'nda'
+        ? '保密级内容只走本机推理服务，这一条没有开关 —— 那是你对别人的承诺，不是你一个人能免除的。\n' +
+          '配一个本机推理服务（在设置里填回环地址并说明跑的是哪个引擎），或者改掉这条主张的可披露范围。'
+        : '去设置里给你想用的那个接入点打开「允许处理私有内容」，或者配一个本机推理服务。';
     super(
-      `任务 ${task} 的载荷是 ${visibility}，没有任何已配置的 provider 能处理它。\n` +
-        rejected.map((r) => `  - ${r.id} 最高只能处理 ${r.max}`).join('\n') +
-        `\n配一个本地模型（如 ollama）后重试，或把这条内容脱敏到 public 再用。`,
+      `「${task}」这一步的内容是${label[visibility] ?? visibility}的，现在配着的接入点都处理不了：\n` +
+        rejected.map((r) => `  - ${r.id} 最高只能处理${label[r.max] ?? r.max}的内容`).join('\n') +
+        `\n${out}`,
     );
     this.name = 'PrivacyBlocked';
   }
@@ -104,7 +114,9 @@ export class PrivacyBlocked extends Error {
 
 export class NoProviderAvailable extends Error {
   constructor(readonly task: Task) {
-    super(`任务 ${task} 没有可用的 provider。跑 \`assit providers\` 看检测结果。`);
+    // 这句话会原样显示在界面上（模拟面试追不下去时就是它），所以不能写命令行调用 ——
+    // 「界面文案说人话」那条规矩管的不只是静态文案，也管抛出来的错误
+    super(`「${task}」这一步没有可用的模型接入点。去设置里配一个，或者把本机推理服务启动起来。`);
     this.name = 'NoProviderAvailable';
   }
 }

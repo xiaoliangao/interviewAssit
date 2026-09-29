@@ -11,7 +11,7 @@ import { loadRubric, type LoadedRubric } from '../scoring/rubric.js';
  *
  * 规矩：
  *   - 输入是纯数据，输出是能 JSON 序列化的纯数据
- *   - 不 import Electron、不 print、不读 argv
+ *   - 不 import 任何外壳的东西、不 print、不读 argv
  *   - 不写只是转发一行的壳函数。 一个只把 `drillBoard(db)` 原样转发的
  *     `usecases.drillBoard(db)` 没有消除任何重复，只是多了一层要维护的名字。
  *     壳可以直接调 core —— 搬上来的标准是「这段编排在两个壳里都出现过，

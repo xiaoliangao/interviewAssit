@@ -210,6 +210,23 @@ describe('开一场模拟用的是同一张会话表', () => {
     expect(s.label).toContain('某某科技');
     expect(plan.questions.length).toBeGreaterThan(0);
   });
+
+  it('计划里的题当场落库', () => {
+    // 这条以前是漏的：上面那条只断言了会话行和「计划里有题」，
+    // 而计划只是个返回值。题没进 interview_turns 的后果是界面上
+    // 「进行中　第 1 / 0 题」下面紧跟着「这一场答完了」—— 一场开不了的面试。
+    // 答题、复盘、错题回流读的全是 interview_turns，没有一条读 plan
+    const jobId = addJob('后端工程师', '任职要求：精通 Go。');
+    const { sessionId, plan } = startMock(db, { jobId });
+    const rows = db
+      .prepare('SELECT question, question_basis FROM interview_turns WHERE session_id = ? ORDER BY seq')
+      .all(sessionId) as { question: string; question_basis: string | null }[];
+    expect(rows.length).toBe(plan.questions.length);
+    expect(rows.map((r) => r.question)).toEqual(plan.questions.map((q) => q.content));
+    // 「为什么问你这道」得跟着题一起存。它只在出题的那一刻算得出来，
+    // 事后再想解释「这题哪来的」就没有依据了
+    expect(rows[0]!.question_basis).toBe(plan.questions[0]!.why);
+  });
 });
 
 describe('本机语音', () => {

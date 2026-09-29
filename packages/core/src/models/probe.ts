@@ -1,4 +1,4 @@
-import { normalizeBaseUrl, visibilityForEndpoint, type ProviderEntry } from './config.js';
+import { normalizeBaseUrl, providerVisibility, visibilityForEndpoint, type ProviderEntry } from './config.js';
 
 /**
  * 「测试连接」和「探测模型列表」。
@@ -130,16 +130,23 @@ export async function probeProvider(
     const text = isAnthropic
       ? (json.content ?? []).map((b) => b.text ?? '').join('')
       : (json.choices?.[0]?.message?.content ?? '');
-    const { kind } = visibilityForEndpoint(base);
+    // 「通了」和「它是本机的」是两件事。测试连接只能证明前者 ——
+    // 早先这里对着一个回环地址就直说「算本机，可以处理 NDA 内容」，
+    // 而那个地址上完全可能是一条转发到云端的中转
+    const addr = visibilityForEndpoint(base);
+    const spec = providerVisibility(entry);
+    const note =
+      addr.kind !== 'local'
+        ? '这是云端接入点，只会拿到 public 级内容。'
+        : spec.kind === 'local'
+          ? `回环地址，且你声明了跑的是 ${entry.local_engine} —— 按本机算，可以处理私有代码和 NDA 内容。这条声明系统证实不了。`
+          : '回环地址，但没说明跑的是哪个本机推理服务，所以仍然只按 public 对待 —— ' +
+            '这个地址上也可能是一条转发到云端的中转。去设置里补上引擎身份。';
     return {
       ok: true,
       latencyMs,
       model: entry.model,
-      detail:
-        `通了，${latencyMs}ms，模型回了「${text.replace(/\s+/g, '').slice(0, 12) || '（空）'}」。` +
-        (kind === 'local'
-          ? '这是回环地址，算本机 —— 可以处理私有代码和 NDA 内容。'
-          : '这是云端接入点，只会拿到 public 级内容。'),
+      detail: `通了，${latencyMs}ms，模型回了「${text.replace(/\s+/g, '').slice(0, 12) || '（空）'}」。${note}`,
     };
   } catch (e) {
     return { ok: false, latencyMs: Date.now() - started, detail: explainThrown(e, base) };

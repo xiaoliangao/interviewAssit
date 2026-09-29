@@ -62,6 +62,37 @@ final class AppModel: ObservableObject {
     @Published var turns: [TurnRow] = []
     @Published var mockPlan: MockPlan?
     @Published var lastEffects: [ReverseEdgeEffect] = []
+    /// 这一题写到一半的答案。和接入点草稿、事件类型一样放在这里 ——
+    /// 听写要往里追加文字，而面板里的 @State 外面够不着
+    @Published var mockAnswer = ""
+    // 「开口说」（Dictation.swift）。音频不落盘，进库的只有你确认过的文字
+    @Published var dictating = false
+    /// 正在说的那一段，逐字回显。它是过程不是结果 —— 定稿才追加进答案
+    @Published var dictationPartial = ""
+    /// 听写为什么用不了，或者刚才出了什么岔子。一句人话，上朱
+    @Published var dictationNote: String?
+    /// 念题的同时听着（你一开口就停念）。**只有回声消除真的开起来了才敢开** ——
+    /// 否则外放时面试官的声音会被听成你在说话，每念一句就自己打断自己
+    @Published var canBargeIn = false
+    /// 他正在想下一问。单独一个标记而不是复用 `busy` —— `busy` 会禁掉一整片按钮，
+    /// 而这半秒里「停」和「开口说」恰恰必须还能点
+    @Published var thinking = false
+    /// 追不下去的原因（追满了 / 没问出像样的 / 本机模型没起来）。
+    /// 这三种都不是故障，是「该你给个自评了」，所以不走红色的 failure
+    @Published var followUpNote: String?
+    let dictation = Dictation()
+
+    /// 还没回答的那一问。计划里的题和追问在这里没有区别 —— 都是等你开口的一轮
+    var pendingTurn: TurnRow? { turns.first { $0.answer == nil } }
+
+    /// 这一问所在的「块」：根问题 + 它的全部追问，按顺序。
+    /// 复盘和自评的单位是块不是轮 —— 拆开一条条看的时候，每一句听着都答得挺好
+    func block(of turn: TurnRow) -> [TurnRow] {
+        let root = turn.parentTurnId ?? turn.id
+        return turns
+            .filter { $0.id == root || $0.parentTurnId == root }
+            .sorted { $0.seq < $1.seq }
+    }
 
     // 练习 / 题库 / 学习路线。
     // 队列叫 practiceItems 而不是 queue —— queue 已经是「待投队列」了，
@@ -1340,6 +1371,10 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     if let f = model.failure { print("SHOT FAIL \(f)"); return 1 }
     let first = model.jobs.first?.jobId
     if let first { await model.open(first) }
+    // 模拟面试那一屏只有「进行中」才画得出答题区（念题、开口说、自评），
+    // 而会话是点开才载的。和上面预选一个岗位同理：不预开就只能拍到一张空屏，
+    // 而空屏证明不了那一屏长什么样
+    if panel == .mock, let s = model.sessions.first { await model.openSession(s) }
     // 走真实窗口 + cacheDisplay，不用 ImageRenderer：
     // List / ScrollView 底下是 AppKit 控件，ImageRenderer 渲不出来，
     // 只会给一张「不支持」的占位图（黄底红圈，踩过）。

@@ -6,8 +6,8 @@ import { run } from '../util/proc.js';
  * 这一层也不调模型。`git log --numstat` 就是答案本身。
  *
  * 全部是异步的，理由和 `util/proc.ts` 里写的是同一条（code-review R10）：
- * 这些函数会在 Electron 主进程里被调用，而读一个几年历史的仓库的 `git log`
- * 要好几秒。同步跑法期间窗口整个不响应 —— 包括面试录音那条走 IPC 的分片落盘。
+ * 这些函数跑在 sidecar 里，而读一个几年历史的仓库的 `git log` 要好几秒。
+ * 同步跑法期间整个领域进程不响应 —— 界面上所有调用一起卡住。
  * 原来这里是 `execFileSync`，那次审查只修到 clone/gh/archive，漏了归因本身，
  * 而归因恰恰是最慢的那个。
  *

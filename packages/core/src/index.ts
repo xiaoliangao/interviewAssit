@@ -23,3 +23,6 @@ export * from './scoring/index.js';
 export * from './collectors/index.js';
 export * from './resume/index.js';
 export * from './usecases/index.js';
+export * from './protocol/index.js';
+export * from './protocol/types.js';
+export * from './protocol/wire.js';

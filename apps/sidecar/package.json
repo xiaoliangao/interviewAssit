@@ -1,0 +1,12 @@
+{
+  "name": "@assit/sidecar",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@assit/contract": "workspace:*",
+    "@assit/core": "workspace:*",
+    "better-sqlite3": "^11.5.0"
+  }
+}

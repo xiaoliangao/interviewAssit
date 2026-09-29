@@ -1,0 +1,157 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { CHANNELS, HOST_CHANNELS, SHELL_ONLY } from '@assit/core';
+
+/**
+ * 调用契约的纪律测试（DESIGN §12.3 那一组里的第一个）。
+ *
+ * `IpcProtocol` 让「通道名、参数、返回类型」三者对不上时编译不过，但有几件事
+ * 它管不到，而它们都只在运行到那个面板时才炸：
+ *
+ *   - 协议里声明了通道，却没有人实现；
+ *   - sidecar 实现了协议里没有的通道；
+ *   - 纯外壳通道被 sidecar 也接了一遍（那它到底谁说了算）；
+ *   - 外壳该提供的反向能力少了一项。
+ *
+ * 这里靠读源码补上 —— 读文本而不是 import，因为被读的那几个文件分属
+ * 不同的运行环境（sidecar 是 Node，Host.swift 根本不是 TypeScript）。
+ */
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (p: string): string => fs.readFileSync(path.join(root, p), 'utf8');
+
+const SIDECAR = 'apps/sidecar/src/handlers.ts';
+/** 外壳提供给 sidecar 的反向能力实现在这里（Electron 那份已经删了） */
+const HOST = 'apps/macos/Sources/ChapterVerse/Host.swift';
+
+const pick = (file: string, re: RegExp): Set<string> =>
+  new Set([...read(file).matchAll(re)].map((m) => m[1]!));
+
+const inSidecar = pick(SIDECAR, /\bon\('([a-z:-]+)'/g);
+
+/**
+ * 已经翻到 Swift 外壳的通道 —— **从 package.json 的 gen:swift 读，不在这里再抄一份**。
+ *
+ * 这里原来是一份手写清单，注释写着「加新面板时这里和 package.json 要一起改」。
+ * 那句话本身就是问题：两份清单必然有一份先忘。真忘过一次 ——
+ * 往 package.json 加了三个通道、生成物也更新了，这个测试却拿旧清单重新生成，
+ * 于是报「忘了 pnpm gen:swift」，而实际情况恰好相反。
+ */
+const SWIFT_CHANNELS = ((): string[] => {
+  const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
+  const args = pkg.scripts['gen:swift']!.split(/\s+/);
+  // node scripts/gen-swift-protocol.mjs <输出路径> <通道...>
+  return args.slice(3);
+})();
+
+const shellOnly = new Set<string>(SHELL_ONLY);
+const sidecarChannels = CHANNELS.filter((c) => !shellOnly.has(c));
+
+describe('外壳调用契约', () => {
+  it('sidecar 实现了协议里除纯外壳之外的每个通道', () => {
+    const missing = sidecarChannels.filter((c) => !inSidecar.has(c));
+    expect(missing, `这些通道声明了但 sidecar 没实现：${missing.join(', ')}`).toEqual([]);
+  });
+
+  /**
+   * 纯外壳通道是外壳自己接的（`resume:open` 用 NSWorkspace 打开，
+   * `dialog:*` 是 NSOpenPanel）。它们一旦也出现在 sidecar 里，
+   * 「谁说了算」就取决于注册顺序 —— 而那种 bug 只会在某个面板上表现出来。
+   */
+  it('纯外壳通道没有被 sidecar 也接一遍', () => {
+    const both = SHELL_ONLY.filter((c) => inSidecar.has(c));
+    expect(both, `这些通道该由外壳自己接，sidecar 不该碰：${both.join(', ')}`).toEqual([]);
+  });
+
+  it('纯外壳通道不进外壳的生成客户端', () => {
+    // 生成物里出现它，等于外壳会把它发给 sidecar，而那边没人接
+    const leaked = SHELL_ONLY.filter((c) => (SWIFT_CHANNELS as string[]).includes(c));
+    expect(leaked, `这些通道不该出现在 gen:swift 的清单里：${leaked.join(', ')}`).toEqual([]);
+  });
+
+  it('sidecar 没有实现协议外的通道', () => {
+    const declared = new Set<string>(CHANNELS);
+    const stray = [...inSidecar].filter((c) => !declared.has(c));
+    expect(stray, `这些实现不在协议里：${stray.join(', ')}`).toEqual([]);
+  });
+
+  it('反向能力在外壳里都有实现', () => {
+    const impl = pick(HOST, /case "(host:[a-z-]+)"/g);
+    const missing = HOST_CHANNELS.filter((c) => !impl.has(c));
+    expect(missing, `sidecar 会要但外壳没给：${missing.join(', ')}`).toEqual([]);
+  });
+
+  /**
+   * 这一条是整个迁移的分界线：sidecar 不认识任何外壳。
+   *
+   * 它一旦 import 了外壳侧的东西（当年是 electron），「换外壳时它一行不用改」
+   * 就不再成立 —— 而这种依赖是悄悄长出来的：有人要弹个对话框，顺手 import
+   * 一下就通了。需要外壳能力的地方只有一条路：`host()` 反向调用。
+   */
+  it('sidecar 不认识任何外壳', () => {
+    const offenders = fs
+      .readdirSync(path.join(root, 'apps/sidecar/src'))
+      .filter((f) => f.endsWith('.ts'))
+      .filter((f) => {
+        const src = read(`apps/sidecar/src/${f}`);
+        // electron 现在连依赖都不是了，但这条留着 —— 它拦的是这一类，不是那一个
+        if (/from 'electron'|require\('electron'\)/.test(src)) return true;
+        // 相对 import 爬出 apps/sidecar，只可能是爬去了另一个 app
+        return /from '\.\.\/\.\.\//.test(src);
+      });
+    expect(offenders, `sidecar 不该认识外壳：${offenders.join(', ')}`).toEqual([]);
+  });
+
+  /**
+   * 和 `tests/migrations.test.ts` 防的是同一类事：真源改了、生成物没跟上。
+   * SQL 那边忘了 `pnpm gen:migrations`，桌面端的表结构会比 CLI 少一张；
+   * 协议这边忘了 `pnpm gen:swift`，macOS 外壳会在运行时解析失败 ——
+   * 而且只在点开那个面板时才炸。
+   */
+  it('Swift 类型和协议没有漂移（忘了 pnpm gen:swift 会红）', () => {
+    const generated = 'apps/macos/Sources/ChapterVerse/Generated/Protocol.swift';
+    if (!fs.existsSync(path.join(root, generated))) return;   // 还没开始 Swift 外壳时跳过
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'assit-swiftgen-'));
+    const out = path.join(tmp, 'Protocol.swift');
+    try {
+      execFileSync(
+        'node',
+        ['scripts/gen-swift-protocol.mjs', out, ...SWIFT_CHANNELS],
+        { cwd: root, stdio: 'pipe' },
+      );
+      expect(
+        fs.readFileSync(out, 'utf8'),
+        '协议改过了但没重新生成 Swift —— 跑一次 pnpm gen:swift',
+      ).toBe(read(generated));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  /**
+   * 诚实性闸门的协议层落点。
+   *
+   * `responsibility_level` 在 core 里**是**可写字段 —— 真实面试答砸了会自动降级，
+   * 复盘页可以撤销那次降级。但那条路径不经过外壳：调用契约里没有任何通道让界面改它。
+   *
+   * 在这里加一个 `claims:set-level`，等于把这个系统唯一的反向边降级成一个
+   * 随手就能调的标签。所以这条断言钉的是「有没有这条路」，而不是「界面上有没有那个下拉框」——
+   * 后者换个外壳就得重写一遍，前者对所有外壳同时成立。
+   */
+  it('调用契约里没有改责任等级的路径', () => {
+    const writers = CHANNELS.filter((c) => c.startsWith('claims:') && /set-|undo/.test(c)).sort();
+    expect(writers, '主张的写通道变了，确认没有把责任等级开出去').toEqual([
+      'claims:set-status',
+      'claims:set-wording',
+      'claims:undo',
+    ]);
+  });
+
+  it('通道名没有重复声明', () => {
+    expect(new Set(CHANNELS).size).toBe(CHANNELS.length);
+  });
+});

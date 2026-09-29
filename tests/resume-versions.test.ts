@@ -9,6 +9,7 @@ import {
   diffVersions,
   getVersion,
   listVersions,
+  generateResume,
   loadFactsOrThrow,
   openDb,
   syncFacts,
@@ -343,5 +344,53 @@ describe('两版差异', () => {
     db.prepare("INSERT INTO resume_bullets (id, resume_version_id, claim_id, section, text, sort_order) VALUES ('b-v2','v2','claim-proj-001','项目经历','另一句',0)").run();
     expect(diffVersions(db, 'v1', 'v2').sameJd).toBe(false);
     expect(diffVersions(db, 'v1', 'v1').sameJd).toBe(true);
+  });
+});
+
+/**
+ * 走真实生成路径的失效判断（2026-09-21 补）。
+ *
+ * 上面那些用 `makeVersion` 造版本，`created_at` 写死成 2026-09-01 ——
+ * 一个过去的日期，所以「现在」发生的事件永远比它大。**这个夹具绕过了
+ * 真正的难点**：真实生成时 `created_at` 就是此刻，而它和 `claim_events.occurred_at`
+ * 都是 `datetime('now')`，秒级精度。
+ *
+ * 于是「生成完立刻改一条主张」这个再常见不过的动作落在同一秒里，
+ * 原来的 `occurred_at > created_at` 比出来是 false —— 版本显示「没过时」，
+ * 而它引用的事实已经变了。0021 迁移把判断换成了 claim_events 的 id 水位线。
+ */
+describe('失效判断不靠时间戳精度', () => {
+  const stubPdf = async (_html: string, out: string): Promise<{ ok: true; pdfPath: string }> => {
+    fs.writeFileSync(out, '%PDF-1.4 fixture');
+    return { ok: true, pdfPath: out };
+  };
+
+  it('真生成一版，紧接着改引用的主张 —— 同一秒内也要显示失效', async () => {
+    const r = await generateResume(db, loadFactsOrThrow(), {
+      jdText: '重构订单服务库存扣减链路，消除并发超卖。熟悉 Go。',
+      mode: 'final', rewrite: false, label: '同秒', pdf: stubPdf,
+    });
+    expect(staleReasons(db, r.resumeVersionId)).toEqual([]);
+
+    // 中间不等待。改动几乎必然和上面的生成落在同一秒
+    setClaimField(db, 'claim-proj-001', 'responsibility_level', '参与', {
+      source: 'manual', note: '测试：生成完立刻改',
+    });
+
+    const reasons = staleReasons(db, r.resumeVersionId);
+    expect(reasons.length).toBe(1);
+    expect(reasons[0]).toContain('claim-proj-001');
+    expect(reasons[0]).toContain('责任等级');
+  });
+
+  it('生成之前的改动不算 —— 水位线记的是生成那一刻', async () => {
+    setClaimField(db, 'claim-proj-001', 'candidate_wording', '生成前就改好的说法', {
+      source: 'manual', note: '测试：生成前改',
+    });
+    const r = await generateResume(db, loadFactsOrThrow(), {
+      jdText: '重构订单服务库存扣减链路，消除并发超卖。熟悉 Go。',
+      mode: 'final', rewrite: false, label: '生成前改过', pdf: stubPdf,
+    });
+    expect(staleReasons(db, r.resumeVersionId)).toEqual([]);
   });
 });

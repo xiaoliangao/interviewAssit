@@ -10,7 +10,6 @@ import SwiftUI
 /// `responsibility_level` 一个字都不动。
 struct MockPanel: View {
     @ObservedObject var model: AppModel
-    @State private var answer = ""
 
     private static let sourceLabel: [String: String] = [
         "stack": "技术栈", "opener": "开场", "claim": "你的主张",
@@ -40,8 +39,14 @@ struct MockPanel: View {
     }
 
     private var summary: String {
-        if let s = model.session {
-            return "进行中　第 \(model.turns.filter { $0.answer != nil }.count + 1) / \(model.turns.count) 题"
+        if model.session != nil {
+            // 分母只数计划里的题。被多追问两轮不该让这一场看起来变长了 ——
+            // 追问是同一道题的一部分，不是新的一道
+            let planned = model.turns.filter { $0.parentTurnId == nil }
+            let at = model.pendingTurn.map { p in
+                planned.firstIndex { $0.id == (p.parentTurnId ?? p.id) }.map { $0 + 1 } ?? planned.count
+            } ?? planned.count
+            return "进行中　第 \(at) / \(planned.count) 题"
         }
         if let d = model.detail { return "目标：\(d.company)　\(d.title)" }
         return "没有选中岗位，会出一套通用的"
@@ -78,10 +83,26 @@ struct MockPanel: View {
     // MARK: 进行中
 
     @ViewBuilder private func running(_ s: SessionRow) -> some View {
-        let current = model.turns.first { $0.answer == nil }
+        let current = model.pendingTurn
         VStack(alignment: .leading, spacing: D.group) {
             if let t = current {
-                SectionHead(text: "第 \(Int(t.seq)) 题")
+                let thread = model.block(of: t)
+                SectionHead(text: "第 \(Int(thread.first?.seq ?? t.seq)) 题")
+                // 这一块已经聊过的几轮。缩进摆出来，是因为拆开一条条看的时候
+                // 每一句听着都答得挺好 —— 塌的地方在第三轮
+                ForEach(thread.filter { $0.id != t.id }, id: \.id) { past in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Prose(text: past.question, font: D.small)
+                        if let a = past.answer {
+                            Prose(text: a, font: D.small).foregroundStyle(D.quiet)
+                        }
+                    }
+                    .padding(.leading, past.parentTurnId == nil ? 0 : D.group)
+                }
+                if t.parentTurnId != nil {
+                    // 追问上朱：它是这一轮里唯一「你还欠一个回答」的东西
+                    Text("追问").font(D.tiny).foregroundStyle(D.vermilion)
+                }
                 Prose(text: t.question)
                 if let basis = t.questionBasis, !basis.isEmpty {
                     Prose(text: basis, font: D.tiny).foregroundStyle(D.faint)
@@ -96,22 +117,32 @@ struct MockPanel: View {
                     }
                 }
 
-                HStack(spacing: D.inline) {
-                    Button("念给我听") { Task { await model.speak(t.question) } }.controlSize(.small)
-                    Button("停") { Task { await model.stopSpeaking() } }.controlSize(.small)
-                }
+                voiceBar(question: t.question)
 
-                TextEditor(text: $answer)
+                TextEditor(text: $model.mockAnswer)
                     .font(D.body).frame(maxWidth: D.proseWidth, minHeight: 120)
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(D.rule))
 
                 HStack(spacing: D.inline) {
-                    Text("自评").font(D.small).foregroundStyle(D.quiet)
+                    Button(model.thinking ? "他在想…" : "说完了，让他接着问") {
+                        Task { await model.askFollowUp(t.id) }
+                    }
+                    .controlSize(.small)
+                    .disabled(a11yEmpty || model.thinking)
+                    Text("说话的话，停两秒他就自己接上了")
+                        .font(D.tiny).foregroundStyle(D.faint)
+                }
+                if let note = model.followUpNote {
+                    // 追满了 / 没问出像样的 / 本机模型没起来 —— 都不是故障，
+                    // 是「这一块到此为止，该你给个自评了」
+                    Prose(text: note, font: D.tiny).foregroundStyle(D.vermilion)
+                }
+
+                HStack(spacing: D.inline) {
+                    Text("这块聊完了").font(D.small).foregroundStyle(D.quiet)
                     ForEach(Self.verdicts, id: \.0) { v, label in
                         Button(label) {
-                            let a = answer
-                            answer = ""
-                            Task { await model.answerTurn(t.id, answer: a, verdict: v) }
+                            Task { await model.submitAnswer(t.id, verdict: v) }
                         }
                         .controlSize(.small)
                         .disabled(v != "skipped" && a11yEmpty)
@@ -119,7 +150,8 @@ struct MockPanel: View {
                     Spacer()
                     Button("结束这一场") { Task { await model.endMock(s.id) } }.controlSize(.small)
                 }
-                // 自评的方向只有一个
+                // 自评是对**这一整块**的一次判断，不是对每一轮的打分。
+                // 方向也只有一个
                 Prose(text: "答不上来只会降低这条主张的「准备度」，不会改动账本里的责任等级——你确实做过那件事，只是现在讲不清。",
                       font: D.tiny).foregroundStyle(D.faint)
             } else {
@@ -144,16 +176,54 @@ struct MockPanel: View {
         }
     }
 
-    private var a11yEmpty: Bool { answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var a11yEmpty: Bool {
+        model.mockAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    // MARK: 念题与开口说
+    //
+    // 说出来和打出来进的是同一个答案框：听写定稿之后是**追加**，
+    // 你还能改。改完再自评 —— 转写有错字，而这段文字是要进账本的。
+
+    @ViewBuilder private func voiceBar(question: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: D.inline) {
+                Button("念给我听") { Task { await model.speakQuestion(question) } }
+                    .controlSize(.small)
+                Button(model.dictating ? "说完了" : "开口说") {
+                    Task { await model.toggleDictation() }
+                }
+                .controlSize(.small)
+                Button("停") { Task { await model.hush() } }.controlSize(.small)
+                if model.dictating {
+                    Text("听着…　静两秒算你说完").font(D.tiny).foregroundStyle(D.quiet)
+                }
+            }
+            if model.dictating && !model.dictationPartial.isEmpty {
+                // 还没定稿的字。灰的 —— 它还不是你的答案
+                Prose(text: model.dictationPartial, font: D.small).foregroundStyle(D.quiet)
+            }
+            if let note = model.dictationNote {
+                Prose(text: note, font: D.tiny).foregroundStyle(D.vermilion)
+            } else if model.dictating && !model.canBargeIn {
+                // 没有回声消除就不敢边念边听，这件事得说出来，
+                // 不然「为什么它不自动停」只能靠猜
+                Prose(text: "这台机器上没开起来回声消除，念题时要打断得自己点「停」。戴耳机就不受影响。",
+                      font: D.tiny).foregroundStyle(D.faint)
+            }
+        }
+    }
 
     @ViewBuilder private var answered: some View {
-        let done = model.turns.filter { $0.answer != nil }
+        // 正在聊的那一块已经画在上面了，这里不再重复一遍
+        let inFlight = Set((model.pendingTurn.map { model.block(of: $0) } ?? []).map(\.id))
+        let done = model.turns.filter { $0.answer != nil && !inFlight.contains($0.id) }
         if !done.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 SectionHead(text: "已答", count: done.count).padding(.bottom, D.inline)
                 ForEach(done, id: \.id) { t in
                     LedgerRow(dense: true, leadWidth: 72) {
-                        Text(verdictLabel(t.verdict))
+                        Text(verdictLabel(t.verdict, answered: t.answer != nil))
                             .font(D.small)
                             .foregroundStyle(t.verdict == .failed || t.verdict == .shaky
                                              ? D.vermilion : D.quiet)
@@ -177,8 +247,10 @@ struct MockPanel: View {
         }
     }
 
-    private func verdictLabel(_ v: TurnRow_verdict?) -> String {
-        guard let v else { return "未答" }
+    private func verdictLabel(_ v: TurnRow_verdict?, answered: Bool) -> String {
+        // 「答过但没评」是追问串里的常态：自评一块给一次，落在最后那一轮上。
+        // 把它显示成「未答」是说了假话 —— 那几轮你明明答了
+        guard let v else { return answered ? "答过" : "未答" }
         return Self.verdicts.first { $0.0 == v.rawValue }?.1 ?? v.rawValue
     }
 

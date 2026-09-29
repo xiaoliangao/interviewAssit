@@ -39,3 +39,27 @@ export const Posting = z
   })
   .strict();
 export type Posting = z.infer<typeof Posting>;
+
+/**
+ * 忽略一个岗位的原因。**这是个枚举，不是自由文本。**
+ *
+ * 理由在消费方那里：`rubricReview()` 的 `reasonClusters` 是
+ * `GROUP BY reason` —— 自由文本会聚成 N 个只有 1 条的簇，
+ * 「你最常因为什么放弃一个岗位」这个问题就永远答不出来。
+ * 而那正是这份数据存在的唯一目的（DESIGN §11.5：记了原因却没有消费方，
+ * 就只是个垃圾桶）。
+ *
+ * 细节写进单独的备注字段，不要拼进 reason —— 拼进去就又聚不起来了。
+ */
+export const IgnoreReason = z.enum([
+  '外包或驻场',
+  '薪资不合适',
+  '技术栈不对口',
+  '城市不合适',
+  '通勤太远',
+  '作息或加班',
+  '公司本身不想去',
+  '这家这类岗投过了',
+  '其它',
+]);
+export type IgnoreReason = z.infer<typeof IgnoreReason>;

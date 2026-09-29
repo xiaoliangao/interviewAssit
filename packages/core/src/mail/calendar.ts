@@ -18,7 +18,7 @@ import { ensureDir, paths } from '../util/paths.js';
  * 但 .ics 导进系统日历之后会同步到 iCloud / Google，而 §7.4 明确写着
  * 「私有 claim／内部细节不随日历云同步外发」。主张 id 看着无害，
  * 直到某一条叫 `claim-inventory-oversell-fix` —— 那是你项目的名字。
- * 所以只写数量，回知履里看是哪几条。连回事实库这件事不需要把内容带出去。
+ * 所以只写数量，回 Chapter & Verse 里看是哪几条。连回事实库这件事不需要把内容带出去。
  */
 
 export interface CalendarEvent {
@@ -65,11 +65,11 @@ export function toIcs(events: CalendarEvent[]): string {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//assit-interview//CN', 'CALSCALE:GREGORIAN'];
   for (const e of events) {
     const end = new Date(new Date(e.startAt).getTime() + e.durationMin * 60_000).toISOString();
-    // 只写数量和一句「回知履里看」。主张 id 本身可能就是项目名，
+    // 只写数量和一句「回 Chapter & Verse 里看」。主张 id 本身可能就是项目名，
     // 而这份 .ics 会被同步到日历云（§7.4）
     const desc = [
       e.notes,
-      e.claimIds?.length ? `面试前先过一遍这场用到的 ${e.claimIds.length} 条主张，在知履的备战里打开。` : '',
+      e.claimIds?.length ? `面试前先过一遍这场用到的 ${e.claimIds.length} 条主张，在 Chapter & Verse 的备战里打开。` : '',
     ].filter(Boolean).join('\n');
     lines.push(
       'BEGIN:VEVENT',

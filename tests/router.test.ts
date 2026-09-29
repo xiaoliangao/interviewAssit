@@ -67,7 +67,28 @@ describe('路由守门：visibility 是闸门，不是提示', () => {
     } catch (e) {
       const err = e as PrivacyBlocked;
       expect(err.rejected.map((r) => r.id).sort()).toEqual(['api:anthropic', 'api:other']);
-      expect(err.message).toContain('本地模型');
+      // private 的出路是**给某个接入点打开开关**，不是只能去装本机模型 ——
+      // 「私有是你自己的东西，你有权决定它去哪」。这句话是界面上唯一
+      // 告诉人下一步做什么的地方，指错方向就等于没写
+      expect(err.message).toContain('允许处理私有内容');
+      expect(err.message).toContain('本机推理服务');
+    }
+  });
+
+  it('保密级的出路和私有级不一样，错误信息不能混成一句', async () => {
+    // nda 是你对别人的承诺，云端接入点永远到不了，没有开关。
+    // 这时候再让人「去打开允许处理私有内容」是把人往错的方向指
+    const registry = registryOf(API, API2);
+    try {
+      await route('interview_chat', 'nda', {
+        registry,
+        routes: { interview_chat: { provider: 'api:anthropic', fallback: ['api:other'] } },
+      });
+      expect.unreachable('应该抛 PrivacyBlocked');
+    } catch (e) {
+      const err = e as PrivacyBlocked;
+      expect(err.message).toContain('没有开关');
+      expect(err.message).not.toContain('允许处理私有内容');
     }
   });
 

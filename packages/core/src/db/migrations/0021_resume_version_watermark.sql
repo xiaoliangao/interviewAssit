@@ -1,0 +1,14 @@
+-- 版本失效判断改用事件水位线，不再靠时间戳比大小。
+--
+-- 原来是 `claim_events.occurred_at > resume_versions.created_at`，而两边的
+-- 默认值都是 `datetime('now')` —— 秒级精度。于是「生成完立刻改一条主张」
+-- 这个再常见不过的动作落在同一秒里，比较结果是 false，版本显示「不失效」。
+-- 后果是你手里拿着一份事实已经变了的简历，而界面说它是新的。
+--
+-- claim_events.id 是 AUTOINCREMENT 的单调整数。生成时记下当时的最大 id，
+-- 之后只要有 id 更大的事件落在这一版引用的主张上，就是真的变过。
+-- 精度问题不存在，也不依赖机器时钟。
+--
+-- 存量行留 NULL：它们没有水位线，staleReasons 对这些行退回按时间戳比。
+-- 不回填一个猜出来的值 —— 那会让「这一版到底过没过时」变成一句编出来的话。
+ALTER TABLE resume_versions ADD COLUMN claim_event_watermark INTEGER;

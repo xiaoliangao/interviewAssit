@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Command } from 'commander';
+import { IgnoreReason } from '@assit/contract';
 import {
   proposableModules,
   ghStatus,
@@ -65,7 +66,6 @@ import {
   guardStatus,
   saveWriteup,
   revokeFirstRun,
-  ignoreJob,
   ingestPosting,
   isGitRepo,
   listAuthors,
@@ -102,10 +102,9 @@ import {
   registryToSourcesYaml,
   recordAnswer,
   recordApplication,
-  recoverStale,
+  importRecording,
   planRegistrySync,
   reparseJobs,
-  rubricReview,
   runSource,
   scanRepo,
   allTemplates,
@@ -1066,12 +1065,13 @@ program
   .command('ignore')
   .description('忽略一个岗位并记下原因（原因会被 rubric-review 消费）')
   .argument('<jobId>')
-  .requiredOption('--reason <text>', '为什么不投')
+  .requiredOption('--reason <枚举>', `为什么不投：${IgnoreReason.options.join(' / ')}`)
+  .option('--note <text>', '具体情况。原因要能归类，个案细节写这里')
   .action((jobId: string, opts) => {
     const db = openDb();
     try {
-      ucJobs.ignore(db, { jobId, reason: opts.reason });
-      console.log(`已忽略 ${jobId}：${opts.reason}`);
+      ucJobs.ignore(db, { jobId, reason: opts.reason, note: opts.note });
+      console.log(`已忽略 ${jobId}：${opts.reason}${opts.note ? `（${opts.note}）` : ''}`);
       console.log(C.dim('  每周跑一次 assit rubric-review，看你的 rubric 和真实偏好差在哪。'));
     } finally {
       db.close();
@@ -1389,16 +1389,29 @@ program
 
 program
   .command('recordings')
-  .description('面试录音：清单与保留期。录制本身在桌面端（需要浏览器音频 API）')
+  .description('面试录音：导入、清单与保留期。这个工具不录音，只处理你自己录好的文件')
+  .option('--import <file>', '导入一份录音（原文件不会被改动）')
+  .option('--label <name>', '这一场叫什么。不填就用文件名')
+  .option('--job <id>', '关联到哪个岗位')
   .option('--prune', '立即执行过期清理', false)
   .option('--delete <id>', '删掉某一份的音频（记录行保留）')
   .action((opts) => {
     const db = openDb();
     try {
-      // 和桌面端启动时做的是同一件事：上次崩溃留下的半截录音要么入库要么判失败
-      const rec = recoverStale(db);
-      if (rec.recovered.length) console.log(C.yellow(`恢复了 ${rec.recovered.length} 份上次异常退出的录音`));
-      if (rec.failed.length) console.log(C.red(`${rec.failed.length} 份没有留下可用音频`));
+      if (opts.import) {
+        const r = importRecording(db, {
+          file: opts.import,
+          label: opts.label,
+          jobId: opts.job ?? null,
+          consentConfirmedAt: new Date().toISOString(),
+        });
+        console.log(C.green(`已存档 ${r.id}`) + C.dim(`  ${(r.bytes / 1048576).toFixed(1)}MB`));
+        if (r.durationSec > 0) console.log(C.dim(`时长 ${Math.round(r.durationSec)} 秒`));
+        if (r.note) console.log(C.yellow(r.note));
+        if (r.deduped) console.log(C.dim('这份之前导过，指向同一份存档'));
+        if (!r.needsConversion) console.log(C.dim(`下一步：assit transcribe ${r.id}`));
+        return;
+      }
 
       if (opts.delete) {
         const ok = deleteRecordingAudio(db, opts.delete);

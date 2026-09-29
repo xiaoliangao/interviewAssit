@@ -74,9 +74,9 @@ describe('忽略岗位时把当时的分数一起记下', () => {
       jdText: '任职要求：熟练掌握 Go 与 MySQL。base 杭州。', company: '某某科技', title: '后端',
     });
     ucIngest.scoreAll(db, { force: true });
-    ucJobs.ignore(db, { jobId, reason: '外包' });
+    ucJobs.ignore(db, { jobId, reason: '外包或驻场' });
     const row = db.prepare('SELECT reason, score_at_ignore s FROM jobs_ignored WHERE job_id=?').get(jobId) as any;
-    expect(row.reason).toBe('外包');
+    expect(row.reason).toBe('外包或驻场');
     // 事后再查是查不到的：那时 rubric 可能已经改过，分数也跟着变了
     expect(row.s).toBeGreaterThan(0);
   });
@@ -162,28 +162,3 @@ describe('平台闸门的全景只有一处 SQL', () => {
   });
 });
 
-describe('桌面端的分层不许破', () => {
-  it('渲染层不能从 preload 引值，只能引类型', () => {
-    // preload 跑在 Node 侧（它 import 了 electron）。渲染层把它当值引进来，
-    // bundle 里会拖进 `__dirname`，整页白屏 —— 而 TypeScript 一声不吭。
-    // 这条踩过一次：JobPool 引了 preload 的 roleLabel。
-    const dir = path.resolve('apps/desktop/src/renderer');
-    const bad: string[] = [];
-    const walk = (d: string): void => {
-      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-        const p = path.join(d, e.name);
-        if (e.isDirectory()) walk(p);
-        else if (/\.tsx?$/.test(e.name)) {
-          // 整条 import 语句一起看：`import type {` 常常换行，逐行判会误报
-          const src = fs.readFileSync(p, 'utf8');
-          const re = /import\s+(type\s+)?[^;]*?from\s+['"]([^'"]*preload[^'"]*)['"]/g;
-          for (let m = re.exec(src); m; m = re.exec(src)) {
-            if (!m[1]) bad.push(`${path.relative(dir, p)}: ${m[0].replace(/\s+/g, ' ')}`);
-          }
-        }
-      }
-    };
-    walk(dir);
-    expect(bad).toEqual([]);
-  });
-});

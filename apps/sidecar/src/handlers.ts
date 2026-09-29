@@ -43,6 +43,8 @@ import {
   absorbedIn,
   planMock,
   startMock,
+  followUp,
+  warmUpInterviewModel,
   chineseVoices,
   hasLocalVoice,
   speak,
@@ -440,14 +442,32 @@ export function registerHandlers(): void {
   on('mock:start', (input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }) =>
     startMock(getDb(), { ...input, seeking: seeking() }),
   );
+  // 追问。**念在这一侧做**：`say` 就在这个进程里，所以「你说完 → 听见下一问」
+  // 不含任何一次外壳往返。不等它念完就回执 —— 外壳要立刻把这句话画出来，
+  // 而且要趁它还在念的时候就把麦克风打开（你本来就可以抢在他说完之前接话）
+  on('mock:followup', async (input: { turnId: string; answer: string }) => {
+    const r = await followUp(getDb(), input);
+    speaking?.stop();
+    speaking = hasLocalVoice() ? speak(r.question, { rate: 180 }) : null;
+    return r;
+  });
+  // 预热。外壳开场调一次，不等结果
+  on('mock:warmup', () => warmUpInterviewModel(getDb()));
 
   // 面试官把题念出来。只有本机语音 ——
   // 题面里带着你简历上的内容（「你提到把超卖工单从每周 12 单降到 0」），
   // 发给云端 TTS 等于把账本里那条主张发出去（§10.3）。
   on('tts:voices', () => ({ available: hasLocalVoice(), voices: chineseVoices() }));
-  on('tts:speak', (text: string, voice?: string | null) => {
+  // **念完了才回执。** 外壳要知道这一句什么时候结束 ——
+  // 模拟面试里念完题如果你一直没出声，麦克风就该关掉，而「念完了」
+  // 只有这一侧知道。被打断时 `done` 同样 resolve：打断不是错误
+  on('tts:speak', async (text: string, voice?: string | null) => {
     speaking?.stop();
-    speaking = speak(text, { voice, rate: 180 });
+    const handle = speak(text, { voice, rate: 180 });
+    speaking = handle;
+    await handle.done;
+    // 已经被下一句顶掉了就别把别人的句柄清掉
+    if (speaking === handle) speaking = null;
     return true;
   });
   on('tts:stop', () => {

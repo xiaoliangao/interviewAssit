@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  开发期跑的那个裸二进制用的 Info.plist。
+
+  为什么裸二进制也要一份：麦克风和语音识别是 TCC 管的权限，而 TCC 认的是
+  **发起请求的那个可执行文件里的用途说明**。`swift build` 出来的东西没有
+  .app 外壳，也就没有 Info.plist —— 于是开发期一开麦，权限要么弹不出来、
+  要么归到起它的那个程序头上，和双击 .app 的行为对不上。
+
+  这份通过链接器的 -sectcreate 直接塞进可执行文件的 __TEXT,__info_plist 段
+  （见 Package.swift）。**打包出来的 .app 不读它** —— 那边由
+  scripts/package-macos.mjs 现写一份，两边的用途说明要一起改。
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Chapter &amp; Verse</string>
+  <key>CFBundleIdentifier</key><string>dev.assit.interview</string>
+  <key>NSMicrophoneUsageDescription</key><string>模拟面试时把你说的话转成文字。音频不保存，进库的只有你确认过的文字。</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>模拟面试时把你说的话转成文字，只用本机识别 —— 你答的内容不会送到别人的服务器上。</string>
+</dict>
+</plist>

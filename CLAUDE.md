@@ -510,6 +510,12 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
   WAV 直接存，非 WAV 有 ffmpeg 就转成 16kHz 单声道、没有就照样存档并标明「格式读不了」——
   存档和转写是两件事，后者缺条件不该连累前者。转写必须本地做，音频按 `nda` 处理；
   确认的点在「导入」之前，每次一遍，而且**记下的是你的声明，不是对方的同意**
+- **唯一的例外是模拟面试（§8.5.1，2026-09-29）：那一场没有第二个人，所以可以开麦。**
+  边界不在「能不能开麦」，在**音频去哪了** —— 麦克风缓冲只喂给系统听写，
+  **一个字节都不写盘**，进库的只有你确认过的那段文字（`apps/macos/.../Dictation.swift`）。
+  识别必须 on-device（`requiresOnDeviceRecognition`），本机模型不可用时**直接拒绝，
+  不退回服务端识别** —— 同 `transcribe.ts` 那条「不会有云端兜底」。
+  别把这条例外扩大到真实面试：那边的音频里有对方的声音
 - 借用第三方代码前先核许可，并在 `vendor/THIRD_PARTY_NOTICES.md` 记一笔（来源、commit、许可、用在哪、借了什么）。BossHunter 是 PolyForm Noncommercial，**只读架构不碰代码**
 
 ## 写代码时

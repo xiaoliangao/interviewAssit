@@ -41,14 +41,23 @@ try {
       return { ok: true, pdfPath: out };
     },
   });
-  report('R01-gate', generated.violations.length === 0, { violations: generated.violations });
+  // 这个探针原本只看 `violations`，而修复走的是另一条路：被拒的改写记进
+  // `rewriteSkipped`，`violations` 只管「这份能不能渲染」。于是它一直报 true，
+  // 看着像 R01 没修好，其实是探针测错了字段。
+  //
+  // 真正要防的是「模型塞了个没依据的数字，被悄悄丢掉、哪儿都没记」——
+  // 数字没进 PDF 只是一半，另一半是你得知道它试过。所以两个字段都空才算缺陷。
+  report('R01-gate', generated.violations.length === 0 && generated.rewriteSkipped.length === 0,
+    { violations: generated.violations, rewriteSkipped: generated.rewriteSkipped });
 
   const loaded = { rubric: Rubric.parse({ profile: { stack: ['go'] }, weights: { core_stack: 100 } }), version: 'audit-v1', file: '(fixture)' };
   const p = { ...pastedPosting({ jdText: '熟悉 Go', company: 'Review Example', title: '后端工程师', city: '杭州', url: 'https://jobs.example.com/1' }), platform: 'boss' as const, platform_job_id: 'audit-job' };
   const job = ingestPosting(db, p);
   const v = { profileVersion: 'audit-profile', rubricVersion: loaded.version };
   const before = scoreAllJobs(db, loaded, { profileVersion: v.profileVersion })[0]!.trace.final_score;
-  const app = recordApplication(db, { postingId: job.postingId, channel: 'form', resumePdf: Buffer.from('%PDF-1.4 fixture'), confirmedByUser: true, now: new Date('2026-09-01T00:00:00Z') });
+  // approval 是后来加的必填项（「confirmed_by_user 恒为 1，所以它证明不了有人批准过」）。
+  // 这里写的是夹具身份，不是伪造一个人点过 —— 这份脚本跑的全是合成数据。
+  const app = recordApplication(db, { postingId: job.postingId, channel: 'form', resumePdf: Buffer.from('%PDF-1.4 fixture'), confirmedByUser: true, approval: { actor: 'reproduce.ts', gesture: 'fixture', note: '缺陷复现脚本，非真实投递' }, now: new Date('2026-09-01T00:00:00Z') });
   ingestPosting(db, { ...p, jd_text: '熟悉 Java' });
   reparseJobs(db, { jobId: job.jobId });
   const cached = scoreAllJobs(db, loaded, { profileVersion: v.profileVersion })[0]!.trace.final_score;
@@ -81,7 +90,7 @@ try {
   const archive = path.join(dir, 'archive-source');
   fs.mkdirSync(path.join(archive, 'src'), { recursive: true });
   fs.writeFileSync(path.join(archive, 'src', 'index.ts'), 'export function stock() { return 1; }');
-  const scan = scanRepo({ full_name: 'archive-demo', local_path: archive, source: 'archive', visibility: 'private', authors: [], exclude: [] });
+  const scan = await scanRepo({ full_name: 'archive-demo', local_path: archive, source: 'archive', visibility: 'private', authors: [], exclude: [] });
   const eligible = scan.modules.filter(m => m.touchedByMe).length;
   // `touchedByMe` 对压缩包按设计恒为 false（没有提交历史就没有归因），
   // 所以这个探针修复后仍然是 true。修复的口径是 `proposableModules`：

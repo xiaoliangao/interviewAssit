@@ -1029,6 +1029,20 @@ public enum Finding_severity: String, Codable, Sendable, CaseIterable {
     case info = "info"
 }
 
+public struct FollowUpResult: Codable, Sendable {
+    public let turnId: String
+    public let question: String
+    public let basis: String
+    public let round: Double
+
+    public init(turnId: String, question: String, basis: String, round: Double) {
+        self.turnId = turnId
+        self.question = question
+        self.basis = basis
+        self.round = round
+    }
+}
+
 public struct FunnelBucket: Codable, Sendable {
     public let key: String
     public let label: String
@@ -1758,6 +1772,16 @@ public struct MdQuestion: Codable, Sendable {
         self.topic = topic
         self.line = line
         self.duplicate = duplicate
+    }
+}
+
+public struct MockFollowupArg0: Codable, Sendable {
+    public let turnId: String
+    public let answer: String
+
+    public init(turnId: String, answer: String) {
+        self.turnId = turnId
+        self.answer = answer
     }
 }
 
@@ -3661,10 +3685,11 @@ public struct TurnRow: Codable, Sendable {
     public let claimFact: String?
     public let claimBoundary: String?
     public let claimLevel: String?
+    public let parentTurnId: String?
     public let visibility: TurnRow_visibility
     public let publicReviewedAt: String?
 
-    public init(id: String, seq: Double, question: String, questionBasis: String? = nil, answer: String? = nil, verdict: TurnRow_verdict? = nil, modelFeedback: String? = nil, claimId: String? = nil, claimFact: String? = nil, claimBoundary: String? = nil, claimLevel: String? = nil, visibility: TurnRow_visibility, publicReviewedAt: String? = nil) {
+    public init(id: String, seq: Double, question: String, questionBasis: String? = nil, answer: String? = nil, verdict: TurnRow_verdict? = nil, modelFeedback: String? = nil, claimId: String? = nil, claimFact: String? = nil, claimBoundary: String? = nil, claimLevel: String? = nil, parentTurnId: String? = nil, visibility: TurnRow_visibility, publicReviewedAt: String? = nil) {
         self.id = id
         self.seq = seq
         self.question = question
@@ -3676,6 +3701,7 @@ public struct TurnRow: Codable, Sendable {
         self.claimFact = claimFact
         self.claimBoundary = claimBoundary
         self.claimLevel = claimLevel
+        self.parentTurnId = parentTurnId
         self.visibility = visibility
         self.publicReviewedAt = publicReviewedAt
     }
@@ -4324,6 +4350,13 @@ public extension SidecarClient {
         return try await call("mail:status", args)
     }
 
+    /// `mock:followup`
+    public func mockFollowup(_ a0: MockFollowupArg0) async throws -> FollowUpResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("mock:followup", args)
+    }
+
     /// `mock:plan`
     public func mockPlan(_ a0: MockPlanArg0) async throws -> MockPlan {
         var args: [JSONValue] = []
@@ -4336,6 +4369,12 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("mock:start", args)
+    }
+
+    /// `mock:warmup`
+    public func mockWarmup() async throws -> Bool {
+        let args: [JSONValue] = []
+        return try await call("mock:warmup", args)
     }
 
     /// `practice:attempt`

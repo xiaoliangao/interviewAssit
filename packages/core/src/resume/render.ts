@@ -20,8 +20,8 @@ const CHROME_CANDIDATES = [
 
 /**
  * 直接用系统 Chrome 的 headless 打印，不引 puppeteer/playwright。
- * 省掉一次 ~180MB 的 chromium 下载；M1 搬进 Electron 后换成主进程的
- * webContents.printToPDF，模板不用改。
+ * 省掉一次 ~180MB 的 chromium 下载。图形外壳那边走 `host:pdf` 换成
+ * 外壳自己的渲染引擎，模板不用改。
  */
 export function findChrome(): string | null {
   return CHROME_CANDIDATES.find((p) => fs.existsSync(p)) ?? null;
@@ -197,12 +197,13 @@ export interface PdfResult {
  * 有两种实现，取决于谁在跑：
  *
  *   - CLI：拉一个系统 Chrome（下面的 `htmlToPdf`）
- *   - 桌面端：`webContents.printToPDF`，见 `apps/desktop/src/main/pdf.ts`
+ *   - 图形外壳：走 `host:pdf` 反向调用，由外壳自己排版
+ *     （macOS 外壳用 WKWebView 按页截 + 自建断点，见 `apps/macos/.../WebPdf.swift`）
  *
  * 为什么必须能换：打包成 .app 发给一台没装 Chrome 的机器，
  * 拼 `/Applications/Google Chrome.app/...` 这条路就断了 ——
- * 而那是主链路的最后一步。Electron 自己就带着一个 Chromium，
- * 桌面端再去找系统 Chrome 是白白多一个会缺的依赖。
+ * 而那是主链路的最后一步。外壳那边本来就带着一个渲染引擎，
+ * 再去找系统 Chrome 是白白多一个会缺的依赖。
  *
  * 做成参数而不是全局注册：全局注册是隐藏状态，测试里会互相串。
  */

@@ -22,6 +22,7 @@ import {
   unignoreJob,
   validateTrace,
   type Db,
+  ucJobs,
   type ScoreTrace,
 } from '@assit/core';
 
@@ -423,13 +424,51 @@ describe('rubric-review：让忽略原因有消费方', () => {
     const r = ingestPosting(db, posting());
     const loaded = { rubric: RUBRIC, version: 'rv1', file: 'v.yaml' };
     scoreAllJobs(db, loaded, { profileVersion: 'p1' });
-    ignoreJob(db, r.jobId, '通勤太远，地图上看要 70 分钟', 89);
+    ignoreJob(db, r.jobId, '通勤太远', 89, '地图上看要 70 分钟');
 
     const review = rubricReview(db, 'p1', 'rv1');
     expect(review.highScoreIgnored).toHaveLength(1);
-    expect(review.highScoreIgnored[0]!.reason).toContain('通勤');
+    expect(review.highScoreIgnored[0]!.reason).toBe('通勤太远');
+    // 个案细节在 note 里，不进 reason —— 进了就聚不起来
+    expect(review.highScoreIgnored[0]!.note).toContain('70 分钟');
     // 聚类出来才知道「我的 rubric 低估了通勤权重」
     expect(review.reasonClusters[0]!.count).toBe(1);
+  });
+
+  it('原因必须是枚举 —— 自由文本会让聚类退化成一堆只有一条的簇', () => {
+    const r = ingestPosting(db, posting());
+    expect(() => ucJobs.ignore(db, { jobId: r.jobId, reason: '这家 HR 回得太慢了' }))
+      .toThrow(/忽略原因要从这几个里选/);
+    // 报错要说清能选什么，否则人只能去翻源码
+    try {
+      ucJobs.ignore(db, { jobId: r.jobId, reason: 'x' });
+    } catch (e) {
+      expect((e as Error).message).toContain('技术栈不对口');
+      expect((e as Error).message).toContain('备注');
+    }
+  });
+
+  it('同一个原因跨多个岗位才聚得起来 —— 这是枚举存在的理由', () => {
+    const loaded = { rubric: RUBRIC, version: 'rv1', file: 'v.yaml' };
+    const a = ingestPosting(db, posting());
+    const b = ingestPosting(db, posting({ platform_job_id: 'b2', title: '后端工程师（二）' }));
+    scoreAllJobs(db, loaded, { profileVersion: 'p1' });
+    ucJobs.ignore(db, { jobId: a.jobId, reason: '外包或驻场', note: 'A 公司' });
+    ucJobs.ignore(db, { jobId: b.jobId, reason: '外包或驻场', note: 'B 公司' });
+
+    const review = rubricReview(db, 'p1', 'rv1');
+    expect(review.reasonClusters).toHaveLength(1);
+    expect(review.reasonClusters[0]!.reason).toBe('外包或驻场');
+    expect(review.reasonClusters[0]!.count).toBe(2);
+  });
+
+  it('重新忽略会覆盖原因和备注，不是追加一条', () => {
+    const r = ingestPosting(db, posting());
+    ucJobs.ignore(db, { jobId: r.jobId, reason: '薪资不合适', note: '给得太低' });
+    ucJobs.ignore(db, { jobId: r.jobId, reason: '外包或驻场' });
+    const review = rubricReview(db, 'p1', 'rv1');
+    expect(review.reasonClusters).toHaveLength(1);
+    expect(review.reasonClusters[0]!.reason).toBe('外包或驻场');
   });
 
   it('没有忽略记录时返回空，不报错', () => {

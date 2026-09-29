@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   NoBaseQuestions,
+  PrivacyBlocked,
   acceptProposal,
   addQuestion,
   dueToday,
@@ -195,7 +196,7 @@ describe('敏感级跟着基础题走', () => {
       expandQuestions(db, {
         seeking: '社招', difficulty: 'hard', model: cloudOnly() as never,
       }),
-    ).rejects.toThrow(/本地模型|PrivacyBlocked/);
+    ).rejects.toBeInstanceOf(PrivacyBlocked);
   });
 
   it('都是公开的八股题时，走得通并标明敏感级', async () => {

@@ -83,4 +83,20 @@ export const MIGRATIONS: Migration[] = [
     name: "0019_mail_account.sql",
     sql: "-- 邮箱账号（DESIGN §7.3 / plan S2.1）。\n--\n-- 在这之前扫信只有命令行一条路，而且每次都要手打 --host：账号本身\n-- 没有任何地方记着。于是「定期扫一下收件箱」这件事实际上做不到。\n--\n-- **这张表里没有密码，将来也不会有。** 密码只进系统钥匙串\n-- （service=assit-interview，account=邮箱地址）。理由不是洁癖：\n-- data/ 会被备份、会被同步到云盘、会在你打包日志发给别人排查时一起出去。\n-- 没有钥匙串就拒绝保存，不退化成明文 —— 见 util/keychain.ts。\nCREATE TABLE mail_accounts (\n  user        TEXT PRIMARY KEY,          -- 邮箱地址，同时是钥匙串里的 account\n  host        TEXT NOT NULL,             -- imap.qq.com 这类\n  port        INTEGER NOT NULL DEFAULT 993,\n  secure      INTEGER NOT NULL DEFAULT 1 CHECK (secure IN (0,1)),\n  mailbox     TEXT NOT NULL DEFAULT 'INBOX',\n  enabled     INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),\n\n  -- 账号级游标。下次从这里往后看，不用每次都重扫七天。\n  -- 扫失败时**不推进** —— 推进了就等于把那一段时间的信悄悄跳过去了。\n  last_scan_at TEXT,\n  last_uid     INTEGER,\n  -- 最后一次扫描的结果，给设置页显示「上次怎么样」。\n  -- 只存计数和一句错误，不存任何邮件内容。\n  last_error   TEXT,\n  last_seen     INTEGER NOT NULL DEFAULT 0,\n  last_written  INTEGER NOT NULL DEFAULT 0,\n\n  created_at  TEXT NOT NULL DEFAULT (datetime('now'))\n);\n",
   },
+  {
+    name: "0020_transcript_segments.sql",
+    sql: "-- 转写的分段那一份，之前存了但读不回来。\n--\n-- transcribeRecording 把带时间戳的 segments.json 也 putArtifact 了一份，\n-- 可它的 hash 是「分段内容」的 hash，和 transcript_sha256（正文的 hash）\n-- 不是同一个 —— 于是那份文件落在另一个目录里，没有任何地方记得它在哪。\n-- 写进去却取不出来的数据，比不存更糟：它看着像是有备份。\nALTER TABLE interview_recordings ADD COLUMN transcript_segments_sha256 TEXT;\n",
+  },
+  {
+    name: "0021_resume_version_watermark.sql",
+    sql: "-- 版本失效判断改用事件水位线，不再靠时间戳比大小。\n--\n-- 原来是 `claim_events.occurred_at > resume_versions.created_at`，而两边的\n-- 默认值都是 `datetime('now')` —— 秒级精度。于是「生成完立刻改一条主张」\n-- 这个再常见不过的动作落在同一秒里，比较结果是 false，版本显示「不失效」。\n-- 后果是你手里拿着一份事实已经变了的简历，而界面说它是新的。\n--\n-- claim_events.id 是 AUTOINCREMENT 的单调整数。生成时记下当时的最大 id，\n-- 之后只要有 id 更大的事件落在这一版引用的主张上，就是真的变过。\n-- 精度问题不存在，也不依赖机器时钟。\n--\n-- 存量行留 NULL：它们没有水位线，staleReasons 对这些行退回按时间戳比。\n-- 不回填一个猜出来的值 —— 那会让「这一版到底过没过时」变成一句编出来的话。\nALTER TABLE resume_versions ADD COLUMN claim_event_watermark INTEGER;\n",
+  },
+  {
+    name: "0022_ignore_note.sql",
+    sql: "-- 忽略原因拆成「枚举 + 备注」两栏。\n--\n-- `reason` 现在只放 IgnoreReason 的枚举值，细节进 `note`。\n-- 拼在一起存过不去 —— rubricReview 的 reasonClusters 是 GROUP BY reason，\n-- 一旦 reason 里带上「这家 HR 回得太慢」这种个案描述，就会聚成 N 个\n-- 只有 1 条的簇，「你最常因为什么放弃一个岗位」这个问题永远答不出来。\n-- 而那是这份数据存在的唯一目的（DESIGN §11.5）。\n--\n-- 存量行不动：它们的 reason 是历史上手填的自由文本，note 留空。\n-- 不去猜着把它们归类到某个枚举上 —— 那会把编出来的分类混进真实统计里。\nALTER TABLE jobs_ignored ADD COLUMN note TEXT;\n",
+  },
+  {
+    name: "0023_followup_turns.sql",
+    sql: "-- 追问串（DESIGN §8.2 / plan S3.1）。\n--\n-- 在这之前，一场模拟里的题全是**并列**的：计划出几道就几道，答完一道跳下一道。\n-- 而真实面试不长这样 —— 面试官听完你的回答，接着问的那一句才是真正要命的，\n-- 「这个数怎么测的」后面还跟着「那基线是怎么定的」。\n--\n-- 所以追问是 turn，不是把对话塞进上一条 turn 的 answer 里：\n-- 复盘、逐答分析、错题回流读的单位都是 turn，塞进文本里等于这三条路都看不见它。\nALTER TABLE interview_turns ADD COLUMN parent_turn_id TEXT REFERENCES interview_turns(id) ON DELETE CASCADE;\n\n-- 按根问题取整串。复盘要把「原题 → 你的回答 → 追问 → 你的回答」连着看，\n-- 拆开看的话每一句都像答得挺好\nCREATE INDEX idx_turns_parent ON interview_turns(parent_turn_id);\n",
+  },
 ];

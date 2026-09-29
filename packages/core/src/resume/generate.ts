@@ -62,6 +62,18 @@ export interface GenerateResult {
   rewriteSkipped: { claimId: string; reason: string }[];
   /** 最终稿里因为数字未确认而被略过的指标 */
   droppedMetrics: { claimId: string; names: string[] }[];
+  /**
+   * 匹配这份 JD、但因为核实状态进不了最终稿的主张。
+   *
+   * **滤掉必须说出来。** 最终稿只收「已确认」，而过滤发生在选取阶段 ——
+   * 于是被降级的那条压根进不了草稿，闸门也就没有东西可拦，结果是
+   * 简历悄悄少一段经历而没有任何一处提到它。
+   *
+   * 「这条没匹配上」和「这条被你自己降级了」是两个状态，不能长一样
+   * （§0.2 未知就是未知）。这个字段就是让后者说出话来。
+   * 「不采用」不在此列 —— 那是你已经做过的决定，不是欠你一个判断。
+   */
+  excludedClaims: { claimId: string; sourceFact: string; status: string }[];
 }
 
 /** 一批 claim 的敏感级取最大值：只要有一条是 private，整个请求就按 private 走。 */
@@ -133,7 +145,33 @@ export async function generateResume(
     includeUnconfirmed: mode === 'draft',
   });
 
+  // 匹配了 JD 但状态不够进最终稿的那些。多取一些再筛，避免被 max 截断后
+  // 报不全 —— 这份清单的意义就是「你以为还在的那条，其实不在了」
+  const excludedClaims =
+    mode === 'final'
+      ? selectClaims(facts.claims, opts.jdText, {
+          target: opts.targetRole,
+          max: Math.max(32, (opts.max ?? 8) * 4),
+          includeUnconfirmed: true,
+        })
+          .filter((p) => p.claim.verification_status !== '已确认')
+          .map((p) => ({
+            claimId: p.claim.id,
+            sourceFact: p.claim.source_fact,
+            status: p.claim.verification_status,
+          }))
+      : [];
+
   if (picked.length === 0) {
+    // 一条都没挑出来时，如果其实有匹配的、只是都没核实过，那要说的是
+    // 「去核实」而不是「事实库太薄」—— 后者会让人跑去写新的主张
+    if (excludedClaims.length > 0) {
+      throw new Error(
+        `有 ${excludedClaims.length} 条主张匹配这份 JD，但都不是「已确认」，最终稿用不了：\n` +
+          excludedClaims.map((c) => `  ${c.claimId}（${c.status}）${c.sourceFact}`).join('\n') +
+          '\n先去主张账本把它们核一遍，或者出草稿看排版。',
+      );
+    }
     throw new Error(
       '没有任何主张匹配这份 JD。\n' +
         '可能是事实库还太薄（先补 2–3 条 claim），也可能这个岗位确实不该投 —— 后者也是有用的信号。',
@@ -288,13 +326,19 @@ export async function generateResume(
 
   if (db) {
     db.transaction(() => {
+      // 事件水位线：这一版生成时，claim_events 最大的 id 是多少。
+      // 之后只有 id 更大的事件才算「生成之后又改过」。
+      // 不用时间戳比 —— 两边都是秒级的 datetime('now')，
+      // 「生成完立刻改一条」会落在同一秒里，比出来是「没变过」
+      const watermark =
+        (db.prepare('SELECT MAX(id) m FROM claim_events').get() as { m: number | null }).m ?? 0;
       db.prepare(
         `INSERT INTO resume_versions (id, label, target_role, format, jd_sha256, rendered_sha256,
-                                      job_id, mode, template, profile_version)
-         VALUES (?,?,?,'pdf',?,?,?,?,?,?)`,
+                                      job_id, mode, template, profile_version, claim_event_watermark)
+         VALUES (?,?,?,'pdf',?,?,?,?,?,?,?)`,
       ).run(
         versionId, label, opts.targetRole ?? null, jd.sha256, resumeSha256 ?? null,
-        opts.jobId ?? null, mode, templateUsed, profileVersion,
+        opts.jobId ?? null, mode, templateUsed, profileVersion, watermark,
       );
       const ins = db.prepare(
         `INSERT INTO resume_bullets (id, resume_version_id, claim_id, section, text, sort_order)
@@ -323,6 +367,7 @@ export async function generateResume(
     resumeSha256,
     rewriteSkipped,
     droppedMetrics: dropped,
+    excludedClaims,
   };
 }
 

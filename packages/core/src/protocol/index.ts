@@ -2,7 +2,7 @@ import type {
   ApplicationProvenance, AttemptResult, BackupCounts, AttemptRow, ClaimDrillStat, ClaimFieldChange,
   ImportedRecording, SavedTranscript, TranscribeRecordingResult,
   ConnectionTest, DrillBoard, DueQuestion, EventProposal, ExpandResult,
-  FunnelBucket, GhRepo, GhStatus, GroupBy, JobDetail, JobFilter, JobGroup, JobRow, MailAccountRow,
+  FollowUpResult, FunnelBucket, GhRepo, GhStatus, GroupBy, JobDetail, JobFilter, JobGroup, JobRow, MailAccountRow,
   MailScanResult, MailStatus, MdParseResult, MockPlan, PipelineRow,
   PracticeBoard, PracticeItem, PracticeQuery, Preflight, ProfileDraft, QuestionKind,
   QueuedJob, RecordingRow, RepoStatus, ResumeTemplate, ResumeVersionRow,
@@ -153,6 +153,18 @@ export interface IpcProtocol {
   // ── mock ────────────────────────────────────────────────────
   'mock:plan': { params: [input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }]; result: MockPlan };
   'mock:start': { params: [input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }]; result: { sessionId: string; plan: MockPlan } };
+  /**
+   * 存下这一轮的回答，然后追问一句并当场念出来。
+   *
+   * 念是在 sidecar 这一侧做的（`say` 就在那儿），所以「你说完 → 听见下一问」
+   * 这段延迟不含任何一次外壳往返。回执回到外壳时，那句话已经在念了
+   */
+  'mock:followup': { params: [input: { turnId: string; answer: string }]; result: FollowUpResult };
+  /**
+   * 把本机模型叫醒。**不等结果，失败也不报错** ——
+   * 没配本机模型是一种正常状态，而冷启动那十几秒不该落在第一次追问上
+   */
+  'mock:warmup': { params: []; result: boolean };
 
   // ── practice ────────────────────────────────────────────────
   'practice:attempt': { params: [input: { questionId: string; grade: number; seconds?: number | null; note?: string }]; result: AttemptResult };
@@ -446,6 +458,8 @@ export const CHANNELS = [
   'mail:status',
   'mock:plan',
   'mock:start',
+  'mock:followup',
+  'mock:warmup',
   'practice:attempt',
   'practice:board',
   'practice:history',

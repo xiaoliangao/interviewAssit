@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   NotPubliclyShareable,
+  PrivacyBlocked,
   addTurn,
   analyzeTurn,
   buildWriteup,
@@ -216,7 +217,7 @@ describe('面试内容的敏感级是自己的（R11 回归）', () => {
         registry: cloud as never,
         routes: { interview_chat: { provider: 'api:fake', fallback: [] } },
       }),
-    ).rejects.toThrow(/本地模型|PrivacyBlocked/);
+    ).rejects.toBeInstanceOf(PrivacyBlocked);
   });
 
   it('没审阅过就不进公开导出，哪怕它不挂主张', () => {

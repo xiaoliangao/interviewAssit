@@ -76,19 +76,23 @@ type Raw = Omit<ResumeVersionRow, 'staleReasons'>;
  */
 export function staleReasons(db: Db, versionId: string): string[] {
   const v = db
-    .prepare('SELECT created_at FROM resume_versions WHERE id = ?')
-    .get(versionId) as { created_at: string } | undefined;
+    .prepare('SELECT created_at, claim_event_watermark watermark FROM resume_versions WHERE id = ?')
+    .get(versionId) as { created_at: string; watermark: number | null } | undefined;
   if (!v) return [];
 
+  // 有水位线就按事件 id 比 —— 精确，且不受时钟影响。
+  // 没有（0021 迁移之前生成的老版本）退回按时间戳比：那是秒级精度，
+  // 「生成完同一秒内改的」会漏掉，但总比把存量行全判成失效强。
+  const byWatermark = v.watermark !== null;
   const events = db
     .prepare(
       `SELECT e.claim_id claimId, e.field, e.old_value oldValue, e.new_value newValue, e.occurred_at occurredAt
          FROM claim_events e
-        WHERE e.occurred_at > ?
+        WHERE ${byWatermark ? 'e.id > ?' : 'e.occurred_at > ?'}
           AND e.claim_id IN (SELECT DISTINCT claim_id FROM resume_bullets WHERE resume_version_id = ?)
-        ORDER BY e.occurred_at`,
+        ORDER BY e.id`,
     )
-    .all(v.created_at, versionId) as {
+    .all(byWatermark ? v.watermark : v.created_at, versionId) as {
     claimId: string;
     field: string;
     oldValue: string | null;

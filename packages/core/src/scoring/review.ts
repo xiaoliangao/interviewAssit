@@ -17,6 +17,8 @@ export interface ReviewRow {
   title: string;
   score: number | null;
   reason?: string;
+  /** 忽略时写的细节。reason 是枚举，个案信息在这里 */
+  note?: string | null;
   at: string;
 }
 
@@ -40,7 +42,7 @@ export function rubricReview(
   const highScoreIgnored = db
     .prepare(
       `SELECT j.id AS jobId, c.canonical_name AS company, j.title_raw AS title,
-              s.final_score AS score, i.reason, i.ignored_at AS at
+              s.final_score AS score, i.reason, i.note, i.ignored_at AS at
        FROM jobs_ignored i
        JOIN jobs j ON j.id = i.job_id
        JOIN companies c ON c.id = j.company_id
@@ -94,9 +96,16 @@ export function rubricReview(
   };
 }
 
-export function ignoreJob(db: Db, jobId: string, reason: string, scoreAtIgnore: number | null): void {
+export function ignoreJob(
+  db: Db,
+  jobId: string,
+  reason: string,
+  scoreAtIgnore: number | null,
+  note?: string | null,
+): void {
   db.prepare(
-    `INSERT INTO jobs_ignored (job_id, reason, score_at_ignore) VALUES (?,?,?)
-     ON CONFLICT(job_id) DO UPDATE SET reason=excluded.reason, ignored_at=datetime('now')`,
-  ).run(jobId, reason, scoreAtIgnore);
+    `INSERT INTO jobs_ignored (job_id, reason, score_at_ignore, note) VALUES (?,?,?,?)
+     ON CONFLICT(job_id) DO UPDATE SET reason=excluded.reason, note=excluded.note,
+                                       ignored_at=datetime('now')`,
+  ).run(jobId, reason, scoreAtIgnore, note?.trim() || null);
 }
