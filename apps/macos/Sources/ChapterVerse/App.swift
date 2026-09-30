@@ -30,6 +30,8 @@ final class AppModel: ObservableObject {
     @Published var latexProbe: LatexProbe?
     @Published var versions: [ResumeVersionRow] = []
     @Published var lastResume: GenerateForJobResult?
+    /// BOSS 在线简历文案。和 lastResume 分开放：那一份按岗位出，这一份给所有 HR 看
+    @Published var bossCopy: BossCopy?
     @Published var repos: [RepoStatus] = []
     @Published var ghStatus: GhStatus?
     @Published var ghRepos: [GhRepo] = []
@@ -279,6 +281,18 @@ final class AppModel: ObservableObject {
             toast = r.pdfPath != nil
                 ? "已生成，PDF 在 \(r.templateUsed) 模板下出好了"
                 : "只生成了 HTML：\(r.pdfError ?? "没有 PDF")"
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    /// BOSS 在线简历文案。不按岗位出 —— 选中的岗位只拿来给关键词排序，
+    /// 不改变选哪些主张；不调模型，所以点多少次都是同一份
+    func makeBossCopy() async {
+        busy = true
+        defer { busy = false }
+        do {
+            bossCopy = try await client.bossCopy(.init(jobId: detail?.jobId))
         } catch {
             failure = error.localizedDescription
         }
@@ -1221,6 +1235,17 @@ func runUICheck() async -> Int32 {
         out.append("校验          \(f.findings.count) 条 · 职业方向 \(f.domain.name) · 可选技能 \(f.stackCatalog.reduce(0) { $0 + $1.items.count }) 项")
     }
 
+    // BOSS 文案只读不写，默认就验。事实库不合规时它会拒绝 —— 那是一句要说出来的话，
+    // 不是这次自检的失败，所以报出来就把 failure 清掉
+    await model.makeBossCopy()
+    if let b = await model.bossCopy {
+        out.append("BOSS 文案     \(b.fields.count) 段 · 没进文案的主张 \(b.excluded.count) 条"
+            + b.fields.map { " · \($0.title) \(Int($0.chars))/\(Int($0.max))" }.joined())
+    } else {
+        out.append("BOSS 文案     没出来：\(await model.failure ?? "没有结果")")
+        await MainActor.run { model.failure = nil }
+    }
+
     out.append("今日待办      "
         + "排期 \(await model.upcoming.count) 场 · 待确认事件 "
         + "\(await model.pipeline.reduce(0) { $0 + Int($1.unconfirmedEvents) }) 条 · 采集闸门 "
@@ -1375,6 +1400,8 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     // 而会话是点开才载的。和上面预选一个岗位同理：不预开就只能拍到一张空屏，
     // 而空屏证明不了那一屏长什么样
     if panel == .mock, let s = model.sessions.first { await model.openSession(s) }
+    // BOSS 文案要点一下才出。同理预先点一次，否则拍到的只是一个按钮
+    if panel == .resume { await model.makeBossCopy() }
     // 走真实窗口 + cacheDisplay，不用 ImageRenderer：
     // List / ScrollView 底下是 AppKit 控件，ImageRenderer 渲不出来，
     // 只会给一张「不支持」的占位图（黄底红圈，踩过）。

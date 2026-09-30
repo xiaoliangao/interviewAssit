@@ -1,5 +1,5 @@
 import type {
-  ApplicationProvenance, AttemptResult, BackupCounts, AttemptRow, ClaimDrillStat, ClaimFieldChange,
+  ApplicationProvenance, AttemptResult, BackupCounts, AttemptRow, BossCopy, ClaimDrillStat, ClaimFieldChange,
   ImportedRecording, SavedTranscript, TranscribeRecordingResult,
   ConnectionTest, DrillBoard, DueQuestion, EventProposal, ExpandResult,
   FollowUpResult, FunnelBucket, GhRepo, GhStatus, GroupBy, JobDetail, JobFilter, JobGroup, JobRow, MailAccountRow,
@@ -78,6 +78,10 @@ export interface IpcProtocol {
       extra: number;
     } | null };
   'backup:restore': { params: []; result: { movedAside: string | null; invalidated: string[] } | null };
+
+  // ── boss ────────────────────────────────────────────────────
+  /** BOSS 在线简历文案。不按岗位出；传 jobId 只用它的存档 JD 给关键词和主张排序 */
+  'boss:copy': { params: [input: { jobId?: string }]; result: BossCopy };
 
   // ── claims ──────────────────────────────────────────────────
   'claims:list': { params: []; result: ClaimRow[] };
@@ -406,6 +410,7 @@ export const CHANNELS = [
   'backup:create',
   'backup:pick',
   'backup:restore',
+  'boss:copy',
   'claims:list',
   'claims:set-status',
   'claims:set-wording',

@@ -272,6 +272,100 @@ public struct BackupRestoreResult: Codable, Sendable {
     }
 }
 
+public struct BossCopy: Codable, Sendable {
+    public let jobId: String?
+    public let fields: [BossField]
+    public let keywords: BossCopy_keywords
+    public let excluded: [BossCopy_excludedItem]
+    public let limits: BossLimits
+    public let note: String?
+
+    public init(jobId: String? = nil, fields: [BossField], keywords: BossCopy_keywords, excluded: [BossCopy_excludedItem], limits: BossLimits, note: String? = nil) {
+        self.jobId = jobId
+        self.fields = fields
+        self.keywords = keywords
+        self.excluded = excluded
+        self.limits = limits
+        self.note = note
+    }
+}
+
+public struct BossCopy_excludedItem: Codable, Sendable {
+    public let claimId: String
+    public let reason: String
+
+    public init(claimId: String, reason: String) {
+        self.claimId = claimId
+        self.reason = reason
+    }
+}
+
+public struct BossCopy_keywords: Codable, Sendable {
+    public let use: [String]
+    public let skip: [String]
+
+    public init(use: [String], skip: [String]) {
+        self.use = use
+        self.skip = skip
+    }
+}
+
+public struct BossCopyArg0: Codable, Sendable {
+    public let jobId: String?
+
+    public init(jobId: String? = nil) {
+        self.jobId = jobId
+    }
+}
+
+public struct BossField: Codable, Sendable {
+    public let key: BossField_key
+    public let title: String
+    public let text: String
+    public let chars: Double
+    public let max: Double
+    public let min: Double?
+    public let over: Bool
+    public let short: Bool
+    public let claimIds: [String]
+    public let dropped: [String]
+
+    public init(key: BossField_key, title: String, text: String, chars: Double, max: Double, min: Double? = nil, over: Bool, short: Bool, claimIds: [String], dropped: [String]) {
+        self.key = key
+        self.title = title
+        self.text = text
+        self.chars = chars
+        self.max = max
+        self.min = min
+        self.over = over
+        self.short = short
+        self.claimIds = claimIds
+        self.dropped = dropped
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum BossField_key: String, Codable, Sendable, CaseIterable {
+    case advantage = "advantage"
+    case project = "project"
+}
+
+public struct BossLimits: Codable, Sendable {
+    public let advantageMax: Double
+    public let advantageMin: Double
+    public let projectMax: Double
+    public let experienceMax: Double?
+    public let source: String
+
+    public init(advantageMax: Double, advantageMin: Double, projectMax: Double, experienceMax: Double? = nil, source: String) {
+        self.advantageMax = advantageMax
+        self.advantageMin = advantageMin
+        self.projectMax = projectMax
+        self.experienceMax = experienceMax
+        self.source = source
+    }
+}
+
 public struct BridgeStatus: Codable, Sendable {
     public let ok: Bool
     public let detail: String
@@ -4017,6 +4111,13 @@ public extension SidecarClient {
     public func backupRestore() async throws -> BackupRestoreResult? {
         let args: [JSONValue] = []
         return try await call("backup:restore", args)
+    }
+
+    /// `boss:copy`
+    public func bossCopy(_ a0: BossCopyArg0) async throws -> BossCopy {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("boss:copy", args)
     }
 
     /// `claims:list`

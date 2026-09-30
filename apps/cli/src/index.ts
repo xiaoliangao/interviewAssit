@@ -30,6 +30,7 @@ import {
   updateRepo,
   DEFAULT_PROVIDERS,
   DEFAULT_ROUTES,
+  bossCopy,
   buildUserProvider,
   providerSpecOf,
   readProviderConfig,
@@ -379,6 +380,43 @@ program
         process.exit(2);
       }
       throw e;
+    } finally {
+      db.close();
+    }
+  });
+
+program
+  .command('boss')
+  .description('BOSS 在线简历文案：个人优势 + 项目描述，按页面字数上限裁好，逐段复制。不按岗位出、不调模型')
+  .option('--job <id>', '用这个岗位的 JD 存档给关键词排序（不改变选哪些主张）')
+  .action((opts: { job?: string }) => {
+    const db = openDb();
+    try {
+      const r = bossCopy(db, loadFactsOrThrow(), { jobId: opts.job });
+      if (r.note) console.log(C.yellow(r.note));
+      if (r.fields.length === 0) {
+        console.log(C.yellow('没有一条能用的主张。先去主张账本把它们核一遍。'));
+      }
+      for (const f of r.fields) {
+        const count = `${f.chars}/${f.max}`;
+        const flag = f.over ? C.red(`${count} 超了`) : f.short ? C.yellow(`${count} 偏短（建议 ≥ ${f.min}）`) : C.dim(count);
+        console.log('');
+        console.log(`${C.bold(f.title)} · ${flag}`);
+        console.log(f.text);
+        if (f.dropped.length > 0) console.log(C.yellow(`  塞不下，略过了 ${f.dropped.length} 条：${f.dropped.join('、')}`));
+      }
+      if (r.excluded.length > 0) {
+        console.log('');
+        console.log(C.yellow('没进文案的主张：'));
+        r.excluded.forEach((e) => console.log(`  ${e.claimId}：${e.reason}`));
+      }
+      if (r.keywords.skip.length > 0) {
+        console.log('');
+        console.log(C.dim(`JD 提到但你没有证据的词，没写进去：${r.keywords.skip.join('、')}`));
+      }
+      console.log('');
+      console.log(C.dim('经历描述没出：页面上限还没确认，而且主张还挂不到具体雇主上。'));
+      console.log(C.dim(`字数上限来源：${r.limits.source}`));
     } finally {
       db.close();
     }

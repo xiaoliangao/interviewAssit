@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import pathMod from 'node:path';
 import {
   DEFAULT_PROVIDERS,
+  bossCopy,
   screenResume,
   screensFor,
   createBackup,
@@ -642,6 +643,11 @@ export function registerHandlers(): void {
     // core 只要一个「给我 HTML、还我 PDF」的函数，不关心谁实现
     pdf: (html: string, outPdf: string) => host('host:pdf', [html, outPdf]),
   }));
+  // ── BOSS 在线文案（plan S1.5）──────────────────────────────────────────
+  //
+  // 不按岗位出：BOSS 上的在线简历是所有 HR 看到的同一份。
+  // 传 jobId 只拿它的存档 JD 给关键词排序，不改变选哪些主张
+  on('boss:copy', (input: { jobId?: string }) => bossCopy(getDb(), loadFactsOrThrow(), input));
   // ── 简历模板 ──────────────────────────────────────────────────────────
   //
   // 十套内置（HTML 五、LaTeX 五）+ 自己导入的。

@@ -19,6 +19,7 @@ struct ResumePanel: View {
                 PanelHeader(title: "简历", summary: summary)
                 generate
                 if let r = model.lastResume { result(r) }
+                boss
                 versions
                 templates
             }
@@ -178,6 +179,93 @@ struct ResumePanel: View {
                 }
             }
         }
+    }
+
+    // MARK: BOSS 在线简历
+
+    /// BOSS 上的在线简历是所有 HR 看到的同一份，所以它不跟着岗位走。
+    ///
+    /// 字数上限是用户在 BOSS 编辑页上数出来的（个人优势 200、项目 500），
+    /// 超了或太短都上朱 —— 超了贴不进去，太短等于没写。塞不下被略过的主张、
+    /// 没过闸门的主张都要在这儿露面：文案里少了一段，你得知道是为什么
+    @ViewBuilder private var boss: some View {
+        VStack(alignment: .leading, spacing: D.group) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionHead(text: "BOSS 在线简历")
+                Spacer()
+                Button("出文案") { Task { await model.makeBossCopy() } }
+                    .controlSize(.small).disabled(model.busy)
+            }
+            Prose(text: "这份不按岗位出，是给所有 HR 看的那一版。按当前选中的岗位给关键词排序。",
+                  font: D.small).foregroundStyle(D.quiet)
+            if let b = model.bossCopy { bossResult(b) }
+        }
+    }
+
+    @ViewBuilder private func bossResult(_ b: BossCopy) -> some View {
+        if let note = b.note {
+            Prose(text: note, font: D.small).foregroundStyle(D.quiet)
+        }
+        if b.fields.isEmpty {
+            Prose(text: "一条能用的主张都没有。先去主张账本把它们核一遍 —— 文案只从已确认的主张里出。",
+                  font: D.small).foregroundStyle(D.vermilion)
+        }
+        ForEach(b.fields.indices, id: \.self) { i in
+            bossField(b.fields[i])
+            Divider().overlay(D.rule)
+        }
+        if !b.excluded.isEmpty {
+            block("没进文案的主张", owed: true) {
+                ForEach(b.excluded.indices, id: \.self) { i in
+                    let e = b.excluded[i]
+                    LedgerRow(dense: true, leadWidth: 120) {
+                        Text(e.claimId).font(D.tiny).foregroundStyle(D.quiet)
+                    } content: {
+                        Prose(text: e.reason, font: D.small)
+                    }
+                }
+            }
+        }
+        if !b.keywords.skip.isEmpty {
+            Prose(text: "JD 提到但你没有证据的词，没写进去：\(b.keywords.skip.joined(separator: "、"))",
+                  font: D.small).foregroundStyle(D.ink)
+        }
+        Prose(text: "经历描述等主张能挂到具体雇主之后再出：现在分不出哪条经历属于哪家公司，页面上的字数上限也还没确认。",
+              font: D.small).foregroundStyle(D.ink)
+    }
+
+    @ViewBuilder private func bossField(_ f: BossField) -> some View {
+        VStack(alignment: .leading, spacing: D.inline) {
+            HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                Text(f.title).font(D.small)
+                Spacer()
+                Text("\(Int(f.chars))/\(Int(f.max))")
+                    .font(D.small).monospacedDigit()
+                    .foregroundStyle(f.over || f.short ? D.vermilion : D.ink)
+                Button("复制") { copy(f.text) }.controlSize(.small)
+            }
+            // 要能选中、能看全：这段是拿去贴的，截断成一行等于没给
+            Text(f.text)
+                .font(D.small)
+                .lineSpacing(3)
+                .textSelection(.enabled)
+                .frame(maxWidth: D.proseWidth, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if f.short, let min = f.min {
+                Text("不到 \(Int(min)) 字：太短的「个人优势」等于没写，再核实一两条主张").font(D.tiny)
+                    .foregroundStyle(D.vermilion)
+            }
+            if !f.dropped.isEmpty {
+                Text("塞不下，略过了 \(f.dropped.count) 条：\(f.dropped.joined(separator: "、"))").font(D.tiny)
+                    .foregroundStyle(D.vermilion)
+            }
+        }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        model.toast = "已复制，去 BOSS 编辑页粘贴"
     }
 
     // MARK: 版本与模板

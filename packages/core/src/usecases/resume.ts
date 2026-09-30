@@ -50,7 +50,8 @@ export class NoArchivedJd extends Error {
   }
 }
 
-function jdOfJob(db: Db, jobId: string): { jdText: string; company: string; title: string } {
+/** 岗位的存档 JD。BOSS 文案拿它给关键词排序（resume/boss.ts），所以导出 —— 别另抄一份 */
+export function jdOfJob(db: Db, jobId: string): { jdText: string; company: string; title: string } {
   const row = db
     .prepare(
       `SELECT c.canonical_name company, j.title_raw title,
