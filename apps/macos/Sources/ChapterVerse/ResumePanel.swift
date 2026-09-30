@@ -141,6 +141,24 @@ struct ResumePanel: View {
                 }
             }
 
+            // 和上面那块是两种状态：那块是「进不来」，这块是「进来了但你上次没讲清」。
+            // 不拦最终稿 —— 事实没变、闸门也过了，要不要带着它去面试是人的决定
+            if !r.readinessRisks.isEmpty {
+                block("进了但你上次没讲清", owed: true) {
+                    ForEach(r.readinessRisks.indices, id: \.self) { i in
+                        let k = r.readinessRisks[i]
+                        LedgerRow(dense: true, leadWidth: 64) {
+                            StateWord(text: k.state == .failed ? "没讲清" : "不踏实", owed: true)
+                        } content: {
+                            Prose(text: k.sourceFact + (k.lastTestedAt.map { "（\(String($0.prefix(10)))）" } ?? ""),
+                                  font: D.small)
+                        }
+                    }
+                    Prose(text: "事实没变，闸门也过了。要不要带着它去面试是你的决定。",
+                          font: D.tiny).foregroundStyle(D.faint)
+                }
+            }
+
             if !r.droppedMetrics.isEmpty {
                 block("略过的指标", owed: true) {
                     ForEach(r.droppedMetrics.indices, id: \.self) { i in

@@ -405,16 +405,17 @@ export function buildWriteup(db: Db, sessionId: string, opts: WriteupOptions = {
     }
   }
 
-  if (s.affectedClaims.length > 0) {
-    L.push('## 这场改动了账本');
+  // 公开版不带这一段：它列的是你账本里的主张原文，那是私有的，而且没有逐条审阅过
+  if (s.affectedClaims.length > 0 && !opts.publicOnly) {
+    L.push('## 这场讲不清的主张');
     L.push('');
     L.push(
-      '答不上来会让对应主张降级或转「待确认」，**下一份简历不会再那样写**。' +
-        '这是这套东西唯一真正的闭环。',
+      '答不上来会把对应主张记成「准备不足」：下一场模拟先问它，生成简历时会标出来。' +
+        '**账本不会因此改动** —— 讲不清不等于没做过。真实面试答砸的会进复核清单，由你决定要不要改。',
     );
     L.push('');
-    for (const e of claimChanges(db, sessionId)) {
-      L.push(`- \`${e.field}\`：${e.from || '—'} → **${e.to}**　${e.note ?? ''}`);
+    for (const e of readinessMarks(db, sessionId)) {
+      L.push(`- ${e.claimId}：**${READINESS_LABEL[e.readiness] ?? e.readiness}**　${e.fact}`);
     }
     L.push('');
   }
@@ -422,19 +423,24 @@ export function buildWriteup(db: Db, sessionId: string, opts: WriteupOptions = {
   return { markdown: L.join('\n'), included: kept.length, excluded: all.length - kept.length, maxVisibility: maxVis };
 }
 
-function claimChanges(
+const READINESS_LABEL: Record<string, string> = { failed: '没讲清', shaky: '讲得不踏实' };
+
+/** 这一场记成准备不足的主张。读准备度事件 —— 账本（claim_events）不再被训练改动 */
+function readinessMarks(
   db: Db,
   sessionId: string,
-): { field: string; from: string; to: string; note: string | null }[] {
+): { claimId: string; readiness: string; fact: string }[] {
   return db
     .prepare(
-      `SELECT e.field, e.old_value, e.new_value, e.note
-         FROM claim_events e JOIN interview_turns t ON t.id = e.evidence_ref
-        WHERE t.session_id = ? AND e.field IN ('responsibility_level','verification_status')
+      `SELECT e.claim_id, e.readiness, c.source_fact
+         FROM claim_readiness_events e
+         JOIN interview_turns t ON t.id = e.turn_id
+         JOIN claims c ON c.id = e.claim_id
+        WHERE t.session_id = ? AND e.readiness IN ('failed','shaky')
         ORDER BY e.id`,
     )
     .all(sessionId)
-    .map((r: any) => ({ field: r.field, from: r.old_value, to: r.new_value, note: r.note }));
+    .map((r: any) => ({ claimId: r.claim_id, readiness: r.readiness, fact: r.source_fact }));
 }
 
 /** 文件名里不能出现的字符。中文保留 —— 「腾讯一面」比 tencent-1 好认得多。 */

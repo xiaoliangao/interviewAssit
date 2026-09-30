@@ -128,40 +128,35 @@ describe('setClaimField：库、事件、文件三者同生共死', () => {
   });
 });
 
-describe('反向边现在扛得住 sync（P0 回归）', () => {
-  function failInRealInterview(): string {
-    const { id } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
+describe('训练不再写主张文件；人改的账本扛得住 sync（P0 回归）', () => {
+  function answerInRealInterview(verdict: 'failed' | 'solid'): { id: string; file: string; before: string } {
+    const { id, file } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
+    const before = fs.readFileSync(file, 'utf8');
     const sid = startSession(db, { kind: 'real', label: '某某科技一面' });
     const t = addTurn(db, { sessionId: sid, question: '并发超卖怎么处理', claimId: id });
-    recordAnswer(db, { turnId: t, answer: '记不清了', verdict: 'failed' });
-    return id;
+    recordAnswer(db, { turnId: t, answer: verdict === 'failed' ? '记不清了' : '讲清楚了', verdict });
+    return { id, file, before };
   }
 
-  it('真实面试答砸 → 降级同时落到文件', () => {
-    const id = failInRealInterview();
-    const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'facts', 'claims', `${id}.json`), 'utf8'));
-    expect(onDisk.responsibility_level).toBe('负责模块');
-    expect(onDisk.verification_status).toBe('待确认');
+  it('真实面试答砸 → 主张文件一字未变（记的是准备度，不是账本）', () => {
+    const { file, before } = answerInRealInterview('failed');
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
   });
 
-  it('再跑一次 sync，降级不会被冲掉', () => {
-    const id = failInRealInterview();
-    // 这就是以前那条会抹掉降级的日常命令
+  it('答得住也不碰文件里的 last_verified —— 答得住不等于核验过', () => {
+    const { file, before } = answerInRealInterview('solid');
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).last_verified).toBe('2026-08-01');
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  });
+
+  it('人手改的责任等级落到文件，再跑一次 sync 不会被冲掉', () => {
+    const { id, file } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
+    setClaimField(db, id, 'responsibility_level', '负责模块', { source: 'manual', note: '复核后确认只做了扣减模块' });
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).responsibility_level).toBe('负责模块');
+    // 这就是以前那条会抹掉账本改动的日常命令
     syncFacts(db, loadFactsOrThrow());
-    const row = db
-      .prepare('SELECT responsibility_level lvl, verification_status st FROM claims WHERE id=?')
-      .get(id) as any;
+    const row = db.prepare('SELECT responsibility_level lvl FROM claims WHERE id=?').get(id) as any;
     expect(row.lvl).toBe('负责模块');
-    expect(row.st).toBe('待确认');
-  });
-
-  it('答得住会更新 last_verified，也写进文件', () => {
-    const { id } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
-    const sid = startSession(db, { kind: 'real', label: 'x' });
-    const t = addTurn(db, { sessionId: sid, question: 'q', claimId: id });
-    recordAnswer(db, { turnId: t, answer: '讲清楚了', verdict: 'solid' });
-    const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'facts', 'claims', `${id}.json`), 'utf8'));
-    expect(onDisk.last_verified).not.toBe('2026-08-01');
   });
 });
 

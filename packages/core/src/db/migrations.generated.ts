@@ -103,4 +103,8 @@ export const MIGRATIONS: Migration[] = [
     name: "0024_transcribed_via.sql",
     sql: "-- 这次转写是在哪做的：whisper-cpp | faster-whisper | cloud:<接入点 id>。\n-- 云端转写是用户逐次选的，选了就要看得见 —— 复盘时「这段文字经过谁的手」是事实的一部分。\n-- 老记录留 NULL：那时候只有本机这一条路，但不回填一个猜出来的引擎名。\nALTER TABLE interview_recordings ADD COLUMN transcribed_via TEXT;\n",
   },
+  {
+    name: "0025_claim_readiness.sql",
+    sql: "-- 准备度（readiness）：「被追问时你现在讲不讲得清」。另起一张表，不进 claim_events。\n--\n-- claim_events 是**事实变更**账本，三处派生逻辑读它：简历版本过没过时（resume/versions.ts）、\n-- 生成时的事件水位（resume/generate.ts）、文件落后判定（facts/claims-write.ts）。\n-- 自评事件混进去，一次模拟面试就会让所有引用这条主张的简历版本显示「已过时」——\n-- 而事实一个字都没变。DESIGN 原话：claim 事实变更与 readiness 变更分别留事件。\n--\n-- 没有「当前值」这一列：当前准备度是这张表的投影（最近一条事件的值）。\n-- 存一份当前值就有两份真相，迟早对不上。\nCREATE TABLE claim_readiness_events (\n  id          INTEGER PRIMARY KEY AUTOINCREMENT,\n  claim_id    TEXT NOT NULL REFERENCES claims(id) ON DELETE CASCADE,\n  readiness   TEXT NOT NULL CHECK (readiness IN ('solid','shaky','failed')),\n  -- real_interview / mock_interview 来自自评；manual 是人的补偿事件（复核、撤销、「我复习过了」）\n  source      TEXT NOT NULL CHECK (source IN ('real_interview','mock_interview','manual')),\n  turn_id     TEXT REFERENCES interview_turns(id) ON DELETE SET NULL,\n  note        TEXT,\n  occurred_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\nCREATE INDEX idx_readiness_claim ON claim_readiness_events(claim_id, id);\n\n-- 训练曾经自动改过账本（2026-09-30 之前的 recordAnswer）。那些 claim_events 留着不动；\n-- 人看过之后的处置记在这里，「看过并维持」和「没看过」要分得开。\n-- 一条事件只复核一次：主键就是事件 id\nCREATE TABLE claim_event_reviews (\n  event_id    INTEGER PRIMARY KEY REFERENCES claim_events(id) ON DELETE CASCADE,\n  decision    TEXT NOT NULL CHECK (decision IN ('kept','reverted')),\n  note        TEXT,\n  reviewed_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n",
+  },
 ];

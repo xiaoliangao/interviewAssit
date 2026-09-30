@@ -5,6 +5,7 @@ import { putArtifact } from '../artifacts.js';
 import type { Db } from '../db/index.js';
 import type { FactBase } from '../facts/load.js';
 import { currentProfileVersion } from '../facts/version.js';
+import { allReadiness } from '../interview/readiness.js';
 import { complete, type CompleteOptions } from '../models/complete.js';
 import { newId, sha256 } from '../util/hash.js';
 import { ensureDir, paths } from '../util/paths.js';
@@ -74,6 +75,14 @@ export interface GenerateResult {
    * 「不采用」不在此列 —— 那是你已经做过的决定，不是欠你一个判断。
    */
   excludedClaims: { claimId: string; sourceFact: string; status: string }[];
+  /**
+   * 进了这一版、但你上次被问到时没讲清的主张（准备度 failed / shaky）。
+   *
+   * **不是 violation，不拦最终稿。** 事实没变，闸门也过了 —— 讲不清不等于没做过。
+   * 要不要带着它去面试是你的决定（plan §2.2「准备不足另行显式提示，由用户决定采用」）；
+   * 这里只负责让你在发出去之前看见它
+   */
+  readinessRisks: { claimId: string; sourceFact: string; state: 'failed' | 'shaky'; lastTestedAt: string | null }[];
 }
 
 /** 一批 claim 的敏感级取最大值：只要有一条是 private，整个请求就按 private 走。 */
@@ -255,6 +264,18 @@ export async function generateResume(
     now,
   });
 
+  // 准备度只提示不拦：放在闸门之后算，和 violations 各走各的
+  const ready = db ? allReadiness(db) : new Map();
+  const readinessRisks: GenerateResult['readinessRisks'] = [];
+  for (const p of picked) {
+    const r = ready.get(p.claim.id);
+    if (r && (r.state === 'failed' || r.state === 'shaky')) {
+      readinessRisks.push({
+        claimId: p.claim.id, sourceFact: p.claim.source_fact, state: r.state, lastTestedAt: r.lastTestedAt,
+      });
+    }
+  }
+
   const label = opts.label ?? `${opts.targetRole ?? 'general'}-${now.toISOString().slice(0, 10)}`;
   const versionId = newId('resume-');
   // 走同一个函数而不是就地照抄那条公式：抄一份出来就会漂移，
@@ -368,6 +389,7 @@ export async function generateResume(
     rewriteSkipped,
     droppedMetrics: dropped,
     excludedClaims,
+    readinessRisks,
   };
 }
 

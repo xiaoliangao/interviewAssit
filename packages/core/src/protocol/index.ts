@@ -85,6 +85,11 @@ export interface IpcProtocol {
 
   // ── claims ──────────────────────────────────────────────────
   'claims:list': { params: []; result: ClaimRow[] };
+  /**
+   * 人对准备度的补偿事件：「事实没错，只是没讲好」「我复习过了」。理由必填。
+   * 只动准备度（claim_readiness_events），不碰账本 —— 所以它不在「主张的写通道」里
+   */
+  'claims:revise-readiness': { params: [id: string, readiness: 'solid' | 'shaky' | 'failed', note: string]; result: number };
   'claims:set-status': { params: [id: string, status: string, note?: string]; result: ClaimFieldChange | null };
   'claims:set-wording': { params: [id: string, wording: string]; result: ClaimFieldChange | null };
   'claims:stats': { params: []; result: ClaimStats };
@@ -429,6 +434,7 @@ export const CHANNELS = [
   'backup:restore',
   'boss:copy',
   'claims:list',
+  'claims:revise-readiness',
   'claims:set-status',
   'claims:set-wording',
   'claims:stats',

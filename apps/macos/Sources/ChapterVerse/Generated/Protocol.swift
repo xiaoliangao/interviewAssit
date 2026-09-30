@@ -387,8 +387,9 @@ public struct ClaimDrillStat: Codable, Sendable {
     public let solid: Double
     public let failed: Double
     public let lastAsked: String?
+    public let readiness: ClaimDrillStat_readiness
 
-    public init(claimId: String, fact: String, level: ClaimDrillStat_level, status: ClaimDrillStat_status, asked: Double, solid: Double, failed: Double, lastAsked: String? = nil) {
+    public init(claimId: String, fact: String, level: ClaimDrillStat_level, status: ClaimDrillStat_status, asked: Double, solid: Double, failed: Double, lastAsked: String? = nil, readiness: ClaimDrillStat_readiness) {
         self.claimId = claimId
         self.fact = fact
         self.level = level
@@ -397,6 +398,7 @@ public struct ClaimDrillStat: Codable, Sendable {
         self.solid = solid
         self.failed = failed
         self.lastAsked = lastAsked
+        self.readiness = readiness
     }
 }
 
@@ -406,6 +408,14 @@ public enum ClaimDrillStat_level: String, Codable, Sendable, CaseIterable {
     case 负责模块 = "负责模块"
     case 主导方案或交付 = "主导方案或交付"
     case 项目负责人 = "项目负责人"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ClaimDrillStat_readiness: String, Codable, Sendable, CaseIterable {
+    case untested = "untested"
+    case solid = "solid"
+    case shaky = "shaky"
+    case failed = "failed"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -460,6 +470,43 @@ public enum ClaimFieldChange_field: String, Codable, Sendable, CaseIterable {
     case candidate_wording = "candidate_wording"
 }
 
+public struct ClaimReadiness: Codable, Sendable {
+    public let claimId: String
+    public let state: ClaimReadiness_state
+    public let lastTestedAt: String?
+    public let lastSource: ClaimReadiness_lastSource?
+    public let lastSessionLabel: String?
+    public let real: ReadinessCounts
+    public let mock: ReadinessCounts
+    public let needsReview: Bool
+
+    public init(claimId: String, state: ClaimReadiness_state, lastTestedAt: String? = nil, lastSource: ClaimReadiness_lastSource? = nil, lastSessionLabel: String? = nil, real: ReadinessCounts, mock: ReadinessCounts, needsReview: Bool) {
+        self.claimId = claimId
+        self.state = state
+        self.lastTestedAt = lastTestedAt
+        self.lastSource = lastSource
+        self.lastSessionLabel = lastSessionLabel
+        self.real = real
+        self.mock = mock
+        self.needsReview = needsReview
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ClaimReadiness_lastSource: String, Codable, Sendable, CaseIterable {
+    case real_interview = "real_interview"
+    case mock_interview = "mock_interview"
+    case manual = "manual"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ClaimReadiness_state: String, Codable, Sendable, CaseIterable {
+    case untested = "untested"
+    case solid = "solid"
+    case shaky = "shaky"
+    case failed = "failed"
+}
+
 public struct ClaimRow: Codable, Sendable {
     public let id: String
     public let sourceFact: String
@@ -476,8 +523,9 @@ public struct ClaimRow: Codable, Sendable {
     public let pendingMetrics: [String]
     public let sourcePath: String?
     public let events: [ClaimEventRow]
+    public let readiness: ClaimReadiness
 
-    public init(id: String, sourceFact: String, wording: String? = nil, level: String, status: String, boundary: String, visibility: String, lastVerified: String? = nil, tags: [String], riskNotes: String? = nil, evidence: ClaimRow_evidence? = nil, details: [ClaimRow_detailsItem], pendingMetrics: [String], sourcePath: String? = nil, events: [ClaimEventRow]) {
+    public init(id: String, sourceFact: String, wording: String? = nil, level: String, status: String, boundary: String, visibility: String, lastVerified: String? = nil, tags: [String], riskNotes: String? = nil, evidence: ClaimRow_evidence? = nil, details: [ClaimRow_detailsItem], pendingMetrics: [String], sourcePath: String? = nil, events: [ClaimEventRow], readiness: ClaimReadiness) {
         self.id = id
         self.sourceFact = sourceFact
         self.wording = wording
@@ -493,6 +541,7 @@ public struct ClaimRow: Codable, Sendable {
         self.pendingMetrics = pendingMetrics
         self.sourcePath = sourcePath
         self.events = events
+        self.readiness = readiness
     }
 }
 
@@ -524,6 +573,13 @@ public struct ClaimRow_evidence: Codable, Sendable {
         self.filesTouched = filesTouched
         self.authorShare = authorShare
     }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ClaimsReviseReadinessArg1: String, Codable, Sendable, CaseIterable {
+    case solid = "solid"
+    case shaky = "shaky"
+    case failed = "failed"
 }
 
 public struct ClaimStats: Codable, Sendable {
@@ -883,9 +939,9 @@ public enum DueQuestion_credibility: String, Codable, Sendable, CaseIterable {
 
 /// 取值来自 core，改了这里就编译不过
 public enum DueQuestion_sourceType: String, Codable, Sendable, CaseIterable {
-    case web_scrape = "web_scrape"
-    case manual = "manual"
     case real_interview = "real_interview"
+    case manual = "manual"
+    case web_scrape = "web_scrape"
     case claim_derived = "claim_derived"
     case official_doc = "official_doc"
 }
@@ -1250,8 +1306,9 @@ public struct GenerateForJobResult: Codable, Sendable {
     public let rewriteSkipped: [GenerateForJobResult_rewriteSkippedItem]
     public let droppedMetrics: [GenerateForJobResult_droppedMetricsItem]
     public let excludedClaims: [GenerateForJobResult_excludedClaimsItem]
+    public let readinessRisks: [GenerateForJobResult_readinessRisksItem]
 
-    public init(jobId: String? = nil, company: String? = nil, title: String? = nil, resumeVersionId: String, templateUsed: String, templateNote: String? = nil, bullets: [GenerateForJobResult_bulletsItem], violations: [Violation], htmlPath: String, pdfPath: String? = nil, mappingPath: String, jdSha256: String, resumeSha256: String? = nil, pdfError: String? = nil, rewriteSkipped: [GenerateForJobResult_rewriteSkippedItem], droppedMetrics: [GenerateForJobResult_droppedMetricsItem], excludedClaims: [GenerateForJobResult_excludedClaimsItem]) {
+    public init(jobId: String? = nil, company: String? = nil, title: String? = nil, resumeVersionId: String, templateUsed: String, templateNote: String? = nil, bullets: [GenerateForJobResult_bulletsItem], violations: [Violation], htmlPath: String, pdfPath: String? = nil, mappingPath: String, jdSha256: String, resumeSha256: String? = nil, pdfError: String? = nil, rewriteSkipped: [GenerateForJobResult_rewriteSkippedItem], droppedMetrics: [GenerateForJobResult_droppedMetricsItem], excludedClaims: [GenerateForJobResult_excludedClaimsItem], readinessRisks: [GenerateForJobResult_readinessRisksItem]) {
         self.jobId = jobId
         self.company = company
         self.title = title
@@ -1269,6 +1326,7 @@ public struct GenerateForJobResult: Codable, Sendable {
         self.rewriteSkipped = rewriteSkipped
         self.droppedMetrics = droppedMetrics
         self.excludedClaims = excludedClaims
+        self.readinessRisks = readinessRisks
     }
 }
 
@@ -1310,6 +1368,26 @@ public struct GenerateForJobResult_excludedClaimsItem: Codable, Sendable {
         self.sourceFact = sourceFact
         self.status = status
     }
+}
+
+public struct GenerateForJobResult_readinessRisksItem: Codable, Sendable {
+    public let claimId: String
+    public let sourceFact: String
+    public let state: GenerateForJobResult_readinessRisksItem_state
+    public let lastTestedAt: String?
+
+    public init(claimId: String, sourceFact: String, state: GenerateForJobResult_readinessRisksItem_state, lastTestedAt: String? = nil) {
+        self.claimId = claimId
+        self.sourceFact = sourceFact
+        self.state = state
+        self.lastTestedAt = lastTestedAt
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum GenerateForJobResult_readinessRisksItem_state: String, Codable, Sendable, CaseIterable {
+    case shaky = "shaky"
+    case failed = "failed"
 }
 
 public struct GenerateForJobResult_rewriteSkippedItem: Codable, Sendable {
@@ -2436,6 +2514,18 @@ public struct QueuedJob: Codable, Sendable {
     }
 }
 
+public struct ReadinessCounts: Codable, Sendable {
+    public let solid: Double
+    public let shaky: Double
+    public let failed: Double
+
+    public init(solid: Double, shaky: Double, failed: Double) {
+        self.solid = solid
+        self.shaky = shaky
+        self.failed = failed
+    }
+}
+
 public struct ReadingRef: Codable, Sendable {
     public let site: String
     public let title: String
@@ -2818,24 +2908,18 @@ public struct ResumeVersionRow: Codable, Sendable {
 
 public struct ReverseEdgeEffect: Codable, Sendable {
     public let claimId: String
-    public let field: ReverseEdgeEffect_field
+    public let field: String
     public let from: String
     public let to: String
     public let reason: String
 
-    public init(claimId: String, field: ReverseEdgeEffect_field, from: String, to: String, reason: String) {
+    public init(claimId: String, field: String, from: String, to: String, reason: String) {
         self.claimId = claimId
         self.field = field
         self.from = from
         self.to = to
         self.reason = reason
     }
-}
-
-/// 取值来自 core，改了这里就编译不过
-public enum ReverseEdgeEffect_field: String, Codable, Sendable, CaseIterable {
-    case verification_status = "verification_status"
-    case responsibility_level = "responsibility_level"
 }
 
 public struct ReviewRow: Codable, Sendable {
@@ -3199,9 +3283,9 @@ public struct SessionRow: Codable, Sendable {
     public let turns: Double
     public let answered: Double
     public let failed: Double
-    public let claimChanges: Double
+    public let readinessChanges: Double
 
-    public init(id: String, kind: SessionRow_kind, label: String, jobId: String? = nil, recordingId: String? = nil, startedAt: String, endedAt: String? = nil, turns: Double, answered: Double, failed: Double, claimChanges: Double) {
+    public init(id: String, kind: SessionRow_kind, label: String, jobId: String? = nil, recordingId: String? = nil, startedAt: String, endedAt: String? = nil, turns: Double, answered: Double, failed: Double, readinessChanges: Double) {
         self.id = id
         self.kind = kind
         self.label = label
@@ -3212,7 +3296,7 @@ public struct SessionRow: Codable, Sendable {
         self.turns = turns
         self.answered = answered
         self.failed = failed
-        self.claimChanges = claimChanges
+        self.readinessChanges = readinessChanges
     }
 }
 
@@ -4251,6 +4335,15 @@ public extension SidecarClient {
     public func claimsList() async throws -> [ClaimRow] {
         let args: [JSONValue] = []
         return try await call("claims:list", args)
+    }
+
+    /// `claims:revise-readiness`
+    public func claimsReviseReadiness(_ a0: String, _ a1: ClaimsReviseReadinessArg1, _ a2: String) async throws -> Double {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        args.append(try JSONValue(a2))
+        return try await call("claims:revise-readiness", args)
     }
 
     /// `claims:set-status`

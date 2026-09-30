@@ -111,6 +111,7 @@ import {
   importRecording,
   readTranscript,
   transcribeRecording,
+  reviseReadiness,
   engineStatus,
   redactTranscript,
   extractTurns,
@@ -747,6 +748,9 @@ export function registerHandlers(): void {
     ucClaims.setWording(getDb(), id, wording),
   );
   on('claims:undo', (eventId: number, note?: string) => ucClaims.undo(getDb(), eventId, note));
+  // 准备度的补偿事件。理由必填由 reviseReadiness 自己挡，这里不再抄一遍
+  on('claims:revise-readiness', (id: string, readiness: 'solid' | 'shaky' | 'failed', note: string) =>
+    reviseReadiness(getDb(), { claimId: id, readiness, note }));
 
   // ── 长任务：可取消、可查（code-review R10）────────────────────────────
   //

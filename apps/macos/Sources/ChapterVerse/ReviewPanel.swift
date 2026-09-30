@@ -107,8 +107,9 @@ struct ReviewPanel: View {
                             if s.failed > 0 {
                                 StateWord(text: "答砸 \(Int(s.failed))", owed: true)
                             }
-                            if s.claimChanges > 0 {
-                                StateWord(text: "账本改了 \(Int(s.claimChanges)) 处", owed: true)
+                            // 训练只改准备度，账本不动 —— 所以这里是墨字，不是「欠你判断」的朱
+                            if s.readinessChanges > 0 {
+                                Text("准备度记了 \(Int(s.readinessChanges)) 条").font(D.tiny).foregroundStyle(D.quiet)
                             }
                             Spacer(minLength: D.inline)
                             Button("打开") { Task { await model.openReview(s.id) } }
@@ -152,13 +153,13 @@ struct ReviewPanel: View {
 
     @ViewBuilder private var effects: some View {
         VStack(alignment: .leading, spacing: 2) {
-            SectionHead(text: "账本变了", count: model.lastEffects.count)
+            SectionHead(text: "准备度记下了", count: model.lastEffects.count)
             ForEach(model.lastEffects.indices, id: \.self) { i in
                 let e = model.lastEffects[i]
-                Prose(text: "\(e.field.rawValue)：\(e.from) → \(e.to)　\(e.reason)", font: D.small)
-                    .foregroundStyle(D.vermilion)
+                Prose(text: "准备度：\(e.from) → \(e.to)　\(e.reason)", font: D.small)
+                    .foregroundStyle(e.to == "solid" ? D.quiet : D.vermilion)
             }
-            Text("这是这套东西唯一真正的闭环。要撤销就去主张账本改那条主张。")
+            Text("账本没有改动。真实面试没讲清的会进主张账本的复核清单，改不改由你定。")
                 .font(D.tiny).foregroundStyle(D.faint)
         }
     }

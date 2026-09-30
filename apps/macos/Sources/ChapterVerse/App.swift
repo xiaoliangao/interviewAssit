@@ -427,6 +427,13 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 人对准备度的补偿事件。只动准备度，账本一个字不动；理由必填（core 也会挡）
+    func reviseReadiness(_ id: String, _ readiness: ClaimsReviseReadinessArg1, _ note: String) async {
+        await write(readiness == .solid ? "记下了：讲得清了（账本没动）" : "记下了：维持账本，只是没讲好") {
+            _ = try await client.claimsReviseReadiness(id, readiness, note)
+        }
+    }
+
     func setWording(_ id: String, _ wording: String) async {
         await write("措辞已写回文件") { _ = try await client.claimsSetWording(id, wording) }
     }
@@ -1228,7 +1235,10 @@ func runUICheck() async -> Int32 {
         }
     }
     out.append("主张账本      \(await model.claims.count) 条"
-        + (await model.claimStats.map { " · 可用 \(Int($0.usable)) · 有证据 \(Int($0.withEvidence)) · 缺复核清单 \(Int($0.noDetails))" } ?? ""))
+        + (await model.claimStats.map { " · 可用 \(Int($0.usable)) · 有证据 \(Int($0.withEvidence)) · 缺复核清单 \(Int($0.noDetails))" } ?? "")
+        // 准备度和上面的事实维度正交：训练只改它
+        + " · 准备不足 \(await model.claims.filter { [.failed, .shaky].contains($0.readiness.state) }.count)"
+        + " · 待复核 \(await model.claims.filter { $0.readiness.needsReview }.count)")
     if let c = await model.claims.first {
         out.append("首条主张      \(c.status) · \(c.level) · \(c.visibility) · \(c.sourceFact.prefix(24))")
         out.append("             事件 \(c.events.count) 条 · 复核清单 \(c.details.count) 项 · 待补指标 \(c.pendingMetrics.count) 个")
@@ -1284,7 +1294,7 @@ func runUICheck() async -> Int32 {
         + " · 声明过可转写录音的接入点 \(await model.settings?.providers.filter { $0.acceptsRecordings == true }.count ?? 0) 个")
     out.append("面经          \(await model.sessions.count) 场"
         + " · 答砸过 \(await model.sessions.filter { $0.failed > 0 }.count) 场"
-        + " · 动过账本 \(await model.sessions.filter { $0.claimChanges > 0 }.count) 场")
+        + " · 改过准备度 \(await model.sessions.filter { $0.readinessChanges > 0 }.count) 场")
 
     // 写路径：默认不跑。它会真的改账本和 claims 文件，
     // 只在显式开了 CV_WRITE_CHECK 的临时数据目录里验

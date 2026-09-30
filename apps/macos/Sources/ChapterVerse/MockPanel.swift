@@ -166,7 +166,7 @@ struct MockPanel: View {
                     Text("刚才那一答改了什么").font(D.small).foregroundStyle(D.quiet)
                     ForEach(model.lastEffects.indices, id: \.self) { i in
                         let e = model.lastEffects[i]
-                        Prose(text: "\(e.claimId)　\(e.field.rawValue)：\(e.from) → \(e.to)　\(e.reason)",
+                        Prose(text: "\(e.claimId)　准备度：\(e.from) → \(e.to)　\(e.reason)",
                               font: D.tiny).foregroundStyle(D.faint)
                     }
                 }

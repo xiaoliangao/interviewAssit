@@ -162,11 +162,13 @@ describe('成稿', () => {
     expect(w.markdown).toContain('没有可写进来的内容');
   });
 
-  it('真实面试答砸引发的账本改动写进稿子 —— 那是这一场真正的产出', () => {
+  it('真实面试答砸的主张写进稿子 —— 记的是准备不足，不是账本改动', () => {
     const { sid } = seedSession();
     const md = buildWriteup(db, sid).markdown;
-    expect(md).toContain('这场改动了账本');
-    expect(md).toContain('verification_status');
+    expect(md).toContain('这场讲不清的主张');
+    expect(md).toContain('讲得不踏实'); // c1 那一问自评是 shaky
+    expect(md).toContain('账本不会因此改动');
+    expect(md).not.toContain('verification_status');
   });
 
   it('旧的纯文本 model_feedback 不会让渲染炸掉', () => {

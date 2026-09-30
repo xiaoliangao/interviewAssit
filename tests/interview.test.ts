@@ -5,19 +5,24 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   NoCodeEvidence,
   addTurn,
+  allReadiness,
   claimDrillStats,
-  downgradeLevel,
+  claimReadiness,
   endSession,
   gatherProbeContext,
   openDb,
   parseProbes,
+  generateResume,
+  loadFactsOrThrow,
   recordAnswer,
+  reviseReadiness,
   sessionSummary,
+  staleReasons,
   startSession,
   type Db,
 } from '@assit/core';
 import { Claim } from '@assit/contract';
-import { seedClaimFile } from './helpers.js';
+import { seedClaimFile, seedProfileFile } from './helpers.js';
 
 let dir: string;
 let db: Db;
@@ -97,74 +102,142 @@ describe('项目深挖：没有证据就不硬问', () => {
   });
 });
 
-describe('反向边：这是整个系统唯一的闭环', () => {
-  it('真实面试答不上来 → 责任等级降一级 + 转待确认', () => {
+describe('反向边：自评只改准备度，账本一字不动', () => {
+  /** 主张在库里的四个事实栏 + 文件原文。「一字未变」要两边都比 */
+  function ledger(id = 'c1') {
+    const row = db
+      .prepare('SELECT responsibility_level, verification_status, last_verified FROM claims WHERE id = ?')
+      .get(id) as { responsibility_level: string; verification_status: string; last_verified: string | null };
+    const file = fs.readFileSync(path.join(dir, 'facts', 'claims', `${id}.json`), 'utf8');
+    return { row, file };
+  }
+  const events = (id = 'c1') =>
+    db.prepare('SELECT readiness, source, turn_id FROM claim_readiness_events WHERE claim_id = ? ORDER BY id').all(id) as
+      { readiness: string; source: string; turn_id: string | null }[];
+  const factEvents = () => (db.prepare('SELECT COUNT(*) n FROM claim_events').get() as { n: number }).n;
+
+  it('真实面试答不上来 → 准备度 failed、进复核清单；责任等级和核实状态一字未变，文件也没动', () => {
     seedClaim();
+    const before = ledger();
     const s = startSession(db, { kind: 'real', label: '某某科技一面' });
     const t = addTurn(db, { sessionId: s, question: '怎么防超卖？', claimId: 'c1' });
     const fx = recordAnswer(db, { turnId: t, answer: '记不清了', verdict: 'failed' });
 
-    expect(fx.map((f) => f.field).sort()).toEqual(['responsibility_level', 'verification_status']);
-    const c = db.prepare('SELECT * FROM claims WHERE id = ?').get('c1') as any;
-    expect(c.responsibility_level).toBe('负责模块');
-    expect(c.verification_status).toBe('待确认');
+    expect(events()).toEqual([{ readiness: 'failed', source: 'real_interview', turn_id: t }]);
+    const r = claimReadiness(db, 'c1');
+    expect(r.state).toBe('failed');
+    expect(r.needsReview).toBe(true);
+    expect(fx).toEqual([{
+      claimId: 'c1', field: 'readiness', from: 'untested', to: 'failed',
+      reason: '已记为准备不足，去主张账本复核这条要不要改',
+    }]);
 
-    // 留痕：改了什么、凭什么、指回哪一轮
-    const ev = db.prepare("SELECT * FROM claim_events WHERE claim_id='c1'").all() as any[];
-    expect(ev.every((e) => e.source === 'real_interview')).toBe(true);
-    expect(ev.every((e) => e.evidence_ref === t)).toBe(true);
+    const after = ledger();
+    expect(after.row).toEqual(before.row);
+    expect(after.row.responsibility_level).toBe('主导方案或交付');
+    expect(after.row.verification_status).toBe('已确认');
+    // 读回 JSON 原文比对：库对了而文件被改，sync 之后就不对了
+    expect(after.file).toBe(before.file);
+    expect(factEvents()).toBe(0);
   });
 
-  it('模拟面试答砸只转待确认，不降级 —— 可能只是没准备，不该改写一段真经历', () => {
+  it('模拟面试答砸 / 不踏实 → 对应的准备度事件，核实状态不变（以前会转待确认）', () => {
     seedClaim();
     const s = startSession(db, { kind: 'mock', label: '自己练' });
-    const t = addTurn(db, { sessionId: s, question: 'q', claimId: 'c1' });
-    recordAnswer(db, { turnId: t, answer: '嗯…', verdict: 'failed' });
+    const t1 = addTurn(db, { sessionId: s, question: 'q1', claimId: 'c1' });
+    const t2 = addTurn(db, { sessionId: s, question: 'q2', claimId: 'c1' });
+    recordAnswer(db, { turnId: t1, answer: '嗯…', verdict: 'failed' });
+    recordAnswer(db, { turnId: t2, answer: '大概是…', verdict: 'shaky' });
 
-    const c = db.prepare('SELECT * FROM claims WHERE id = ?').get('c1') as any;
-    expect(c.responsibility_level).toBe('主导方案或交付'); // 没降
-    expect(c.verification_status).toBe('待确认');
+    expect(events().map((e) => [e.readiness, e.source])).toEqual([
+      ['failed', 'mock_interview'], ['shaky', 'mock_interview'],
+    ]);
+    expect(ledger().row.verification_status).toBe('已确认');
+    // 模拟里答砸不进复核清单：没有关于「当年」的证据，只是没准备
+    expect(claimReadiness(db, 'c1').needsReview).toBe(false);
   });
 
-  it('shaky 也转待确认 —— 它不是错，是「还不能拿出去讲」', () => {
+  it('答得住只记准备度 solid，不刷 last_verified —— 答得住不等于核验过', () => {
     seedClaim();
-    const s = startSession(db, { kind: 'mock', label: 'x' });
-    const t = addTurn(db, { sessionId: s, question: 'q', claimId: 'c1' });
-    recordAnswer(db, { turnId: t, answer: '大概是…', verdict: 'shaky' });
-    expect((db.prepare('SELECT * FROM claims WHERE id=?').get('c1') as any).verification_status).toBe('待确认');
-  });
-
-  it('答得住会更新 last_verified —— 被追问过且扛住的主张比没被问过的可信', () => {
-    seedClaim();
+    const before = ledger();
     const s = startSession(db, { kind: 'real', label: 'x' });
     const t = addTurn(db, { sessionId: s, question: 'q', claimId: 'c1' });
     recordAnswer(db, { turnId: t, answer: '用 Redis 原子扣减 + 对账补偿', verdict: 'solid' });
-    const c = db.prepare('SELECT * FROM claims WHERE id=?').get('c1') as any;
-    expect(c.last_verified).toBeTruthy();
-    expect(c.verification_status).toBe('已确认');
+
+    expect(events().map((e) => e.readiness)).toEqual(['solid']);
+    expect(ledger().row.last_verified).toBe(before.row.last_verified);
+    expect(ledger().file).toBe(before.file);
   });
 
-  it('已经是「参与」就不再往下降', () => {
-    seedClaim('c1', '参与');
-    const s = startSession(db, { kind: 'real', label: 'x' });
-    const t = addTurn(db, { sessionId: s, question: 'q', claimId: 'c1' });
-    const fx = recordAnswer(db, { turnId: t, answer: '', verdict: 'failed' });
-    expect(fx.some((f) => f.field === 'responsibility_level')).toBe(false);
-    expect(downgradeLevel('参与')).toBeNull();
-  });
-
-  it('不挂主张的问答（八股题）没有反向边', () => {
-    const s = startSession(db, { kind: 'drill', label: '刷题' });
-    const t = addTurn(db, { sessionId: s, question: '什么是 MVCC？' });
-    expect(recordAnswer(db, { turnId: t, answer: '不知道', verdict: 'failed' })).toEqual([]);
-  });
-
-  it('skipped 不触发任何降级 —— 跳过不等于答不上来', () => {
+  it('跳过和不挂主张的问答一条事件都没有', () => {
     seedClaim();
     const s = startSession(db, { kind: 'real', label: 'x' });
     const t = addTurn(db, { sessionId: s, question: 'q', claimId: 'c1' });
     expect(recordAnswer(db, { turnId: t, answer: '', verdict: 'skipped' })).toEqual([]);
-    expect((db.prepare('SELECT * FROM claims WHERE id=?').get('c1') as any).verification_status).toBe('已确认');
+    const d = startSession(db, { kind: 'drill', label: '刷题' });
+    const t2 = addTurn(db, { sessionId: d, question: '什么是 MVCC？' });
+    expect(recordAnswer(db, { turnId: t2, answer: '不知道', verdict: 'failed' })).toEqual([]);
+    expect((db.prepare('SELECT COUNT(*) n FROM claim_readiness_events').get() as { n: number }).n).toBe(0);
+    expect(claimReadiness(db, 'c1').state).toBe('untested');
+  });
+
+  it('最近一条事件决定当前状态；真实与模拟分开计数', () => {
+    seedClaim();
+    const real = startSession(db, { kind: 'real', label: '一面' });
+    const mock = startSession(db, { kind: 'mock', label: '练' });
+    const answer = (sid: string, verdict: 'solid' | 'shaky' | 'failed') =>
+      recordAnswer(db, { turnId: addTurn(db, { sessionId: sid, question: 'q', claimId: 'c1' }), answer: 'a', verdict });
+    answer(mock, 'failed');
+    answer(mock, 'solid');
+    answer(real, 'shaky');
+    answer(mock, 'solid');
+
+    const r = claimReadiness(db, 'c1');
+    expect(r.state).toBe('solid');
+    expect(r.lastSource).toBe('mock_interview');
+    expect(r.lastSessionLabel).toBe('练');
+    expect(r.real).toEqual({ solid: 0, shaky: 1, failed: 0 });
+    expect(r.mock).toEqual({ solid: 2, shaky: 0, failed: 1 });
+    // 列表页那条一次算完的路和单条查的结果一致
+    expect(allReadiness(db).get('c1')).toEqual(r);
+  });
+
+  it('待复核被任意一条人的补偿事件清掉；下一次模拟答住不清 —— 人还没做决定', () => {
+    seedClaim();
+    const real = startSession(db, { kind: 'real', label: '一面' });
+    recordAnswer(db, { turnId: addTurn(db, { sessionId: real, question: 'q', claimId: 'c1' }), answer: '', verdict: 'failed' });
+    const mock = startSession(db, { kind: 'mock', label: '练' });
+    recordAnswer(db, { turnId: addTurn(db, { sessionId: mock, question: 'q', claimId: 'c1' }), answer: 'a', verdict: 'solid' });
+
+    expect(claimReadiness(db, 'c1').state).toBe('solid');
+    expect(claimReadiness(db, 'c1').needsReview).toBe(true);
+
+    expect(() => reviseReadiness(db, { claimId: 'c1', readiness: 'failed', note: '  ' })).toThrow(/为什么/);
+    reviseReadiness(db, { claimId: 'c1', readiness: 'failed', note: '事实没错，只是那天没讲好' });
+    const r = claimReadiness(db, 'c1');
+    expect(r.needsReview).toBe(false);
+    expect(r.state).toBe('failed');
+    expect(r.lastSource).toBe('manual');
+    expect(ledger().row.responsibility_level).toBe('主导方案或交付');
+  });
+
+  it('自评之后已有的简历版本不报过时 —— 准备度事件不进事实账本', async () => {
+    seedProfileFile(dir);
+    seedClaim('claim-kv-001');
+    const facts = loadFactsOrThrow();
+    const g = await generateResume(db, facts, {
+      jdText: '负责订单系统，熟悉库存扣减与并发控制', mode: 'final', outDir: path.join(dir, 'out'),
+      pdf: async () => ({ ok: false, reason: '测试不出 PDF' }),
+    });
+    expect(g.bullets.map((b) => b.claimId)).toContain('claim-kv-001');
+    expect(staleReasons(db, g.resumeVersionId)).toEqual([]);
+
+    const s = startSession(db, { kind: 'real', label: '一面' });
+    const t = addTurn(db, { sessionId: s, question: 'q', claimId: 'claim-kv-001' });
+    recordAnswer(db, { turnId: t, answer: '', verdict: 'failed' });
+    recordAnswer(db, { turnId: addTurn(db, { sessionId: s, question: 'q2', claimId: 'claim-kv-001' }), answer: 'a', verdict: 'solid' });
+
+    expect(staleReasons(db, g.resumeVersionId)).toEqual([]);
   });
 });
 

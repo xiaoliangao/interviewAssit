@@ -1,5 +1,6 @@
 import type { Db } from '../db/index.js';
 import { attr, type StoredAttrs } from '../jobs/parse.js';
+import { allReadiness } from './readiness.js';
 import { addTurn, startSession } from './session.js';
 
 /**
@@ -106,15 +107,17 @@ interface ClaimRow {
  * 全部是模板套真实字段，不调模型：问题的依据必须能指回账本里的某一行，
  * 否则「它为什么问我这道」就没有答案了（§8.2）。
  */
-function claimProbes(c: ClaimRow): MockQuestion[] {
+function claimProbes(c: ClaimRow, notReady = false): MockQuestion[] {
   const what = c.candidate_wording ?? c.source_fact;
   const short = what.length > 40 ? `${what.slice(0, 40)}…` : what;
   const out: MockQuestion[] = [];
+  // 上次没讲清的主张先问，并且说出来为什么先问它 —— 不是随机，是你欠着的那一道
+  const again = notReady ? '你上次没讲清这条。' : '';
 
   out.push({
     source: 'claim',
     content: `简历上写着「${short}」。这件事你具体做了哪一部分？`,
-    why: `这条主张在账本里记的责任是「${c.responsibility_level}」，面试官会先确认边界`,
+    why: `${again}这条主张在账本里记的责任是「${c.responsibility_level}」，面试官会先确认边界`,
     claimId: c.id,
     questionId: null,
     difficulty: 'medium',
@@ -247,7 +250,14 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
       )
       .all(versionId) as ClaimRow[];
     if (claims.length === 0) shortfall.push('这一版简历上没有挂主张，简历深挖那一类题出不来。');
-    for (const c of claims) questions.push(...claimProbes(c));
+    // 准备度 failed / shaky 的排前面，其余保持简历上的顺序（sort 是稳定的）
+    const ready = allReadiness(db);
+    const notReady = (id: string) => {
+      const st = ready.get(id)?.state;
+      return st === 'failed' || st === 'shaky';
+    };
+    const ordered = [...claims].sort((a, b) => Number(notReady(b.id)) - Number(notReady(a.id)));
+    for (const c of ordered) questions.push(...claimProbes(c, notReady(c.id)));
   } else {
     shortfall.push(
       input.jobId

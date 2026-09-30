@@ -100,6 +100,11 @@ struct ClaimsPanel: View {
                         // 「待补」是「这份还不能发出去」的信号
                         StateWord(text: "指标待补 \(c.pendingMetrics.count)", owed: true)
                     }
+                    readinessWord(c.readiness)
+                    // 真实面试没讲清、人还没看过 —— 这是这一栏唯一欠你判断的状态
+                    if c.readiness.needsReview {
+                        StateWord(text: "待复核", owed: true)
+                    }
                 }
 
                 if isOpen { detail(c) }
@@ -180,6 +185,8 @@ struct ClaimsPanel: View {
                 }
             }
 
+            readinessBlock(c)
+
             if !c.events.isEmpty {
                 field("改过的地方", hint: "撤销 = 新增一条反向事件，账本只增不改") {
                     VStack(alignment: .leading, spacing: 3) {
@@ -199,6 +206,68 @@ struct ClaimsPanel: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    // MARK: 备战状态
+
+    /// 行上的准备度。没被问过不显示 —— 没问过不欠任何判断
+    @ViewBuilder private func readinessWord(_ r: ClaimReadiness) -> some View {
+        switch r.state {
+        case .failed, .shaky:
+            StateWord(text: "准备不足", owed: true)
+                .help("上次被问到时没讲清。账本没动 —— 讲不清不等于没做过")
+        case .solid:
+            Text("讲得清 · \(String((r.lastTestedAt ?? "").prefix(10)))")
+                .font(D.small).foregroundStyle(D.ink)
+        case .untested:
+            EmptyView()
+        }
+    }
+
+    /// 备战状态：真实 / 模拟各答成什么样、最近一次是哪场，以及复核那几个按钮。
+    ///
+    /// 按钮都复用上面那个「为什么」输入框，空着就点不了：
+    /// 三个月后看账本，唯一能说清「当时为什么这么定」的就是那一句
+    @ViewBuilder private func readinessBlock(_ c: ClaimRow) -> some View {
+        let r = c.readiness
+        let why = note.trimmingCharacters(in: .whitespaces)
+        field("备战状态", hint: "被追问时现在讲不讲得清。训练只改这一栏，账本由你改") {
+            VStack(alignment: .leading, spacing: 4) {
+                if r.state == .untested {
+                    Text("还没被问过。").font(D.small).foregroundStyle(D.quiet)
+                } else {
+                    Text("真实面试　讲得清 \(Int(r.real.solid)) · 不踏实 \(Int(r.real.shaky)) · 没讲清 \(Int(r.real.failed))")
+                        .font(D.small).monospacedDigit()
+                    Text("模拟　　　讲得清 \(Int(r.mock.solid)) · 不踏实 \(Int(r.mock.shaky)) · 没讲清 \(Int(r.mock.failed))")
+                        .font(D.small).monospacedDigit().foregroundStyle(D.quiet)
+                    if let at = r.lastTestedAt {
+                        Text("最近一次：\(r.lastSessionLabel.map { "\($0) · " } ?? "")\(String(at.prefix(10)))")
+                            .font(D.tiny).foregroundStyle(D.faint)
+                    }
+                }
+                if r.needsReview {
+                    Prose(text: "真实面试里没讲清。账本要不要改由你看过之后定 —— 讲不清不等于没做过。每个选择都要在上面写一句为什么。",
+                          font: D.small)
+                        .foregroundStyle(D.vermilion)
+                    HStack(spacing: D.inline) {
+                        Button("事实没错，只是没讲好") {
+                            Task { await model.reviseReadiness(c.id, .failed, why) }
+                        }
+                        .controlSize(.small).disabled(why.isEmpty)
+                        if c.status != "待确认" {
+                            Button("转待确认") { Task { await model.setStatus(c.id, "待确认", why) } }
+                                .controlSize(.small).disabled(why.isEmpty)
+                        }
+                    }
+                }
+                if r.state == .failed || r.state == .shaky {
+                    Button("我复习过了，讲得清了") {
+                        Task { await model.reviseReadiness(c.id, .solid, why) }
+                    }
+                    .controlSize(.small).disabled(why.isEmpty)
+                }
+            }
+        }
     }
 
     @ViewBuilder private func field<C: View>(

@@ -1754,15 +1754,16 @@ program
     try {
       const fx = recordAnswer(db, { turnId, answer: opts.text ?? '', verdict: opts.verdict });
       if (fx.length === 0) {
-        console.log(C.green('已记录。') + C.dim(' 账本没有变化。'));
+        console.log(C.green('已记录。') + C.dim(' 没挂主张或跳过了，准备度没有变化。'));
         return;
       }
-      console.log(C.yellow('账本发生了变化 —— 这是这个系统唯一的闭环：'));
+      // 自评只改准备度，账本一个字不动：讲不清不等于没做过
+      console.log(C.yellow('准备度记下了：'));
       for (const f of fx) {
-        console.log(`  ${f.claimId}　${f.field}：${f.from} → ${C.bold(f.to)}`);
+        console.log(`  ${f.claimId}　准备度：${f.from} → ${C.bold(f.to)}`);
         console.log(C.dim(`    ${f.reason}`));
       }
-      console.log(C.dim('  下一份简历不会再那样写了。要撤销就编辑 claims/ 里的文件再 assit sync。'));
+      console.log(C.dim('  账本没有改动。要改责任等级或核实状态，去桌面应用的主张账本写理由改。'));
     } finally {
       db.close();
     }

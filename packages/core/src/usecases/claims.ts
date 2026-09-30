@@ -1,5 +1,6 @@
 import type { Db } from '../db/index.js';
 import { setClaimField, undoClaimEvent, type ClaimFieldChange } from '../facts/claims-write.js';
+import { allReadiness, readinessOf, type ClaimReadiness } from '../interview/readiness.js';
 
 /**
  * 主张确认工作台（DESIGN §5.2 / plan-v2 A1）。
@@ -43,6 +44,11 @@ export interface ClaimRow {
   sourcePath: string | null;
   /** 状态变更历史，最近在前 */
   events: ClaimEventRow[];
+  /**
+   * 备战状态：被追问时现在讲不讲得清。和上面四个事实维度正交 ——
+   * 训练只改它，账本由人改（DESIGN §8.2）
+   */
+  readiness: ClaimReadiness;
 }
 
 export interface ClaimEventRow {
@@ -90,6 +96,8 @@ export function listClaims(db: Db): ClaimRow[] {
          FROM claim_events ORDER BY occurred_at DESC, id DESC`,
     )
     .all() as Record<string, any>[];
+  // 一次算完：每行查一次就是 N+1
+  const ready = allReadiness(db);
 
   return rows.map((r) => {
     const ev = parse<Record<string, any> | null>(r.code_evidence, null);
@@ -136,6 +144,7 @@ export function listClaims(db: Db): ClaimRow[] {
           note: e.note,
           occurredAt: e.occurred_at,
         })),
+      readiness: readinessOf(ready, String(r.id)),
     };
   });
 }
