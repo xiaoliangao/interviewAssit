@@ -19,11 +19,13 @@ export type Task =
   | 'jd_extract'
   | 'interview_chat'
   | 'question_answer'
-  | 'email_classify';
+  | 'email_classify'
+  /** 把人审过的脱敏转写稿切成问答（interview/from-transcript.ts）。载荷是 private，不是 nda */
+  | 'transcript_extract';
 
 export const ALL_TASKS: Task[] = [
   'code_analysis', 'code_map', 'resume_rewrite', 'jd_extract',
-  'interview_chat', 'question_answer', 'email_classify',
+  'interview_chat', 'question_answer', 'email_classify', 'transcript_extract',
 ];
 
 /**

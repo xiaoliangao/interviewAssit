@@ -1000,6 +1000,30 @@ public enum ExpandResult_visibility: String, Codable, Sendable, CaseIterable {
     case nda = "nda"
 }
 
+public struct ExtractedTurn: Codable, Sendable {
+    public let question: String
+    public let answer: String
+    public let startSec: Double?
+
+    public init(question: String, answer: String, startSec: Double? = nil) {
+        self.question = question
+        self.answer = answer
+        self.startSec = startSec
+    }
+}
+
+public struct ExtractedTurns: Codable, Sendable {
+    public let turns: [ExtractedTurn]
+    public let provider: String
+    public let model: String
+
+    public init(turns: [ExtractedTurn], provider: String, model: String) {
+        self.turns = turns
+        self.provider = provider
+        self.model = model
+    }
+}
+
 public struct Facets: Codable, Sendable {
     public let roleFamilies: [String]
     public let platforms: [String]
@@ -2424,6 +2448,16 @@ public struct ReadingRef: Codable, Sendable {
     }
 }
 
+public struct RecExtractTurnsArg0: Codable, Sendable {
+    public let recordingId: String
+    public let redactedText: String
+
+    public init(recordingId: String, redactedText: String) {
+        self.recordingId = recordingId
+        self.redactedText = redactedText
+    }
+}
+
 public struct RecImportArg0: Codable, Sendable {
     public let label: String?
     public let jobId: String?
@@ -2433,6 +2467,38 @@ public struct RecImportArg0: Codable, Sendable {
         self.label = label
         self.jobId = jobId
         self.recordedAt = recordedAt
+    }
+}
+
+public struct RecImportTurnsArg0: Codable, Sendable {
+    public let recordingId: String
+    public let label: String
+    public let turns: [RecImportTurnsArg0_turnsItem]
+
+    public init(recordingId: String, label: String, turns: [RecImportTurnsArg0_turnsItem]) {
+        self.recordingId = recordingId
+        self.label = label
+        self.turns = turns
+    }
+}
+
+public struct RecImportTurnsArg0_turnsItem: Codable, Sendable {
+    public let question: String
+    public let answer: String
+
+    public init(question: String, answer: String) {
+        self.question = question
+        self.answer = answer
+    }
+}
+
+public struct RecImportTurnsResult: Codable, Sendable {
+    public let sessionId: String
+    public let count: Double
+
+    public init(sessionId: String, count: Double) {
+        self.sessionId = sessionId
+        self.count = count
     }
 }
 
@@ -2487,6 +2553,18 @@ public struct RecTranscribeArg1: Codable, Sendable {
 
     public init(cloud: String) {
         self.cloud = cloud
+    }
+}
+
+public struct RedactedTranscript: Codable, Sendable {
+    public let text: String
+    public let removed: [String]
+    public let note: String
+
+    public init(text: String, removed: [String], note: String) {
+        self.text = text
+        self.removed = removed
+        self.note = note
     }
 }
 
@@ -4611,11 +4689,25 @@ public extension SidecarClient {
         return try await call("rec:engine", args)
     }
 
+    /// `rec:extract-turns`
+    public func recExtractTurns(_ a0: RecExtractTurnsArg0) async throws -> ExtractedTurns {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("rec:extract-turns", args)
+    }
+
     /// `rec:import`
     public func recImport(_ a0: RecImportArg0) async throws -> ImportedRecording? {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("rec:import", args)
+    }
+
+    /// `rec:import-turns`
+    public func recImportTurns(_ a0: RecImportTurnsArg0) async throws -> RecImportTurnsResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("rec:import-turns", args)
     }
 
     /// `rec:keep`
@@ -4638,6 +4730,13 @@ public extension SidecarClient {
     public func recList() async throws -> [RecordingRow] {
         let args: [JSONValue] = []
         return try await call("rec:list", args)
+    }
+
+    /// `rec:redact`
+    public func recRedact(_ a0: String) async throws -> RedactedTranscript {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("rec:redact", args)
     }
 
     /// `rec:transcribe`

@@ -1,6 +1,6 @@
 import type {
   ApplicationProvenance, AttemptResult, BackupCounts, AttemptRow, BossCopy, ClaimDrillStat, ClaimFieldChange,
-  EngineStatus, ImportedRecording, SavedTranscript, TranscribeRecordingResult,
+  EngineStatus, ExtractedTurns, ImportedRecording, RedactedTranscript, SavedTranscript, TranscribeRecordingResult,
   ConnectionTest, DrillBoard, DueQuestion, EventProposal, ExpandResult,
   FollowUpResult, FunnelBucket, GhRepo, GhStatus, GroupBy, JobDetail, JobFilter, JobGroup, JobRow, MailAccountRow,
   MailScanResult, MailStatus, MdParseResult, MockPlan, PipelineRow,
@@ -191,6 +191,16 @@ export interface IpcProtocol {
   'rec:delete-audio': { params: [id: string]; result: boolean };
   /** 本机转写引擎的状态。没装时 hint 是安装指引 —— 不提云端，云端不是本机的替代品 */
   'rec:engine': { params: []; result: EngineStatus };
+  /**
+   * 录音 → 面经三步（interview/from-transcript.ts）。两处「人看一眼」在外壳里：
+   * 脱敏稿人审之后才切，切出来的问答人审之后才存
+   */
+  'rec:extract-turns': { params: [input: { recordingId: string; redactedText: string }]; result: ExtractedTurns };
+  /** 入库不带自评，所以不走反向边。同一份录音导第二次会被拒 */
+  'rec:import-turns': {
+    params: [input: { recordingId: string; label: string; turns: { question: string; answer: string }[] }];
+    result: { sessionId: string; count: number };
+  };
   /** 选一份你自己录好的音频导进来。返回 null 表示选文件那一步被取消了 */
   'rec:import': {
     params: [input: { label?: string; jobId?: string | null; recordedAt?: string }];
@@ -199,6 +209,8 @@ export interface IpcProtocol {
   'rec:keep': { params: [id: string, keep: boolean]; result: boolean };
   'rec:link-job': { params: [id: string, jobId: string | null]; result: boolean };
   'rec:list': { params: []; result: RecordingRow[] };
+  /** 确定性脱敏，不调模型。产出是给人审的稿子 */
+  'rec:redact': { params: [id: string]; result: RedactedTranscript };
   /**
    * 转写。省略 via = 本机；本机引擎不在时硬失败，**不会**自己换成云端。
    * 传 via.cloud 是用户这一次显式选了某个接入点并确认过（见 audio/transcribe.ts）
@@ -483,10 +495,13 @@ export const CHANNELS = [
   'queue:remove',
   'rec:delete-audio',
   'rec:engine',
+  'rec:extract-turns',
+  'rec:import-turns',
   'rec:import',
   'rec:keep',
   'rec:link-job',
   'rec:list',
+  'rec:redact',
   'rec:transcribe',
   'rec:transcript',
   'repomap:explain',

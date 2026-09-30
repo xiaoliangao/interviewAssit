@@ -112,6 +112,9 @@ import {
   readTranscript,
   transcribeRecording,
   engineStatus,
+  redactTranscript,
+  extractTurns,
+  importTurns,
   queryJobs,
   recordApplication,
   reconcileFieldRequests,
@@ -311,6 +314,14 @@ export function registerHandlers(): void {
   on('rec:transcribe', (id: string, via?: { cloud: string }) =>
     transcribeRecording(getDb(), id, { via: via?.cloud ? { cloud: via.cloud } : 'local' }));
   on('rec:engine', () => engineStatus());
+  // 录音 → 面经。两处人审在外壳里；这里的每一步都只做它那一件事
+  on('rec:redact', (id: string) => redactTranscript(getDb(), id));
+  on('rec:extract-turns', (input: { recordingId: string; redactedText: string }) =>
+    extractTurns(getDb(), input));
+  on('rec:import-turns', (input: { recordingId: string; label: string; turns: { question: string; answer: string }[] }) => {
+    const r = importTurns(getDb(), input);
+    return { sessionId: r.sessionId, count: r.turnIds.length };
+  });
   on('rec:transcript', (id: string) => readTranscript(getDb(), id));
   on('rec:list', () => listRecordings(getDb()));
   on('rec:keep', (id: string, keep: boolean) => {

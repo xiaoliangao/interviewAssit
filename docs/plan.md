@@ -242,6 +242,21 @@ facts 是可编辑事实真源，但**不是唯一不可重建数据**。SQLite 
 
 出口：用合成面试完成“备战包→一轮回答→自评→错题→次日队列→准备度提醒”，同时验证公开导出不含私密源。TTS 和 speaker 增强可后加。
 
+**S3.3（2026-09-30）：转写补了准确度和云端路径，「录音→会话」这一段从零做到能用。** 边界先改：DESIGN §8.5 加了 09-30 的方向记录，转写从「只在本机」改成「默认本机，云端逐次可选」—— 原来不许的理由（录音里有面试官的声音）没被推翻，开的前提是做成**逐接入点声明 + 逐次确认**而不是开关；CLAUDE.md「边界」同步改。模拟面试听写的 on-device 不变，理由改成引用 §8.5.1 自己的。
+
+实施：
+- **本机准确度**：faster-whisper 默认模型 medium → large-v3；两个引擎都带一句中文技术面试的初始提示（压繁体和术语音译），faster-whisper 另加 `--vad_filter`。参数名对着 whisper.cpp 的 `cli.cpp` 与 whisper-ctranslate2 的 `commandline.py` 核过（这台机器上 `brew install whisper-cpp` 没装成，没能跑 `--help`）。新增 `rec:engine`，导入框下面直接说装没装、装的哪一档
+- **云端转写**：`ProviderEntry` 加 `accepts_recordings` / `audio_model`（只对 openai 协议有意义，和 `accepts_private` 是两栏）；`transcribeFileCloud` 走 `/audio/transcriptions`，超过 25MB 用 ffmpeg 按 10 分钟切段、时间戳加偏移拼回，没 ffmpeg 明说不截断；迁移 `0024` 加 `transcribed_via`，界面上分「已转写 · 本机」「已转写 · 云端 X」；用量记账但不进路由表。界面上每次选云端都弹确认，写明接入点、「面试官的声音会整段发出去」「这是你的决定」
+- **录音→会话**：`interview/from-transcript.ts` 三步 —— `redactTranscript`（确定性：自己的名字/手机/邮箱/微信、这家公司的全称与别名、通用密钥规则；面试官名字明说认不出）→ 人审改稿 → `extractTurns`（新任务 `transcript_extract`，`private` 级，用户配的云端接入点排前面）→ 人审改问答 → `importTurns`（一个事务，建 `kind='real'` 会话挂录音和岗位，只写回答不写自评）。外壳 `TranscriptSheet` 两步都停下来给人改
+
+验收有断言：「用户确认时间戳不冒充同意证明」「格式读不了时存档仍成功」「采样率存 0」「音频删后转写仍读得回」原有断言都还在。新增的：`tests/audio.test.ts`「没有本机引擎、也没指定云端时抛 NoLocalEngine —— 不会自己去找一个声明过的接入点」（配置和 key 全齐，一次请求都不发）、「指定的接入点没声明可以处理录音 → 拒绝」、云端请求形状与 `transcribed_via`、`--prompt` / `--initial_prompt` / `--vad_filter`、引擎状态的 hint 不提云端；`tests/from-transcript.test.ts` 11 条，其中「挂上的主张一个字没变」同时断言 `verdict` 为空、库里和文件里 `responsibility_level` / `verification_status` 未变、`claim_events` 没多一条 —— 这是「不触发 session.ts 反向边」的证明。变异验过：塞一句本机不在就找云端的兜底、去掉 `accepts_recordings` 检查、去掉 `--prompt`、`importTurns` 改调 `recordAnswer`（事务内会被 `setClaimField` 的外层事务闸挡住而抛错；挪到事务外则 `verdict` 与 `responsibility_level` 两条断言各自会红）、切问答的敏感级改成 nda / public、任务名改错，都红。
+
+还缺：
+- 说话人分离不在本机做（要 pyannote 一类的 Python 环境，给朋友用不现实），问答切分放在文本层 + 人审
+- 零安装路线（`SFSpeechURLRecognitionRequest` + on-device，第七项反向能力 `host:transcribe-file`）记下没做，等 S5.7 分发再评
+- recording↔application 的关联仍靠录音挂岗位间接得到；「不在真实面试实时给答案」没有代码路径可测，是设计上不做
+- `importTurns` 的 `claimId` 只在 core 里可选，界面上还不能在切问答时挂主张
+
 ### S4 · 采集与浏览器扩展（基础包预计 10–17 人日，新站点另估）
 
 按独立适配器逐个验收，不把四个平台一起上线作为首个价值门槛。首站优先 BOSS，后续 51job、猎聘、智联；站点当前结构以用户授权会话中的新夹具为准。猎聘、智联、Moka、北森、大易各先做 0.5–1.5 人日的接口／夹具调查，再独立估实现；失败则显示不支持并保留粘贴入口。基础包估算不能视作上述所有未知适配器均已报价。

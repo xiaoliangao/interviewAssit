@@ -93,6 +93,9 @@ export const DEFAULT_ROUTES: Record<Task, { provider: string; fallback: string[]
   interview_chat: { provider: 'local:ollama', fallback: [] },
   question_answer: { provider: 'local:ollama', fallback: [] },
   email_classify: { provider: 'local:ollama', fallback: [] },
+  // 不进 LOCAL_FIRST：输入是人审过的脱敏稿（private），用户配的云端接入点排前面 ——
+  // 「接自己的 API key 就能用」正是这一步要的
+  transcript_extract: { provider: 'local:ollama', fallback: [] },
 };
 
 /** 这两个任务的载荷天然可能是私有代码或私人邮件，本机接入点优先。 */

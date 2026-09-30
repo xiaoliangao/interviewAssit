@@ -159,6 +159,31 @@ extension AppModel {
         } catch { failure = error.localizedDescription }
     }
 
+    // MARK: 录音 → 面经
+    //
+    // 三步各一个函数，都往外抛：错误显示在那张表单里，不是顶上的横幅 ——
+    // 横幅被表单挡着，人看不见「为什么切不了」
+
+    /// 确定性脱敏，不调模型。产出是给人审的稿子
+    func redactRecording(_ id: String) async throws -> RedactedTranscript {
+        try await client.recRedact(id)
+    }
+
+    /// 模型切问答。输入是人审过的脱敏稿；走「私有」那一档路由
+    func extractTurns(_ id: String, text: String) async throws -> ExtractedTurns {
+        try await client.recExtractTurns(.init(recordingId: id, redactedText: text))
+    }
+
+    /// 入库，不带自评。返回新建的那一场
+    func importTurns(_ id: String, label: String, turns: [(String, String)]) async throws -> String {
+        let r = try await client.recImportTurns(.init(
+            recordingId: id, label: label,
+            turns: turns.map { RecImportTurnsArg0_turnsItem(question: $0.0, answer: $0.1) }))
+        await loadSessions()
+        toast = "存成了一场面经：\(Int(r.count)) 问。答得怎么样，在逐题复盘里自己判"
+        return r.sessionId
+    }
+
     func showTranscript(_ id: String) async {
         do { transcript = try await client.recTranscript(id) }
         catch { failure = error.localizedDescription }

@@ -59,7 +59,11 @@ struct ReviewPanel: View {
                 case .turns:
                     if model.reviewId == nil { sessionList } else { openSession }
                 case .recordings:
-                    RecordingsView(model: model)
+                    // 从录音提出来的面经存好之后，直接切到逐题复盘并选中那一场
+                    RecordingsView(model: model) { id in
+                        tab = .turns
+                        Task { await model.openReview(id) }
+                    }
                 }
             }
             .panelSurface()
@@ -353,6 +357,9 @@ struct ReviewPanel: View {
 /// 录音里有面试官的声音，发出去是你替对方做的决定
 struct RecordingsView: View {
     @ObservedObject var model: AppModel
+    /// 从录音提出来的面经存好了，去看它
+    var showSession: (String) -> Void = { _ in }
+    @State private var extracting: RecordingRow?
     @State private var label = ""
     @State private var jobId = ""
     @State private var consent = false
@@ -375,6 +382,9 @@ struct RecordingsView: View {
             await model.loadRecordings()
             // 云端菜单要知道哪些接入点声明过可以处理录音
             if model.settings == nil { await model.loadSettings() }
+        }
+        .sheet(item: $extracting) { r in
+            TranscriptSheet(model: model, recording: r, onSaved: showSession)
         }
         .alert(asking.map { "发给「\(name($0.provider))」转写？" } ?? "",
                isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
@@ -506,6 +516,7 @@ struct RecordingsView: View {
         }
         if r.hasTranscript {
             Button("看文字") { Task { await model.showTranscript(r.id) } }.controlSize(.small)
+            Button("提取问答") { extracting = r }.controlSize(.small)
         }
         if r.fileExists {
             Button(r.keep ? "取消保留" : "永久保留") {
@@ -559,3 +570,5 @@ struct RecordingsView: View {
         }
     }
 }
+
+extension RecordingRow: Identifiable {}
