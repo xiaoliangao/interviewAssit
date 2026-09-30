@@ -154,7 +154,7 @@ struct ApplyPanel: View {
         VStack(alignment: .leading, spacing: D.inline) {
             if let snap = model.snapshot {
                 HStack(spacing: D.group) {
-                    Text(snap.hasResume ? "简历原件 \(snap.resumeBytes / 1024) KB" : "没有简历原件")
+                    Text(snap.hasResume ? "简历原件 \(Self.size(snap.resumeBytes))" : "没有简历原件")
                         .font(D.tiny)
                         .foregroundStyle(snap.hasResume ? D.faint : D.vermilion)
                     if snap.jd != nil { Text("当时的 JD 已冻结").font(D.tiny).foregroundStyle(D.faint) }
@@ -226,13 +226,34 @@ struct ApplyPanel: View {
 
     // MARK: 时间
 
+    /// 排期存的是带偏移的绝对时刻（`toISOString()`，UTC、带毫秒）。
+    /// 以前这里直接切字符串前 16 位，于是「后天 14:00」显示成「10-02 06:00」——
+    /// 今日页早就按本机时区算了，这一页却还在念 UTC
     private static func when(_ iso: String) -> String {
-        let d = String(iso.prefix(16)).replacingOccurrences(of: "T", with: " ")
-        return String(d.dropFirst(5))
+        guard let d = parse(iso) else { return String(iso.prefix(16)).replacingOccurrences(of: "T", with: " ") }
+        let c = Calendar.current.dateComponents([.month, .day, .hour, .minute], from: d)
+        return String(format: "%02d-%02d %02d:%02d", c.month ?? 0, c.day ?? 0, c.hour ?? 0, c.minute ?? 0)
     }
 
     private static func isSoon(_ iso: String) -> Bool {
-        guard let t = ISO8601DateFormatter().date(from: iso) else { return false }
+        guard let t = parse(iso) else { return false }
         return t.timeIntervalSinceNow < 48 * 3600
+    }
+
+    /// 带毫秒的先试，不带的再试 —— 默认的 ISO8601DateFormatter 见到 `.000Z` 直接返回 nil，
+    /// 于是上面那个「48 小时内上朱」以前从来没亮过
+    private static func parse(_ iso: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: iso) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: iso)
+    }
+
+    /// 字节数说人话。Double 除以 1024 会显示成「0.015625 KB」
+    private static func size(_ bytes: Double) -> String {
+        if bytes < 1024 { return "\(Int(bytes)) B" }
+        if bytes < 1024 * 1024 { return "\(Int((bytes / 1024).rounded())) KB" }
+        return String(format: "%.1f MB", bytes / 1024 / 1024)
     }
 }

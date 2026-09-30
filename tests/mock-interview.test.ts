@@ -132,7 +132,10 @@ describe('简历不同，问的内容不同', () => {
 
   it('带数字的主张会被追问口径', () => {
     const { id } = seedClaimFile(db, dir, { id: 'c-metric' });
-    db.prepare('UPDATE claims SET metrics = ? WHERE id = ?').run('超卖工单从每周 12 单降到 0', id);
+    // 库里这一列是 sync 写的 JSON 数组，夹具要长得和真数据一样 —— 以前这里塞的是一句话，
+    // 于是「原文当题面」的毛病在测试里永远看不见
+    db.prepare('UPDATE claims SET metrics = ? WHERE id = ?').run(
+      JSON.stringify([{ name: '超卖工单', before: '每周 12', after: '0', unit: '单', status: '已确认' }]), id);
     const jobId = addJob('后端工程师', '任职要求：精通 Go。');
     adoptResume(jobId, id);
 
@@ -140,6 +143,22 @@ describe('简历不同，问的内容不同', () => {
     const metric = plan.questions.find((q) => q.content.includes('怎么测出来的'));
     expect(metric).toBeTruthy();
     expect(metric!.content).toContain('超卖工单');
+    expect(metric!.content).not.toContain('[');
+  });
+
+  it('没有指标、或指标还是「待补」的主张，不出「这个数怎么测的」那道题', () => {
+    const { id } = seedClaimFile(db, dir, { id: 'c-nometric' });
+    const jobId = addJob('后端工程师', '任职要求：精通 Go。');
+    adoptResume(jobId, id);
+
+    // 空数组：以前会被问「你提到「[]」…」
+    db.prepare('UPDATE claims SET metrics = ? WHERE id = ?').run('[]', id);
+    expect(planMock(db, { jobId }).questions.some((q) => q.content.includes('怎么测出来的'))).toBe(false);
+
+    // 只有待补的：那个数还没核实，简历上也不会出现，追问它的口径没有意义
+    db.prepare('UPDATE claims SET metrics = ? WHERE id = ?').run(
+      JSON.stringify([{ name: '延迟', before: null, after: null, status: '待补' }]), id);
+    expect(planMock(db, { jobId }).questions.some((q) => q.content.includes('怎么测出来的'))).toBe(false);
   });
 
   it('没采用任何一版简历时说清为什么不问简历', () => {

@@ -1,5 +1,7 @@
+import type { Metric } from '@assit/contract';
 import type { Db } from '../db/index.js';
 import { attr, type StoredAttrs } from '../jobs/parse.js';
+import { renderMetric } from '../resume/guard.js';
 import { frozenPrepPack, type FrozenClaim } from './prep.js';
 import { allReadiness } from './readiness.js';
 import { addTurn, startSession } from './session.js';
@@ -136,6 +138,32 @@ interface ClaimRow {
  * 全部是模板套真实字段，不调模型：问题的依据必须能指回账本里的某一行，
  * 否则「它为什么问我这道」就没有答案了（§8.2）。
  */
+/**
+ * 指标列写成一句能念出来的话，没有可问的就 null。
+ *
+ * 库里 `claims.metrics` 是 sync 写进去的 JSON 数组（和 `listClaims` 读它的口径一致）。
+ * 以前这里把原文直接塞进题面，于是一条没有指标的主张会被问
+ * 「你提到「[]」，这个数是怎么测出来的」—— 面试官不会念 JSON。
+ * 「待补」的指标也不问：那个数还没核实，简历上也不会出现它，追问它的口径没有意义。
+ * 冻结包那一支（claimRowOf）传进来的已经是拼好的人话，不是 JSON，原样用。
+ */
+function metricsPhrase(raw: string | null): string | null {
+  const t = raw?.trim();
+  if (!t) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(t);
+  } catch {
+    return t.slice(0, 60);
+  }
+  if (!Array.isArray(parsed)) return t.slice(0, 60);
+  const confirmed = (parsed as Metric[]).filter(
+    (m) => m && typeof m.name === 'string' && m.status !== '待补' && m.after !== null && m.after !== undefined,
+  );
+  if (confirmed.length === 0) return null;
+  return confirmed.slice(0, 2).map(renderMetric).join('；').slice(0, 60);
+}
+
 function claimProbes(c: ClaimRow, notReady = false): MockQuestion[] {
   const what = c.candidate_wording ?? c.source_fact;
   const short = what.length > 40 ? `${what.slice(0, 40)}…` : what;
@@ -152,11 +180,12 @@ function claimProbes(c: ClaimRow, notReady = false): MockQuestion[] {
     difficulty: 'medium',
   });
 
-  if (c.metrics?.trim()) {
+  const metric = metricsPhrase(c.metrics);
+  if (metric) {
     out.push({
       source: 'claim',
       // 数字是简历上最容易被追的东西 —— 说不清怎么测的，整条主张都会被打折
-      content: `你提到「${c.metrics.trim().slice(0, 60)}」，这个数是怎么测出来的？基线是什么？`,
+      content: `你提到「${metric}」，这个数是怎么测出来的？基线是什么？`,
       why: '带数字的主张一定会被追问口径，这是简历上最容易塌的一处',
       claimId: c.id,
       questionId: null,
