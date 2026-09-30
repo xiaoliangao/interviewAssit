@@ -753,7 +753,7 @@ export function registerHandlers(): void {
   on('claims:set-level', (id: string, level: ResponsibilityLevel, note: string) =>
     ucClaims.setLevel(getDb(), id, level, note));
   on('claims:auto-edits', () => ucClaims.autoEdits(getDb()));
-  on('claims:review-auto-edit', (eventId: number, decision: 'kept' | 'reverted', note?: string) => {
+  on('claims:review-auto-edit', (eventId: number, decision: 'kept' | 'reverted', note: string) => {
     ucClaims.reviewAutoEdit(getDb(), eventId, decision, note);
     return true;
   });

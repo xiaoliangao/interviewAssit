@@ -4408,7 +4408,7 @@ public extension SidecarClient {
     }
 
     /// `claims:review-auto-edit`
-    public func claimsReviewAutoEdit(_ a0: Double, _ a1: ClaimsReviewAutoEditArg1, _ a2: String?) async throws -> Bool {
+    public func claimsReviewAutoEdit(_ a0: Double, _ a1: ClaimsReviewAutoEditArg1, _ a2: String) async throws -> Bool {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         args.append(try JSONValue(a1))

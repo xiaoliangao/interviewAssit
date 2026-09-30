@@ -98,7 +98,7 @@ export interface IpcProtocol {
    */
   'claims:set-level': { params: [id: string, level: ResponsibilityLevel, note: string]; result: ClaimFieldChange | null };
   /** 复核一条训练自动改过的记录：维持只记处置；撤销追加补偿事件，不删旧的。同一条只复核一次 */
-  'claims:review-auto-edit': { params: [eventId: number, decision: 'kept' | 'reverted', note?: string]; result: boolean };
+  'claims:review-auto-edit': { params: [eventId: number, decision: 'kept' | 'reverted', note: string]; result: boolean };
   'claims:set-status': { params: [id: string, status: string, note?: string]; result: ClaimFieldChange | null };
   'claims:set-wording': { params: [id: string, wording: string]; result: ClaimFieldChange | null };
   'claims:stats': { params: []; result: ClaimStats };

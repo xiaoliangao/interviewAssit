@@ -290,7 +290,11 @@ export function autoEdits(db: Db): AutoEditRow[] {
  *
  * 一条只复核一次：第二次报错，而不是悄悄覆盖第一次的决定
  */
-export function reviewAutoEdit(db: Db, eventId: number, decision: 'kept' | 'reverted', note?: string): void {
+export function reviewAutoEdit(db: Db, eventId: number, decision: 'kept' | 'reverted', note: string): void {
+  // 理由必填，和 setLevel / reviseReadiness 同一条规矩：这三条都是人在改账本或补偿账本，
+  // 「维持」也是一个判断 —— 说不清为什么维持，和没看过分不开
+  const why = note?.trim();
+  if (!why) throw new Error('写清楚为什么这么处置 —— 维持也是一个判断，说不清理由和没看过分不开');
   if (decision !== 'kept' && decision !== 'reverted') throw new Error('处置只能是维持或撤销');
   const ev = db.prepare(`SELECT e.id FROM claim_events e WHERE e.id = ? AND ${AUTO_WHERE}`).get(eventId);
   if (!ev) throw new Error(`事件 #${eventId} 不是训练自动改过的记录，这里不处置它`);
@@ -303,10 +307,9 @@ export function reviewAutoEdit(db: Db, eventId: number, decision: 'kept' | 'reve
         '要改就在主张账本里直接改那一栏，并写清理由。',
     );
   }
-  const why = note?.trim() || null;
   if (decision === 'reverted') {
     // 先改账本再记处置：撤销失败（文件写不进去等）就不留一条「已撤销」的假记录
-    undoClaimEvent(db, eventId, why ?? '复核训练的自动改动后撤销');
+    undoClaimEvent(db, eventId, why);
   }
   db.prepare('INSERT INTO claim_event_reviews (event_id, decision, note) VALUES (?,?,?)').run(eventId, decision, why);
 }
