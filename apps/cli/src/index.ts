@@ -49,7 +49,7 @@ import {
   classifyBySubject,
   clearLock,
   currentProfileVersion,
-  detectEngine,
+  engineStatus,
   detectBackend,
   drillBoard,
   dueToday,
@@ -1675,18 +1675,18 @@ program
 
 program
   .command('transcribe <recordingId>')
-  .description('本地转写一份面试录音。**音频不出本机，没有云端兜底**')
+  .description('本机转写一份面试录音。云端转写只在桌面应用里逐份选、逐次确认，这里不提供')
   .option('--lang <l>', '语言', 'zh')
   .action(async (id, opts) => {
-    const e = detectEngine();
+    const st = engineStatus();
+    const e = st.engine;
     if (!e) {
-      console.log(C.yellow('没有本地转写引擎。'));
-      console.log(C.dim('  brew install whisper-cpp    然后下个模型放到 ~/.cache/whisper/'));
-      console.log(C.dim('  pipx install faster-whisper'));
-      console.log(C.dim('  不会有云端兜底 —— 面试录音里有对方的声音，那是别人的个人信息。'));
+      // 本机不在就说怎么装，不问「要不要试试云端」—— 云端不是本机的兜底
+      console.log(C.yellow(st.hint));
       return;
     }
-    console.log(C.dim(`引擎 ${e.engine} · ${e.bin}`));
+    console.log(C.dim(`引擎 ${st.label} · ${e.bin}`));
+    if (st.hint) console.log(C.dim(st.hint));
     const db = openDb();
     try {
       const r = await transcribeRecording(db, id, { language: opts.lang });

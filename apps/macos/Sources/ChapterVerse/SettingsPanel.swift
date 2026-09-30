@@ -78,6 +78,10 @@ struct SettingsPanel: View {
                                 Text("含私有").font(D.tiny).foregroundStyle(D.quiet)
                                     .help("你声明过允许它处理私有内容；保密级仍然只走本机")
                             }
+                            if p.acceptsRecordings == true, let m = p.audioModel, !m.isEmpty {
+                                Text("可转写录音").font(D.tiny).foregroundStyle(D.quiet)
+                                    .help("你声明过允许把面试录音发给它（\(m)）。每次转写还会再问一遍")
+                            }
                             if p.hasKey == true, let h = p.keyHint {
                                 Text("key …\(h)").font(D.tiny).foregroundStyle(D.faint)
                             } else {
@@ -122,7 +126,7 @@ struct SettingsPanel: View {
                 }
 
                 // 这条不是提示，是这个系统的隐私模型
-                Prose(text: "云端接入点只能处理可公开的内容。私有代码、面试回答、录音转写只走本机模型——没配本机模型时它们会被拦下，那是正确行为。",
+                Prose(text: "云端接入点默认只处理可公开的内容。私有代码和面试回答要对某个接入点单独打开；面试录音另有一栏，勾了之后每次转写还要再确认一遍；保密级的只走本机模型 —— 没配本机模型时它们会被拦下，那是正确行为。",
                       font: D.tiny).foregroundStyle(D.faint)
             }
         }
@@ -194,8 +198,25 @@ struct SettingsPanel: View {
                     // 说清抬到哪儿为止。「打开隐私开关」这种说法会让人以为
                     // 从此什么都能发出去，而 nda 那一档是不动的
                     Prose(text: model.pAcceptsPrivate
-                          ? "本机代码、面试回答这类会发给它。**保密级的不会** —— 录音和标了保密的仓库仍然只走本机推理服务。private 是你自己的东西，nda 是你对别人的承诺。"
+                          ? "本机代码、面试回答这类会发给它。**保密级的不会** —— 标了保密的仓库仍然只走本机推理服务；面试录音另有下面那一栏。private 是你自己的东西，nda 是你对别人的承诺。"
                           : "默认只发可公开的内容。打开之后，本机代码和面试回答也会发给它 —— 保密级的仍然不会。",
+                          font: D.tiny)
+                        .foregroundStyle(D.faint)
+                }
+                .frame(width: 420, alignment: .leading)
+            }
+
+            // 录音单独一栏，不跟「私有内容」走：私有内容是你自己的东西，
+            // 录音里有面试官的声音。只对 OpenAI 协议有意义 —— Anthropic 没有转写接口
+            if model.pProtocol == "openai" {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("允许把面试录音发给它转写", isOn: $model.pAcceptsRecordings)
+                        .font(D.small)
+                    if model.pAcceptsRecordings {
+                        TextField("转写用的模型，如 whisper-1 / gpt-4o-transcribe", text: $model.pAudioModel)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    Prose(text: "这和「允许处理私有内容」是两个不同的决定：私有内容是你自己的东西；录音里有对方的声音，这是你替对方做的决定，工具证实不了对方同意过。所以单独一栏、单独勾，勾了之后每次转写还要再确认一遍。",
                           font: D.tiny)
                         .foregroundStyle(D.faint)
                 }

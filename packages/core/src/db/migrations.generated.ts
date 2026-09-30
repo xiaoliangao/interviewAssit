@@ -99,4 +99,8 @@ export const MIGRATIONS: Migration[] = [
     name: "0023_followup_turns.sql",
     sql: "-- 追问串（DESIGN §8.2 / plan S3.1）。\n--\n-- 在这之前，一场模拟里的题全是**并列**的：计划出几道就几道，答完一道跳下一道。\n-- 而真实面试不长这样 —— 面试官听完你的回答，接着问的那一句才是真正要命的，\n-- 「这个数怎么测的」后面还跟着「那基线是怎么定的」。\n--\n-- 所以追问是 turn，不是把对话塞进上一条 turn 的 answer 里：\n-- 复盘、逐答分析、错题回流读的单位都是 turn，塞进文本里等于这三条路都看不见它。\nALTER TABLE interview_turns ADD COLUMN parent_turn_id TEXT REFERENCES interview_turns(id) ON DELETE CASCADE;\n\n-- 按根问题取整串。复盘要把「原题 → 你的回答 → 追问 → 你的回答」连着看，\n-- 拆开看的话每一句都像答得挺好\nCREATE INDEX idx_turns_parent ON interview_turns(parent_turn_id);\n",
   },
+  {
+    name: "0024_transcribed_via.sql",
+    sql: "-- 这次转写是在哪做的：whisper-cpp | faster-whisper | cloud:<接入点 id>。\n-- 云端转写是用户逐次选的，选了就要看得见 —— 复盘时「这段文字经过谁的手」是事实的一部分。\n-- 老记录留 NULL：那时候只有本机这一条路，但不回填一个猜出来的引擎名。\nALTER TABLE interview_recordings ADD COLUMN transcribed_via TEXT;\n",
+  },
 ];

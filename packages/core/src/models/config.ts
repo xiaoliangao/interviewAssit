@@ -51,6 +51,17 @@ export const ProviderEntry = z.object({
    * 只会被打开一次然后再没人想起来。
    */
   accepts_private: z.boolean().default(false),
+  /**
+   * 允许把**面试录音**发给这个接入点转写。默认 false。
+   * 这和 accepts_private 是两个不同的决定：private 是你自己的东西；
+   * 录音里有对方的声音，这是你替对方做的决定，工具证实不了对方同意过。
+   * 所以单独一栏、单独勾，勾了之后每次转写还要再确认一遍。
+   *
+   * 只对 openai 协议有意义 —— Anthropic 协议没有转写接口。
+   */
+  accepts_recordings: z.boolean().default(false),
+  /** 转写用的模型名，如 whisper-1 / gpt-4o-transcribe / whisper-large-v3。空 = 这个接入点不做转写 */
+  audio_model: z.string().optional(),
 });
 export type ProviderEntry = z.infer<typeof ProviderEntry>;
 export type LocalEngine = NonNullable<ProviderEntry['local_engine']>;
@@ -180,6 +191,9 @@ const HEADER = `# 模型接入点。key 不在这里 —— 在系统钥匙串�
 #   - private 云端接入点也能处理，但要你显式写 accepts_private: true
 #   - public  默认
 # 区别在于 private 是你自己的东西，nda 是你对别人的承诺。
+#
+# 面试录音另有一栏 accepts_recordings（配 audio_model）：录音里有面试官的声音，
+# 那是你替对方做的决定，所以不跟 accepts_private 走，勾了之后每次转写还要再确认。
 `;
 
 export function saveProviderConfig(cfg: ProviderConfig, file = providersFile()): void {

@@ -26,6 +26,8 @@ extension AppModel {
         pModel = p.model
         pLocalEngine = p.localEngine?.rawValue ?? ""
         pAcceptsPrivate = p.acceptsPrivate ?? false
+        pAcceptsRecordings = p.acceptsRecordings ?? false
+        pAudioModel = p.audioModel ?? ""
         connTest = nil
     }
 
@@ -43,7 +45,10 @@ extension AppModel {
             // 只有回环地址才带上它。非回环地址传过去也会被 sidecar 丢掉 ——
             // 那种情况下字节确实离开了这台机器，声明什么都不改变这件事
             localEngine: pIsLoopback ? ProviderView_localEngine(rawValue: pLocalEngine) : nil,
-            acceptsPrivate: pAcceptsPrivate)
+            acceptsPrivate: pAcceptsPrivate,
+            // Anthropic 协议没有转写接口，传过去也会被 sidecar 丢掉
+            acceptsRecordings: pProtocol == "openai" && pAcceptsRecordings,
+            audioModel: pProtocol == "openai" && !pAudioModel.isEmpty ? pAudioModel : nil)
     }
 
     func saveProvider(key: String?) async {

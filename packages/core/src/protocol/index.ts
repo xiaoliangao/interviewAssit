@@ -1,6 +1,6 @@
 import type {
   ApplicationProvenance, AttemptResult, BackupCounts, AttemptRow, BossCopy, ClaimDrillStat, ClaimFieldChange,
-  ImportedRecording, SavedTranscript, TranscribeRecordingResult,
+  EngineStatus, ImportedRecording, SavedTranscript, TranscribeRecordingResult,
   ConnectionTest, DrillBoard, DueQuestion, EventProposal, ExpandResult,
   FollowUpResult, FunnelBucket, GhRepo, GhStatus, GroupBy, JobDetail, JobFilter, JobGroup, JobRow, MailAccountRow,
   MailScanResult, MailStatus, MdParseResult, MockPlan, PipelineRow,
@@ -189,6 +189,8 @@ export interface IpcProtocol {
 
   // ── rec ─────────────────────────────────────────────────────
   'rec:delete-audio': { params: [id: string]; result: boolean };
+  /** 本机转写引擎的状态。没装时 hint 是安装指引 —— 不提云端，云端不是本机的替代品 */
+  'rec:engine': { params: []; result: EngineStatus };
   /** 选一份你自己录好的音频导进来。返回 null 表示选文件那一步被取消了 */
   'rec:import': {
     params: [input: { label?: string; jobId?: string | null; recordedAt?: string }];
@@ -197,8 +199,11 @@ export interface IpcProtocol {
   'rec:keep': { params: [id: string, keep: boolean]; result: boolean };
   'rec:link-job': { params: [id: string, jobId: string | null]; result: boolean };
   'rec:list': { params: []; result: RecordingRow[] };
-  /** 本机转写。没有本地引擎时硬失败 —— 没有云端兜底，见 audio/transcribe.ts */
-  'rec:transcribe': { params: [id: string]; result: TranscribeRecordingResult };
+  /**
+   * 转写。省略 via = 本机；本机引擎不在时硬失败，**不会**自己换成云端。
+   * 传 via.cloud 是用户这一次显式选了某个接入点并确认过（见 audio/transcribe.ts）
+   */
+  'rec:transcribe': { params: [id: string, via?: { cloud: string }]; result: TranscribeRecordingResult };
   'rec:transcript': { params: [id: string]; result: SavedTranscript | null };
 
   // ── repomap ─────────────────────────────────────────────────
@@ -477,6 +482,7 @@ export const CHANNELS = [
   'queue:list',
   'queue:remove',
   'rec:delete-audio',
+  'rec:engine',
   'rec:import',
   'rec:keep',
   'rec:link-job',

@@ -35,6 +35,7 @@ const entry = (over: Partial<ProviderEntry> = {}): ProviderEntry => ({
   protocol: 'openai',
   base_url: 'https://api.deepseek.com',
   accepts_private: false,
+  accepts_recordings: false,
   model: 'deepseek-chat',
   enabled: true,
   ...over,
@@ -181,6 +182,39 @@ describe('配置文件', () => {
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, 'providers:\n  - id: x\n    protocol: 谷歌\n');
     expect(() => readProviderConfig()).toThrow(/模型配置读不了/);
+  });
+
+  it('录音那一栏默认关着，转写模型可以不填', () => {
+    const f = path.join(dir, 'config', 'providers.yaml');
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, 'providers:\n  - id: ds\n    protocol: openai\n    base_url: https://api.deepseek.com\n');
+    const e = readProviderConfig().providers[0]!;
+    expect(e.accepts_recordings).toBe(false);
+    expect(e.audio_model).toBeUndefined();
+    // 录音和私有内容是两个决定：开了其中一个不牵动另一个
+    expect(e.accepts_private).toBe(false);
+  });
+
+  it('09-30 之前的配置文件（没有录音两栏）照样读得回，存回去也不丢别的键', () => {
+    const f = path.join(dir, 'config', 'providers.yaml');
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(
+      f,
+      'version: 1\nproviders:\n  - id: ds\n    label: 深度求索\n    protocol: openai\n' +
+        '    base_url: https://api.deepseek.com\n    model: deepseek-chat\n    accepts_private: true\n',
+    );
+    const cfg = readProviderConfig();
+    expect(cfg.providers[0]).toMatchObject({ id: 'ds', accepts_private: true, accepts_recordings: false });
+
+    cfg.providers[0] = { ...cfg.providers[0]!, accepts_recordings: true, audio_model: 'whisper-1' };
+    saveProviderConfig(cfg);
+    expect(readProviderConfig().providers[0]).toMatchObject({
+      accepts_private: true, accepts_recordings: true, audio_model: 'whisper-1', model: 'deepseek-chat',
+    });
+  });
+
+  it('允许处理录音不抬敏感级：它不是 accepts_private 的另一个名字', () => {
+    expect(providerSpecOf(entry({ accepts_recordings: true, audio_model: 'whisper-1' })).max_visibility).toBe('public');
   });
 
   it('key 只回提示，不回原文', () => {

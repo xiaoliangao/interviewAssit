@@ -890,6 +890,36 @@ public enum DueQuestion_sourceType: String, Codable, Sendable, CaseIterable {
     case official_doc = "official_doc"
 }
 
+public struct EngineInfo: Codable, Sendable {
+    public let engine: EngineInfo_engine
+    public let bin: String
+    public let model: String
+
+    public init(engine: EngineInfo_engine, bin: String, model: String) {
+        self.engine = engine
+        self.bin = bin
+        self.model = model
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum EngineInfo_engine: String, Codable, Sendable, CaseIterable {
+    case whisper_cpp = "whisper-cpp"
+    case faster_whisper = "faster-whisper"
+}
+
+public struct EngineStatus: Codable, Sendable {
+    public let engine: EngineInfo?
+    public let label: String?
+    public let hint: String
+
+    public init(engine: EngineInfo? = nil, label: String? = nil, hint: String) {
+        self.engine = engine
+        self.label = label
+        self.hint = hint
+    }
+}
+
 public struct EventProposal: Codable, Sendable {
     public let messageId: String
     public let subject: String
@@ -2305,11 +2335,13 @@ public struct ProviderView: Codable, Sendable {
     public let localEngine: ProviderView_localEngine?
     public let loopback: Bool?
     public let acceptsPrivate: Bool?
+    public let acceptsRecordings: Bool?
+    public let audioModel: String?
     public let hasKey: Bool?
     public let keyHint: String?
     public let usedFor: [String]?
 
-    public init(id: String, label: String, `protocol`: ProviderView_protocol, baseUrl: String, model: String, enabled: Bool, routeId: String? = nil, kind: ProviderView_kind? = nil, maxVisibility: ProviderView_maxVisibility? = nil, localEngine: ProviderView_localEngine? = nil, loopback: Bool? = nil, acceptsPrivate: Bool? = nil, hasKey: Bool? = nil, keyHint: String? = nil, usedFor: [String]? = nil) {
+    public init(id: String, label: String, `protocol`: ProviderView_protocol, baseUrl: String, model: String, enabled: Bool, routeId: String? = nil, kind: ProviderView_kind? = nil, maxVisibility: ProviderView_maxVisibility? = nil, localEngine: ProviderView_localEngine? = nil, loopback: Bool? = nil, acceptsPrivate: Bool? = nil, acceptsRecordings: Bool? = nil, audioModel: String? = nil, hasKey: Bool? = nil, keyHint: String? = nil, usedFor: [String]? = nil) {
         self.id = id
         self.label = label
         self.`protocol` = `protocol`
@@ -2322,6 +2354,8 @@ public struct ProviderView: Codable, Sendable {
         self.localEngine = localEngine
         self.loopback = loopback
         self.acceptsPrivate = acceptsPrivate
+        self.acceptsRecordings = acceptsRecordings
+        self.audioModel = audioModel
         self.hasKey = hasKey
         self.keyHint = keyHint
         self.usedFor = usedFor
@@ -2422,8 +2456,9 @@ public struct RecordingRow: Codable, Sendable {
     public let error: String?
     public let fileExists: Bool
     public let needsConversion: Bool
+    public let transcribedVia: String?
 
-    public init(id: String, jobId: String? = nil, label: String, status: String, sources: String, consentConfirmedAt: String, startedAt: String, stoppedAt: String? = nil, durationSec: Double, bytes: Double, sha256: String? = nil, file: String? = nil, purgeAfter: String? = nil, keep: Bool, hasTranscript: Bool, note: String? = nil, error: String? = nil, fileExists: Bool, needsConversion: Bool) {
+    public init(id: String, jobId: String? = nil, label: String, status: String, sources: String, consentConfirmedAt: String, startedAt: String, stoppedAt: String? = nil, durationSec: Double, bytes: Double, sha256: String? = nil, file: String? = nil, purgeAfter: String? = nil, keep: Bool, hasTranscript: Bool, note: String? = nil, error: String? = nil, fileExists: Bool, needsConversion: Bool, transcribedVia: String? = nil) {
         self.id = id
         self.jobId = jobId
         self.label = label
@@ -2443,6 +2478,15 @@ public struct RecordingRow: Codable, Sendable {
         self.error = error
         self.fileExists = fileExists
         self.needsConversion = needsConversion
+        self.transcribedVia = transcribedVia
+    }
+}
+
+public struct RecTranscribeArg1: Codable, Sendable {
+    public let cloud: String
+
+    public init(cloud: String) {
+        self.cloud = cloud
     }
 }
 
@@ -2830,12 +2874,14 @@ public struct SavedTranscript: Codable, Sendable {
     public let sha256: String
     public let text: String
     public let segments: [TranscriptSegment]
+    public let via: String?
 
-    public init(recordingId: String, sha256: String, text: String, segments: [TranscriptSegment]) {
+    public init(recordingId: String, sha256: String, text: String, segments: [TranscriptSegment], via: String? = nil) {
         self.recordingId = recordingId
         self.sha256 = sha256
         self.text = text
         self.segments = segments
+        self.via = via
     }
 }
 
@@ -3605,13 +3651,15 @@ public struct TranscribeRecordingResult: Codable, Sendable {
     public let chars: Double
     public let segments: Double
     public let engine: TranscribeRecordingResult_engine
+    public let via: String
 
-    public init(recordingId: String, sha256: String, chars: Double, segments: Double, engine: TranscribeRecordingResult_engine) {
+    public init(recordingId: String, sha256: String, chars: Double, segments: Double, engine: TranscribeRecordingResult_engine, via: String) {
         self.recordingId = recordingId
         self.sha256 = sha256
         self.chars = chars
         self.segments = segments
         self.engine = engine
+        self.via = via
     }
 }
 
@@ -3619,6 +3667,7 @@ public struct TranscribeRecordingResult: Codable, Sendable {
 public enum TranscribeRecordingResult_engine: String, Codable, Sendable, CaseIterable {
     case whisper_cpp = "whisper-cpp"
     case faster_whisper = "faster-whisper"
+    case cloud = "cloud"
 }
 
 public struct TranscriptSegment: Codable, Sendable {
@@ -4556,6 +4605,12 @@ public extension SidecarClient {
         return try await call("rec:delete-audio", args)
     }
 
+    /// `rec:engine`
+    public func recEngine() async throws -> EngineStatus {
+        let args: [JSONValue] = []
+        return try await call("rec:engine", args)
+    }
+
     /// `rec:import`
     public func recImport(_ a0: RecImportArg0) async throws -> ImportedRecording? {
         var args: [JSONValue] = []
@@ -4586,9 +4641,10 @@ public extension SidecarClient {
     }
 
     /// `rec:transcribe`
-    public func recTranscribe(_ a0: String) async throws -> TranscribeRecordingResult {
+    public func recTranscribe(_ a0: String, _ a1: RecTranscribeArg1?) async throws -> TranscribeRecordingResult {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
         return try await call("rec:transcribe", args)
     }
 

@@ -111,6 +111,7 @@ import {
   importRecording,
   readTranscript,
   transcribeRecording,
+  engineStatus,
   queryJobs,
   recordApplication,
   reconcileFieldRequests,
@@ -290,10 +291,10 @@ export function registerHandlers(): void {
 
   on('score:run', (force?: boolean) => ucIngest.scoreAll(getDb(), { force: Boolean(force) }));
 
-  // ── 面试录音：导入与本地转写（DESIGN §8.5）────────────────────────────
+  // ── 面试录音：导入与转写（DESIGN §8.5）────────────────────────────────
   //
   // 这个工具不录音。录音是你自己的录音笔/手机的事，这里只做之后的那一半：
-  // 存档、本地转写、复盘。音频不出本机，转写也没有云端兜底。
+  // 存档、转写、复盘。转写默认本机；云端要逐接入点声明、逐次确认，不做兜底。
 
   on('rec:import', async (input: { label?: string; jobId?: string | null; recordedAt?: string }) => {
     const file = await host('host:pick-file', [
@@ -305,7 +306,11 @@ export function registerHandlers(): void {
     return importRecording(getDb(), { ...input, file, consentConfirmedAt: new Date().toISOString() });
   });
 
-  on('rec:transcribe', (id: string) => transcribeRecording(getDb(), id));
+  // via 省略 = 本机。云端只在界面上逐次选、逐次确认之后才会传进来 ——
+  // 这里不替任何人挑一个「声明过的」接入点
+  on('rec:transcribe', (id: string, via?: { cloud: string }) =>
+    transcribeRecording(getDb(), id, { via: via?.cloud ? { cloud: via.cloud } : 'local' }));
+  on('rec:engine', () => engineStatus());
   on('rec:transcript', (id: string) => readTranscript(getDb(), id));
   on('rec:list', () => listRecordings(getDb()));
   on('rec:keep', (id: string, keep: boolean) => {
@@ -998,6 +1003,8 @@ export function registerHandlers(): void {
         maxVisibility: spec.max_visibility,
         localEngine: e.local_engine ?? null,
         acceptsPrivate: e.accepts_private,
+        acceptsRecordings: e.accepts_recordings,
+        audioModel: e.audio_model ?? null,
         // 地址是不是回环，和「够不够 nda」分开给。界面要能说清
         // 「地址够了，但你没说明这上面跑的是什么」这个中间状态
         loopback: visibilityForEndpoint(normalizeBaseUrl(e.base_url)).kind === 'local',
@@ -1044,6 +1051,12 @@ export function registerHandlers(): void {
           ? (ENGINES.includes(p.localEngine) ? p.localEngine : undefined)
           : undefined,
       accepts_private: p.acceptsPrivate === true,
+      // Anthropic 协议没有转写接口：存下来会变成一句看着像生效、其实不生效的配置
+      accepts_recordings: p.protocol !== 'anthropic' && p.acceptsRecordings === true,
+      audio_model:
+        p.protocol !== 'anthropic' && String(p.audioModel ?? '').trim()
+          ? String(p.audioModel).trim()
+          : undefined,
     };
   }
 

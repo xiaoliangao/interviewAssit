@@ -116,8 +116,10 @@ extension AppModel {
     // MARK: 录音存档
 
     func loadRecordings() async {
-        do { recordings = try await client.recList() }
-        catch { failure = error.localizedDescription }
+        do {
+            recordings = try await client.recList()
+            recEngine = try await client.recEngine()
+        } catch { failure = error.localizedDescription }
     }
 
     /// 导入一份你自己录好的录音。
@@ -141,14 +143,19 @@ extension AppModel {
         } catch { failure = error.localizedDescription }
     }
 
-    /// 本机转写。没装本地引擎时的报错本身就是安装指引，原样显示给人看
-    func transcribe(_ id: String) async {
+    /// 转写。`cloud` 为 nil 就是本机 —— 没装本地引擎时的报错本身就是安装指引，
+    /// 原样显示给人看，**不会**自己换成云端。云端只在用户这一次选了某个接入点、
+    /// 并且在确认框里点了之后才传进来
+    func transcribe(_ id: String, cloud: ProviderView? = nil) async {
         busy = true
         defer { busy = false }
         do {
-            let r = try await client.recTranscribe(id)
+            let r = try await client.recTranscribe(id, cloud.map { RecTranscribeArg1(cloud: $0.id) })
             await loadRecordings()
-            toast = "转写完成：\(Int(r.chars)) 字，\(Int(r.segments)) 段（\(r.engine.rawValue)，本机）"
+            let place = r.engine == .cloud
+                ? "云端 \(cloud.map { $0.label.isEmpty ? $0.id : $0.label } ?? "")"
+                : "\(r.engine.rawValue)，本机"
+            toast = "转写完成：\(Int(r.chars)) 字，\(Int(r.segments)) 段（\(place)）"
         } catch { failure = error.localizedDescription }
     }
 

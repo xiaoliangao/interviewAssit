@@ -19,7 +19,7 @@ import { readWavInfo } from './wav.js';
  * 剩下的这一半仍然守着原来的三条：
  *
  * - 音频按内容寻址存进 `data/artifacts/`，和 JD、简历、表单快照一视同仁
- * - 转写只在本机做（见 transcribe.ts），没有云端兜底
+ * - 转写默认在本机做；云端要逐接入点声明 + 逐次确认，永远不是本机失败后的兜底（见 transcribe.ts）
  * - N 天后自动删音频，但**记录行永远留着** —— 行里剩下的是
  *   「哪天、哪个岗位、多久」，不含任何声音内容，却正是复盘要的东西
  */
@@ -204,6 +204,8 @@ export interface RecordingRow {
   fileExists: boolean;
   /** 采样率没解析出来（非 WAV 又没 ffmpeg），转写会失败 */
   needsConversion: boolean;
+  /** 在哪转的写：whisper-cpp / faster-whisper / cloud:<接入点 id>。没转过、或老记录是 null */
+  transcribedVia: string | null;
 }
 
 function toRow(r: any): RecordingRow {
@@ -227,6 +229,7 @@ function toRow(r: any): RecordingRow {
     error: r.error,
     fileExists: Boolean(r.file) && fs.existsSync(r.file),
     needsConversion: Boolean(r.file) && r.sample_rate === 0,
+    transcribedVia: r.transcribed_via ?? null,
   };
 }
 

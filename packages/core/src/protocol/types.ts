@@ -112,6 +112,13 @@ export interface ProviderView {
    * private 是你自己的东西，nda 是你对别人的承诺。
    */
   acceptsPrivate?: boolean;
+  /**
+   * 你允许把**面试录音**发给这个接入点转写（只对 openai 协议有意义）。
+   * 和 acceptsPrivate 是两个决定：录音里有对方的声音。勾了之后每次转写还要再确认
+   */
+  acceptsRecordings?: boolean;
+  /** 转写用的模型名。空 = 这个接入点不做转写 */
+  audioModel?: string | null;
   hasKey?: boolean;
   /** 尾四位。完整 key 永远不回渲染进程 */
   keyHint?: string | null;

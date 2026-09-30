@@ -3,8 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  NoLocalEngine,
+  TRANSCRIBE_PROMPT,
   deleteRecordingAudio,
+  engineStatus,
   importRecording,
+  saveProviderConfig,
+  transcribeFileCloud,
   listRecordings,
   openDb,
   pruneRecordings,
@@ -259,7 +264,7 @@ describe('导入录音', () => {
 
 // ── 本地转写 ──────────────────────────────────────────────────────────────
 
-describe('转写：音频不出本机，没有例外', () => {
+describe('转写：默认本机，云端要逐次选', () => {
   let d2: string;
   let src2: string;
   let db2: Db;
@@ -298,9 +303,179 @@ describe('转写：音频不出本机，没有例外', () => {
     expect(segs[1]!.startSec).toBeCloseTo(3.5, 3);
   });
 
-  it('找不到本地引擎时明说怎么装，并写明不会有云端兜底', async () => {
-    await expect(transcribeFile('/tmp/x.wav', { engine: undefined, runner: async () => ({ stdout: '', stderr: '' }) }))
-      .rejects.toThrow(/不会有云端兜底|本地转写引擎/);
+  it('找不到本地引擎时明说怎么装，而且不把云端当成本机的替代品推给你', async () => {
+    const err = await transcribeFile('/tmp/x.wav', { detect: () => null, runner: async () => ({ stdout: '', stderr: '' }) })
+      .catch((e: Error) => e);
+    expect(err).toBeInstanceOf(NoLocalEngine);
+    expect((err as Error).message).toMatch(/本地转写引擎/);
+    expect((err as Error).message).toContain('large-v3');
+    expect((err as Error).message).not.toContain('云端');
+  });
+
+  // ── 云端转写（2026-09-30）：逐接入点声明 + 逐次确认，永远不是兜底 ──
+
+  const cloudEntry = (over: Record<string, unknown> = {}) => ({
+    id: 'deepseek', label: '深度求索', protocol: 'openai' as const,
+    base_url: 'https://api.example.com', model: 'chat', enabled: true,
+    accepts_private: false, accepts_recordings: true, audio_model: 'whisper-1', ...over,
+  });
+
+  /** 记下每一次请求。测试不打网 */
+  function fakeFetch(body: unknown = {
+    text: '请你介绍一下这个项目\n这个项目是做库存扣减的',
+    segments: [
+      { start: 0, end: 3.5, text: ' 请你介绍一下这个项目' },
+      { start: 3.5, end: 9.1, text: ' 这个项目是做库存扣减的' },
+    ],
+  }) {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const impl = (async (url: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    return { calls, impl };
+  }
+
+  it('没有本机引擎、也没指定云端时抛 NoLocalEngine —— 不会自己去找一个声明过的接入点', async () => {
+    // 配置里明明有一个可以转写录音的接入点，也有 key：兜底需要的条件全齐了
+    saveProviderConfig({ version: 1, providers: [cloudEntry()] });
+    const f = fakeFetch();
+    const id = imported();
+    await expect(transcribeRecording(db2, id, {
+      detect: () => null, fetchImpl: f.impl, readKey: () => 'sk-test',
+    })).rejects.toBeInstanceOf(NoLocalEngine);
+    expect(f.calls).toHaveLength(0);
+    expect(readTranscript(db2, id)).toBeNull();
+  });
+
+  it('指定的接入点没声明可以处理录音 → 拒绝，并指向设置页那一栏', async () => {
+    saveProviderConfig({ version: 1, providers: [cloudEntry({ accepts_recordings: false })] });
+    const f = fakeFetch();
+    await expect(transcribeRecording(db2, imported(), {
+      via: { cloud: 'deepseek' }, fetchImpl: f.impl, readKey: () => 'sk-test',
+    })).rejects.toThrow(/设置/);
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it('声明了但没填转写模型，同样拒绝；Anthropic 协议没有转写接口', async () => {
+    saveProviderConfig({ version: 1, providers: [
+      cloudEntry({ audio_model: undefined }),
+      cloudEntry({ id: 'claude', protocol: 'anthropic' }),
+    ] });
+    const f = fakeFetch();
+    await expect(transcribeRecording(db2, imported(), { via: { cloud: 'deepseek' }, fetchImpl: f.impl, readKey: () => null }))
+      .rejects.toThrow(/模型名/);
+    await expect(transcribeRecording(db2, imported(), { via: { cloud: 'claude' }, fetchImpl: f.impl, readKey: () => null }))
+      .rejects.toThrow(/Anthropic/);
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it('云端：打到 /audio/transcriptions，带模型、zh、初始提示；分段落成 artifact，记下走的是哪个接入点', async () => {
+    saveProviderConfig({ version: 1, providers: [cloudEntry()] });
+    const f = fakeFetch();
+    const id = imported();
+    const r = await transcribeRecording(db2, id, {
+      via: { cloud: 'deepseek' }, fetchImpl: f.impl, readKey: () => 'sk-test',
+    });
+
+    expect(f.calls).toHaveLength(1);
+    const { url, init } = f.calls[0]!;
+    expect(url).toBe('https://api.example.com/v1/audio/transcriptions');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer sk-test');
+    const form = init.body as FormData;
+    expect(form.get('model')).toBe('whisper-1');
+    expect(form.get('language')).toBe('zh');
+    expect(form.get('prompt')).toBe(TRANSCRIBE_PROMPT);
+    expect(form.get('response_format')).toBe('verbose_json');
+    expect(form.get('file')).toBeInstanceOf(Blob);
+
+    expect(r.engine).toBe('cloud');
+    expect(r.via).toBe('cloud:deepseek');
+    const t = readTranscript(db2, id)!;
+    expect(t.segments).toHaveLength(2);
+    expect(t.segments[1]).toEqual({ startSec: 3.5, endSec: 9.1, text: '这个项目是做库存扣减的' });
+    expect(t.via).toBe('cloud:deepseek');
+    const row = db2.prepare('SELECT transcribed_via FROM interview_recordings WHERE id=?').get(id) as any;
+    expect(row.transcribed_via).toBe('cloud:deepseek');
+    // 不经 complete() 路由，但照样记账：花了谁的钱、把 nda 级的东西发给了谁
+    const usage = db2.prepare("SELECT provider, model, visibility FROM model_usage WHERE task='transcribe'").all();
+    expect(usage).toEqual([{ provider: 'api:deepseek', model: 'whisper-1', visibility: 'nda' }]);
+  });
+
+  it('云端响应没有 segments 时只留整段文本，如实表达「没有分段」', async () => {
+    saveProviderConfig({ version: 1, providers: [cloudEntry()] });
+    const f = fakeFetch({ text: '一整段没有时间戳的文字' });
+    const id = imported();
+    const r = await transcribeRecording(db2, id, { via: { cloud: 'deepseek' }, fetchImpl: f.impl, readKey: () => null });
+    expect(r.segments).toBe(0);
+    expect(readTranscript(db2, id)!.text).toBe('一整段没有时间戳的文字');
+  });
+
+  it('超过 25MB：没有 ffmpeg 就明说，不截断；有就切段转，时间戳加上偏移拼回', async () => {
+    const big = path.join(src2, 'big.wav');
+    fs.writeFileSync(big, wav(64_000)); // 2 秒
+    const f = fakeFetch({ text: '一段', segments: [{ start: 0.5, end: 1, text: '一段' }] });
+    const e = cloudEntry();
+
+    await expect(transcribeFileCloud(big, e, null, { fetchImpl: f.impl, maxBytes: 1000, which: () => null }))
+      .rejects.toThrow(/25MB.*ffmpeg/);
+    expect(f.calls).toHaveLength(0);
+
+    // 注入切段：切成两份各 1 秒的 WAV
+    const t = await transcribeFileCloud(big, e, null, {
+      fetchImpl: f.impl, maxBytes: 1000,
+      split: (_src, out) => {
+        const a = path.join(out, 'part000.wav');
+        const b = path.join(out, 'part001.wav');
+        fs.writeFileSync(a, wav(32_000));
+        fs.writeFileSync(b, wav(32_000));
+        return [a, b];
+      },
+    });
+    expect(f.calls).toHaveLength(2);
+    expect(t.segments.map((x) => x.startSec)).toEqual([0.5, 1.5]);
+  });
+
+  it('本机转写成功后记下是哪个引擎转的', async () => {
+    const id = imported();
+    const r = await transcribeRecording(db2, id, { engine, runner: async () => ({ stdout: WHISPER_OUT, stderr: '' }) });
+    expect(r.via).toBe('whisper-cpp');
+    const row = db2.prepare('SELECT transcribed_via FROM interview_recordings WHERE id=?').get(id) as any;
+    expect(row.transcribed_via).toBe('whisper-cpp');
+  });
+
+  it('中文的两个老毛病靠初始提示压：whisper.cpp 带 --prompt，faster-whisper 带 --initial_prompt 和 --vad_filter', async () => {
+    fs.writeFileSync(path.join(d2, 'c.wav'), 'x');
+    const seen: string[][] = [];
+    const runner = async (_bin: string, args: string[]) => {
+      seen.push(args);
+      return { stdout: WHISPER_OUT, stderr: '' };
+    };
+    await transcribeFile(path.join(d2, 'c.wav'), { engine, runner });
+    await transcribeFile(path.join(d2, 'c.wav'), {
+      engine: { engine: 'faster-whisper', bin: '/fake/fw', model: 'large-v3' }, runner,
+    });
+    const [cpp, fw] = seen;
+    expect(cpp![cpp!.indexOf('--prompt') + 1]).toBe(TRANSCRIBE_PROMPT);
+    expect(fw![fw!.indexOf('--initial_prompt') + 1]).toBe(TRANSCRIBE_PROMPT);
+    expect(fw![fw!.indexOf('--vad_filter') + 1]).toBe('True');
+  });
+
+  it('引擎状态：PATH 里什么都没有时 engine 为空，hint 是安装指引且不提云端', () => {
+    const st = engineStatus({}, () => null);
+    expect(st.engine).toBeNull();
+    expect(st.label).toBeNull();
+    expect(st.hint).toMatch(/本地转写引擎/);
+    expect(st.hint).not.toContain('云端');
+  });
+
+  it('引擎状态：faster-whisper 默认 large-v3，显示名不带路径', () => {
+    const st = engineStatus({}, (b) => (b === 'whisper-ctranslate2' ? '/opt/bin/whisper-ctranslate2' : null));
+    expect(st.engine?.model).toBe('large-v3');
+    expect(st.label).toBe('faster-whisper · large-v3');
+    expect(st.hint).toBe('');
+    const medium = engineStatus({ ASSIT_WHISPER_MODEL: 'medium' }, (b) => (b === 'faster-whisper' ? '/x/fw' : null));
+    expect(medium.hint).toContain('large-v3');
   });
 
   it('转写结果存成 artifact，并挂回录音行', async () => {

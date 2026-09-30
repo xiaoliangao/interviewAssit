@@ -70,7 +70,7 @@ struct ReviewPanel: View {
 
     private var summary: String {
         if tab == .recordings {
-            return "这个工具不录音。把你自己录好的文件导进来，转写在本机做"
+            return "这个工具不录音。把你自己录好的文件导进来，转写默认在本机做；云端要逐份选、逐次确认"
         }
         if let id = model.reviewId, let s = model.sessions.first(where: { $0.id == id }) {
             return "\(Self.kinds[s.kind.rawValue] ?? s.kind.rawValue)　\(s.startedAt.prefix(16).replacingOccurrences(of: "T", with: " "))"
@@ -342,16 +342,28 @@ struct ReviewPanel: View {
     }
 }
 
-/// 录音存档：导入与本地转写。
+/// 录音存档：导入与转写。
 ///
 /// **这个工具不录音。** 录音交给你自己的录音笔或手机，这里只做之后的那一半：
-/// 存档、本地转写、复盘。没有实时转写也没有实时提示 ——
+/// 存档、转写、复盘。没有实时转写也没有实时提示 ——
 /// 面试当下不该有一个正在解析你对话的东西在跑。
+///
+/// 转写默认本机。云端（2026-09-30 起）要你对某个接入点单独声明过，
+/// 而且**每一份、每一次**都在这里再确认一遍，没有「不再提示」——
+/// 录音里有面试官的声音，发出去是你替对方做的决定
 struct RecordingsView: View {
     @ObservedObject var model: AppModel
     @State private var label = ""
     @State private var jobId = ""
     @State private var consent = false
+    @State private var asking: CloudAsk?
+
+    /// 要确认的那一次：哪份录音、发给哪个接入点
+    struct CloudAsk: Identifiable {
+        let id = UUID()
+        let recording: RecordingRow
+        let provider: ProviderView
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: D.between) {
@@ -359,7 +371,42 @@ struct RecordingsView: View {
             list
             if let t = model.transcript { transcriptBox(t) }
         }
-        .task { await model.loadRecordings() }
+        .task {
+            await model.loadRecordings()
+            // 云端菜单要知道哪些接入点声明过可以处理录音
+            if model.settings == nil { await model.loadSettings() }
+        }
+        .alert(asking.map { "发给「\(name($0.provider))」转写？" } ?? "",
+               isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+               presenting: asking) { a in
+            Button("发出去转写") { Task { await model.transcribe(a.recording.id, cloud: a.provider) } }
+            Button("取消", role: .cancel) {}
+        } message: { a in
+            Text("接入点：\(name(a.provider))（\(a.provider.audioModel ?? "")）\n"
+                 + "这份录音里有面试官的声音，会整段发出去。\n"
+                 + "这是你的决定，工具记下的是你的选择。")
+        }
+    }
+
+    private func name(_ p: ProviderView) -> String { p.label.isEmpty ? p.id : p.label }
+
+    /// 声明过「允许把面试录音发给它」、并且填了转写模型的接入点
+    private var cloudTargets: [ProviderView] {
+        (model.settings?.providers ?? []).filter {
+            $0.acceptsRecordings == true && !($0.audioModel ?? "").isEmpty
+        }
+    }
+
+    /// 本机引擎装没装，导入之前就说出来 —— 以前只有点了转写、失败了才知道
+    @ViewBuilder private var engineLine: some View {
+        if let e = model.recEngine {
+            if let l = e.label {
+                Text("本机转写：\(l)" + (e.hint.isEmpty ? "" : "　\(e.hint)"))
+                    .font(D.tiny).foregroundStyle(D.quiet)
+            } else {
+                Prose(text: e.hint, font: D.tiny).foregroundStyle(D.vermilion)
+            }
+        }
     }
 
     @ViewBuilder private var importBox: some View {
@@ -397,6 +444,7 @@ struct RecordingsView: View {
                 Text("WAV 直接可用；其它格式装了 ffmpeg 会自动转成 16kHz 单声道。原文件不会被改动。")
                     .font(D.tiny).foregroundStyle(D.faint)
             }
+            engineLine
         }
     }
 
@@ -444,6 +492,17 @@ struct RecordingsView: View {
                 Task { await model.transcribe(r.id) }
             }
             .controlSize(.small).disabled(model.busy)
+            Menu("云端转写…") {
+                if cloudTargets.isEmpty {
+                    Button("先在设置里允许某个接入点处理录音") {}.disabled(true)
+                } else {
+                    ForEach(cloudTargets, id: \.id) { p in
+                        // 选中只是打开确认框，真正发出去要在确认框里再点一次
+                        Button(name(p)) { asking = CloudAsk(recording: r, provider: p) }
+                    }
+                }
+            }
+            .controlSize(.small).fixedSize().disabled(model.busy)
         }
         if r.hasTranscript {
             Button("看文字") { Task { await model.showTranscript(r.id) } }.controlSize(.small)
@@ -459,14 +518,23 @@ struct RecordingsView: View {
 
     /// 四种状态不能互相冒充：已转写 / 可转写 / 格式读不了 / 音频已删
     private func status(_ r: RecordingRow) -> String {
-        if !r.fileExists { return "音频已删" }
-        if r.hasTranscript { return "已转写" }
+        if !r.fileExists { return r.hasTranscript ? "音频已删 · \(transcribed(r.transcribedVia))" : "音频已删" }
+        if r.hasTranscript { return transcribed(r.transcribedVia) }
         if r.needsConversion { return "格式读不了" }
         if r.keep { return "永久保留" }
         return r.purgeAfter.map { "\($0.prefix(10)) 到期" } ?? "已存档"
     }
 
     private func owed(_ r: RecordingRow) -> Bool { r.fileExists && r.needsConversion }
+
+    /// 「这段文字经过谁的手」要看得见。老记录没有这一栏，就只写「已转写」，不猜
+    private func transcribed(_ via: String?) -> String {
+        guard let via else { return "已转写" }
+        guard via.hasPrefix("cloud:") else { return "已转写 · 本机" }
+        let id = String(via.dropFirst("cloud:".count))
+        let p = model.settings?.providers.first { $0.id == id }
+        return "已转写 · 云端 \(p.map(name) ?? id)"
+    }
 
     private func dur(_ sec: Double) -> String {
         let s = Int(sec)
@@ -484,8 +552,8 @@ struct RecordingsView: View {
                 Spacer()
                 Button("收起") { model.transcript = nil }.controlSize(.small)
             }
-            // 本机模型转的，会有错字 —— 说清楚它是线索不是记录
-            Text("本机模型转的，会有错字。它是给你复盘用的线索，不是逐字记录。")
+            // 会有错字 —— 说清楚它是线索不是记录，以及是在哪转的
+            Text("\(t.via.map { $0.hasPrefix("cloud:") ? "云端接入点转的" : "本机模型转的" } ?? "转写出来的")，会有错字。它是给你复盘用的线索，不是逐字记录。")
                 .font(D.tiny).foregroundStyle(D.faint)
             Prose(text: t.text, font: D.small).textSelection(.enabled)
         }

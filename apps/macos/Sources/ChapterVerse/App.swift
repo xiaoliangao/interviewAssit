@@ -58,6 +58,9 @@ final class AppModel: ObservableObject {
     @Published var pLocalEngine = ""
     /// 你允许这个云端接入点处理私有内容。抬到 private，抬不到 nda
     @Published var pAcceptsPrivate = false
+    /// 你允许把面试录音发给这个接入点转写。和上面那个是两个决定：录音里有对方的声音
+    @Published var pAcceptsRecordings = false
+    @Published var pAudioModel = ""
     @Published var review: RubricReview?
     @Published var sessions: [SessionRow] = []
     @Published var session: SessionRow?
@@ -123,6 +126,8 @@ final class AppModel: ObservableObject {
     @Published var absorbed: [IvAbsorbedResultItem] = []
     @Published var writeup: SavedWriteup?
     @Published var recordings: [RecordingRow] = []
+    /// 本机转写引擎的状态。以前只有点了转写、失败了才知道装没装
+    @Published var recEngine: EngineStatus?
     @Published var transcript: SavedTranscript?
     var practiceTimer: Task<Void, Never>?
     /// 生成简历要跑模板、可能还要调模型和排 PDF，不是一瞬间的事。
@@ -1273,6 +1278,10 @@ func runUICheck() async -> Int32 {
         + " · 已转写 \(await model.recordings.filter(\.hasTranscript).count)"
         + " · 格式读不了 \(await model.recordings.filter(\.needsConversion).count)"
         + " · 音频已删 \(await model.recordings.filter { !$0.fileExists }.count)")
+    // 只印引擎名，不印 hint —— 没装时那段是安装指引，里面有命令
+    await model.loadSettings()
+    out.append("转写引擎      " + (await model.recEngine.map { $0.label ?? "本机没装" } ?? "(没读到)")
+        + " · 声明过可转写录音的接入点 \(await model.settings?.providers.filter { $0.acceptsRecordings == true }.count ?? 0) 个")
     out.append("面经          \(await model.sessions.count) 场"
         + " · 答砸过 \(await model.sessions.filter { $0.failed > 0 }.count) 场"
         + " · 动过账本 \(await model.sessions.filter { $0.claimChanges > 0 }.count) 场")
