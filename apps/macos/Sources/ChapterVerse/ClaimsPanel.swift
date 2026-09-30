@@ -2,9 +2,10 @@ import SwiftUI
 
 /// 主张账本：简历里每一条 bullet 的准入闸门。
 ///
-/// **责任等级在这里只读。** 「参与 / 负责模块 / 主导方案或交付」是简历上最容易膨胀、
-/// 也最容易在面试里被戳破的一栏。它只能由真实面试的结果改，或者在复盘页撤销那次降级。
-/// 在这里放一个下拉框，等于把这个系统唯一的反向边降级成一个随手调的标签。
+/// **责任等级训练不改，改要在这里写理由。** 「参与 / 负责模块 / 主导方案或交付」是
+/// 简历上最容易膨胀、也最容易在面试里被戳破的一栏。真实面试没讲清只会记成准备不足、
+/// 进复核清单（2026-09-30 起）—— 讲不清不等于没做过；要不要改由你看过证据之后定，
+/// 而且只能在复核清单里、带着一句理由改。一个不要理由的下拉框会让它退化成随手调的标签。
 ///
 /// 视觉上四个维度**不做成四个同色标签** —— 那会让它们看起来同级可互换，
 /// 而文档恰恰强调它们正交、不能互相冒充。只有「还欠你一个判断」的那个词上朱。
@@ -14,6 +15,13 @@ struct ClaimsPanel: View {
     @State private var expanded: String?
     @State private var drafts: [String: String] = [:]
     @State private var note = ""
+    /// 复核清单里「降到哪一档」，按主张分开记
+    @State private var levelPick: [String: String] = [:]
+    /// 训练自动改过的记录，每条自己的理由
+    @State private var autoNotes: [Double: String] = [:]
+
+    /// 从低到高。「降」只列比现在低的几档
+    private static let levels = ["参与", "负责模块", "主导方案或交付", "项目负责人"]
 
     /// 界面上说人话，不印枚举值。含义写进 help，鼠标停一下就能看到
     private static let visLabel = ["public": "可公开", "private": "私有", "nda": "保密"]
@@ -38,7 +46,9 @@ struct ClaimsPanel: View {
                     if !rest.isEmpty { group("其余", rest) }
                 }
 
-                Prose(text: "简历里每条 bullet 都从这里来。责任等级在这里只读——只有真实面试的结果能改它。",
+                autoEditsBlock
+
+                Prose(text: "简历里每条 bullet 都从这里来。训练只改备战状态，不改账本；责任等级要改，只能在复核清单里写一句理由改。",
                       font: D.small)
                     .foregroundStyle(D.quiet)
             }
@@ -85,7 +95,7 @@ struct ClaimsPanel: View {
                 HStack(spacing: D.group) {
                     // 历史责任。灰字不是弱化，是「这里改不了」
                     Text(c.level).font(D.small).foregroundStyle(D.quiet)
-                        .help("只能由真实面试的结果改：答砸了自动降级，在「复盘」里可撤销")
+                        .help("训练不改它。真实面试没讲清会进复核清单，改要在那里写理由")
                     Text(Self.visLabel[c.visibility] ?? c.visibility)
                         .font(D.small).foregroundStyle(D.quiet)
                         .help(Self.visHint[c.visibility] ?? "")
@@ -208,6 +218,52 @@ struct ClaimsPanel: View {
         .padding(.top, 4)
     }
 
+    // MARK: 训练自动改过的记录
+
+    /// 2026-09-30 之前，真实面试答砸会直接降责任等级、转待确认。那些改动留在账本里，
+    /// 这里逐条摆出来等你看：撤销（追加一条补偿事件改回去）或维持，都要写一句为什么。
+    /// **没有「全部撤销」** —— 当年那次降级可能是对的，没有证据不能批量反推
+    @ViewBuilder private var autoEditsBlock: some View {
+        VStack(alignment: .leading, spacing: D.inline) {
+            SectionHead(text: "训练自动改过的记录", count: model.autoEdits.count)
+            if model.autoEdits.isEmpty {
+                Text("没有。训练从 2026-09-30 起不再改账本。")
+                    .font(D.small).foregroundStyle(D.quiet)
+            }
+            ForEach(model.autoEdits, id: \.eventId) { e in
+                LedgerRow(dense: true, leadWidth: 84) {
+                    Text(String(e.occurredAt.prefix(10))).font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
+                } content: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Prose(text: e.sourceFact, font: D.small)
+                        Text("\(e.field == .responsibility_level ? "责任等级" : "核实状态")：\(e.from ?? "空") → \(e.to ?? "空")"
+                             + "　\(e.source == "real_interview" ? "真实面试" : "模拟面试")")
+                            .font(D.small).foregroundStyle(D.quiet)
+                        if let r = e.review {
+                            Text("\(r.decision == .reverted ? "已撤销" : "已维持") · \(String(r.reviewedAt.prefix(10)))"
+                                 + (r.note.map { "　\($0)" } ?? ""))
+                                .font(D.tiny).foregroundStyle(D.faint)
+                        } else {
+                            let why = (autoNotes[e.eventId] ?? "").trimmingCharacters(in: .whitespaces)
+                            HStack(spacing: D.inline) {
+                                StateWord(text: "没复核", owed: true)
+                                TextField("为什么（记进账本）", text: Binding(
+                                    get: { autoNotes[e.eventId] ?? "" },
+                                    set: { autoNotes[e.eventId] = $0 }))
+                                    .textFieldStyle(.roundedBorder).frame(maxWidth: 260)
+                                Button("撤销") { Task { await model.reviewAutoEdit(e.eventId, .reverted, why) } }
+                                    .controlSize(.small).disabled(why.isEmpty)
+                                Button("维持") { Task { await model.reviewAutoEdit(e.eventId, .kept, why) } }
+                                    .controlSize(.small).disabled(why.isEmpty)
+                            }
+                        }
+                    }
+                }
+                Divider().overlay(D.rule)
+            }
+        }
+    }
+
     // MARK: 备战状态
 
     /// 行上的准备度。没被问过不显示 —— 没问过不欠任何判断
@@ -254,8 +310,24 @@ struct ClaimsPanel: View {
                             Task { await model.reviseReadiness(c.id, .failed, why) }
                         }
                         .controlSize(.small).disabled(why.isEmpty)
+                        let lower = Array(Self.levels.prefix(while: { $0 != c.level }))
+                        if !lower.isEmpty {
+                            Picker("", selection: Binding(
+                                get: { levelPick[c.id] ?? lower.last! },
+                                set: { levelPick[c.id] = $0 })) {
+                                ForEach(lower, id: \.self) { Text($0).tag($0) }
+                            }
+                            .labelsHidden().frame(width: 130)
+                            Button("降责任等级") {
+                                let to = levelPick[c.id] ?? lower.last!
+                                if let lv = ClaimsSetLevelArg1(rawValue: to) {
+                                    Task { await model.resolveReviewByLevel(c.id, lv, why) }
+                                }
+                            }
+                            .controlSize(.small).disabled(why.isEmpty)
+                        }
                         if c.status != "待确认" {
-                            Button("转待确认") { Task { await model.setStatus(c.id, "待确认", why) } }
+                            Button("转待确认") { Task { await model.resolveReviewByStatus(c.id, why) } }
                                 .controlSize(.small).disabled(why.isEmpty)
                         }
                     }

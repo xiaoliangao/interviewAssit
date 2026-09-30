@@ -167,6 +167,16 @@ describe('sidecar 传输层', () => {
     else expect(r.data).toBeNull();
   });
 
+  // 改责任等级只有这一条路，理由必填 —— 对着真起来的 sidecar 断言，
+  // 而不是对着 usecase：换外壳时被换掉的是外壳那一侧，这一挡得留在 sidecar 里面
+  it('claims:set-level 空理由当场拒掉，拒绝的原因是「没写理由」', async () => {
+    for (const note of ['', '   ']) {
+      const r = await call('claims:set-level', ['claim-anything-001', '负责模块', note]);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.error).toContain('写清楚为什么改');
+    }
+  });
+
   it('协议外的通道被当场拒掉', async () => {
     const r = await call('jobs:nonexistent', []);
     expect(r.ok).toBe(false);

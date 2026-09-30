@@ -23,6 +23,8 @@ final class AppModel: ObservableObject {
     @Published var detail: JobDetail?
     @Published var claims: [ClaimRow] = []
     @Published var claimStats: ClaimStats?
+    /// 训练在 2026-09-30 之前自动改过的账本记录，等人逐条复核
+    @Published var autoEdits: [AutoEditRow] = []
     @Published var facts: FactsView?
     @Published var draft = FactsDraft()
     @Published var factsDirty = false
@@ -247,6 +249,7 @@ final class AppModel: ObservableObject {
         jobGroups = try await client.jobsGrouped(JobFilter(limit: 200), groupBy)
         claims = try await client.claimsList()
         claimStats = try await client.claimsStats()
+        autoEdits = try await client.claimsAutoEdits()
         let f = try await client.factsRead()
         facts = f
         // 有未保存的改动时不要把草稿冲掉 —— 别的操作触发的一次重读
@@ -431,6 +434,31 @@ final class AppModel: ObservableObject {
     func reviseReadiness(_ id: String, _ readiness: ClaimsReviseReadinessArg1, _ note: String) async {
         await write(readiness == .solid ? "记下了：讲得清了（账本没动）" : "记下了：维持账本，只是没讲好") {
             _ = try await client.claimsReviseReadiness(id, readiness, note)
+        }
+    }
+
+    /// 复核清单里的「降责任等级」：改账本（唯一的写路径，理由必填），
+    /// 再记一条准备度的人工事件把「待复核」清掉 —— 改账本和改准备度是两件事，
+    /// set-level 只管前者。准备度仍记为没讲清：改了账本不等于讲得清了
+    func resolveReviewByLevel(_ id: String, _ level: ClaimsSetLevelArg1, _ note: String) async {
+        await write("责任等级改为「\(level.rawValue)」，理由记进了账本") {
+            _ = try await client.claimsSetLevel(id, level, note)
+            _ = try await client.claimsReviseReadiness(id, .failed, "复核后改了责任等级：\(note)")
+        }
+    }
+
+    /// 复核清单里的「转待确认」：同上，改的是核实状态
+    func resolveReviewByStatus(_ id: String, _ note: String) async {
+        await write("已转「待确认」，理由记进了账本") {
+            _ = try await client.claimsSetStatus(id, "待确认", note)
+            _ = try await client.claimsReviseReadiness(id, .failed, "复核后转待确认：\(note)")
+        }
+    }
+
+    /// 复核一条训练当年自动改过的记录。撤销 = 追加补偿事件，不删旧的
+    func reviewAutoEdit(_ eventId: Double, _ decision: ClaimsReviewAutoEditArg1, _ note: String) async {
+        await write(decision == .reverted ? "已撤销那次自动改动（新增了一条补偿事件）" : "已记下：维持那次改动") {
+            _ = try await client.claimsReviewAutoEdit(eventId, decision, note)
         }
     }
 
@@ -1239,6 +1267,8 @@ func runUICheck() async -> Int32 {
         // 准备度和上面的事实维度正交：训练只改它
         + " · 准备不足 \(await model.claims.filter { [.failed, .shaky].contains($0.readiness.state) }.count)"
         + " · 待复核 \(await model.claims.filter { $0.readiness.needsReview }.count)")
+    out.append("训练自动改过的记录 \(await model.autoEdits.count) 条"
+        + " · 还没复核 \(await model.autoEdits.filter { $0.review == nil }.count)")
     if let c = await model.claims.first {
         out.append("首条主张      \(c.status) · \(c.level) · \(c.visibility) · \(c.sourceFact.prefix(24))")
         out.append("             事件 \(c.events.count) 条 · 复核清单 \(c.details.count) 项 · 待补指标 \(c.pendingMetrics.count) 个")
@@ -1421,6 +1451,14 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     if panel == .mock, let s = model.sessions.first { await model.openSession(s) }
     // BOSS 文案要点一下才出。同理预先点一次，否则拍到的只是一个按钮
     if panel == .resume { await model.makeBossCopy() }
+    // 「这一版」那几块（没进这一版的、进了但上次没讲清的）要生成过一版才画得出来。
+    // 生成是写操作 —— 会往库里落一版简历 —— 所以默认不做，只在显式开了
+    // CV_SHOT_GENERATE=1 的时候做，而且应该指向一个临时数据目录（同 CV_WRITE_CHECK）
+    if panel == .resume, ProcessInfo.processInfo.environment["CV_SHOT_GENERATE"] == "1" {
+        await model.generateResume(
+            mode: "final", rewrite: false, template: nil,
+            jdText: model.detail == nil ? "负责分布式 KV 存储与读路径缓存，熟悉 Go、Raft、LRU 缓存与线性一致性测试。" : nil)
+    }
     // 走真实窗口 + cacheDisplay，不用 ImageRenderer：
     // List / ScrollView 底下是 AppKit 控件，ImageRenderer 渲不出来，
     // 只会给一张「不支持」的占位图（黄底红圈，踩过）。

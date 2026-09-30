@@ -128,7 +128,7 @@ describe('setClaimField：库、事件、文件三者同生共死', () => {
   });
 });
 
-describe('训练不再写主张文件；人改的账本扛得住 sync（P0 回归）', () => {
+describe('训练不再写主张文件（P0 回归）', () => {
   function answerInRealInterview(verdict: 'failed' | 'solid'): { id: string; file: string; before: string } {
     const { id, file } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
     const before = fs.readFileSync(file, 'utf8');
@@ -148,16 +148,7 @@ describe('训练不再写主张文件；人改的账本扛得住 sync（P0 回�
     expect(JSON.parse(fs.readFileSync(file, 'utf8')).last_verified).toBe('2026-08-01');
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
   });
-
-  it('人手改的责任等级落到文件，再跑一次 sync 不会被冲掉', () => {
-    const { id, file } = seedClaimFile(db, dir, { id: 'claim-inv-001' });
-    setClaimField(db, id, 'responsibility_level', '负责模块', { source: 'manual', note: '复核后确认只做了扣减模块' });
-    expect(JSON.parse(fs.readFileSync(file, 'utf8')).responsibility_level).toBe('负责模块');
-    // 这就是以前那条会抹掉账本改动的日常命令
-    syncFacts(db, loadFactsOrThrow());
-    const row = db.prepare('SELECT responsibility_level lvl FROM claims WHERE id=?').get(id) as any;
-    expect(row.lvl).toBe('负责模块');
-  });
+  // 「人改的账本扛得住 sync」搬到了 readiness.test.ts，触发器换成唯一的人工修订路径 setLevel
 });
 
 describe('sync 的安全网：文件落后于面试结果', () => {

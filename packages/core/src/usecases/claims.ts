@@ -1,3 +1,4 @@
+import { ResponsibilityLevel } from '@assit/contract';
 import type { Db } from '../db/index.js';
 import { setClaimField, undoClaimEvent, type ClaimFieldChange } from '../facts/claims-write.js';
 import { allReadiness, readinessOf, type ClaimReadiness } from '../interview/readiness.js';
@@ -9,12 +10,12 @@ import { allReadiness, readinessOf, type ClaimReadiness } from '../interview/rea
  *
  * 这一层的边界只有一条，但它是整个账本的地基：
  *
- *   责任等级不在这里改。
+ *   责任等级只有一条改法，而且要写理由（`setLevel`）。
  *
  * 「参与 / 负责模块 / 主导方案或交付」是简历上最容易膨胀、也最容易在面试里
- * 被戳破的一栏。它只能由两件事改：真实面试答砸（自动降级，见 §8.2），
- * 或者你在复盘页撤销那次降级。放一个下拉框在这里，等于把这个系统
- * 唯一的反向边变成一个随手调的标签。
+ * 被戳破的一栏。训练不改它（2026-09-30 起，DESIGN §8.2）—— 讲不清不等于没做过；
+ * 要改只能是人看过证据之后，在这里写一句为什么。一个不要理由的下拉框，
+ * 会让这一栏退化成一个随手调的标签。
  */
 
 export interface ClaimRow {
@@ -184,6 +185,22 @@ export function setWording(db: Db, claimId: string, wording: string): ClaimField
   });
 }
 
+const LEVELS = ResponsibilityLevel.options;
+
+/**
+ * 改责任等级。**唯一的写路径，理由必填。**
+ *
+ * 训练不再改它（DESIGN §8.2）：真实面试答砸只会记准备不足、进复核清单，
+ * 要不要降级由人看过之后在这里定。理由是这条改动唯一能在三个月后
+ * 说清「当时为什么」的东西 —— 这一栏又恰恰是面试里最容易被戳破的一栏。
+ */
+export function setLevel(db: Db, claimId: string, level: ResponsibilityLevel, note: string): ClaimFieldChange | null {
+  const why = note?.trim();
+  if (!why) throw new Error('写清楚为什么改 —— 这是账本里最容易在面试里被戳破的一栏');
+  if (!LEVELS.includes(level)) throw new Error(`责任等级只能是 ${LEVELS.join(' / ')}`);
+  return setClaimField(db, claimId, 'responsibility_level', level, { source: 'manual', note: why });
+}
+
 /** 撤销一条状态变更：新增反向事件，不删旧的。 */
 export function undo(db: Db, eventId: number, note?: string): ClaimFieldChange | null {
   return undoClaimEvent(db, eventId, note?.trim() || '人工撤销');
@@ -211,4 +228,85 @@ export function claimStats(db: Db): ClaimStats {
     withEvidence: rows.filter((r) => r.evidence && (r.evidence.modules.length || r.evidence.commits.length)).length,
     noDetails: rows.filter((r) => r.details.every((d) => d.value === null)).length,
   };
+}
+
+// ── 训练过去自动改过的账本（2026-09-30 之前的 recordAnswer）───────────────
+
+export interface AutoEditRow {
+  eventId: number;
+  claimId: string;
+  sourceFact: string;
+  field: 'responsibility_level' | 'verification_status';
+  from: string | null;
+  to: string | null;
+  source: string;
+  occurredAt: string;
+  /** evidence_ref：那一轮问答 */
+  turnId: string | null;
+  review: { decision: 'kept' | 'reverted'; note: string | null; reviewedAt: string } | null;
+}
+
+const AUTO_WHERE = `e.source IN ('real_interview','mock_interview')
+   AND e.field IN ('responsibility_level','verification_status')`;
+
+/**
+ * 训练曾经自动改过的账本记录，逐条列出来等人复核。
+ *
+ * **没有「全部撤销」。** 没有证据不能批量反推原责任等级（plan §2.2）：
+ * 当年那次降级可能是对的 —— 你确实只做了一个模块。一条一条看，
+ * 看过的留下处置（维持 / 撤销 + 理由），「看过并维持」和「没看过」分得开。
+ */
+export function autoEdits(db: Db): AutoEditRow[] {
+  const rows = db
+    .prepare(
+      `SELECT e.id, e.claim_id, c.source_fact, e.field, e.old_value, e.new_value, e.source,
+              e.occurred_at, e.evidence_ref, r.decision, r.note rnote, r.reviewed_at
+         FROM claim_events e
+         LEFT JOIN claims c ON c.id = e.claim_id
+         LEFT JOIN claim_event_reviews r ON r.event_id = e.id
+        WHERE ${AUTO_WHERE}
+        ORDER BY e.id DESC`,
+    )
+    .all() as Record<string, any>[];
+  return rows.map((r) => ({
+    eventId: r.id,
+    claimId: r.claim_id,
+    sourceFact: r.source_fact ?? '(主张已不在库里)',
+    field: r.field,
+    from: r.old_value,
+    to: r.new_value,
+    source: r.source,
+    occurredAt: r.occurred_at,
+    turnId: r.evidence_ref ?? null,
+    review: r.decision ? { decision: r.decision, note: r.rnote ?? null, reviewedAt: r.reviewed_at } : null,
+  }));
+}
+
+/**
+ * 复核一条训练自动改过的记录。
+ *
+ * - `reverted`：追加一条补偿事件把值改回去（`undoClaimEvent`，不删旧事件），再记处置
+ * - `kept`：只记处置，账本不动
+ *
+ * 一条只复核一次：第二次报错，而不是悄悄覆盖第一次的决定
+ */
+export function reviewAutoEdit(db: Db, eventId: number, decision: 'kept' | 'reverted', note?: string): void {
+  if (decision !== 'kept' && decision !== 'reverted') throw new Error('处置只能是维持或撤销');
+  const ev = db.prepare(`SELECT e.id FROM claim_events e WHERE e.id = ? AND ${AUTO_WHERE}`).get(eventId);
+  if (!ev) throw new Error(`事件 #${eventId} 不是训练自动改过的记录，这里不处置它`);
+  const done = db
+    .prepare('SELECT decision, reviewed_at FROM claim_event_reviews WHERE event_id = ?')
+    .get(eventId) as { decision: string; reviewed_at: string } | undefined;
+  if (done) {
+    throw new Error(
+      `事件 #${eventId} 已经复核过（${done.decision === 'kept' ? '维持' : '撤销'}，${done.reviewed_at.slice(0, 10)}）。` +
+        '要改就在主张账本里直接改那一栏，并写清理由。',
+    );
+  }
+  const why = note?.trim() || null;
+  if (decision === 'reverted') {
+    // 先改账本再记处置：撤销失败（文件写不进去等）就不留一条「已撤销」的假记录
+    undoClaimEvent(db, eventId, why ?? '复核训练的自动改动后撤销');
+  }
+  db.prepare('INSERT INTO claim_event_reviews (event_id, decision, note) VALUES (?,?,?)').run(eventId, decision, why);
 }

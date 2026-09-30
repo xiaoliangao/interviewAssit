@@ -18,9 +18,9 @@ import type {
 } from './types.js';
 // usecases/index.ts 用的是 `export * as ucClaims` 命名空间导出，
 // 裸名字在 core 根上取不到 —— 直接连源模块，省掉一层限定名噪音。
-import type { IgnoreReason } from '@assit/contract';
+import type { IgnoreReason, ResponsibilityLevel } from '@assit/contract';
 import type { RubricReview } from '../scoring/review.js';
-import type { ClaimRow, ClaimStats } from '../usecases/claims.js';
+import type { AutoEditRow, ClaimRow, ClaimStats } from '../usecases/claims.js';
 import type { ExplainRow, MapPreview, MapView, ProposeView, ScanView } from '../usecases/repomap.js';
 // 简历生成的返回形状就是 usecase 的返回形状 —— preload 曾手抄一份叫 ResumeResult，
 // 里面的 bullet 又和 core 的 ResumeBullet 同名不同义。不再留第二份。
@@ -84,12 +84,21 @@ export interface IpcProtocol {
   'boss:copy': { params: [input: { jobId?: string }]; result: BossCopy };
 
   // ── claims ──────────────────────────────────────────────────
+  /** 训练在 2026-09-30 之前自动改过的账本记录，逐条等人复核。没有「全部撤销」 */
+  'claims:auto-edits': { params: []; result: AutoEditRow[] };
   'claims:list': { params: []; result: ClaimRow[] };
   /**
    * 人对准备度的补偿事件：「事实没错，只是没讲好」「我复习过了」。理由必填。
    * 只动准备度（claim_readiness_events），不碰账本 —— 所以它不在「主张的写通道」里
    */
   'claims:revise-readiness': { params: [id: string, readiness: 'solid' | 'shaky' | 'failed', note: string]; result: number };
+  /**
+   * 改责任等级。**唯一的写路径，理由必填** —— 空理由在 core 里直接抛错。
+   * 训练不改它；这是人看过证据之后的修订，写进账本并留一条 manual 事件
+   */
+  'claims:set-level': { params: [id: string, level: ResponsibilityLevel, note: string]; result: ClaimFieldChange | null };
+  /** 复核一条训练自动改过的记录：维持只记处置；撤销追加补偿事件，不删旧的。同一条只复核一次 */
+  'claims:review-auto-edit': { params: [eventId: number, decision: 'kept' | 'reverted', note?: string]; result: boolean };
   'claims:set-status': { params: [id: string, status: string, note?: string]; result: ClaimFieldChange | null };
   'claims:set-wording': { params: [id: string, wording: string]; result: ClaimFieldChange | null };
   'claims:stats': { params: []; result: ClaimStats };
@@ -433,8 +442,11 @@ export const CHANNELS = [
   'backup:pick',
   'backup:restore',
   'boss:copy',
+  'claims:auto-edits',
   'claims:list',
+  'claims:review-auto-edit',
   'claims:revise-readiness',
+  'claims:set-level',
   'claims:set-status',
   'claims:set-wording',
   'claims:stats',

@@ -135,20 +135,29 @@ describe('外壳调用契约', () => {
   /**
    * 诚实性闸门的协议层落点。
    *
-   * `responsibility_level` 在 core 里**是**可写字段 —— 真实面试答砸了会自动降级，
-   * 复盘页可以撤销那次降级。但那条路径不经过外壳：调用契约里没有任何通道让界面改它。
+   * `responsibility_level` 是简历上最容易膨胀、也最容易在面试里被戳破的一栏。
+   * 2026-09-30 之前它由训练自动改（真实面试答砸就降级），调用契约里没有任何通道让人改它；
+   * 现在反过来：训练只改准备度，账本由人改 —— 所以要有一条人工修订的通道，
+   * 而这条测试钉的是**它只有一条，而且要说理由**。
    *
-   * 在这里加一个 `claims:set-level`，等于把这个系统唯一的反向边降级成一个
-   * 随手就能调的标签。所以这条断言钉的是「有没有这条路」，而不是「界面上有没有那个下拉框」——
-   * 后者换个外壳就得重写一遍，前者对所有外壳同时成立。
+   * 清单里另外两条也能动到这一栏，但都只是「退回一条事件记录的旧值」、留补偿事件：
+   * `claims:undo`（撤销一次改动）和 `claims:review-auto-edit`（复核训练当年的自动改动）。
+   * 能把它设成任意一档的，只有 `claims:set-level`。空理由那一半在 sidecar.test.ts
+   * 里对着真起来的 sidecar 断言（readiness.test.ts 另对 usecase 断言一遍）。
    */
-  it('调用契约里没有改责任等级的路径', () => {
-    const writers = CHANNELS.filter((c) => c.startsWith('claims:') && /set-|undo/.test(c)).sort();
-    expect(writers, '主张的写通道变了，确认没有把责任等级开出去').toEqual([
+  it('改责任等级只有一条路，而且要说理由', () => {
+    const writers = CHANNELS.filter((c) => c.startsWith('claims:') && /set-|undo|review-/.test(c)).sort();
+    expect(writers, '主张的写通道变了，确认责任等级仍然只有 set-level 一条路能设').toEqual([
+      'claims:review-auto-edit',
+      'claims:set-level',
       'claims:set-status',
       'claims:set-wording',
       'claims:undo',
     ]);
+    const levelSetters = CHANNELS.filter((c) => /level/.test(c));
+    expect(levelSetters).toEqual(['claims:set-level']);
+    // 理由不在外壳里挡：handler 直接交给 setLevel，空理由在 core 里抛
+    expect(read(SIDECAR)).toMatch(/on\('claims:set-level'[\s\S]{0,160}ucClaims\.setLevel\(/);
   });
 
   it('通道名没有重复声明', () => {

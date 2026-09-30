@@ -3,12 +3,12 @@ import SwiftUI
 /// 面经：逐题复盘 + 录音存档。
 ///
 /// 这一屏是整个系统唯一真正的闭环所在：
-/// **简历上一条主张 → 被追问 → 答不上来 → 账本里它降级 → 下一份简历不再那样写。**
+/// **简历上一条主张 → 被追问 → 答不上来 → 标成准备不足 → 下次先练它、简历上标出来；真实面试没讲清的进复核清单，账本改不改由你定。**
 ///
 /// 两条边界不是措辞问题：
 ///
 /// - **判定由你填，不是模型判的。** 让模型判会同时产生两种错误：把你答得好的
-///   判砸（降级了一条真主张），和把你糊弄过去的判过（那条主张继续留在简历上）。
+///   判砸（一条讲得清的主张被标成准备不足），和把你糊弄过去的判过（那条主张带着「讲得清」留在简历上）。
 ///   后者更贵
 /// - **模型不替你编经历。** 它给的是讲法建议，不是你说过的话 —— 靠版式隔离，
 ///   不靠提示词自觉：原话永远在前，建议永远单独一块
@@ -32,8 +32,8 @@ struct ReviewPanel: View {
 
     private static let verdicts: [(String, String, String)] = [
         ("solid", "答住了", "被追问也答得住，这条主张的可信度反而上升"),
-        ("shaky", "答得不踏实", "不是错，是「还不能拿出去讲」→ 转待确认"),
-        ("failed", "没答上来", "真实面试里这条会降责任等级"),
+        ("shaky", "答得不踏实", "不是错，是「还不能拿出去讲」→ 标成准备不足"),
+        ("failed", "没答上来", "标成准备不足；真实面试的会进主张账本的复核清单，账本改不改由你定"),
         ("skipped", "跳过了", "没问到 / 没答"),
     ]
     private static let kinds = ["real": "真实面试", "mock": "模拟", "drill": "自测"]
@@ -79,7 +79,7 @@ struct ReviewPanel: View {
         if let id = model.reviewId, let s = model.sessions.first(where: { $0.id == id }) {
             return "\(Self.kinds[s.kind.rawValue] ?? s.kind.rawValue)　\(s.startedAt.prefix(16).replacingOccurrences(of: "T", with: " "))"
         }
-        return "\(model.sessions.count) 场　趁还记得打进来，自评一次 —— 答不上来的主张会在账本里降级"
+        return "\(model.sessions.count) 场　趁还记得打进来，自评一次 —— 答不上来的主张会标成准备不足"
     }
 
     // MARK: 场次列表
@@ -146,7 +146,7 @@ struct ReviewPanel: View {
             turnList
 
             // 这一段是这个面板存在的理由，放在最后当作收尾
-            Prose(text: "判定由你填，不是模型判的。让模型判会同时产生两种错误：把你答得好的判砸（于是降级了一条真主张），和把你糊弄过去的判过（于是那条主张继续留在简历上）。后者更贵。",
+            Prose(text: "判定由你填，不是模型判的。让模型判会同时产生两种错误：把你答得好的判砸（于是一条讲得清的主张被标成准备不足），和把你糊弄过去的判过（于是那条主张带着「讲得清」留在简历上）。后者更贵。",
                   font: D.tiny).foregroundStyle(D.faint)
         }
     }
@@ -326,7 +326,7 @@ struct ReviewPanel: View {
             TextField("名称，如「某某科技 · 后端一面」", text: $newLabel)
                 .textFieldStyle(.roundedBorder)
             // 类型不是标签，它改变后果
-            Prose(text: "类型不是标签，它改变后果。真实面试里答不上来会直接降责任等级 —— 那是关于一条主张最强的证据；模拟里答砸只转「待确认」，那可能只是没准备，不该因此改写一段可能是真的经历。",
+            Prose(text: "类型不是标签，它改变后果。真实面试里没讲清会进主张账本的复核清单 —— 那是关于「你现在讲不讲得清」最强的证据；模拟里答砸只标准备不足。账本都不会被自动改：讲不清不等于没做过。",
                   font: D.small).foregroundStyle(D.quiet)
             HStack {
                 Spacer()

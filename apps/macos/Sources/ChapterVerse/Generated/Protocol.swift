@@ -184,6 +184,56 @@ public struct AttemptResult: Codable, Sendable {
     }
 }
 
+public struct AutoEditRow: Codable, Sendable {
+    public let eventId: Double
+    public let claimId: String
+    public let sourceFact: String
+    public let field: AutoEditRow_field
+    public let from: String?
+    public let to: String?
+    public let source: String
+    public let occurredAt: String
+    public let turnId: String?
+    public let review: AutoEditRow_review?
+
+    public init(eventId: Double, claimId: String, sourceFact: String, field: AutoEditRow_field, from: String? = nil, to: String? = nil, source: String, occurredAt: String, turnId: String? = nil, review: AutoEditRow_review? = nil) {
+        self.eventId = eventId
+        self.claimId = claimId
+        self.sourceFact = sourceFact
+        self.field = field
+        self.from = from
+        self.to = to
+        self.source = source
+        self.occurredAt = occurredAt
+        self.turnId = turnId
+        self.review = review
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum AutoEditRow_field: String, Codable, Sendable, CaseIterable {
+    case responsibility_level = "responsibility_level"
+    case verification_status = "verification_status"
+}
+
+public struct AutoEditRow_review: Codable, Sendable {
+    public let decision: AutoEditRow_review_decision
+    public let note: String?
+    public let reviewedAt: String
+
+    public init(decision: AutoEditRow_review_decision, note: String? = nil, reviewedAt: String) {
+        self.decision = decision
+        self.note = note
+        self.reviewedAt = reviewedAt
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum AutoEditRow_review_decision: String, Codable, Sendable, CaseIterable {
+    case kept = "kept"
+    case reverted = "reverted"
+}
+
 public struct BackupCounts: Codable, Sendable {
     public let claims: Double
     public let applications: Double
@@ -464,8 +514,8 @@ public struct ClaimFieldChange: Codable, Sendable {
 
 /// 取值来自 core，改了这里就编译不过
 public enum ClaimFieldChange_field: String, Codable, Sendable, CaseIterable {
-    case verification_status = "verification_status"
     case responsibility_level = "responsibility_level"
+    case verification_status = "verification_status"
     case last_verified = "last_verified"
     case candidate_wording = "candidate_wording"
 }
@@ -576,10 +626,24 @@ public struct ClaimRow_evidence: Codable, Sendable {
 }
 
 /// 取值来自 core，改了这里就编译不过
+public enum ClaimsReviewAutoEditArg1: String, Codable, Sendable, CaseIterable {
+    case kept = "kept"
+    case reverted = "reverted"
+}
+
+/// 取值来自 core，改了这里就编译不过
 public enum ClaimsReviseReadinessArg1: String, Codable, Sendable, CaseIterable {
     case solid = "solid"
     case shaky = "shaky"
     case failed = "failed"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ClaimsSetLevelArg1: String, Codable, Sendable, CaseIterable {
+    case 参与 = "参与"
+    case 负责模块 = "负责模块"
+    case 主导方案或交付 = "主导方案或交付"
+    case 项目负责人 = "项目负责人"
 }
 
 public struct ClaimStats: Codable, Sendable {
@@ -4331,10 +4395,25 @@ public extension SidecarClient {
         return try await call("boss:copy", args)
     }
 
+    /// `claims:auto-edits`
+    public func claimsAutoEdits() async throws -> [AutoEditRow] {
+        let args: [JSONValue] = []
+        return try await call("claims:auto-edits", args)
+    }
+
     /// `claims:list`
     public func claimsList() async throws -> [ClaimRow] {
         let args: [JSONValue] = []
         return try await call("claims:list", args)
+    }
+
+    /// `claims:review-auto-edit`
+    public func claimsReviewAutoEdit(_ a0: Double, _ a1: ClaimsReviewAutoEditArg1, _ a2: String?) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        args.append(try JSONValue(a2))
+        return try await call("claims:review-auto-edit", args)
     }
 
     /// `claims:revise-readiness`
@@ -4344,6 +4423,15 @@ public extension SidecarClient {
         args.append(try JSONValue(a1))
         args.append(try JSONValue(a2))
         return try await call("claims:revise-readiness", args)
+    }
+
+    /// `claims:set-level`
+    public func claimsSetLevel(_ a0: String, _ a1: ClaimsSetLevelArg1, _ a2: String) async throws -> ClaimFieldChange? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        args.append(try JSONValue(a2))
+        return try await call("claims:set-level", args)
     }
 
     /// `claims:set-status`

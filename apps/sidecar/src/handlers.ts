@@ -166,6 +166,7 @@ import {
   type Db,
   type JobFilter,
 } from '@assit/core';
+import type { ResponsibilityLevel } from '@assit/contract';
 import type { Channel, ParamsOf, ResultOf } from '@assit/core';
 import { host } from './host.js';
 import { on } from './registry.js';
@@ -748,6 +749,14 @@ export function registerHandlers(): void {
     ucClaims.setWording(getDb(), id, wording),
   );
   on('claims:undo', (eventId: number, note?: string) => ucClaims.undo(getDb(), eventId, note));
+  // 改责任等级只有这一条路。空理由由 setLevel 自己挡 —— 挡在 core 里，换外壳也绕不开
+  on('claims:set-level', (id: string, level: ResponsibilityLevel, note: string) =>
+    ucClaims.setLevel(getDb(), id, level, note));
+  on('claims:auto-edits', () => ucClaims.autoEdits(getDb()));
+  on('claims:review-auto-edit', (eventId: number, decision: 'kept' | 'reverted', note?: string) => {
+    ucClaims.reviewAutoEdit(getDb(), eventId, decision, note);
+    return true;
+  });
   // 准备度的补偿事件。理由必填由 reviseReadiness 自己挡，这里不再抄一遍
   on('claims:revise-readiness', (id: string, readiness: 'solid' | 'shaky' | 'failed', note: string) =>
     reviseReadiness(getDb(), { claimId: id, readiness, note }));

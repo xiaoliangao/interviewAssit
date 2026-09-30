@@ -127,14 +127,16 @@ describe('撤销', () => {
   });
 });
 
-describe('责任等级不在这一层', () => {
-  it('工作台没有改责任等级的函数', () => {
-    // 这条断言守的是一条设计边界，不是实现细节：责任等级只能由
-    // 真实面试的结果改（答砸了自动降级），或者在复盘页撤销那次降级。
-    // 这里开一个口子，等于把整个系统唯一的反向边变成一个随手调的标签。
+describe('责任等级在这一层只有一条改法', () => {
+  it('工作台里改责任等级的函数只有 setLevel，而且它要理由', () => {
+    // 这条断言守的是一条设计边界，不是实现细节。2026-09-30 之前它断言的是
+    // 「这一层没有改责任等级的函数」—— 那时责任等级由训练自动改。现在反过来：
+    // 训练只改准备度，账本由人改，所以要有一条人工修订的路；守的是它只有一条、
+    // 并且空理由改不了（一个不要理由的口子会让这一栏退化成随手调的标签）。
     const api = Object.keys(ucClaims);
     expect(api).toContain('setStatus');
     expect(api).toContain('setWording');
-    expect(api.some((k) => /level|responsib/i.test(k))).toBe(false);
+    expect(api.filter((k) => /level|responsib/i.test(k))).toEqual(['setLevel']);
+    expect(() => ucClaims.setLevel(db, 'claim-any-001', '参与', '')).toThrow(/写清楚为什么改/);
   });
 });

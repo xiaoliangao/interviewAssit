@@ -53,7 +53,7 @@ function claimRow(c: Claim, sourcePath: string) {
  * 文件 → SQLite。文件是真源，这里只是重建索引层。
  *
  * 关键点：claims 的状态变更要写 claim_events。
- * 「面试答不上来自动降级 claim」如果不留事件，就是不可逆的静默改写 ——
+ * 任何改账本的动作（人工修订、当年训练的自动改动）如果不留事件，就是不可逆的静默改写 ——
  * 三个月后你看到一条 claim 是「待确认」，完全不知道是谁、什么时候、为什么改的。
  */
 export function syncFacts(db: Db, facts: FactBase): SyncReport {

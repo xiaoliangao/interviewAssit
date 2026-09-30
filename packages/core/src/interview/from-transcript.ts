@@ -15,7 +15,7 @@ import { addTurn, startSession } from './session.js';
  * 内部系统名），第二处挡的是模型切错的地方（把面试官的话归到你名下）。
  *
  * 入库的问答**不带自评**。自评是这个系统唯一的反向边（session.ts 的 recordAnswer），
- * 真实面试答砸会直接降责任等级 —— 而「从录音里提出来」不是一次判断，
+ * 它会记准备度、真实面试答砸还会进复核清单 —— 而「从录音里提出来」不是一次判断，
  * 是一次誊写。判断留给你之后在逐题复盘里自己做。
  */
 
@@ -204,8 +204,8 @@ export interface ImportTurnsInput {
  * 第三步：入库。一个事务，**不带自评**，所以不会走反向边。
  *
  * 用 `saveAnswerText` 而不是 `recordAnswer`：前者只把你说的话记下来，
- * 后者会顺着自评一路改到账本 —— 真实面试答砸直接降责任等级。
- * 一次誊写不该有这种后果。
+ * 后者会顺着自评记准备度、把真实面试答砸的主张送进复核清单。
+ * 一次誊写不该有这种后果。（2026-09-30 之前后者还会直接降责任等级。）
  */
 export function importTurns(db: Db, input: ImportTurnsInput): { sessionId: string; turnIds: string[] } {
   const rec = db.prepare('SELECT id, job_id FROM interview_recordings WHERE id = ?').get(input.recordingId) as

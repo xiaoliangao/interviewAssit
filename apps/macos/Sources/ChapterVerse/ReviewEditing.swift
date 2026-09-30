@@ -3,7 +3,7 @@ import SwiftUI
 /// 面经与录音的动作。
 ///
 /// 这一块是整个系统唯一真正的闭环：
-/// 简历上一条主张 → 被追问 → 答不上来 → 账本里它降级 → 下一份简历不再那样写。
+/// 简历上一条主张 → 被追问 → 答不上来 → 标成准备不足 → 真实面试的进复核清单，账本由你改。
 extension AppModel {
     // MARK: 逐题复盘
 
@@ -26,8 +26,8 @@ extension AppModel {
 
     /// 记一场面试。
     ///
-    /// **类型不是标签，它改变后果**：真实面试答不上来会直接降责任等级
-    /// （那是关于一条主张最强的证据），模拟里答砸只转「待确认」
+    /// **类型不是标签，它改变后果**：真实面试答不上来会进复核清单
+    /// （那是关于「现在讲不讲得清」最强的证据），模拟里答砸只标准备不足。账本都不自动改
     func startReview(kind: String, label: String) async {
         do {
             let id = try await client.ivStart(.init(kind: kind, label: label))
