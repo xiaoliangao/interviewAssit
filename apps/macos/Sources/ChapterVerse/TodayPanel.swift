@@ -77,6 +77,15 @@ struct TodayPanel: View {
                             Spacer(minLength: D.inline)
                             Text(Self.away(s.hoursAway))
                                 .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
+                            // 有包就「备战」，没有就生成 —— 生成是人点的这一下，不会自动发生
+                            if let pid = s.latestPrepPackId {
+                                Button("备战") { Task { await model.openPrep(pid) } }.controlSize(.small)
+                            } else {
+                                Button("生成备战包") {
+                                    Task { await model.createPrep(s.applicationId, scheduleId: s.id) }
+                                }
+                                .controlSize(.small).disabled(model.busy)
+                            }
                             Button("看这次投递") { panel = .apply }.controlSize(.small)
                         }
                     }

@@ -31,6 +31,8 @@ import {
   DEFAULT_PROVIDERS,
   DEFAULT_ROUTES,
   bossCopy,
+  createPrepPack,
+  latestPrepPack,
   buildUserProvider,
   providerSpecOf,
   readProviderConfig,
@@ -1764,6 +1766,58 @@ program
         console.log(C.dim(`    ${f.reason}`));
       }
       console.log(C.dim('  账本没有改动。要改责任等级或核实状态，去桌面应用的主张账本写理由改。'));
+    } finally {
+      db.close();
+    }
+  });
+
+program
+  .command('prep <applicationId>')
+  .description('备战包：按投递当时的材料准备，「当时」和「现在」分两栏打印。生成是你的动作，不会自动生成')
+  .option('--new', '生成一版新的（材料没变时不会新建，会告诉你还是第几版）')
+  .action((applicationId: string, opts: { new?: boolean }) => {
+    const db = openDb();
+    try {
+      const v = opts.new ? createPrepPack(db, { applicationId }) : latestPrepPack(db, applicationId);
+      if (!v) {
+        console.log(C.yellow('这次投递还没有备战包。加 --new 生成一版。'));
+        return;
+      }
+      const f = v.frozen;
+      if (v.notice) console.log(C.dim(v.notice));
+      console.log(C.bold(`备战包 · 第 ${v.revision} 版 / 共 ${v.revisions} 版 · 生成于 ${v.createdAt}`));
+      if (v.schedule) console.log(C.dim(`为 ${v.schedule.round} · ${v.schedule.startAt}（${v.schedule.status}）`));
+
+      console.log('');
+      console.log(C.bold('── 投递当时 ──'));
+      console.log(`${f.application.company} · ${f.application.title} · ${f.application.channel} · 投于 ${f.application.sentAt.slice(0, 10)}`);
+      if (f.jd.stack.length) console.log(C.dim(`JD 要求的技术：${f.jd.stack.join('、')}`));
+      for (const c of f.claims) {
+        console.log(`  · ${c.wording ?? c.sourceFact}　${C.dim(`${c.level} · ${c.status}`)}`);
+        if (c.boundary) console.log(C.dim(`    边界：${c.boundary}`));
+      }
+      if (f.score) {
+        console.log(`评分 ${f.score.finalScore}` + (f.score.hardGaps.length ? C.yellow(`　硬缺口：${f.score.hardGaps.join('、')}`) : ''));
+      }
+      console.log(C.dim(`选了 ${f.questions.length} 道题：`));
+      for (const q of f.questions) console.log(`  [${q.reason}] ${q.content}　${C.dim(q.because)}`);
+      for (const m of f.missing) console.log(C.yellow(`  缺：${m}`));
+
+      console.log('');
+      console.log(C.bold('── 现在 ──'));
+      const notReady = v.current.readiness.filter((r) => r.state === 'failed' || r.state === 'shaky');
+      console.log(notReady.length
+        ? C.yellow(`准备不足：${notReady.map((r) => r.claimId).join('、')}`)
+        : C.dim('包里的主张没有准备不足的'));
+      for (const c of v.current.corrections) {
+        console.log(C.yellow(`  事实更正：${c.claimId} 的 ${c.field}：${c.from ?? '空'} → ${c.to ?? '空'}`));
+      }
+      if (v.current.weakNow.length) console.log(C.dim(`现在还没答上来的题 ${v.current.weakNow.length} 道`));
+      if (v.current.jdChanged) console.log(C.yellow('这个挂牌后来又采到了一份不同的 JD'));
+      if (v.current.staleReasons.length) {
+        console.log(C.yellow('这个包还是按当时的材料。材料变了，要不要生成新版（--new）：'));
+        for (const r of v.current.staleReasons) console.log(C.yellow(`  ${r}`));
+      }
     } finally {
       db.close();
     }

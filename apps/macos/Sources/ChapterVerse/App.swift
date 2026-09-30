@@ -68,6 +68,18 @@ final class AppModel: ObservableObject {
     @Published var session: SessionRow?
     @Published var turns: [TurnRow] = []
     @Published var mockPlan: MockPlan?
+    /// 按哪一版备战包出题。nil = 按当前岗位与采用中的简历
+    @Published var mockPrepPackId: String?
+    /// 打开着的备战包（sheet）。nil = 没开
+    @Published var prepPack: PrepPackView?
+    /// 那次投递的全部版本，sheet 里切版本用
+    @Published var prepVersions: [PrepPackRow] = []
+    /// 投递管线里展开的那一条最新的备战包
+    @Published var applyPrep: PrepPackView?
+    /// 模拟面试页选中的岗位最新的备战包
+    @Published var jobPrep: PrepPackRow?
+    /// 让别的面板把人带去某个面板（备战包里「按这个包出一套题」要切到模拟面试）
+    @Published var jumpTo: Panel?
     @Published var lastEffects: [ReverseEdgeEffect] = []
     /// 这一题写到一半的答案。和接入点草稿、事件类型一样放在这里 ——
     /// 听写要往里追加文字，而面板里的 @State 外面够不着
@@ -554,6 +566,13 @@ struct ContentView: View {
             guard let id else { return }
             Task { await model.open(id) }
         }
+        .onChange(of: model.jumpTo) { p in
+            guard let p else { return }
+            panel = p
+            model.jumpTo = nil
+        }
+        // 备战包从三个面板都能打开，所以 sheet 挂在这一层
+        .sheet(item: $model.prepPack) { v in PrepSheet(model: model, view: v) }
     }
 }
 
@@ -1002,7 +1021,7 @@ struct ShotView: View {
             case .repos:
                 ReposPanel(model: model).frame(maxWidth: .infinity)
             case .apply:
-                ApplyPanel(model: model).frame(maxWidth: .infinity)
+                ApplyPanel(model: model, expandFirst: true).frame(maxWidth: .infinity)
             case .settings:
                 SettingsPanel(model: model).frame(maxWidth: .infinity)
             case .practice:
@@ -1322,6 +1341,16 @@ func runUICheck() async -> Int32 {
     await model.loadSettings()
     out.append("转写引擎      " + (await model.recEngine.map { $0.label ?? "本机没装" } ?? "(没读到)")
         + " · 声明过可转写录音的接入点 \(await model.settings?.providers.filter { $0.acceptsRecordings == true }.count ?? 0) 个")
+    // 备战包：按投递一条条问。真实数据没有投递时是 0，照样要走得通
+    var packs = 0, stalePacks = 0
+    await model.loadApply()
+    for r in await model.pipeline {
+        if let rows = try? await model.client.prepList(r.id) {
+            packs += rows.count
+            stalePacks += rows.filter(\.stale).count
+        }
+    }
+    out.append("备战包        \(packs) 个 · 过时 \(stalePacks)")
     out.append("面经          \(await model.sessions.count) 场"
         + " · 答砸过 \(await model.sessions.filter { $0.failed > 0 }.count) 场"
         + " · 改过准备度 \(await model.sessions.filter { $0.readinessChanges > 0 }.count) 场")
@@ -1449,6 +1478,19 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     // 而会话是点开才载的。和上面预选一个岗位同理：不预开就只能拍到一张空屏，
     // 而空屏证明不了那一屏长什么样
     if panel == .mock, let s = model.sessions.first { await model.openSession(s) }
+    // 投递管线：展开第一条，时间线那块（含备战包那一行）才画得出来
+    if panel == .apply, let a = model.pipeline.first { await model.openApplication(a.id) }
+    // 备战包是 sheet，没有面板入口。CV_SHOT_PREP=1 时打开第一条投递最新的一版，没有就生成一版再拍 ——
+    // 生成是写操作，默认不做，只对临时数据目录开（同 CV_WRITE_CHECK）
+    if ProcessInfo.processInfo.environment["CV_SHOT_PREP"] == "1", let a = model.pipeline.first {
+        // 已经有就打开最新那一版（这样拍得到「材料变了」那一栏），没有才生成
+        if let latest = try? await model.client.prepLatest(a.id) { await model.openPrep(latest.id) }
+        else { await model.createPrep(a.id) }
+        if let v = model.prepPack {
+            return await shoot(PrepSheet(model: model, view: v), size: shotSize(), to: path, model: model)
+        }
+        print("SHOT FAIL 备战包没生成出来：\(model.failure ?? "")"); return 1
+    }
     // BOSS 文案要点一下才出。同理预先点一次，否则拍到的只是一个按钮
     if panel == .resume { await model.makeBossCopy() }
     // 「这一版」那几块（没进这一版的、进了但上次没讲清的）要生成过一版才画得出来。

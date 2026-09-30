@@ -9,7 +9,7 @@ import type {
   ReverseEdgeEffect, RubricDraft, SaveResult, SavedWriteup, ScheduleRevision, ScheduleRow,
   BridgeStatus, ScreenResult, ScreenRow, SessionRow, SourceDraft, SourceHealth,
   SourceRow, SourceRunResult, SyncReport,
-  PdfResult, TimelineEntry, TodaySummary, TrackView, TurnRow, VaultConfig, VaultScan,
+  PdfResult, PrepPackRow, PrepPackView, TimelineEntry, TodaySummary, TrackView, TurnRow, VaultConfig, VaultScan,
   VersionBullet, VersionDiff,
 } from '../index.js';
 import type {
@@ -169,8 +169,8 @@ export interface IpcProtocol {
   'mail:status': { params: []; result: MailStatus };
 
   // ── mock ────────────────────────────────────────────────────
-  'mock:plan': { params: [input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }]; result: MockPlan };
-  'mock:start': { params: [input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }]; result: { sessionId: string; plan: MockPlan } };
+  'mock:plan': { params: [input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number; prepPackId?: string | null }]; result: MockPlan };
+  'mock:start': { params: [input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number; prepPackId?: string | null }]; result: { sessionId: string; plan: MockPlan } };
   /**
    * 存下这一轮的回答，然后追问一句并当场念出来。
    *
@@ -195,6 +195,20 @@ export interface IpcProtocol {
   'providers:remove': { params: [id: string]; result: boolean };
   'providers:save': { params: [p: ProviderView, key: string | null]; result: boolean };
   'providers:test': { params: [p: ProviderView]; result: ConnectionTest };
+
+  // ── prep ────────────────────────────────────────────────────
+  /**
+   * 备战包（plan S2.3）。生成是人的动作；材料没变时不新建，返回那一版并在 notice 里说。
+   * 返回的 view 分两栏：frozen 只从冻结物读，current 现算
+   */
+  'prep:create': { params: [input: { applicationId: string; scheduleId?: string | null }]; result: PrepPackView };
+  /** 这个岗位任一次投递最新的一版备战包。模拟面试页选中的是岗位，不是投递 */
+  'prep:for-job': { params: [jobId: string]; result: PrepPackRow | null };
+  'prep:get': { params: [id: string]; result: PrepPackView };
+  'prep:latest': { params: [applicationId: string]; result: PrepPackView | null };
+  'prep:list': { params: [applicationId: string]; result: PrepPackRow[] };
+  /** 只改备注，冻结物不动 */
+  'prep:note': { params: [id: string, note: string | null]; result: boolean };
 
   // ── queue ───────────────────────────────────────────────────
   'queue:add': { params: [jobId: string, note?: string]; result: boolean };
@@ -508,6 +522,12 @@ export const CHANNELS = [
   'providers:remove',
   'providers:save',
   'providers:test',
+  'prep:create',
+  'prep:for-job',
+  'prep:get',
+  'prep:latest',
+  'prep:list',
+  'prep:note',
   'queue:add',
   'queue:list',
   'queue:remove',

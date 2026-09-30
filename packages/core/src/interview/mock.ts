@@ -1,5 +1,6 @@
 import type { Db } from '../db/index.js';
 import { attr, type StoredAttrs } from '../jobs/parse.js';
+import { frozenPrepPack, type FrozenClaim } from './prep.js';
 import { allReadiness } from './readiness.js';
 import { addTurn, startSession } from './session.js';
 
@@ -57,6 +58,12 @@ export interface MockPlan {
   resumeVersionId: string | null;
   seeking: string;
   questions: MockQuestion[];
+  /** 按哪一版备战包出的题。null = 按当前岗位与采用中的简历 */
+  prepPackId: string | null;
+  /** 这套题是按哪份材料出的 —— 界面要说清楚 */
+  basedOn: 'prep_pack' | 'live';
+  /** 备战包是第几版（basedOn = prep_pack 时才有） */
+  prepRevision: number | null;
   /**
    * 没凑够题时缺的是什么。
    *
@@ -74,6 +81,28 @@ export interface PlanMockInput {
   seeking?: string;
   /** 总题量。不传按招聘类型定 */
   rounds?: number;
+  /**
+   * 按这一版备战包出题（plan S2.3）。给了就**不读**当前的岗位、打分、主张、JD 属性，
+   * 全部从冻结物取 —— 准备的对象是投递当时那份材料，不是之后改过的。
+   * 题库那几类（错题、补题）照旧读当前：错题是关于你现在的
+   */
+  prepPackId?: string | null;
+}
+
+/** 冻结的主张换成出题用的那一行。指标写成人读的一句，没有就是 null（不出那道「这个数怎么测的」） */
+function claimRowOf(c: FrozenClaim): ClaimRow {
+  const metrics = c.metrics
+    .filter((m) => m.name)
+    .map((m) => `${m.name} ${m.before ?? ''}${m.before !== null ? ' → ' : ''}${m.after ?? ''}${m.unit ?? ''}`.trim());
+  return {
+    id: c.id,
+    source_fact: c.sourceFact,
+    candidate_wording: c.wording,
+    responsibility_level: c.level,
+    boundary: c.boundary,
+    metrics: metrics.length > 0 ? metrics.join('；') : null,
+    interview_details: Object.keys(c.details).length > 0 ? JSON.stringify(c.details) : null,
+  };
 }
 
 /**
@@ -178,8 +207,21 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
   let title: string | null = null;
   let attrs: StoredAttrs | undefined;
   let hardGaps: string[] = [];
+  let jobId: string | null = input.jobId ?? null;
 
-  if (input.jobId) {
+  // 按备战包出题：岗位、打分、主张、JD 属性全从冻结物来，这一支不碰那几张表
+  const pack = input.prepPackId ? frozenPrepPack(db, input.prepPackId) : null;
+  if (pack) {
+    company = pack.application.company;
+    title = pack.application.title;
+    attrs = pack.attrs ?? undefined;
+    hardGaps = pack.score?.hardGaps ?? [];
+    if (!pack.score) shortfall.push('投的时候没打分，所以「JD 要求但你没写」那一类题出不来。');
+    // 会话要挂回岗位，从挂牌上取 —— postings 不会变，和 jobs 当前的属性无关
+    jobId = (db
+      .prepare('SELECT p.job_id FROM applications a JOIN postings p ON p.id = a.posting_id WHERE a.id = ?')
+      .get(pack.application.id) as { job_id: string } | undefined)?.job_id ?? null;
+  } else if (input.jobId) {
     const j = db
       .prepare(
         `SELECT c.canonical_name company, j.title_raw title, j.attrs
@@ -210,9 +252,9 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
     }
   }
 
-  // 用哪一版简历：显式指定 > 这个岗位已采用的那一版
-  let versionId = input.resumeVersionId ?? null;
-  if (!versionId && input.jobId) {
+  // 用哪一版简历：备战包里那一版 > 显式指定 > 这个岗位已采用的那一版
+  let versionId = pack ? pack.resume.versionId : (input.resumeVersionId ?? null);
+  if (!pack && !versionId && input.jobId) {
     const v = db
       .prepare(
         `SELECT id FROM resume_versions WHERE job_id = ? AND adopted_at IS NOT NULL
@@ -239,18 +281,22 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
 
   // ② 简历深挖。只问这一版简历上真的写了的主张 ——
   //    问一条你没写进去的经历，那不是模拟，是抽查
-  if (versionId) {
-    const claims = db
-      .prepare(
-        `SELECT DISTINCT c.id, c.source_fact, c.candidate_wording, c.responsibility_level,
-                c.boundary, c.metrics, c.interview_details
-           FROM resume_bullets b JOIN claims c ON c.id = b.claim_id
-          WHERE b.resume_version_id = ?
-          ORDER BY b.sort_order`,
-      )
-      .all(versionId) as ClaimRow[];
+  if (versionId || pack) {
+    const claims = pack
+      // 材料是当时的：主张用冻结的那一份，不回头读 claims 表
+      ? pack.claims.map(claimRowOf)
+      : (db
+          .prepare(
+            `SELECT DISTINCT c.id, c.source_fact, c.candidate_wording, c.responsibility_level,
+                    c.boundary, c.metrics, c.interview_details
+               FROM resume_bullets b JOIN claims c ON c.id = b.claim_id
+              WHERE b.resume_version_id = ?
+              ORDER BY b.sort_order`,
+          )
+          .all(versionId) as ClaimRow[]);
     if (claims.length === 0) shortfall.push('这一版简历上没有挂主张，简历深挖那一类题出不来。');
-    // 准备度 failed / shaky 的排前面，其余保持简历上的顺序（sort 是稳定的）
+    // 准备度 failed / shaky 的排前面，其余保持简历上的顺序（sort 是稳定的）。
+    // 按备战包出题时也用**当前**准备度：材料是当时的，「你现在哪条讲不清」是现在的
     const ready = allReadiness(db);
     const notReady = (id: string) => {
       const st = ready.get(id)?.state;
@@ -361,7 +407,12 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
     difficulty: null,
   });
 
-  return { jobId: input.jobId ?? null, company, title, resumeVersionId: versionId, seeking, questions: out, shortfall };
+  return {
+    jobId, company, title, resumeVersionId: versionId, seeking, questions: out, shortfall,
+    prepPackId: pack?.packId ?? null,
+    basedOn: pack ? 'prep_pack' : 'live',
+    prepRevision: pack?.revision ?? null,
+  };
 }
 
 export interface StartedMock {
@@ -385,6 +436,10 @@ export function startMock(db: Db, input: PlanMockInput = {}): StartedMock {
   // 「进行中　第 1 / 0 题」紧接着「这一场答完了」—— 一场开场即结束的面试
   return db.transaction(() => {
     const sessionId = startSession(db, { kind: 'mock', label, jobId: plan.jobId ?? undefined });
+    // 用哪一版备战包开的，记在会话上：复盘时「我练的是不是当时那份材料」要答得出来
+    if (plan.prepPackId) {
+      db.prepare('UPDATE interview_sessions SET prep_pack_id = ? WHERE id = ?').run(plan.prepPackId, sessionId);
+    }
     // 计划里的题**就是这一场的题**。不落库的话它只活在这一次调用的返回值里，
     // 刷新一下就没了 —— 而答题、复盘、错题回流读的全是 interview_turns
     for (const q of plan.questions) {

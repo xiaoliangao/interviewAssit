@@ -111,13 +111,20 @@ export interface ScheduleRow {
   note: string | null;
   /** 距现在多少小时。负数表示已经过去了 */
   hoursAway: number;
+  /**
+   * 这次投递最新的一版备战包（plan S2.3）。今日页那一行据此一键进备战包；
+   * null = 还没生成过 —— 生成是人的动作，排期建好不会自动生成
+   */
+  latestPrepPackId: string | null;
 }
 
 const SELECT = `
   SELECT s.id, s.application_id applicationId, c.canonical_name company, j.title_raw title,
          s.round, s.start_at startAt, s.tz, s.duration_min durationMin, s.location,
          s.status, s.ics_uid icsUid, s.ics_sequence icsSequence,
-         s.source_event_id sourceEventId, s.note
+         s.source_event_id sourceEventId, s.note,
+         (SELECT pp.id FROM prep_packs pp WHERE pp.application_id = s.application_id
+           ORDER BY pp.revision DESC LIMIT 1) latestPrepPackId
     FROM interview_schedules s
     JOIN applications a ON a.id = s.application_id
     JOIN postings p ON p.id = a.posting_id
@@ -142,6 +149,7 @@ function hydrate(r: Record<string, unknown>, now: Date): ScheduleRow {
     sourceEventId: (r.sourceEventId as number | null) ?? null,
     note: (r.note as string | null) ?? null,
     hoursAway: Math.round(((new Date(startAt).getTime() - now.getTime()) / 3_600_000) * 10) / 10,
+    latestPrepPackId: (r.latestPrepPackId as string | null) ?? null,
   };
 }
 

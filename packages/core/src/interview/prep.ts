@@ -89,6 +89,8 @@ export interface FrozenPrepPack {
 /** 给界面的冻结物：`attrs` 这个三态大对象换成收窄过的几项 */
 export interface FrozenPrepPackView extends Omit<FrozenPrepPack, 'attrs'> {
   jd: { stack: string[]; education: string | null; expYearsMin: number | null; hireType: string | null };
+  /** 当时那份 JD 的正文（内容寻址存档，投递时就冻住了）。存档丢了是 null */
+  jdText: string | null;
 }
 
 export interface PrepCorrection {
@@ -484,8 +486,15 @@ function readFrozen(p: PackRow): FrozenPrepPack {
 function narrow(f: FrozenPrepPack): FrozenPrepPackView {
   const { attrs, ...rest } = f;
   const a = attrs ?? undefined;
+  let jdText: string | null = null;
+  try {
+    jdText = readArtifact(f.jdSha256, 'jd.md').toString('utf8');
+  } catch {
+    jdText = null;
+  }
   return {
     ...rest,
+    jdText,
     jd: {
       stack: attr<string[]>(a, 'tech_stack').value ?? [],
       education: attr<string>(a, 'education').value ?? null,
@@ -643,6 +652,25 @@ export function latestPrepPack(db: Db, applicationId: string): PrepPackView | nu
     .prepare('SELECT id FROM prep_packs WHERE application_id = ? ORDER BY revision DESC LIMIT 1')
     .get(applicationId) as { id: string } | undefined;
   return r ? prepPackView(db, r.id) : null;
+}
+
+/**
+ * 这个岗位（任一次投递）最新的一版备战包。模拟面试页据此决定要不要给「按备战包出题」——
+ * 界面上选中的是岗位，不是投递；按公司名 + 职位名去投递列表里认，会在同名岗位上认错
+ */
+export function latestPrepPackForJob(db: Db, jobId: string): PrepPackRow | null {
+  const r = db
+    .prepare(
+      `SELECT pp.id FROM prep_packs pp
+         JOIN applications a ON a.id = pp.application_id
+         JOIN postings p ON p.id = a.posting_id
+        WHERE p.job_id = ?
+        ORDER BY pp.created_at DESC, pp.revision DESC LIMIT 1`,
+    )
+    .get(jobId) as { id: string } | undefined;
+  if (!r) return null;
+  return prepPacksFor(db, (db.prepare('SELECT application_id a FROM prep_packs WHERE id = ?').get(r.id) as { a: string }).a)
+    .find((row) => row.id === r.id) ?? null;
 }
 
 /** 只改备注。冻结物、水位、指针一个都不碰 —— 分开存的意义就在这 */

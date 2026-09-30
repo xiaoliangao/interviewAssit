@@ -25,6 +25,7 @@ extension AppModel {
         do {
             timeline = try await client.applyEvents(id)
             snapshot = try await client.applySnapshot(id)
+            applyPrep = try await client.prepLatest(id)
         } catch {
             failure = error.localizedDescription
         }

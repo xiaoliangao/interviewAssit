@@ -13,6 +13,10 @@ import {
   ingestPosting,
   latestPrepPack,
   openDb,
+  planMock,
+  scheduleInterview,
+  startMock,
+  upcoming,
   prepPackView,
   prepPacksFor,
   prepStaleReasons,
@@ -255,5 +259,63 @@ describe('「现在」那一栏是活的', () => {
     expect(after.frozen).toEqual(v.frozen);
     // 准备度变了不算「材料变了」：它本来就是现在的东西
     expect(after.current.staleReasons).toEqual([]);
+  });
+});
+
+describe('按备战包出题', () => {
+  it('题面用冻结的主张措辞；之后改措辞、reparse 都不影响这套题；会话记下用的是哪一版', () => {
+    const { id: claimId } = seedKv();
+    const { appId, jobId } = applied();
+    addQuestion(db, { content: 'Redis 的持久化有几种？', topic: 'Redis', sourceType: 'manual', sourceRef: '笔记' });
+    const v = createPrepPack(db, { applicationId: appId });
+
+    ucClaims.setWording(db, claimId, '用 Go 写了一个 KV 存储');
+    db.prepare(`UPDATE jobs SET attrs = '{}' WHERE id = ?`).run(jobId);
+
+    const plan = planMock(db, { prepPackId: v.id, seeking: '实习' });
+    expect(plan.basedOn).toBe('prep_pack');
+    expect(plan.prepPackId).toBe(v.id);
+    expect(plan.prepRevision).toBe(1);
+    expect(plan.jobId).toBe(jobId);
+    expect(plan.company).toBe('某某科技');
+    const claimQs = plan.questions.filter((q) => q.source === 'claim');
+    expect(claimQs[0]!.content).toContain('用 Go 实现基于 Raft 的 KV 存储');
+    expect(plan.questions.some((q) => q.content.includes('用 Go 写了一个 KV 存储'))).toBe(false);
+    // JD 属性也是冻结的那份：jobs.attrs 已经被清空，「JD 要求的技术」照样出得来
+    expect(plan.questions.some((q) => q.source === 'stack' && q.why.includes('redis'))).toBe(true);
+    // 投递时的硬缺口
+    expect(plan.questions.some((q) => q.source === 'gap' && q.content.includes('kafka'))).toBe(true);
+
+    const started = startMock(db, { prepPackId: v.id, seeking: '实习' });
+    const row = db.prepare('SELECT prep_pack_id FROM interview_sessions WHERE id = ?').get(started.sessionId) as
+      { prep_pack_id: string | null };
+    expect(row.prep_pack_id).toBe(v.id);
+  });
+
+  it('不给备战包时照旧按当前岗位出题，basedOn 是 live，会话上不挂包', () => {
+    seedKv();
+    const { jobId } = applied();
+    const plan = planMock(db, { jobId });
+    expect(plan.basedOn).toBe('live');
+    expect(plan.prepPackId).toBeNull();
+    const started = startMock(db, { jobId });
+    expect((db.prepare('SELECT prep_pack_id p FROM interview_sessions WHERE id = ?').get(started.sessionId) as { p: string | null }).p)
+      .toBeNull();
+  });
+});
+
+describe('今日的排期能一键进备战包', () => {
+  it('upcoming 的每一行带着这次投递最新的一版备战包；还没生成时是 null', () => {
+    const { id: claimId } = seedKv();
+    const { appId } = applied();
+    const now = new Date('2026-10-01T02:00:00Z');
+    scheduleInterview(db, { applicationId: appId, round: '二面', startAt: '2026-10-02T14:00:00+08:00' }, now);
+    expect(upcoming(db, { now })[0]!.latestPrepPackId).toBeNull();
+
+    const v1 = createPrepPack(db, { applicationId: appId });
+    expect(upcoming(db, { now })[0]!.latestPrepPackId).toBe(v1.id);
+    ucClaims.setWording(db, claimId, '改过的措辞');
+    const v2 = createPrepPack(db, { applicationId: appId });
+    expect(upcoming(db, { now })[0]!.latestPrepPackId).toBe(v2.id);
   });
 });

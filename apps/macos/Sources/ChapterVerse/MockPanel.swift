@@ -24,8 +24,21 @@ struct MockPanel: View {
             VStack(alignment: .leading, spacing: D.between) {
                 PanelHeader(title: "模拟面试", summary: summary) {
                     if model.session == nil {
-                        Button("出一套题") { Task { await model.planMock() } }
+                        HStack(spacing: D.inline) {
+                            // 这个岗位投过、而且备过包：可以按投递当时那份材料出题
+                            if let p = model.jobPrep {
+                                Button("按备战包出题") {
+                                    model.mockPrepPackId = p.id
+                                    Task { await model.planMock() }
+                                }
+                                .controlSize(.small).disabled(model.busy)
+                            }
+                            Button("出一套题") {
+                                model.mockPrepPackId = nil
+                                Task { await model.planMock() }
+                            }
                             .controlSize(.small).disabled(model.busy)
+                        }
                     }
                 }
                 if let s = model.session { running(s) }
@@ -36,6 +49,7 @@ struct MockPanel: View {
             .panelSurface()
         }
         .background(D.paper)
+        .task(id: model.detail?.jobId) { await model.loadJobPrep() }
     }
 
     private var summary: String {
@@ -57,6 +71,11 @@ struct MockPanel: View {
     @ViewBuilder private func preview(_ p: MockPlan) -> some View {
         VStack(alignment: .leading, spacing: D.group) {
             SectionHead(text: "这套题", count: p.questions.count)
+            // 按哪份材料出的要说清：当时的备战包，还是现在的岗位与简历
+            Text(p.basedOn == .prep_pack
+                 ? "按 \(p.company ?? "") · \(p.title ?? "") 的备战包（第 \(Int(p.prepRevision ?? 0)) 版）出的：主张和 JD 要求都是当时那份"
+                 : "按当前岗位与采用中的简历出的")
+                .font(D.small).foregroundStyle(D.quiet)
             if !p.shortfall.isEmpty {
                 // 缺口是「想问但你事实库里没料」，说出来比凑数好
                 Prose(text: "这几块没出出来：\(p.shortfall.joined(separator: "、"))。多半是事实库还太薄。",

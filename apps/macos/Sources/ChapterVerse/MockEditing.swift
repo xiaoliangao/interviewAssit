@@ -13,7 +13,8 @@ extension AppModel {
         do {
             mockPlan = try await client.mockPlan(.init(
                 jobId: detail?.jobId,
-                resumeVersionId: versions.first { $0.adoptedAt != nil }?.id))
+                resumeVersionId: versions.first { $0.adoptedAt != nil }?.id,
+                prepPackId: mockPrepPackId))
         } catch { failure = error.localizedDescription }
     }
 
@@ -23,7 +24,8 @@ extension AppModel {
         do {
             let r = try await client.mockStart(.init(
                 jobId: detail?.jobId,
-                resumeVersionId: versions.first { $0.adoptedAt != nil }?.id))
+                resumeVersionId: versions.first { $0.adoptedAt != nil }?.id,
+                prepPackId: mockPrepPackId))
             mockPlan = nil
             await loadSessions()
             if let s = sessions.first(where: { $0.id == r.sessionId }) { await openSession(s) }

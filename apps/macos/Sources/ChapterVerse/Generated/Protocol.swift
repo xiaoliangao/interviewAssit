@@ -1311,6 +1311,187 @@ public struct FollowUpResult: Codable, Sendable {
     }
 }
 
+public struct FrozenClaim: Codable, Sendable {
+    public let id: String
+    public let sourceFact: String
+    public let wording: String?
+    public let level: String
+    public let status: String
+    public let boundary: String
+    public let visibility: String
+    public let metrics: [FrozenClaim_metricsItem]
+    public let details: [String: String]
+    public let modules: [String]
+    public let repo: String?
+
+    public init(id: String, sourceFact: String, wording: String? = nil, level: String, status: String, boundary: String, visibility: String, metrics: [FrozenClaim_metricsItem], details: [String: String], modules: [String], repo: String? = nil) {
+        self.id = id
+        self.sourceFact = sourceFact
+        self.wording = wording
+        self.level = level
+        self.status = status
+        self.boundary = boundary
+        self.visibility = visibility
+        self.metrics = metrics
+        self.details = details
+        self.modules = modules
+        self.repo = repo
+    }
+}
+
+public struct FrozenClaim_metricsItem: Codable, Sendable {
+    public let name: String
+    public let before: Double?
+    public let after: Double?
+    public let unit: String?
+    public let status: String
+
+    public init(name: String, before: Double? = nil, after: Double? = nil, unit: String? = nil, status: String) {
+        self.name = name
+        self.before = before
+        self.after = after
+        self.unit = unit
+        self.status = status
+    }
+}
+
+public struct FrozenPrepPackView: Codable, Sendable {
+    public let jd: FrozenPrepPackView_jd
+    public let jdText: String?
+    public let score: FrozenScore?
+    public let schema: Double
+    public let application: FrozenPrepPackView_application
+    public let jdSha256: String
+    public let resume: FrozenPrepPackView_resume
+    public let claims: [FrozenClaim]
+    public let questions: [FrozenQuestion]
+    public let missing: [String]
+
+    public init(jd: FrozenPrepPackView_jd, jdText: String? = nil, score: FrozenScore? = nil, schema: Double, application: FrozenPrepPackView_application, jdSha256: String, resume: FrozenPrepPackView_resume, claims: [FrozenClaim], questions: [FrozenQuestion], missing: [String]) {
+        self.jd = jd
+        self.jdText = jdText
+        self.score = score
+        self.schema = schema
+        self.application = application
+        self.jdSha256 = jdSha256
+        self.resume = resume
+        self.claims = claims
+        self.questions = questions
+        self.missing = missing
+    }
+}
+
+public struct FrozenPrepPackView_application: Codable, Sendable {
+    public let id: String
+    public let company: String
+    public let title: String
+    public let channel: String
+    public let sentAt: String
+
+    public init(id: String, company: String, title: String, channel: String, sentAt: String) {
+        self.id = id
+        self.company = company
+        self.title = title
+        self.channel = channel
+        self.sentAt = sentAt
+    }
+}
+
+public struct FrozenPrepPackView_jd: Codable, Sendable {
+    public let stack: [String]
+    public let education: String?
+    public let expYearsMin: Double?
+    public let hireType: String?
+
+    public init(stack: [String], education: String? = nil, expYearsMin: Double? = nil, hireType: String? = nil) {
+        self.stack = stack
+        self.education = education
+        self.expYearsMin = expYearsMin
+        self.hireType = hireType
+    }
+}
+
+public struct FrozenPrepPackView_resume: Codable, Sendable {
+    public let versionId: String?
+    public let bullets: [FrozenPrepPackView_resume_bulletsItem]
+
+    public init(versionId: String? = nil, bullets: [FrozenPrepPackView_resume_bulletsItem]) {
+        self.versionId = versionId
+        self.bullets = bullets
+    }
+}
+
+public struct FrozenPrepPackView_resume_bulletsItem: Codable, Sendable {
+    public let claimId: String
+    public let section: String
+    public let text: String
+
+    public init(claimId: String, section: String, text: String) {
+        self.claimId = claimId
+        self.section = section
+        self.text = text
+    }
+}
+
+public struct FrozenQuestion: Codable, Sendable {
+    public let questionId: String
+    public let content: String
+    public let topic: String?
+    public let sourceType: String
+    public let credibility: String
+    public let claimId: String?
+    public let reason: FrozenQuestion_reason
+    public let because: String
+
+    public init(questionId: String, content: String, topic: String? = nil, sourceType: String, credibility: String, claimId: String? = nil, reason: FrozenQuestion_reason, because: String) {
+        self.questionId = questionId
+        self.content = content
+        self.topic = topic
+        self.sourceType = sourceType
+        self.credibility = credibility
+        self.claimId = claimId
+        self.reason = reason
+        self.because = because
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum FrozenQuestion_reason: String, Codable, Sendable, CaseIterable {
+    case stack = "stack"
+    case claim = "claim"
+    case weak = "weak"
+}
+
+public struct FrozenScore: Codable, Sendable {
+    public let scoreId: String
+    public let finalScore: Double
+    public let hardGaps: [String]
+    public let unknownDims: [String]
+    public let components: [FrozenScore_componentsItem]
+
+    public init(scoreId: String, finalScore: Double, hardGaps: [String], unknownDims: [String], components: [FrozenScore_componentsItem]) {
+        self.scoreId = scoreId
+        self.finalScore = finalScore
+        self.hardGaps = hardGaps
+        self.unknownDims = unknownDims
+        self.components = components
+    }
+}
+
+public struct FrozenScore_componentsItem: Codable, Sendable {
+    public let dim: String
+    public let score: Double
+    public let max: Double
+    public let evidence: String
+
+    public init(dim: String, score: Double, max: Double, evidence: String) {
+        self.dim = dim
+        self.score = score
+        self.max = max
+        self.evidence = evidence
+    }
+}
+
 public struct FunnelBucket: Codable, Sendable {
     public let key: String
     public let label: String
@@ -2082,28 +2263,42 @@ public struct MockPlan: Codable, Sendable {
     public let resumeVersionId: String?
     public let seeking: String
     public let questions: [MockQuestion]
+    public let prepPackId: String?
+    public let basedOn: MockPlan_basedOn
+    public let prepRevision: Double?
     public let shortfall: [String]
 
-    public init(jobId: String? = nil, company: String? = nil, title: String? = nil, resumeVersionId: String? = nil, seeking: String, questions: [MockQuestion], shortfall: [String]) {
+    public init(jobId: String? = nil, company: String? = nil, title: String? = nil, resumeVersionId: String? = nil, seeking: String, questions: [MockQuestion], prepPackId: String? = nil, basedOn: MockPlan_basedOn, prepRevision: Double? = nil, shortfall: [String]) {
         self.jobId = jobId
         self.company = company
         self.title = title
         self.resumeVersionId = resumeVersionId
         self.seeking = seeking
         self.questions = questions
+        self.prepPackId = prepPackId
+        self.basedOn = basedOn
+        self.prepRevision = prepRevision
         self.shortfall = shortfall
     }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum MockPlan_basedOn: String, Codable, Sendable, CaseIterable {
+    case prep_pack = "prep_pack"
+    case live = "live"
 }
 
 public struct MockPlanArg0: Codable, Sendable {
     public let jobId: String?
     public let resumeVersionId: String?
     public let rounds: Double?
+    public let prepPackId: String?
 
-    public init(jobId: String? = nil, resumeVersionId: String? = nil, rounds: Double? = nil) {
+    public init(jobId: String? = nil, resumeVersionId: String? = nil, rounds: Double? = nil, prepPackId: String? = nil) {
         self.jobId = jobId
         self.resumeVersionId = resumeVersionId
         self.rounds = rounds
+        self.prepPackId = prepPackId
     }
 }
 
@@ -2147,11 +2342,13 @@ public struct MockStartArg0: Codable, Sendable {
     public let jobId: String?
     public let resumeVersionId: String?
     public let rounds: Double?
+    public let prepPackId: String?
 
-    public init(jobId: String? = nil, resumeVersionId: String? = nil, rounds: Double? = nil) {
+    public init(jobId: String? = nil, resumeVersionId: String? = nil, rounds: Double? = nil, prepPackId: String? = nil) {
         self.jobId = jobId
         self.resumeVersionId = resumeVersionId
         self.rounds = rounds
+        self.prepPackId = prepPackId
     }
 }
 
@@ -2405,6 +2602,124 @@ public struct Preflight_alreadyApplied: Codable, Sendable {
     public init(id: String, sentAt: String) {
         self.id = id
         self.sentAt = sentAt
+    }
+}
+
+public struct PrepCorrection: Codable, Sendable {
+    public let claimId: String
+    public let field: String
+    public let from: String?
+    public let to: String?
+    public let source: String
+    public let occurredAt: String
+    public let note: String?
+
+    public init(claimId: String, field: String, from: String? = nil, to: String? = nil, source: String, occurredAt: String, note: String? = nil) {
+        self.claimId = claimId
+        self.field = field
+        self.from = from
+        self.to = to
+        self.source = source
+        self.occurredAt = occurredAt
+        self.note = note
+    }
+}
+
+public struct PrepCreateArg0: Codable, Sendable {
+    public let applicationId: String
+    public let scheduleId: String?
+
+    public init(applicationId: String, scheduleId: String? = nil) {
+        self.applicationId = applicationId
+        self.scheduleId = scheduleId
+    }
+}
+
+public struct PrepPackRow: Codable, Sendable {
+    public let id: String
+    public let applicationId: String
+    public let scheduleId: String?
+    public let revision: Double
+    public let createdAt: String
+    public let note: String?
+    public let stale: Bool
+
+    public init(id: String, applicationId: String, scheduleId: String? = nil, revision: Double, createdAt: String, note: String? = nil, stale: Bool) {
+        self.id = id
+        self.applicationId = applicationId
+        self.scheduleId = scheduleId
+        self.revision = revision
+        self.createdAt = createdAt
+        self.note = note
+        self.stale = stale
+    }
+}
+
+public struct PrepPackView: Codable, Sendable {
+    public let id: String
+    public let applicationId: String
+    public let scheduleId: String?
+    public let revision: Double
+    public let revisions: Double
+    public let createdAt: String
+    public let note: String?
+    public let notice: String?
+    public let schedule: PrepPackView_schedule?
+    public let frozen: FrozenPrepPackView
+    public let current: PrepPackView_current
+
+    public init(id: String, applicationId: String, scheduleId: String? = nil, revision: Double, revisions: Double, createdAt: String, note: String? = nil, notice: String? = nil, schedule: PrepPackView_schedule? = nil, frozen: FrozenPrepPackView, current: PrepPackView_current) {
+        self.id = id
+        self.applicationId = applicationId
+        self.scheduleId = scheduleId
+        self.revision = revision
+        self.revisions = revisions
+        self.createdAt = createdAt
+        self.note = note
+        self.notice = notice
+        self.schedule = schedule
+        self.frozen = frozen
+        self.current = current
+    }
+}
+
+public struct PrepPackView_current: Codable, Sendable {
+    public let readiness: [ClaimReadiness]
+    public let corrections: [PrepCorrection]
+    public let weakNow: [PrepPackView_current_weakNowItem]
+    public let jdChanged: Bool
+    public let staleReasons: [String]
+
+    public init(readiness: [ClaimReadiness], corrections: [PrepCorrection], weakNow: [PrepPackView_current_weakNowItem], jdChanged: Bool, staleReasons: [String]) {
+        self.readiness = readiness
+        self.corrections = corrections
+        self.weakNow = weakNow
+        self.jdChanged = jdChanged
+        self.staleReasons = staleReasons
+    }
+}
+
+public struct PrepPackView_current_weakNowItem: Codable, Sendable {
+    public let questionId: String
+    public let lastGrade: Double
+    public let origin: String?
+
+    public init(questionId: String, lastGrade: Double, origin: String? = nil) {
+        self.questionId = questionId
+        self.lastGrade = lastGrade
+        self.origin = origin
+    }
+}
+
+public struct PrepPackView_schedule: Codable, Sendable {
+    public let round: String
+    public let startAt: String
+    public let status: String
+
+    public init(round: String, startAt: String, status: String) {
+        self.round = round
+        self.startAt = startAt
+        self.status = status
     }
 }
 
@@ -3240,8 +3555,9 @@ public struct ScheduleRow: Codable, Sendable {
     public let sourceEventId: Double?
     public let note: String?
     public let hoursAway: Double
+    public let latestPrepPackId: String?
 
-    public init(id: String, applicationId: String, company: String, title: String, round: String, startAt: String, tz: String, durationMin: Double, location: String? = nil, status: ScheduleRow_status, icsUid: String, icsSequence: Double, sourceEventId: Double? = nil, note: String? = nil, hoursAway: Double) {
+    public init(id: String, applicationId: String, company: String, title: String, round: String, startAt: String, tz: String, durationMin: Double, location: String? = nil, status: ScheduleRow_status, icsUid: String, icsSequence: Double, sourceEventId: Double? = nil, note: String? = nil, hoursAway: Double, latestPrepPackId: String? = nil) {
         self.id = id
         self.applicationId = applicationId
         self.company = company
@@ -3257,6 +3573,7 @@ public struct ScheduleRow: Codable, Sendable {
         self.sourceEventId = sourceEventId
         self.note = note
         self.hoursAway = hoursAway
+        self.latestPrepPackId = latestPrepPackId
     }
 }
 
@@ -4805,6 +5122,49 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("practice:queue", args)
+    }
+
+    /// `prep:create`
+    public func prepCreate(_ a0: PrepCreateArg0) async throws -> PrepPackView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("prep:create", args)
+    }
+
+    /// `prep:for-job`
+    public func prepForJob(_ a0: String) async throws -> PrepPackRow? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("prep:for-job", args)
+    }
+
+    /// `prep:get`
+    public func prepGet(_ a0: String) async throws -> PrepPackView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("prep:get", args)
+    }
+
+    /// `prep:latest`
+    public func prepLatest(_ a0: String) async throws -> PrepPackView? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("prep:latest", args)
+    }
+
+    /// `prep:list`
+    public func prepList(_ a0: String) async throws -> [PrepPackRow] {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("prep:list", args)
+    }
+
+    /// `prep:note`
+    public func prepNote(_ a0: String, _ a1: String?) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("prep:note", args)
     }
 
     /// `providers:models`

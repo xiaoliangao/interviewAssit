@@ -13,6 +13,12 @@ struct ApplyPanel: View {
     @ObservedObject var model: AppModel
     @State private var openApp: String?
 
+    /// 截图模式：第一条投递默认展开，时间线那块才拍得到
+    init(model: AppModel, expandFirst: Bool = false) {
+        self.model = model
+        _openApp = State(initialValue: expandFirst ? model.pipeline.first?.id : nil)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: D.between) {
@@ -158,6 +164,8 @@ struct ApplyPanel: View {
                 }
             }
 
+            prepLine(id)
+
             ForEach(model.timeline, id: \.id) { e in
                 LedgerRow(dense: true, leadWidth: 104) {
                     Text(String(e.occurredAt.prefix(16)).replacingOccurrences(of: "T", with: " "))
@@ -192,6 +200,28 @@ struct ApplyPanel: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    // MARK: 备战包
+
+    /// 这次投递有没有备战包。有：第几版、什么时候生成的、材料变没变；没有：一个按钮。
+    /// 生成是人的动作 —— 排期建好不会自动生成
+    @ViewBuilder private func prepLine(_ id: String) -> some View {
+        HStack(spacing: D.inline) {
+            if let p = model.applyPrep, p.applicationId == id {
+                Text("备战包 · 第 \(Int(p.revision)) 版 · 生成于 \(String(p.createdAt.prefix(10)))")
+                    .font(D.tiny).foregroundStyle(D.quiet)
+                if !p.current.staleReasons.isEmpty {
+                    StateWord(text: "材料变了", owed: true)
+                        .help(p.current.staleReasons.joined(separator: "\n"))
+                }
+                Button("打开") { Task { await model.openPrep(p.id) } }.controlSize(.small)
+            } else {
+                Text("还没有备战包").font(D.tiny).foregroundStyle(D.faint)
+                Button("生成备战包") { Task { await model.createPrep(id) } }
+                    .controlSize(.small).disabled(model.busy)
+            }
+        }
     }
 
     // MARK: 时间

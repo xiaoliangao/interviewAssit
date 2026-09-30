@@ -112,6 +112,12 @@ import {
   readTranscript,
   transcribeRecording,
   reviseReadiness,
+  createPrepPack,
+  prepPackView,
+  latestPrepPack,
+  prepPacksFor,
+  latestPrepPackForJob,
+  setPrepNote,
   engineStatus,
   redactTranscript,
   extractTurns,
@@ -455,12 +461,26 @@ export function registerHandlers(): void {
   // 主张、这个岗位 JD 里的技术要求、你答错过的题、你自己录的题库）。
   // 让模型「生成一套面试题」的坏处不是它做不到，是你没法回答
   // 「它为什么问我这道」—— 而那恰恰是模拟面试唯一的价值。
-  on('mock:plan', (input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }) =>
+  on('mock:plan', (input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number; prepPackId?: string | null }) =>
     planMock(getDb(), { ...input, seeking: seeking() }),
   );
-  on('mock:start', (input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number }) =>
+  on('mock:start', (input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number; prepPackId?: string | null }) =>
     startMock(getDb(), { ...input, seeking: seeking() }),
   );
+  // ── 备战包（plan S2.3）────────────────────────────────────────────────
+  //
+  // 按投递当时的材料拍一版：主张、JD 属性、选题一起冻住；准备度和事实更正另列一栏。
+  // 生成只在人点了之后发生 —— 排期建好不会自动生成
+  on('prep:create', (input: { applicationId: string; scheduleId?: string | null }) =>
+    createPrepPack(getDb(), input));
+  on('prep:get', (id: string) => prepPackView(getDb(), id));
+  on('prep:for-job', (jobId: string) => latestPrepPackForJob(getDb(), jobId));
+  on('prep:latest', (applicationId: string) => latestPrepPack(getDb(), applicationId));
+  on('prep:list', (applicationId: string) => prepPacksFor(getDb(), applicationId));
+  on('prep:note', (id: string, note: string | null) => {
+    setPrepNote(getDb(), id, note);
+    return true;
+  });
   // 追问。**念在这一侧做**：`say` 就在这个进程里，所以「你说完 → 听见下一问」
   // 不含任何一次外壳往返。不等它念完就回执 —— 外壳要立刻把这句话画出来，
   // 而且要趁它还在念的时候就把麦克风打开（你本来就可以抢在他说完之前接话）
