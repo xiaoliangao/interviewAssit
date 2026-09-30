@@ -52,6 +52,11 @@ const RULES: Rule[] = [
   { key: 'relocate', cls: 'decision', patterns: [/是否(接受|愿意)?(异地|外派|出差|搬迁|调岗)/, /willing\s*to\s*relocate/i, /relocation/i] },
   { key: 'overtime', cls: 'decision', patterns: [/加班|大小周|996|出差频[率次]/] },
   { key: 'expected_city', cls: 'decision', patterns: [/期望(工作)?(城市|地点)/, /意向城市/, /preferred\s*location/i] },
+  // 实习生网申最常问的三项。档案里存了默认值，但它们和期望薪资是一类：
+  // 「每周来几天」「能不能调剂」每一家都可能答得不一样
+  { key: 'intern_days', cls: 'decision', patterns: [/每周.*(天|日)|到岗天数|实习天数|days?\s*per\s*week/i] },
+  { key: 'intern_months', cls: 'decision', patterns: [/实习(时长|周期|期限)|可实习.*月|实习.*多久/] },
+  { key: 'adjustment', cls: 'decision', patterns: [/调剂|服从分配|接受.*调岗/] },
   { key: 'sponsorship', cls: 'decision', patterns: [/签证|sponsorship|work\s*authorization|require.*visa/i] },
 
   // ── 登记字段：照抄 ──
@@ -59,7 +64,17 @@ const RULES: Rule[] = [
   { key: 'name.en', cls: 'registry', patterns: [/英文名/, /拼音/, /english\s*name/i] },
   { key: 'phone', cls: 'registry', patterns: [/手机|电话|联系方式|联系电话|phone|mobile|tel/i] },
   { key: 'email', cls: 'registry', patterns: [/邮箱|电子邮件|e-?mail/i] },
-  { key: 'city', cls: 'registry', patterns: [/现居|所在城市|居住城市|当前城市|current\s*(city|location)/i], veto: /期望|意向|preferred/i },
+  // 户口不是现居：「户口所在城市」含「所在城市」，不否决就会把你住哪填进户籍那一栏
+  { key: 'city', cls: 'registry', patterns: [/现居|所在城市|居住城市|当前城市|current\s*(city|location)/i], veto: /期望|意向|preferred|户口|户籍/i },
+  // 籍贯和户口是两个字段，国企表单分开问
+  { key: 'hometown', cls: 'registry', patterns: [/籍贯|native\s*place/i] },
+  { key: 'hukou', cls: 'registry', patterns: [/户口|户籍|hukou/i] },
+  { key: 'gender', cls: 'registry', patterns: [/^性别$|gender|sex$/i] },
+  { key: 'birth', cls: 'registry', patterns: [/出生(年月|日期)|生日|date\s*of\s*birth|birthday/i] },
+  { key: 'political', cls: 'registry', patterns: [/政治面貌|political/i] },
+  { key: 'ethnicity', cls: 'registry', patterns: [/民族|ethnic/i] },
+  { key: 'marital', cls: 'registry', patterns: [/婚姻|婚否|marital/i] },
+  { key: 'wechat', cls: 'registry', patterns: [/微信/] },
   { key: 'github', cls: 'registry', patterns: [/github/i] },
   { key: 'website', cls: 'registry', patterns: [/个人(主页|网站|博客)|portfolio|blog|website/i] },
   { key: 'school', cls: 'registry', patterns: [/毕业院校|学校|院校|university|school|college/i] },

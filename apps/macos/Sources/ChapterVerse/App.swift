@@ -1391,8 +1391,8 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     let view = NSHostingView(rootView: ShotView(
         model: model, selected: first, panel: panel, subTab: subTab))
     view.frame = NSRect(origin: .zero, size: size)
-    let win = NSWindow(contentRect: view.frame,
-                       styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    let win = ShotWindow(contentRect: view.frame,
+                         styleMask: [.titled, .resizable], backing: .buffered, defer: false)
     win.contentView = view
     // 必须真正上一次屏，AppKit 控件才会有内容。挪到屏幕外，不打扰人
     win.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
@@ -1416,6 +1416,16 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     await model.client.stop()
     print("SHOT OK \(png.count) 字节 → \(path)")
     return 0
+}
+
+/// 截图用的窗口：不让 AppKit 按屏幕高度把它裁掉。
+///
+/// 带标题栏的窗口上屏时会过一遍 `constrainFrameRect`，被压进屏幕可见区 ——
+/// 于是 `CV_SHOT_SIZE=1180x2400` 在一块 1440 高的外接屏上拍出来只有 1303 高，
+/// 还不报错，底下几段就这么「拍不全」了（踩过）。挪到屏外本来就不是给人看的，
+/// 不需要这层保护
+final class ShotWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// 截图画布。默认 1180×760（大致是窗口打开时的样子），
@@ -1448,8 +1458,8 @@ func applyAppearance(_ win: NSWindow) {
 func shoot<V: View>(_ root: V, size: NSSize, to path: String, model: AppModel) async -> Int32 {
     let view = NSHostingView(rootView: root)
     view.frame = NSRect(origin: .zero, size: size)
-    let win = NSWindow(contentRect: view.frame,
-                       styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    let win = ShotWindow(contentRect: view.frame,
+                         styleMask: [.titled, .resizable], backing: .buffered, defer: false)
     win.contentView = view
     win.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
     applyAppearance(win)

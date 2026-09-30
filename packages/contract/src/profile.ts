@@ -86,6 +86,14 @@ export const PreferenceDefaults = z
     available_from: IsoDate.optional(),
     willing_relocate: z.boolean().optional(),
     willing_travel: z.boolean().optional(),
+    /**
+     * 实习意向。三项都是决策字段 —— 存的是默认值，填表时只提示、不代填：
+     * 「每周来几天」「接不接受调剂」对每一家的答案都可能不一样。
+     */
+    intern_days_per_week: z.number().int().min(1).max(7).optional(),
+    intern_months: z.number().positive().optional(),
+    /** 接受岗位 / 城市调剂 */
+    accept_adjustment: z.boolean().optional(),
   })
   .default({});
 

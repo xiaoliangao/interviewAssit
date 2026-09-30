@@ -80,6 +80,45 @@ describe('档案编辑：文件仍然是真源', () => {
   it('文件不存在时也能读出一个空草稿，不抛', () => {
     expect(readProfileDraft(path.join(dir, 'nope.yaml')).fields).toEqual({});
   });
+
+  it('实习意向三项能存能读回，且不冲掉原有的偏好', () => {
+    fs.writeFileSync(pf(), SEED + 'preferences:\n  expected_cities: [杭州]\n');
+    const d = readProfileDraft(pf());
+    d.preferences = { ...d.preferences, intern_days_per_week: 4, intern_months: 6, accept_adjustment: false };
+    expect(saveProfileDraft(d, pf()).issues).toEqual([]);
+
+    const back = readProfileDraft(pf()).preferences;
+    expect(back.intern_days_per_week).toBe(4);
+    expect(back.intern_months).toBe(6);
+    // false 是一个回答（不接受调剂），不是空值 —— 不能被 prune 当成空的删掉
+    expect(back.accept_adjustment).toBe(false);
+    expect(back.expected_cities).toEqual(['杭州']);
+  });
+
+  it('每周 9 天被 contract 拒绝', () => {
+    fs.writeFileSync(pf(), SEED);
+    const d = readProfileDraft(pf());
+    d.preferences = { intern_days_per_week: 9 };
+    const r = saveProfileDraft(d, pf());
+    expect(r.issues.some((i) => i.path.includes('intern_days_per_week'))).toBe(true);
+  });
+
+  it('证书 / 语言 / 获奖三段能存能读回，缺省的日期不写成空串', () => {
+    fs.writeFileSync(pf(), SEED);
+    const d = readProfileDraft(pf());
+    d.fields = { ...d.fields, email: 'a@b.com', ethnicity: '汉族', hukou: '浙江 杭州', wechat: 'zs_wx' };
+    d.records.certificate.push({ name: '软件设计师', issuer: '工信部', issued_at: '2023-05' });
+    d.records.language.push({ language: '英语', exam: 'CET-6', score: '560', issued_at: '' });
+    d.records.award.push({ name: '国家奖学金', level: '国家级', issued_at: '2022-10' });
+    expect(saveProfileDraft(d, pf()).issues).toEqual([]);
+
+    const back = readProfileDraft(pf());
+    expect(back.fields.hukou).toBe('浙江 杭州');
+    expect(back.records.certificate[0]).toMatchObject({ name: '软件设计师', issued_at: '2023-05' });
+    expect(back.records.language[0]).toMatchObject({ exam: 'CET-6', score: '560' });
+    expect(back.records.language[0]).not.toHaveProperty('issued_at');
+    expect(back.records.award[0]).toMatchObject({ name: '国家奖学金', level: '国家级' });
+  });
 });
 
 describe('rubric 编辑：只动 profile 那一段', () => {

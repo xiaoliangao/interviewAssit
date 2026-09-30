@@ -15,6 +15,13 @@ struct FactsDraft {
     /// 界面不认识的字段一个都不要碰，这样将来 schema 加字段也不会被这里弄丢。
     var education: [RecordDraft] = []
     var employment: [RecordDraft] = []
+    /// 实习生网申最常问的三段（CET、奖学金、竞赛）。以前界面上没有编辑器，只能手编文件
+    var certificate: [RecordDraft] = []
+    var language: [RecordDraft] = []
+    var award: [RecordDraft] = []
+    /// 求职偏好默认值。和经历记录同一个道理：读回来的整份原样留着，
+    /// 界面只覆盖它认识的那几个键 —— 期望薪资、意向城市这些这一页不编，但一个都不能丢
+    var preferences = RecordDraft()
 
     var seeking = "社招"
     var degree = ""
@@ -50,6 +57,29 @@ struct RecordDraft {
         }
         return out.compactMapValues { $0 }.mapValues { Optional($0) }
     }
+
+    /// 偏好的写回：和 `merged()` 一样只覆盖改过的键，但偏好是带类型的 ——
+    /// 每周天数是整数、调剂是布尔，写成字符串 contract 就不认。
+    /// 数字框里填了认不出的东西就原样交上去：让校验把问题带回来，
+    /// 比悄悄丢掉用户刚打的字强
+    func mergedTyped(numbers: Set<String>, bools: Set<String>) -> [String: JSONValue?] {
+        var out = original.compactMapValues { $0 }
+        for (k, raw) in edits {
+            let v = raw.trimmingCharacters(in: .whitespaces)
+            let typed: JSONValue?
+            if v.isEmpty {
+                typed = nil
+            } else if numbers.contains(k) {
+                typed = Double(v).map { .number($0) } ?? .string(v)
+            } else if bools.contains(k) {
+                typed = v == "true" ? .bool(true) : v == "false" ? .bool(false) : nil
+            } else {
+                typed = .string(v)
+            }
+            if let typed { out[k] = typed } else { out.removeValue(forKey: k) }
+        }
+        return out.mapValues { Optional($0) }
+    }
 }
 
 extension AppModel {
@@ -81,6 +111,10 @@ extension AppModel {
         d.fields = v.profile.fields
         d.education = v.profile.records.education.map { RecordDraft(original: $0) }
         d.employment = v.profile.records.employment.map { RecordDraft(original: $0) }
+        d.certificate = v.profile.records.certificate.map { RecordDraft(original: $0) }
+        d.language = v.profile.records.language.map { RecordDraft(original: $0) }
+        d.award = v.profile.records.award.map { RecordDraft(original: $0) }
+        d.preferences = RecordDraft(original: v.profile.preferences)
         d.seeking = v.rubric.seeking?.rawValue ?? "社招"
         d.degree = v.rubric.degree?.rawValue ?? ""
         d.expYears = v.rubric.exp_years.map { String(Int($0)) } ?? ""
@@ -105,19 +139,37 @@ extension AppModel {
              { [weak self] in self?.draft.fields[key] = $0.isEmpty ? nil : $0 })
     }
 
+    /// 五段记录各在草稿的哪一栏。增删改都走这一个分派，
+    /// 免得每加一段就多一处 if/else 忘了改
+    private static func path(_ kind: FactsPanel.RecordKind) -> WritableKeyPath<FactsDraft, [RecordDraft]> {
+        switch kind {
+        case .education: return \.education
+        case .employment: return \.employment
+        case .certificate: return \.certificate
+        case .language: return \.language
+        case .award: return \.award
+        }
+    }
+
+    func records(_ kind: FactsPanel.RecordKind) -> [RecordDraft] {
+        draft[keyPath: Self.path(kind)]
+    }
+
     func recordBinding(_ kind: FactsPanel.RecordKind, _ i: Int, _ key: String) -> Binding<String> {
-        bind({ [weak self] in
+        let path = Self.path(kind)
+        return bind({ [weak self] in
             guard let self else { return "" }
-            let rows = kind == .education ? draft.education : draft.employment
+            let rows = draft[keyPath: path]
             return i < rows.count ? rows[i].text(key) : ""
         }, { [weak self] v in
-            guard let self else { return }
-            if kind == .education {
-                if i < draft.education.count { draft.education[i].edits[key] = v }
-            } else {
-                if i < draft.employment.count { draft.employment[i].edits[key] = v }
-            }
+            guard let self, i < draft[keyPath: path].count else { return }
+            draft[keyPath: path][i].edits[key] = v
         })
+    }
+
+    func preferenceBinding(_ key: String) -> Binding<String> {
+        bind({ [weak self] in self?.draft.preferences.text(key) ?? "" },
+             { [weak self] in self?.draft.preferences.edits[key] = $0 })
     }
 
     var rubricSeeking: Binding<String> { bind({ [weak self] in self?.draft.seeking ?? "社招" }, { [weak self] in self?.draft.seeking = $0 }) }
@@ -136,24 +188,17 @@ extension AppModel {
     // MARK: 记录增删
 
     func addRecord(_ kind: FactsPanel.RecordKind) {
-        if kind == .education {
-            draft.education.append(RecordDraft())
-        } else {
-            // kind 有默认值「工作」，但新记录显式写上 —— 把三个月的实习
-            // 当成正式履历填进网申表单，是背调会查出来的事
-            draft.employment.append(RecordDraft(original: ["kind": .string("工作")]))
-        }
+        // kind 有默认值「工作」，但新记录显式写上 —— 把三个月的实习
+        // 当成正式履历填进网申表单，是背调会查出来的事
+        let row = kind == .employment ? RecordDraft(original: ["kind": .string("工作")]) : RecordDraft()
+        draft[keyPath: Self.path(kind)].append(row)
         factsDirty = true
     }
 
     func removeRecord(_ kind: FactsPanel.RecordKind, _ i: Int) {
-        if kind == .education {
-            guard i < draft.education.count else { return }
-            draft.education.remove(at: i)
-        } else {
-            guard i < draft.employment.count else { return }
-            draft.employment.remove(at: i)
-        }
+        let path = Self.path(kind)
+        guard i < draft[keyPath: path].count else { return }
+        draft[keyPath: path].remove(at: i)
         factsDirty = true
     }
 
@@ -173,10 +218,12 @@ extension AppModel {
                 records: ProfileDraft_records(
                     education: draft.education.map { $0.merged() },
                     employment: draft.employment.map { $0.merged() },
-                    certificate: v.profile.records.certificate,
-                    language: v.profile.records.language,
-                    award: v.profile.records.award),
-                preferences: v.profile.preferences)
+                    certificate: draft.certificate.map { $0.merged() },
+                    language: draft.language.map { $0.merged() },
+                    award: draft.award.map { $0.merged() }),
+                preferences: draft.preferences.mergedTyped(
+                    numbers: ["intern_days_per_week", "intern_months"],
+                    bools: ["accept_adjustment"]))
             let rubric = RubricDraft(
                 domain: v.rubric.domain,
                 seeking: RubricDraft_seeking(rawValue: draft.seeking),

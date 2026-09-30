@@ -20,6 +20,10 @@ fields:
   city: 杭州
   github: https://github.com/yourname
   # website: https://yourblog.dev
+  # ethnicity: 汉族
+  # marital: 未婚             # 未婚 | 已婚 | 保密
+  # hukou: 浙江 杭州          # 户口所在地。和籍贯（hometown）是两个字段，国企表单分开问
+  # wechat: your_wechat_id
 
 records:
   education:
@@ -58,6 +62,10 @@ preferences:
   expected_cities: [杭州, 上海]
   available_from: 2026-10-01
   willing_relocate: false
+  # 实习意向。决策字段：填表时只会提示你，不会替你填
+  # intern_days_per_week: 4   # 每周可实习天数，1–7
+  # intern_months: 6          # 可实习月数
+  # accept_adjustment: true   # 接受岗位 / 城市调剂
 `;
 
 const CLAIM = `{

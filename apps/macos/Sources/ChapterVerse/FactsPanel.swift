@@ -63,6 +63,11 @@ struct FactsPanel: View {
         .init(key: "hometown", label: "籍贯", placeholder: "浙江 杭州", span: 6),
         .init(key: "github", label: "GitHub", placeholder: "https://github.com/…", span: 6),
         .init(key: "website", label: "个人主页 / 博客", placeholder: "https://…", span: 6),
+        .init(key: "ethnicity", label: "民族", placeholder: "汉族"),
+        .init(key: "marital", label: "婚姻状况", options: ["", "未婚", "已婚", "保密"]),
+        // 籍贯和户口是两个字段，国企表单分开问 —— 别合并
+        .init(key: "hukou", label: "户口所在地", placeholder: "浙江 杭州", span: 6),
+        .init(key: "wechat", label: "微信号", span: 6),
     ]
 
     /// 教育经历允许「其他」，rubric 的最高学历不允许 —— contract 里就是两个枚举。
@@ -86,8 +91,12 @@ struct FactsPanel: View {
                     .padding(.bottom, D.group)
                     basicSection(v)
                     rubricSection(v)
+                    internSection()
                     recordsSection("教育经历", kind: .education)
                     recordsSection("工作与实习", kind: .employment)
+                    recordsSection("证书", kind: .certificate)
+                    recordsSection("语言", kind: .language)
+                    recordsSection("获奖", kind: .award)
                     findingsSection(v)
                 } else {
                     Empty(text: model.status)
@@ -241,6 +250,41 @@ struct FactsPanel: View {
         }
     }
 
+    // MARK: 实习意向
+
+    /// 存的是默认值，不是答案。
+    ///
+    /// 「每周来几天」「接不接受调剂」和期望薪资是一类问题：每一家都可能答得不一样，
+    /// 所以填表时它们只被高亮提示，永远不代填。这里写下来，是为了你填的时候
+    /// 手边有一个自己想好过的数
+    @ViewBuilder private func internSection() -> some View {
+        section("实习意向", note: "这几项是决策字段：填表时只会提示你，不会替你填。") {
+            FormGrid {
+                GridRow {
+                    cell("每周可实习天数", 3) {
+                        TextField("4", text: model.preferenceBinding("intern_days_per_week"))
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    cell("可实习月数", 3) {
+                        TextField("6", text: model.preferenceBinding("intern_months"))
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    cell("最早到岗", 3) {
+                        TextField("2026-07-01", text: model.preferenceBinding("available_from"))
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    cell("接受岗位 / 城市调剂", 3) {
+                        Picker("", selection: model.preferenceBinding("accept_adjustment")) {
+                            Text("未填").tag("")
+                            Text("接受").tag("true")
+                            Text("不接受").tag("false")
+                        }.labelsHidden()
+                    }
+                }
+            }
+        }
+    }
+
     /// 网格里横跨整行的一句说明
     @ViewBuilder private func hint(_ text: String) -> some View {
         Prose(text: text, font: D.tiny)
@@ -250,14 +294,14 @@ struct FactsPanel: View {
 
     // MARK: 经历
 
-    enum RecordKind { case education, employment }
+    enum RecordKind { case education, employment, certificate, language, award }
 
     @ViewBuilder private func recordsSection(_ title: String, kind: RecordKind) -> some View {
         // **列表长度取自草稿，不是取自读回来的快照。**
         // 以前这里读 `v.profile.records`，于是「加一条」点了不出现（新行只进了草稿），
         // 删除更糟：卡片数不变、草稿少了一行，剩下的卡片整体错位一格 ——
         // 你以为删掉了第一条，实际看到的是第二条的数据顶了上来。
-        let rows = kind == .education ? model.draft.education : model.draft.employment
+        let rows = model.records(kind)
         section(title, count: rows.count) {
             VStack(alignment: .leading, spacing: D.group) {
                 if rows.isEmpty {
@@ -301,6 +345,33 @@ struct FactsPanel: View {
                     GridRow {
                         recordCell(kind, index, "start_at", "入学", "2016-09", 3)
                         recordCell(kind, index, "end_at", "毕业", "2020-06", 3)
+                    }
+                } else if kind == .certificate {
+                    GridRow {
+                        recordCell(kind, index, "name", "名称", "软件设计师", 6)
+                        recordCell(kind, index, "issuer", "颁发方", "工业和信息化部", 3)
+                        recordCell(kind, index, "issued_at", "取得", "2023-05", 3)
+                    }
+                    GridRow {
+                        // 过期证书进不了简历和表单 —— 空着表示长期有效
+                        recordCell(kind, index, "expires_at", "有效期至", "长期有效留空", 3)
+                        recordCell(kind, index, "credential_id", "证书编号", "", 3)
+                    }
+                } else if kind == .language {
+                    GridRow {
+                        recordCell(kind, index, "language", "语言", "英语", 3)
+                        recordCell(kind, index, "exam", "考试", "CET-6", 3)
+                        recordCell(kind, index, "score", "分数", "560", 3)
+                        recordCell(kind, index, "issued_at", "时间", "2022-12", 3)
+                    }
+                } else if kind == .award {
+                    GridRow {
+                        recordCell(kind, index, "name", "名称", "国家奖学金", 6)
+                        recordCell(kind, index, "level", "级别", "国家级", 3)
+                        recordCell(kind, index, "issuer", "颁发方", "教育部", 3)
+                    }
+                    GridRow {
+                        recordCell(kind, index, "issued_at", "时间", "2022-10", 3)
                     }
                 } else {
                     // kind 单独列出来：网申表单几乎都把「工作经历」和「实习经历」分成两张表，

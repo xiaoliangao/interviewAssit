@@ -84,6 +84,40 @@ describe('字段分类：分错的后果不对称', () => {
   it('文件输入框单独一类', () => {
     expect(classifyField(el({ type: 'file' })).profileKey).toBe('__resume__');
   });
+
+  it('网申常问的登记字段：性别 / 出生年月 / 政治面貌 / 籍贯 / 民族 / 婚姻 / 户口 / 微信', () => {
+    const cases: [string, string][] = [
+      ['性别', 'gender'],
+      ['出生年月', 'birth'],
+      ['政治面貌', 'political'],
+      ['籍贯', 'hometown'],
+      ['民族', 'ethnicity'],
+      ['婚姻状况', 'marital'],
+      ['户口所在地', 'hukou'],
+      ['微信号', 'wechat'],
+    ];
+    for (const [label, key] of cases) {
+      const m = classifyField(el({ label }));
+      expect(m.fieldClass, label).toBe('registry');
+      expect(m.profileKey, label).toBe(key);
+    }
+  });
+
+  it('「户口所在城市」是户籍，不是 city —— 你住哪和户口在哪是两件事', () => {
+    // 「户口所在地」本来就碰不到 city 的 pattern；「户口所在城市」含「所在城市」，
+    // 靠的是 city 那条的 veto。去掉 veto 这条就红
+    expect(classifyField(el({ label: '户口所在地' })).profileKey).toBe('hukou');
+    expect(classifyField(el({ label: '户口所在城市' })).profileKey).toBe('hukou');
+    expect(classifyField(el({ label: '户籍所在城市' })).profileKey).toBe('hukou');
+  });
+
+  it('实习意向是决策字段：档案里存了默认值也不代填', () => {
+    for (const label of ['每周可实习几天', '可实习时长（月）', '是否服从调剂']) {
+      const m = classifyField(el({ label }));
+      expect(m.fieldClass, label).toBe('decision');
+      expect(m.profileKey, label).toBeNull();
+    }
+  });
 });
 
 describe('计划', () => {
@@ -206,7 +240,8 @@ describe('填不上的字段回流到档案', () => {
   const els: ElementRef[] = [
     el({ ref: '@e1', label: '姓名', name: 'realname' }),
     el({ ref: '@e2', label: '毕业院校', name: 'school' }), // 认得出，但档案里没有
-    el({ ref: '@e3', label: '政治面貌', name: 'zzmm' }),   // schema 里压根没有
+    // 政治面貌以前是这里的例子，现在认得出了；身高是真的没有规则会认
+    el({ ref: '@e3', label: '身高', name: 'sg' }),        // schema 里压根没有
   ];
 
   it('默认不记 —— 只算计划不该有副作用', () => {
@@ -219,24 +254,24 @@ describe('填不上的字段回流到档案', () => {
       profileFields: { 'name.zh': '李工' }, recordMissing: true,
     });
     const rs = listFieldRequests(db);
-    expect(rs.map((r) => r.key).sort()).toEqual(['school', '政治面貌']);
-    expect(rs.find((r) => r.key === '政治面貌')!.firstDomain).toBe('jobs.example.com');
+    expect(rs.map((r) => r.key).sort()).toEqual(['school', '身高']);
+    expect(rs.find((r) => r.key === '身高')!.firstDomain).toBe('jobs.example.com');
   });
 
   it('被多个站问过就累加，排序按次数 —— 问得多的最值得补', () => {
     planForm(db, 'a.com', 'u', els, { profileFields: {}, recordMissing: true });
     planForm(db, 'b.com', 'u', [els[2]!], { profileFields: {}, recordMissing: true });
     const top = listFieldRequests(db)[0]!;
-    expect(top.key).toBe('政治面貌');
+    expect(top.key).toBe('身高');
     expect(top.seenCount).toBe(2);
     expect(top.lastDomain).toBe('b.com');
   });
 
   it('标了「不打算填」的不会因为又被问一次就跳回待办', () => {
     planForm(db, 'a.com', 'u', els, { profileFields: {}, recordMissing: true });
-    setFieldRequestStatus(db, '政治面貌', 'ignored');
+    setFieldRequestStatus(db, '身高', 'ignored');
     planForm(db, 'b.com', 'u', els, { profileFields: {}, recordMissing: true });
-    expect(listFieldRequests(db).find((r) => r.key === '政治面貌')!.status).toBe('ignored');
+    expect(listFieldRequests(db).find((r) => r.key === '身高')!.status).toBe('ignored');
   });
 
   it('档案里填上了就自动标成已填，清空了会变回待填', () => {
@@ -245,7 +280,7 @@ describe('填不上的字段回流到档案', () => {
     expect(listFieldRequests(db, 'pending')).toHaveLength(3);
 
     expect(reconcileFieldRequests(db, { school: '某某大学' })).toBe(1);
-    expect(listFieldRequests(db, 'pending').map((r) => r.key).sort()).toEqual(['name.zh', '政治面貌']);
+    expect(listFieldRequests(db, 'pending').map((r) => r.key).sort()).toEqual(['name.zh', '身高']);
 
     reconcileFieldRequests(db, {});
     expect(listFieldRequests(db, 'pending')).toHaveLength(3);
