@@ -223,6 +223,12 @@ struct BrowserToolbar: View {
             .help("刷新")
             AddressField(text: $address) { web.userOpen(address) }
                 .padding(.horizontal, 6)
+            // 全览 / 1:1。写的是当前缩放：页面比视口窄时全览也是 100%，那就老实写 100%
+            Button { web.fitToWidth.toggle() } label: {
+                Text(web.fitToWidth ? "\(Int((web.zoom * 100).rounded()))%" : "1:1")
+                    .font(D.verbatimSmall).monospacedDigit()
+            }
+            .help(web.fitToWidth ? "全览：整页缩到刚好放下。点一下回到 1:1" : "1:1 原大。点一下整页缩到刚好放下")
             Button { sidebarShown.toggle() } label: { Image(systemName: "sidebar.right") }
                 .help(sidebarShown ? "收起右边的侧栏" : "展开右边的侧栏")
         }
@@ -710,6 +716,16 @@ func runWebCheck() async -> Int32 {
     } catch {
         check("结构大纲", false, error.localizedDescription)
     }
+
+    // 全览：比视口宽的页要缩到刚好放下。一张 2400 像素宽的本地页，不联网
+    let wide = await WebHost.shared.openHTML(
+        "<!doctype html><html><head><title>宽页</title></head><body style='margin:0'><div style='width:2400px;height:40px'></div></body></html>")
+    try? await Task.sleep(nanoseconds: 2_200_000_000)
+    let vw = WebHost.shared.current?.bounds.width ?? 0
+    let z = WebHost.shared.zoom
+    check("全览缩放", WebHost.shared.fitToWidth && z < 1 && abs(z - vw / 2400) < 0.03,
+          "视口 \(Int(vw)) · 页宽 2400 · 缩到 \(Int((z * 100).rounded()))%")
+    WebHost.shared.close(wide)
 
     // 打不开的页面要说原因。靶子是本机的 1 号端口：WebKit 自己的端口黑名单当场拒绝，
     // 不走网络、不碰任何真实站点、和代理无关 —— 换台机器结果也一样

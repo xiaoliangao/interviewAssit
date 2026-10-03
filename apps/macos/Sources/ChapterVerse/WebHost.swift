@@ -33,6 +33,20 @@ final class WebHost: NSObject, ObservableObject {
     @Published private(set) var tabs: [Tab] = []
     @Published var currentId: String?
     @Published private(set) var loading = false
+    /// 全览：页面比视口宽时整页缩到刚好放下（用户要求「不管面板多宽，默认看到整站」）；
+    /// 关掉就是 1:1。记住上次的选择。缩的是 WKWebView 的 magnification —— 只是画小了，
+    /// 页面自己的排版一个像素都没动，也没往页面里注入任何东西
+    @Published var fitToWidth: Bool = (UserDefaults.standard.object(forKey: "browser.fit") as? Bool) ?? true {
+        didSet {
+            UserDefaults.standard.set(fitToWidth, forKey: "browser.fit")
+            views.values.forEach { refit($0) }
+        }
+    }
+    /// 当前页的缩放（1 = 原大）。工具条上那个百分比
+    @Published private(set) var zoom: CGFloat = 1
+    /// 每页的排版宽度（CSS 像素），加载完读一次、稍后再读一次（SPA 的内容是之后才画的）
+    private var layoutWidths: [String: CGFloat] = [:]
+    private var frameObservers: [String: NSObjectProtocol] = [:]
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
     /// 打不开的页面：标签页 → 原因。WebKit 开页失败只回调一次、不画任何东西，页面区就是一片空白 ——
@@ -130,6 +144,8 @@ final class WebHost: NSObject, ObservableObject {
         w.removeFromSuperview()
         ids.removeValue(forKey: ObjectIdentifier(w))
         observers.removeValue(forKey: id)
+        if let o = frameObservers.removeValue(forKey: id) { NotificationCenter.default.removeObserver(o) }
+        layoutWidths.removeValue(forKey: id)
         resumeWaiters(id)
         let at = tabs.firstIndex { $0.id == id } ?? 0
         tabs.removeAll { $0.id == id }
@@ -222,6 +238,12 @@ final class WebHost: NSObject, ObservableObject {
         let touch: (WKWebView) -> Void = { [weak self] w in
             Task { @MainActor in self?.sync(w) }
         }
+        // 视口一变就重算缩放：拖窗口、收侧栏、折目录都会改它的宽
+        w.postsFrameChangedNotifications = true
+        frameObservers[id] = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: w, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.refit(w) }
+        }
         observers[id] = [
             w.observe(\.title) { w, _ in touch(w) },
             w.observe(\.url) { w, _ in touch(w) },
@@ -252,6 +274,7 @@ final class WebHost: NSObject, ObservableObject {
     }
 
     private func syncChrome() {
+        zoom = current?.magnification ?? 1
         loading = current?.isLoading ?? false
         canGoBack = current?.canGoBack ?? false
         canGoForward = current?.canGoForward ?? false
@@ -284,6 +307,37 @@ final class WebHost: NSObject, ObservableObject {
         guard let id = ids[ObjectIdentifier(w)] else { return }
         resumeWaiters(id)
         sync(w)
+        measure(w)
+        // SPA 的正文多半是加载完之后才画出来的，那时宽度才定；再读一次
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.measure(w) }
+    }
+
+    // MARK: 全览
+
+    /// 页面的排版宽度（CSS 像素）。只读两个数、不碰 DOM —— 这是视口适配，不是页面逻辑，
+    /// 所以不走 core 的脚本表：Windows 那边 WebView2 有自己的 ZoomFactor，要的也不是这段
+    private static let layoutWidthJS =
+        "Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0)"
+
+    private func measure(_ w: WKWebView) {
+        guard let id = ids[ObjectIdentifier(w)] else { return }
+        w.evaluateJavaScript(Self.layoutWidthJS, in: nil, in: .defaultClient) { [weak self] r in
+            guard case .success(let v) = r, let n = v as? Double, n > 0 else { return }
+            Task { @MainActor in
+                self?.layoutWidths[id] = CGFloat(n)
+                self?.refit(w)
+            }
+        }
+    }
+
+    /// 比视口宽就缩到刚好放下，不比视口宽就 1:1。关了全览一律 1:1
+    private func refit(_ w: WKWebView) {
+        guard let id = ids[ObjectIdentifier(w)] else { return }
+        let vw = w.bounds.width
+        var z: CGFloat = 1
+        if fitToWidth, let pw = layoutWidths[id], pw > 0, vw > 0 { z = min(1, vw / pw) }
+        if abs(w.magnification - z) > 0.005 { w.setMagnification(z, centeredAt: .zero) }
+        if id == currentId, zoom != z { zoom = z }
     }
 
     // MARK: 工具
