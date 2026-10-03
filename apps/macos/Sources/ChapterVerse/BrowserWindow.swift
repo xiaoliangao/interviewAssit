@@ -53,8 +53,19 @@ struct BrowserView: View {
     @ObservedObject var web: WebHost
     /// 右侧栏收起与否，记住上次的选择。BOSS 的列表页本身就要 1200 宽，侧栏在那时候是奢侈品
     @AppStorage("browser.sidebar") private var sidebarShown = true
+    /// 右侧栏的宽度，拖分隔线改，记住上次的值（和左边目录一样能拖）
+    @AppStorage("browser.sidebarWidth") private var sidebarWidth: Double = Double(BrowserSidebar.width)
 
     var body: some View {
+        // 量一次可用宽度：侧栏再宽也得给网页留够地方，不然窗口窄的时候整块内容会被挤出视口
+        GeometryReader { geo in
+            content(range: BrowserSidebar.widthRange(total: geo.size.width))
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .background(D.paper)
+    }
+
+    private func content(range: ClosedRange<CGFloat>) -> some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 // 一个标签都没有时不留一条空的标签栏 —— 空栏看着像少画了什么
@@ -69,14 +80,62 @@ struct BrowserView: View {
                     WebContainer(web: web)
                 }
             }
-            .frame(minWidth: 560)
+            .frame(minWidth: BrowserSidebar.webMinWidth)
             if sidebarShown {
                 // 通到窗口上沿：标题栏是透明的，竖线停在半空会让顶上那一截看着像少画了一笔
                 Divider().overlay(D.rule).ignoresSafeArea(.container, edges: .top)
-                BrowserSidebar(model: model, web: web).frame(width: BrowserSidebar.width)
+                BrowserSidebar(model: model, web: web)
+                    .frame(width: min(max(CGFloat(sidebarWidth), range.lowerBound), range.upperBound))
+                    .overlay(alignment: .leading) {
+                        SidebarGrip(width: $sidebarWidth, range: range)
+                            .ignoresSafeArea(.container, edges: .top)
+                    }
             }
         }
-        .background(D.paper)
+    }
+}
+
+/// 右侧栏左缘那条看不见的拖动带。
+///
+/// 压在侧栏这一侧、不叠到网页上：叠在 WKWebView 上的 SwiftUI 手势收不到鼠标 —— 底下那个
+/// AppKit 视图会先把事件吃掉。侧栏有 20 的内边距，这 6 个点里没有任何内容。
+/// 拖的时候按全局坐标算位移：拖动带自己跟着侧栏一起动，用本地坐标会自己追自己
+private struct SidebarGrip: View {
+    @Binding var width: Double
+    let range: ClosedRange<CGFloat>
+    @State private var start: Double?
+    @State private var hovering = false
+
+    var body: some View {
+        Rectangle()
+            .fill(Color.clear)
+            .frame(width: 6)
+            .overlay(alignment: .leading) {
+                // 悬停或拖动时那条分隔线描深一点，告诉你「这条能拖」
+                Rectangle().fill(D.ink.opacity(0.35)).frame(width: 1)
+                    .opacity(hovering || start != nil ? 1 : 0)
+            }
+            .contentShape(Rectangle())
+            .onHover { inside in
+                // push / pop 要成对，不然光标会卡在箭头上
+                if inside, !hovering { NSCursor.resizeLeftRight.push() }
+                if !inside, hovering, start == nil { NSCursor.pop() }
+                hovering = inside
+            }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { v in
+                        if start == nil { start = width }
+                        // 往左拖是变宽
+                        let w = (start ?? width) - Double(v.translation.width)
+                        width = min(max(w, Double(range.lowerBound)), Double(range.upperBound))
+                    }
+                    .onEnded { _ in
+                        start = nil
+                        if !hovering { NSCursor.pop() }
+                    }
+            )
+            .help("拖动调整侧栏宽度")
     }
 }
 
@@ -227,6 +286,8 @@ struct BrowserToolbar: View {
             Button { web.fitToWidth.toggle() } label: {
                 Text(web.fitToWidth ? "\(Int((web.zoom * 100).rounded()))%" : "1:1")
                     .font(D.verbatimSmall).monospacedDigit()
+                    // 地址栏会把它挤成「10…」—— 百分比必须整个看得见
+                    .fixedSize()
             }
             .help(web.fitToWidth ? "全览：整页缩到刚好放下。点一下回到 1:1" : "1:1 原大。点一下整页缩到刚好放下")
             Button { sidebarShown.toggle() } label: { Image(systemName: "sidebar.right") }
@@ -293,6 +354,14 @@ struct WebContainer: NSViewRepresentable {
 struct BrowserSidebar: View {
     /// 300 放得下一条账本行（标签 + 一句十几个字的结论）不折两次；再宽就是在和网页抢地方
     static let width: CGFloat = 300
+    /// 网页那一栏至少留这么宽。再窄 BOSS 的卡片会挤成一列字，全览也救不回来
+    static let webMinWidth: CGFloat = 480
+
+    /// 侧栏能拖到多宽：至少 240（账本行的标签和值并排放得下），至多 560，且不挤占网页的最小宽度
+    static func widthRange(total: CGFloat) -> ClosedRange<CGFloat> {
+        let lower: CGFloat = 240
+        return lower...max(lower, min(560, total - webMinWidth - 1))
+    }
 
     @ObservedObject var model: AppModel
     @ObservedObject var web: WebHost

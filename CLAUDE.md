@@ -410,7 +410,8 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
   要在这里单独登录），UA 用本机 Safari 的版本号、不冒充 Chrome；网站弹文件框时默认停在采用中的简历
 - `BrowserWindow.swift` —— 内置浏览器**面板**（`Panel.browser`，左网页、右侧栏；2026-10-03 从独立窗口
   收进主窗口，用户要求「一个窗口内完成」）、`BrowserPanel.show` 切面板并把主窗口叫出来、岗位池「内置浏览器」
-  入口、`--web-check`。目录可折叠（⌃⌘S / 工具条左端）、右侧栏可收起（工具条右端）。**默认全览**
+  入口、`--web-check`。目录可折叠（⌃⌘S / 工具条左端）、右侧栏可收起（工具条右端），右侧栏左缘能拖宽窄
+  （240–560，且给网页留至少 480，记住宽度；拖动带压在侧栏这一侧 —— 叠在 WKWebView 上的 SwiftUI 手势收不到鼠标）。**默认全览**
   （用户要求「不管面板多宽，默认看到整站」）：页面加载完只读一次它的排版宽度，比视口宽就把
   `WKWebView.magnification` 设成视口 ÷ 页宽，视口一变重算 —— 只是画小了，页面排版一个像素没动、
   也没注入任何东西；工具条上「80% / 1:1」切换，记住选择。BOSS 的列表页自己就要 1200 宽。侧栏只回答「池里有没有、投过没、冷却、分数」并给「收进岗位池」「记录这次投递」，
@@ -515,7 +516,9 @@ swift scripts/make-icon.swift --png <临时目录> <别的源图.png>
 - **vendor 两个目录都要带**：`bossCityCode()` 是按 `<注册表目录>/../boss-city-codes`
   找城市码表的，只带 employer-registry 会让它静默退化成空表
 - **打包后不再看仓库里的 `data/`**：工作目录钉在家目录，于是 `dataDir()` 落到
-  指针文件或 `~/.assit-interview/data`。开发树和 .app 各看各的库，这是故意的
+  指针文件或 `~/.assit-interview/data`。开发树和 .app 各看各的库，这是故意的。
+  **但偏好是共用的**：debug 构建和 .app 都写 `dev.assit.interview` 这个 defaults 域（窗口位置大小、
+  侧栏宽度、全览开关、滚动条样式）。拿 debug 版测这些会改到用户自己那份 —— 测完 `defaults delete` 掉
 - **首次启动必须自己能走通。** 全新机器上事实库不存在，而 `reload()` 里除
   `app:context` 之外的通道都会当场抛 —— 所以 `boot()` 先只问上下文，
   `rubricVersion == nil` 就停在 `SetupView`，点一下走 `facts:ensure` 生成模板。
