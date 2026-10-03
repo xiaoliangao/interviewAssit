@@ -326,22 +326,55 @@ private struct AddressField: View {
 struct WebContainer: NSViewRepresentable {
     @ObservedObject var web: WebHost
 
+    /// 全览时网页视图比框大（见 WebHost.refit），超出的部分要裁掉 —— 不裁会盖到侧栏上
+    final class Box: NSView {}
+
+    final class Coordinator {
+        var token: NSObjectProtocol?
+        let box = Box()
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    /// 这一层（box）就是全览缩放的那个「框」：它的 bounds 被缩放，网页铺满它的 bounds（见 WebHost.refit）。
+    /// 框一变大小（拖窗口、拖侧栏、折目录）就重算一次缩放
     func makeNSView(context: Context) -> NSView {
         let v = NSView()
         v.wantsLayer = true
+        let box = context.coordinator.box
+        box.wantsLayer = true
+        box.layer?.masksToBounds = true
+        if #available(macOS 14, *) { box.clipsToBounds = true }
+        box.frame = v.bounds
+        box.autoresizingMask = [.width, .height]
+        box.postsFrameChangedNotifications = true
+        v.addSubview(box)
+        context.coordinator.token = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: box, queue: .main) { [weak box, weak web] _ in
+            Task { @MainActor in
+                if let web, let w = web.current, w.superview === box { web.refit(w) }
+            }
+        }
         return v
     }
 
+    static func dismantleNSView(_ v: NSView, coordinator: Coordinator) {
+        if let t = coordinator.token { NotificationCenter.default.removeObserver(t) }
+    }
+
     func updateNSView(_ v: NSView, context: Context) {
+        let box = context.coordinator.box
         guard let w = web.current else {
-            v.subviews.forEach { $0.removeFromSuperview() }
+            box.subviews.forEach { $0.removeFromSuperview() }
             return
         }
-        if v.subviews.first !== w {
-            v.subviews.forEach { $0.removeFromSuperview() }
-            w.frame = v.bounds
-            w.autoresizingMask = [.width, .height]
-            v.addSubview(w)
+        if box.subviews.first !== w {
+            box.subviews.forEach { $0.removeFromSuperview() }
+            w.frame = box.bounds
+            // 尺寸由 WebHost.refit 定（全览时比框大），不让 AppKit 按比例自动拉
+            w.autoresizingMask = []
+            box.addSubview(w)
+            // 换了一页摆进来：按它那个站的宽度重定框的缩放
+            web.refit(w)
         }
     }
 }
@@ -391,14 +424,16 @@ struct BrowserSidebar: View {
             outline = nil
             problem = nil
             await load()
-            // BOSS 的新版列表页上点另一张卡片：地址不变，右边嵌着的详情换了。
-            // 每两秒问一次「右边那块是哪个岗位」—— 只读一条链接（core 的 currentJs），不碰正文；
-            // 认不出的站不问。切走面板、换地址时这个 task 跟着取消
+            // 每两秒再问一次，两种情况要它：
+            // - BOSS 的新版列表页上点另一张卡片：地址不变，右边嵌着的详情换了
+            // - 地址一变侧栏就问，那时新页面往往还没提交，页面里的 location 还是 about:blank ——
+            //   问回来是「不认得的站」，而之后地址栏不再变，不重问就一直卡在这句上（踩过）
+            // 只读地址和一条链接（core 的 currentJs），不碰正文。切走面板、换地址时这个 task 跟着取消
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
-                guard !Task.isCancelled, ctx?.site != nil, !working, let id = web.currentId,
+                guard !Task.isCancelled, !working, url.hasPrefix("http"), let id = web.currentId,
                       let fresh = try? await model.client.webContextTab(id) else { continue }
-                if fresh.platformJobId != ctx?.platformJobId {
+                if fresh.platformJobId != ctx?.platformJobId || fresh.site != ctx?.site {
                     ctx = fresh
                     result = nil
                     problem = nil
@@ -806,17 +841,19 @@ func runWebCheck() async -> Int32 {
     // 全览：比视口宽的页要缩到刚好放下，而且**排版视口要跟着变宽** —— 只是画小（magnification）
     // 的话 100vw 的顶栏只铺到一部分宽，那正是要防的样子。页宽取当前视口的 1.6 倍现算 ——
     // 写死一个数的话，窗口一窄就撞上「不缩到一半以下」的下限，测的成了下限而不是适配。本地页，不联网
-    let vw0 = WebHost.shared.current?.bounds.width ?? 900
+    let vw0 = WebHost.shared.visibleWidth > 0 ? WebHost.shared.visibleWidth : 900
     let pw = Double(max(1000, Int(vw0 * 1.6)))
     let wide = await WebHost.shared.openHTML(
         "<!doctype html><html><head><title>宽页</title></head><body style='margin:0;min-width:\(Int(pw))px'><div style='height:40px'></div></body></html>")
     try? await Task.sleep(nanoseconds: 2_600_000_000)
-    let vw = WebHost.shared.current?.bounds.width ?? 0
+    let vw = WebHost.shared.visibleWidth
     let z = WebHost.shared.zoom
     var layout = 0.0
     if case .number(let n)? = try? await WebHost.shared.eval(wide, "document.documentElement.clientWidth") { layout = n }
-    check("全览缩放", WebHost.shared.fitToWidth && z < 1 && abs(z - vw / pw) < 0.03 && layout >= pw - 10,
-          "视口 \(Int(vw)) · 页宽 \(Int(pw)) · 缩到 \(Int((z * 100).rounded()))% · 排版视口 \(Int(layout))")
+    // 页面自己的缩放必须还是 1：改它（pageZoom）会让 BOSS 搜索框里的 SVG 图标胀成一个大放大镜
+    let pageZoom = WebHost.shared.current?.pageZoom ?? 0
+    check("全览缩放", WebHost.shared.fitToWidth && z < 1 && abs(z - vw / pw) < 0.03 && layout >= pw - 10 && pageZoom == 1,
+          "视口 \(Int(vw)) · 页宽 \(Int(pw)) · 缩到 \(Int((z * 100).rounded()))% · 排版视口 \(Int(layout)) · 页面缩放 \(pageZoom)")
     WebHost.shared.close(wide)
 
     // 打不开的页面要说原因。靶子是本机的 1 号端口：WebKit 自己的端口黑名单当场拒绝，

@@ -36,11 +36,16 @@ final class WebHost: NSObject, ObservableObject {
     /// 全览：页面比视口宽时整页缩到刚好放下（用户要求「不管面板多宽，默认看到整站」）；
     /// 关掉就是 1:1。记住上次的选择。
     ///
-    /// 缩的是 `pageZoom`（和 Safari 的 ⌘- 一样），**不是 `magnification`**。后者是捏合缩放：
-    /// 画小了，但页面的排版视口还是原来那么宽 —— 按视口定尺寸的东西（`100vw` 的顶栏、
-    /// `100vh` 的吸顶详情区）跟着一起缩，于是顶栏只铺到 80% 宽、详情区底下空一截（踩过，
-    /// BOSS 的列表页上一眼就看得出）。pageZoom 是让排版视口变宽再整体画小，页面按更宽的
-    /// 窗口重新排一遍，顶栏、吸顶区都是满的。两种都不往页面里注入任何东西
+    /// 做法：网页视图本身做得比框大（可见尺寸 ÷ 缩放），超出的部分被框裁掉，再用 `magnification`
+    /// 按同一个比例画小 —— 排版视口就是「这个站的最小宽度」，画出来正好铺满框。拖窗口、拖侧栏
+    /// 只改缩放比例，页面不重排。三条走过的弯路：
+    /// - 只用 `magnification`、视图和框一样大：排版视口没变宽，`100vw` 的顶栏只铺到八成宽、
+    ///   `100vh` 的吸顶详情区底下空一截
+    /// - `pageZoom`（Safari 的 ⌘-）：排版对了，但页面加载完之后**每改一次**，BOSS 搜索框里那个
+    ///   SVG 图标就胀成一个巨大的放大镜 —— 而拖窗口就是在不停地改它
+    /// - 缩外面那层视图的 bounds（AppKit 的坐标缩放）：独立小程序里好好的，放进 App 里 WebKit
+    ///   算可见区域时看不到这层缩放，只画左上角一块
+    /// 都不往页面里注入任何东西；页面自己的 CSS 缩放始终是 1
     @Published var fitToWidth: Bool = (UserDefaults.standard.object(forKey: "browser.fit") as? Bool) ?? true {
         didSet {
             UserDefaults.standard.set(fitToWidth, forKey: "browser.fit")
@@ -49,9 +54,11 @@ final class WebHost: NSObject, ObservableObject {
     }
     /// 当前页的缩放（1 = 原大）。工具条上那个百分比
     @Published private(set) var zoom: CGFloat = 1
-    /// 每个站的最小排版宽度（CSS 像素）：页面在当前缩放下横向溢出时量到的宽度。
-    /// 按站记、不按页记 —— 同一个站的页面最小宽度差不多，换页时不用先回到 100% 再缩一次（会闪）
-    private var minWidths: [String: CGFloat] = [:]
+    /// 每个站的最小排版宽度（CSS 像素）：页面横向溢出时量到的宽度。按站记、记在偏好里 ——
+    /// 同一个站的页面最小宽度差不多，下次打开第一眼就是全览，不用先按窄视口排一遍再重排
+    private var minWidths: [String: CGFloat] =
+        ((UserDefaults.standard.dictionary(forKey: "browser.minWidths") as? [String: Double]) ?? [:])
+            .mapValues { CGFloat($0) }
     private var frameObservers: [String: NSObjectProtocol] = [:]
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
@@ -279,7 +286,7 @@ final class WebHost: NSObject, ObservableObject {
     }
 
     private func syncChrome() {
-        zoom = current?.pageZoom ?? 1
+        zoom = current.map(Self.scale(of:)) ?? 1
         loading = current?.isLoading ?? false
         canGoBack = current?.canGoBack ?? false
         canGoForward = current?.canGoForward ?? false
@@ -329,28 +336,46 @@ final class WebHost: NSObject, ObservableObject {
     /// 按站记宽度用的键。本地装进来的页（about:blank）没有 host，按协议名记
     private static func siteKey(_ w: WKWebView) -> String? { w.url.map { $0.host ?? $0.scheme ?? "" } }
 
-    /// 当前缩放下横向溢出了，溢出时的内容宽度就是这个站的最小排版宽度；没溢出就什么都不改
+    /// 横向溢出了，溢出时的内容宽度就是这个站的最小排版宽度；没溢出就什么都不改
     private func measure(_ w: WKWebView) {
         guard let host = Self.siteKey(w) else { return }
         w.evaluateJavaScript(Self.layoutWidthJS, in: nil, in: .defaultClient) { [weak self] r in
             guard case .success(let v) = r, let a = v as? [Double], a.count == 2, a[0] > a[1] + 2 else { return }
             Task { @MainActor in
-                self?.minWidths[host] = CGFloat(a[0])
-                self?.refit(w)
+                guard let self else { return }
+                self.minWidths[host] = CGFloat(a[0])
+                // 只记真网站的；自检装进来的本地页（about:blank）不往偏好里写
+                if w.url?.host != nil {
+                    let real = self.minWidths.filter { $0.key.contains(".") }.mapValues { Double($0) }
+                    UserDefaults.standard.set(real, forKey: "browser.minWidths")
+                }
+                self.refit(w)
             }
         }
     }
 
-    /// 视口比这个站的最小排版宽度窄就缩到刚好放下，不窄就 1:1。关了全览一律 1:1。
-    /// 不缩到一半以下：哪个页面里有一条横向溢出的长轮播，量出来的宽度会离谱
-    private func refit(_ w: WKWebView) {
-        guard let id = ids[ObjectIdentifier(w)] else { return }
-        let vw = w.bounds.width
+    /// 摆在窗口里那一页的可见宽度（点）。缩放之后网页自己的宽度是放大过的，问它不准
+    var visibleWidth: CGFloat { current.map { $0.superview?.bounds.width ?? $0.bounds.width } ?? 0 }
+
+    private static func scale(of w: WKWebView) -> CGFloat { w.magnification }
+
+    /// 可见宽度比这个站的最小排版宽度窄就缩到刚好放下，不窄就 1:1。关了全览一律 1:1。
+    /// 不缩到一半以下：哪个页面里有一条横向溢出的长轮播，量出来的宽度会离谱。
+    /// 网页视图是可见尺寸 ÷ 缩放那么大、贴着框的左上角（框裁掉超出的部分），再按缩放画小：
+    /// 网页的视口宽 = 可见宽度 ÷ 缩放 = 这个站的最小宽度，画出来正好铺满框。
+    /// 点击、滚动的坐标换算是 WebKit 自己的 magnification 管的
+    func refit(_ w: WKWebView) {
+        guard let id = ids[ObjectIdentifier(w)], let box = w.superview else { return }
+        let vw = box.bounds.width, vh = box.bounds.height
+        guard vw > 0, vh > 0 else { return }
         var z: CGFloat = 1
-        if fitToWidth, let host = Self.siteKey(w), let mw = minWidths[host], mw > 0, vw > 0 {
+        if fitToWidth, let host = Self.siteKey(w), let mw = minWidths[host], mw > 0 {
             z = max(0.5, min(1, vw / mw))
         }
-        if abs(w.pageZoom - z) > 0.005 { w.pageZoom = z }
+        // 框不是翻转坐标（原点在左下）：要贴左上角，原点往下挪出多出来的那一截
+        let frame = NSRect(x: 0, y: vh - vh / z, width: vw / z, height: vh / z).integral
+        if w.frame != frame { w.frame = frame }
+        if abs(w.magnification - z) > 0.002 { w.setMagnification(z, centeredAt: .zero) }
         if id == currentId, zoom != z { zoom = z }
     }
 
