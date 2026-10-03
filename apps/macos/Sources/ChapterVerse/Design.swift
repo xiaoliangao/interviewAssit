@@ -372,6 +372,15 @@ enum Words {
         ][k] ?? k
     }
 
+    /// 入库的结果。`jd_changed` 对收录来说多半是「列表摘要换成了 JD 全文」
+    static func ingest(_ o: String) -> String {
+        [
+            "new_job": "新岗位", "merged_into_existing": "并进了池里已有的同一个岗位",
+            "jd_changed": "JD 有更新，存了新的一版", "unchanged": "和池里那份一样",
+            "posting_updated": "挂牌信息更新了",
+        ][o] ?? o
+    }
+
     /// 「0 天前」不是人话
     static func daysAgo(_ n: Int) -> String {
         switch n {

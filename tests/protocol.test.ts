@@ -178,6 +178,7 @@ describe('外壳调用契约', () => {
 describe('内置浏览器：零注入、隔离世界、不点页面', () => {
   const BROWSER_SWIFT = [
     'apps/macos/Sources/ChapterVerse/WebHost.swift',
+    'apps/macos/Sources/ChapterVerse/BrowserWindow.swift',
   ];
 
   it('六项网页能力都在反向契约里（外壳实现了没有，由上面那条「反向能力在外壳里都有实现」管）', () => {
@@ -208,6 +209,8 @@ describe('内置浏览器：零注入、隔离世界、不点页面', () => {
         expect(tail, `${f} 里有一处 ${c[1]} 没指定 .defaultClient`).toMatch(/in:\s*\.defaultClient/);
       }
     }
+    // 跑页面脚本的只有 WebHost 那一处 —— 窗口和侧栏不自己跑 JS
+    expect(read(BROWSER_SWIFT[1]!)).not.toMatch(/evaluateJavaScript|callAsyncJavaScript/);
   });
 
   it('外壳的浏览器代码里没有自己写的页面脚本：没有点击、没有提交、没有派事件', () => {

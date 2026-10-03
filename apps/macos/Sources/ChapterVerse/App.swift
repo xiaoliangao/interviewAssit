@@ -219,6 +219,8 @@ final class AppModel: ObservableObject {
     }
 
     func boot() async {
+        // sidecar 开页采集时，内置浏览器的窗口要自己出来（DESIGN §4.2 ⑤）
+        BrowserWindow.install(self)
         guard let plan = Self.launchPlan() else {
             failure = "找不到 tsx，先在仓库根跑一次 pnpm install"
             return
@@ -409,11 +411,6 @@ final class AppModel: ObservableObject {
     func enableSource(_ id: String, _ on: Bool) async {
         do { sources = try await client.sourcesEnable(id, on) }
         catch { failure = error.localizedDescription }
-    }
-
-    func probeBridge() async -> BridgeStatus? {
-        do { return try await client.sourcesBridge() }
-        catch { failure = error.localizedDescription; return nil }
     }
 
     /// 换分法只重算分堆，不重拉岗位 —— 是同一批岗位的另一种看法
@@ -750,6 +747,9 @@ struct JobsPanel: View {
                     }
                     .controlSize(.small)
                     Button("粘贴岗位") { pasting = true }
+                        .controlSize(.small)
+                    // 选中的岗位有 BOSS 地址就开它，没有就开 BOSS 首页（BrowserWindow.swift）
+                    Button("内置浏览器") { model.openBrowser() }
                         .controlSize(.small)
                 }
                 .padding(.horizontal, D.group).padding(.vertical, D.inline)
@@ -1290,6 +1290,14 @@ func runUICheck() async -> Int32 {
         out.append("              \(x.id) · \(x.platform.rawValue) · \(state) · 带进来 \(Int(h.totalJobs)) 个"
                    + (x.needs.isEmpty ? "" : " · 缺：\(x.needs)"))
     }
+    // 内置浏览器的能力经 sidecar 问一圈：外壳 → sidecar → host:web-capabilities → 外壳。
+    // 这一行出得来，说明反向调用这条路是通的 —— 采集开页走的也是它
+    if let c = try? await model.client.webCapabilities() {
+        out.append("内置浏览器    能力 \(c.channels.count) 项 · 旁听 \(c.netListen ? "能" : "否")")
+    } else {
+        out.append("内置浏览器    ✗ 没问到能力")
+        return done(1)
+    }
     if let first = jobs.first {
         await model.open(first.jobId)
         if let d = await model.detail {
@@ -1715,6 +1723,12 @@ struct Main {
             let code = await runShot(to: CommandLine.arguments[i + 1],
                                      panel: wanted, subTab: parts.count > 1 ? parts[1] : "")
             exit(code)
+        }
+        // `--web-check` 要一个看得见的窗口（截图用），所以是 regular，不是 accessory
+        if CommandLine.arguments.contains("--web-check") {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.regular)
+            exit(await runWebCheck())
         }
         if CommandLine.arguments.contains("--ui-check") {
             let app = NSApplication.shared

@@ -1,0 +1,519 @@
+import AppKit
+import SwiftUI
+import WebKit
+
+/// 内置浏览器的窗口（DESIGN §4.2 ⑤）：左边是网页，右边是侧栏。
+///
+/// 桌面端不再装 Chrome 扩展、不再配对本地桥，浏览器就嵌在 App 里。侧栏回答两件事 ——
+/// 「这一页我见过没有、投过没有、值不值得」和「收进岗位池」—— 而这两件都只读页面，
+/// **侧栏里没有任何替你点页面按钮的东西**。打招呼、投递都在页面里由你自己点，点完回来记一笔。
+///
+/// 一个独立的 NSWindow，不是主窗口里的一个面板：网页要宽，侧栏要一直在旁边，
+/// 塞进八个面板里的任何一个都会挤掉其中一边。
+enum BrowserWindow {
+    @MainActor private static var window: NSWindow?
+
+    /// 让 WebHost 知道怎么把页面摆出来。启动时装一次；之后 sidecar 开页时窗口会自己出来
+    @MainActor static func install(_ model: AppModel) {
+        WebHost.shared.present = { background in show(model, activate: !background) }
+    }
+
+    /// 打开（或拿回）那个窗口。activate = 切到前台；不切时只是摆到本应用其他窗口前面，不抢焦点
+    @MainActor @discardableResult
+    static func show(_ model: AppModel, activate: Bool = true) -> NSWindow {
+        let w = window ?? make(model)
+        window = w
+        if activate {
+            w.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        } else if !w.isVisible {
+            w.orderFront(nil)
+        }
+        return w
+    }
+
+    @MainActor private static func make(_ model: AppModel) -> NSWindow {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                         backing: .buffered, defer: false)
+        w.title = "内置浏览器"
+        // 代码里 new 出来的窗口默认关了就释放自己，而这里还攥着一份 ——
+        // 关窗那一下多释放一次，崩在 autorelease pool 里（主窗口踩过，见 openMainWindow）。
+        // 关掉只是收起来：标签页还在，下次打开原样回来
+        w.isReleasedWhenClosed = false
+        w.minSize = NSSize(width: 900, height: 560)
+        w.contentView = NSHostingView(rootView: BrowserView(model: model, web: WebHost.shared))
+        w.center()
+        w.setFrameAutosaveName("browser")
+        return w
+    }
+}
+
+extension AppModel {
+    /// 岗位池工具条上的「内置浏览器」：选中的岗位有 BOSS 地址就开它，没有就开 BOSS 首页。
+    /// 已经有标签页、又没选岗位时只把窗口叫出来 —— 连点几下不该攒出一排同样的首页
+    func openBrowser() {
+        BrowserWindow.show(self)
+        if let u = detail?.urls.first(where: { $0.contains("zhipin.com") }) {
+            WebHost.shared.userOpen(u, newTab: true)
+        } else if WebHost.shared.tabs.isEmpty {
+            WebHost.shared.userOpen("https://www.zhipin.com/", newTab: true)
+        }
+    }
+}
+
+// MARK: - 窗口内容
+
+struct BrowserView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var web: WebHost
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                TabStrip(web: web)
+                BrowserToolbar(web: web)
+                Divider().overlay(D.rule)
+                if web.currentId == nil {
+                    VStack(alignment: .leading, spacing: D.group) {
+                        Empty(text: "还没有打开的页面。在上面的地址栏输入网址，或者从 BOSS 直聘开始。")
+                        Button("打开 BOSS 直聘") { web.userOpen("https://www.zhipin.com/", newTab: true) }
+                            .buttonStyle(.ink)
+                    }
+                    .padding(D.page)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else {
+                    WebContainer(web: web)
+                }
+            }
+            .frame(minWidth: 560)
+            Divider().overlay(D.rule)
+            BrowserSidebar(model: model, web: web).frame(width: 300)
+        }
+        .background(D.paper)
+    }
+}
+
+/// 最简单的标签条：点一下切过去，× 关掉
+struct TabStrip: View {
+    @ObservedObject var web: WebHost
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                ForEach(web.tabs) { t in
+                    let on = t.id == web.currentId
+                    HStack(spacing: 6) {
+                        Text(t.title).font(D.tiny).lineLimit(1)
+                            .foregroundStyle(on ? D.ink : D.quiet)
+                        Button { web.close(t.id) } label: {
+                            Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+                        }
+                        .buttonStyle(.plain).foregroundStyle(D.faint).help("关掉这个标签页")
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .frame(maxWidth: 200, alignment: .leading)
+                    .background(on ? D.sunken : Color.clear)
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .contentShape(Rectangle())
+                    .onTapGesture { web.select(t.id) }
+                }
+            }
+            .padding(.horizontal, D.inline).padding(.vertical, 4)
+        }
+        .frame(height: 32)
+    }
+}
+
+/// 后退、前进、刷新、地址栏。这些都是「你在浏览」—— 和自动化无关
+struct BrowserToolbar: View {
+    @ObservedObject var web: WebHost
+    @State private var address = ""
+
+    private var currentURL: String { web.tabs.first { $0.id == web.currentId }?.url ?? "" }
+
+    var body: some View {
+        HStack(spacing: D.inline) {
+            Button { web.goBack() } label: { Image(systemName: "chevron.left") }
+                .disabled(!web.canGoBack).help("后退")
+            Button { web.goForward() } label: { Image(systemName: "chevron.right") }
+                .disabled(!web.canGoForward).help("前进")
+            Button { web.reload() } label: {
+                Image(systemName: web.loading ? "xmark" : "arrow.clockwise")
+            }
+            .help("刷新")
+            TextField("输入网址", text: $address)
+                .textFieldStyle(.roundedBorder).font(D.small)
+                .onSubmit { web.userOpen(address) }
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, D.group).padding(.vertical, 6)
+        .onAppear { address = currentURL }
+        .onChange(of: currentURL) { address = $0 }
+    }
+}
+
+/// 把当前标签页的 WKWebView 摆进来。换标签页只是换子视图 —— 网页本身不重建，登录态和滚动位置都在
+struct WebContainer: NSViewRepresentable {
+    @ObservedObject var web: WebHost
+
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        v.wantsLayer = true
+        return v
+    }
+
+    func updateNSView(_ v: NSView, context: Context) {
+        guard let w = web.current else {
+            v.subviews.forEach { $0.removeFromSuperview() }
+            return
+        }
+        if v.subviews.first !== w {
+            v.subviews.forEach { $0.removeFromSuperview() }
+            w.frame = v.bounds
+            w.autoresizingMask = [.width, .height]
+            v.addSubview(w)
+        }
+    }
+}
+
+// MARK: - 侧栏
+
+/// 右边那一栏：这一页是什么、池里有没有、投过没有、该不该投 —— 以及「收进岗位池」。
+///
+/// 这一层只管读和写（`web:context` / `web:ingest-current`），怎么画在 `PageVerdict`
+struct BrowserSidebar: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var web: WebHost
+    @State private var ctx: WebPageContext?
+    @State private var result: WebIngestResult?
+    @State private var problem: String?
+    @State private var working = false
+
+    private var tab: WebHost.Tab? { web.tabs.first { $0.id == web.currentId } }
+    private var url: String { tab?.url ?? "" }
+
+    var body: some View {
+        ScrollView {
+            PageVerdict(
+                title: tab?.title, url: url, ctx: ctx, result: result, problem: problem, working: working,
+                onIngest: { Task { await ingest() } },
+                onRecord: { jobId in
+                    Task {
+                        await model.startRecord(jobId)
+                        await load()
+                    }
+                })
+            .padding(D.group + 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(D.paper)
+        .task(id: url) {
+            result = nil
+            problem = nil
+            await load()
+        }
+    }
+
+    private func load() async {
+        guard url.hasPrefix("http") else {
+            ctx = nil
+            return
+        }
+        do {
+            let c = try await model.client.webContext(url)
+            ctx = c
+            // 网站弹文件框时默认停在这一版简历上
+            web.uploadDefault = c.resume.map { URL(fileURLWithPath: $0.path) }
+        } catch {
+            problem = Self.say(error)
+        }
+    }
+
+    private func ingest() async {
+        guard let id = web.currentId else { return }
+        working = true
+        defer { working = false }
+        problem = nil
+        do {
+            result = try await model.client.webIngestCurrent(id)
+            try? await model.reload()
+            await load()
+        } catch {
+            problem = Self.say(error)
+        }
+    }
+
+    /// core 的错误第一行是给人看的结论，后面几行是给命令行用户的下一步（里面有命令）。
+    /// 界面上只留第一行；风控锁上了就指到界面里解锁的那个地方
+    static func say(_ e: Error) -> String {
+        let first = e.localizedDescription.split(separator: "\n").first.map(String.init) ?? e.localizedDescription
+        return first.contains("命中风控")
+            ? first + "。不会自己重试；要解锁，回到「今日」在采集闸门那一条上点「我知道了，解锁」。"
+            : first
+    }
+}
+
+/// 侧栏的内容，只看数据不取数据。
+///
+/// 朱只用在「你还欠一个判断」上：90 天内投过同类岗（要不要再投，是你的决定）、
+/// 风控锁上了或者页面认不出（要你来看一眼）。已投过、分数这些是事实，不上色。
+/// **这里没有任何替你点页面的按钮**：收录读页面，「记录这次投递」是你在页面里投完之后的那一笔
+struct PageVerdict: View {
+    let title: String?
+    let url: String
+    let ctx: WebPageContext?
+    let result: WebIngestResult?
+    let problem: String?
+    let working: Bool
+    let onIngest: () -> Void
+    let onRecord: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: D.group) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("这一页").font(D.sectionTitle)
+                if let title {
+                    Text(title).font(D.small).lineLimit(3)
+                    Text(url).font(D.tiny).foregroundStyle(D.faint).lineLimit(2).textSelection(.enabled)
+                } else {
+                    Text("没有打开的页面").font(D.small).foregroundStyle(D.quiet)
+                }
+            }
+            Divider().overlay(D.rule)
+            content
+            if let r = result {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("已收进岗位池").font(D.bodyEmph)
+                    Text("\(Words.ingest(r.outcome)) · JD \(Int(r.jdChars)) 字"
+                         + (r.finalScore.map { " · \(Int($0)) 分" } ?? ""))
+                        .font(D.small).foregroundStyle(D.quiet)
+                    ForEach(r.notes, id: \.self) { n in
+                        Prose(text: n, font: D.tiny).foregroundStyle(D.faint)
+                    }
+                }
+            }
+            if let p = problem {
+                Prose(text: p, font: D.small).foregroundStyle(D.vermilion)
+            }
+            Divider().overlay(D.rule)
+            Prose(text: "这里不会替你点页面上的任何按钮。打招呼、投递都在页面里由你自己点，点完回到这里记一笔。",
+                  font: D.tiny).foregroundStyle(D.faint)
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let c = ctx {
+            if c.site == nil {
+                Empty(text: "不是认得的招聘站。收录现在只认 BOSS 直聘的岗位详情页。")
+            } else if c.platformJobId == nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    StateWord(text: "\(c.siteLabel ?? "") · 不是岗位详情页")
+                    Prose(text: "点进一个岗位、看到完整的职位描述之后，这里才能收录。", font: D.tiny)
+                        .foregroundStyle(D.faint)
+                }
+            } else if let j = c.job {
+                inPool(c, j)
+            } else {
+                VStack(alignment: .leading, spacing: D.inline) {
+                    StateWord(text: "还没收进岗位池")
+                    Button(working ? "正在读这一页…" : "收进岗位池", action: onIngest)
+                        .buttonStyle(.ink).disabled(working)
+                    Prose(text: "读的是你眼前这一页的岗位详情（JD 全文），不开新页。", font: D.tiny)
+                        .foregroundStyle(D.faint)
+                }
+            }
+        } else if url.hasPrefix("http") {
+            Text("读取中…").font(D.tiny).foregroundStyle(D.faint)
+        } else if !url.isEmpty {
+            Empty(text: "这是一张本地页面，不是招聘站。")
+        }
+    }
+
+    @ViewBuilder private func inPool(_ c: WebPageContext, _ j: WebPageContext_job) -> some View {
+        VStack(alignment: .leading, spacing: D.inline) {
+            HStack(alignment: .firstTextBaseline, spacing: D.group) {
+                Text(j.finalScore.map { String(Int($0)) } ?? "—").font(D.figure)
+                    .foregroundStyle(j.finalScore == nil ? D.faint : D.ink)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(j.company).font(D.bodyEmph).lineLimit(1)
+                    Text(j.title).font(D.small).foregroundStyle(D.quiet).lineLimit(2)
+                }
+            }
+            StateWord(text: "已在岗位池" + (j.hasFullJd ? "" : " · 只有列表摘要"))
+            if let a = c.applied {
+                StateWord(text: "这一条已投过 · \(String(a.sentAt.prefix(10)))")
+            } else if let cd = c.cooldown, cd.blocked {
+                StateWord(text: cd.reason, owed: true)
+            }
+            if !j.hasFullJd {
+                Button(working ? "正在读这一页…" : "用这一页补全 JD", action: onIngest)
+                    .controlSize(.small).disabled(working)
+            }
+            if c.applied == nil {
+                Button("记录这次投递") { onRecord(j.jobId) }
+                    .buttonStyle(.ink)
+                Prose(text: "先在页面里自己点「沟通」或投递，回来再记。记的时候要指认你实际发出去的那份简历。",
+                      font: D.tiny).foregroundStyle(D.faint)
+            }
+        }
+    }
+}
+
+// MARK: - `--web-check`
+
+/// 自检用的合成表单页。**不访问任何招聘网站。**
+///
+/// 页面自己的脚本（页面世界）把收到的 input / change 记在正文里 ——
+/// 于是「事件从隔离世界派出去，页面自己的监听器收到了」「文件交进去，页面读得到」
+/// 都是读得回来的事实，而不是「调用没抛」
+let webCheckHTML = """
+<!doctype html><html><head><meta charset="utf-8"><title>内置浏览器自检 · 合成表单</title>
+<style>
+  body { font: 14px -apple-system, "PingFang SC", sans-serif; margin: 32px; color: #232120; background: #fbfaf6; }
+  h1 { font: 600 20px "Songti SC", serif; } label, .row, p { display: block; margin: 12px 0 4px; }
+  input, select, textarea { font: inherit; margin-left: 8px; } pre { background: #f2f0eb; padding: 8px; min-height: 3em; }
+</style></head><body>
+<h1>合成网申表（自检用，不联网）</h1>
+<form onsubmit="return false">
+  <label for="name">姓名</label><input id="name" name="name" required>
+  <label>手机号码 <input name="phone" type="tel" placeholder="请输入手机号"></label>
+  <div class="row"><span>邮箱</span><input name="email" aria-label="电子邮箱"></div>
+  <label for="degree">学历</label>
+  <select id="degree" name="degree"><option value="">请选择</option><option value="bk">本科</option><option value="ss">硕士</option></select>
+  <p>自我评价</p><textarea name="intro" placeholder="不超过 500 字"></textarea>
+  <div class="row"><span>简历附件</span><input type="file" name="resume" accept=".pdf"></div>
+</form>
+<p>页面自己收到的事件：</p><pre id="log"></pre>
+<script>
+  const log = document.getElementById('log');
+  for (const t of ['input', 'change']) {
+    document.addEventListener(t, (e) => {
+      const el = e.target;
+      const f = el.type === 'file' && el.files && el.files[0] ? ' file:' + el.files[0].name : '';
+      log.textContent += t + ':' + el.name + f + '\\n';
+    }, true);
+  }
+</script>
+</body></html>
+"""
+
+/// 一份最小的合法 PDF。只拿来交给文件框，内容无所谓
+private let webCheckPDF = Data("""
+%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj
+trailer<</Root 1 0 R>>
+%%EOF
+
+""".utf8)
+
+/// `--web-check`：开内置浏览器装一张合成表单页，经 sidecar 走 HostBrowserBridge 把桥的每一项都走一遍。
+///
+/// 和 `--ui-check` 一样，「没有报错」不等于「做成了」：每一项都看读回值。
+/// 路径是 外壳 → sidecar（`web:check`）→ `host:web-*` 反向调用 → 外壳的 WebHost → 页面，
+/// 这一圈走通了，sidecar 开页采集用的就是同一条路
+@MainActor
+func runWebCheck() async -> Int32 {
+    let model = AppModel()
+    await model.boot()
+    if let f = model.failure, !model.needsSetup {
+        print("WEB-CHECK FAIL 启动就失败了：\(f)")
+        return 1
+    }
+    let win = BrowserWindow.show(model)
+    let tab = await WebHost.shared.openHTML(webCheckHTML)
+    let pdf = FileManager.default.temporaryDirectory
+        .appendingPathComponent("cv-web-check-\(UUID().uuidString.prefix(8)).pdf")
+    try? webCheckPDF.write(to: pdf)
+    defer { try? FileManager.default.removeItem(at: pdf) }
+
+    var out: [String] = []
+    var ok = true
+    func check(_ label: String, _ pass: Bool, _ detail: String) {
+        out.append("  \(label)  \(pass ? "✓" : "✗")  \(detail)")
+        if !pass { ok = false }
+    }
+
+    let probe = ProcessInfo.processInfo.environment["CV_WEB_PROBE"] == "0" ? nil : "https://example.com"
+    do {
+        let r = try await model.client.webCheck(tab, WebCheckArg1(file: pdf.path, probeUrl: probe))
+        let caps = r.capabilities
+        check("能力", caps.channels.count == 6 && !caps.netListen,
+              "\(caps.channels.count) 项 · 旁听 \(caps.netListen ? "能" : "否") · \(caps.engine)")
+        check("snapshot", r.elements.count == 6, "\(r.elements.count) 个控件")
+        let labels = r.elements.compactMap(\.label)
+        check("label 三种取法", ["姓名", "手机号码", "电子邮箱", "学历"].allSatisfy(labels.contains),
+              labels.joined(separator: "、"))
+        check("旁边的字", r.elements.contains { $0.name == "intro" && $0.nearby == "自我评价" }, "自我评价")
+        for f in r.filled {
+            check("写入读回", f.ok, "\(f.label)：写「\(f.wrote)」读回「\(f.readBack ?? "")」" + (f.error.map { "（\($0)）" } ?? ""))
+        }
+        check("下拉选中", r.selected?.ok == true, "写「\(r.selected?.wrote ?? "")」读回「\(r.selected?.readBack ?? "")」")
+        let up = r.uploaded
+        check("文件读回", up?.ok == true && up?.name == pdf.lastPathComponent && Int(up?.size ?? -1) == webCheckPDF.count,
+              "\(up?.name ?? up?.error ?? "没有文件框") · \(Int(up?.size ?? 0)) 字节（交过去 \(webCheckPDF.count)）")
+        // 页面世界自己的监听器收到了：受控组件认的就是这些事件
+        let seen = ["input:name", "change:degree", "file:\(pdf.lastPathComponent)"]
+        check("页面收到事件", seen.allSatisfy(r.pageText.contains),
+              seen.filter(r.pageText.contains).joined(separator: "、"))
+        if let p = r.probe {
+            check("https 加载", p.error == nil && p.title == "Example Domain" && p.chars > 0,
+                  p.error ?? "\(p.title) · 正文 \(Int(p.chars)) 字")
+        }
+    } catch {
+        check("经 sidecar 走桥", false, error.localizedDescription)
+    }
+
+    // 截图：给回执留一张「合成表单页 + 侧栏」。先让侧栏和页面画完
+    try? await Task.sleep(nanoseconds: 1_200_000_000)
+    out.append("  窗口号  \(win.windowNumber)")
+    if let path = ProcessInfo.processInfo.environment["CV_WEB_SHOT"] {
+        out.append("  截图  " + (await shootBrowser(win, to: path) ?? "✗ 没拍下来"))
+    }
+    if let s = ProcessInfo.processInfo.environment["CV_WEB_HOLD"], let n = Double(s), n > 0 {
+        // 留着窗口给外面的 screencapture -l 拍
+        print("WEB-CHECK HOLD \(win.windowNumber)")
+        try? await Task.sleep(nanoseconds: UInt64(n * 1_000_000_000))
+    }
+
+    print((ok ? "WEB-CHECK OK" : "WEB-CHECK FAIL") + "\n" + out.joined(separator: "\n"))
+    await model.client.stop()
+    return ok ? 0 : 1
+}
+
+/// 拍内置浏览器窗口。先试系统的 `screencapture -l`（要屏幕录制权限）；拍不到就自己合成：
+/// 窗口其余部分走 cacheDisplay，网页那块走 WKWebView 的 takeSnapshot ——
+/// 网页是另一个进程画的，cacheDisplay 拍不到它，只会留一块白
+@MainActor
+private func shootBrowser(_ win: NSWindow, to path: String) async -> String? {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    p.arguments = ["-x", "-o", "-l\(win.windowNumber)", path]
+    if (try? p.run()) != nil {
+        p.waitUntilExit()
+        let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int ?? 0
+        if p.terminationStatus == 0, size > 10_000 { return "screencapture -l \(win.windowNumber) → \(size) 字节" }
+    }
+    guard let view = win.contentView,
+          let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+    view.layoutSubtreeIfNeeded()
+    view.cacheDisplay(in: view.bounds, to: rep)
+    var web: NSImage?
+    var webRect = NSRect.zero
+    if let wv = WebHost.shared.current, wv.window === win {
+        web = try? await wv.takeSnapshot(configuration: nil)
+        let r = wv.convert(wv.bounds, to: view)
+        webRect = view.isFlipped ? NSRect(x: r.minX, y: view.bounds.height - r.maxY, width: r.width, height: r.height) : r
+    }
+    let img = NSImage(size: view.bounds.size)
+    img.lockFocus()
+    rep.draw(in: NSRect(origin: .zero, size: view.bounds.size))
+    web?.draw(in: webRect)
+    img.unlockFocus()
+    guard let tiff = img.tiffRepresentation, let bmp = NSBitmapImageRep(data: tiff),
+          let png = bmp.representation(using: .png, properties: [:]),
+          (try? png.write(to: URL(fileURLWithPath: path))) != nil else { return nil }
+    return "合成（cacheDisplay + takeSnapshot）→ \(png.count) 字节"
+}

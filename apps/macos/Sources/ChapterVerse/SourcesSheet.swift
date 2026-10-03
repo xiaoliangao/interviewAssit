@@ -13,7 +13,7 @@ struct SourcesSheet: View {
 
     /// 正在编辑哪一条。`SourceRow?` 包一层是因为「新建」也要能表示
     @State private var editing: Editing?
-    @State private var bridge: BridgeStatus?
+    @State private var browser: WebCapabilities?
     @State private var loaded = false
 
     var body: some View {
@@ -48,7 +48,7 @@ struct SourcesSheet: View {
             guard !loaded else { return }
             loaded = true
             await model.loadSources()
-            bridge = await model.probeBridge()
+            browser = try? await model.client.webCapabilities()
         }
     }
 
@@ -130,27 +130,23 @@ struct SourcesSheet: View {
         "api": "自建招聘站", "cdp": "要登录的平台", "jsonld": "标准 JobPosting 页面",
     ]
 
-    // MARK: 浏览器桥
+    // MARK: 内置浏览器
 
+    /// 要登录的平台走 App 自带的浏览器（DESIGN §4.2 ⑤）。以前这里是「装扩展桥」的说明 ——
+    /// 图形外壳不再需要它：浏览器就在 App 里，登录一次就行
     @ViewBuilder private var bridgeBlock: some View {
         if model.sources.contains(where: { $0.platform == .cdp }) {
             VStack(alignment: .leading, spacing: D.inline) {
-                SectionHead(text: "浏览器桥")
-                if let b = bridge {
+                SectionHead(text: "内置浏览器")
+                if let b = browser {
                     HStack(spacing: 6) {
-                        StateWord(text: b.ok ? "已就绪" : "还没装", owed: !b.ok)
-                        Text(b.detail).font(D.tiny).foregroundStyle(D.faint).lineLimit(2)
+                        StateWord(text: b.netListen ? "旁听页面响应" : "读页面上显示出来的岗位")
+                        Text(b.engine).font(D.tiny).foregroundStyle(D.faint)
                     }
-                    if !b.install.isEmpty {
-                        Prose(text: b.install, font: D.tiny).foregroundStyle(D.quiet)
-                    }
-                } else {
-                    Text("正在看桥在不在…").font(D.tiny).foregroundStyle(D.faint)
                 }
-                // 这条通道有平台风险，说清楚再让人开
-                Prose(text: "要登录的平台走的是「接管你自己已经登录的浏览器、旁听页面自己发的请求」—— 工具不替你发任何请求。即便如此它仍有平台风险，串行、限频、遇验证码即停，不绕过。",
+                Prose(text: "要登录的平台在 App 自带的浏览器里采：先在那里登录一次（和你的 Safari、Chrome 是分开的）。「采一遍」会打开搜索页、让页面自己往下翻，这里只读页面上已经显示出来的岗位，不替你发任何请求、不点任何按钮。即便如此它仍有平台风险：串行、限频、遇验证码即停，不绕过。",
                       font: D.tiny).foregroundStyle(D.faint)
-                Button("再看一次") { Task { bridge = await model.probeBridge() } }
+                Button("打开内置浏览器") { model.openBrowser() }
                     .controlSize(.small)
             }
             .padding(.top, D.inline)
