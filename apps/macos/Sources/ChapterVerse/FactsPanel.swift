@@ -81,7 +81,7 @@ struct FactsPanel: View {
                     PanelHeader(title: "事实库", summary: summary(v)) {
                         HStack(spacing: D.inline) {
                             Button("保存") { Task { await model.saveFacts() } }
-                                .buttonStyle(.borderedProminent).controlSize(.small)
+                                .buttonStyle(.ink).controlSize(.small)
                                 .disabled(!model.factsDirty)
                             // 保存只写文件；打分读的是库。两步分开是故意的
                             Button("同步到库") { Task { await model.syncFacts() } }

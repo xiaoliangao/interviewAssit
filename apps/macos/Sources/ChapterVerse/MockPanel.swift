@@ -95,7 +95,7 @@ struct MockPanel: View {
                 Divider().overlay(D.rule)
             }
             Button("开始") { Task { await model.startMock() } }
-                .buttonStyle(.borderedProminent).disabled(model.busy)
+                .buttonStyle(.ink).disabled(model.busy)
         }
     }
 
@@ -175,9 +175,12 @@ struct MockPanel: View {
                       font: D.tiny).foregroundStyle(D.faint)
             } else {
                 SectionHead(text: "这一场答完了")
-                Button("生成复盘") { Task { await model.analyzeSession(s.id) } }
-                    .buttonStyle(.borderedProminent).disabled(model.busy)
-                Button("结束") { Task { await model.endMock(s.id) } }.controlSize(.small)
+                HStack(spacing: D.inline) {
+                    Button("生成复盘") { Task { await model.analyzeSession(s.id) } }
+                        .buttonStyle(.ink).disabled(model.busy)
+                    Button("结束") { Task { await model.endMock(s.id) } }
+                }
+                .controlSize(.small)
             }
 
             if !model.lastEffects.isEmpty {

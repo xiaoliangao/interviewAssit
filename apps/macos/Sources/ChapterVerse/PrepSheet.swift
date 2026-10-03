@@ -43,6 +43,7 @@ struct PrepSheet: View {
         }
         .padding(D.page)
         .frame(width: 980, height: 720, alignment: .topLeading)
+        .background(D.paper)
         .onAppear { note = view.note ?? "" }
     }
 
@@ -50,7 +51,7 @@ struct PrepSheet: View {
 
     @ViewBuilder private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: D.inline) {
-            Text("备战包").font(D.sectionTitle)
+            Text("备战包").font(D.display(20))
             Text("\(f.application.company) · \(f.application.title)").font(D.small)
             if let s = view.schedule {
                 Text("为 \(s.round) · \(String(s.startAt.prefix(16)).replacingOccurrences(of: "T", with: " "))")
@@ -76,8 +77,8 @@ struct PrepSheet: View {
 
     @ViewBuilder private var then: some View {
         VStack(alignment: .leading, spacing: D.group) {
-            Text("投递当时").font(D.bodyEmph)
-            Text("\(f.application.channel) · 投于 \(String(f.application.sentAt.prefix(10)))")
+            Text("投递当时").font(D.sectionTitle)
+            Text("\(Words.channel(f.application.channel)) · 投于 \(String(f.application.sentAt.prefix(10)))")
                 .font(D.small).foregroundStyle(D.quiet)
 
             VStack(alignment: .leading, spacing: 4) {
@@ -112,7 +113,7 @@ struct PrepSheet: View {
                         Text("硬缺口：\(s.hardGaps.joined(separator: "、"))").font(D.small).foregroundStyle(D.vermilion)
                     }
                     if !s.unknownDims.isEmpty {
-                        Text("JD 没说的：\(s.unknownDims.joined(separator: "、"))").font(D.tiny).foregroundStyle(D.faint)
+                        Text("JD 没说的：\(s.unknownDims.map(Words.dim).joined(separator: "、"))").font(D.tiny).foregroundStyle(D.faint)
                     }
                 } else {
                     // 不拿后来的分数补：那不是当时的
@@ -175,7 +176,7 @@ struct PrepSheet: View {
     @ViewBuilder private var now: some View {
         let cur = view.current
         VStack(alignment: .leading, spacing: D.group) {
-            Text("现在").font(D.bodyEmph)
+            Text("现在").font(D.sectionTitle)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("每条主张现在讲不讲得清").font(D.small)
@@ -252,7 +253,7 @@ struct PrepSheet: View {
                 .controlSize(.small).disabled(!isLatest || note == (view.note ?? ""))
             Spacer()
             Button("按这个包出一套题") { Task { await model.mockFromPrep(view.id) } }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.ink)
             Button("关闭") { model.prepPack = nil; dismiss() }
         }
     }

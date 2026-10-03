@@ -393,10 +393,14 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 - `Host.swift` —— 六项反向能力（PDF、选文件、选目录、openPath、确认框、重启）
 - `Generated/Protocol.swift` —— `pnpm gen:swift` 产出，**不要手改**
 - `Design.swift` —— 视觉系统。整个界面只有墨色和纸色，**唯一的彩色是「朱」，
-  而朱只出现在「你还欠一个判断」的地方**。看见红就是还没弄完
+  而朱只出现在「你还欠一个判断」的地方**。看见红就是还没弄完。
+  整体按一张校样排：标题宋体（`D.display`，只用在 ≥16 号）、数字衬线、底色暖纸、
+  正文进 780 宽的版心（`panelSurface()`）。主操作用 `.buttonStyle(.ink)`，
+  不用 `.borderedProminent` —— 后者是系统强调色（多半是蓝）。
+  core 的英文枚举（sent / chat / core_stack）过 `Words` 再上屏
 - 面板一个文件，重的那几个再拆一个 `*Editing.swift` 放 `AppModel` 的扩展
 
-三个非直觉的坑，都踩过：
+四个非直觉的坑，都踩过：
 
 - **管道里读出来的块必须按顺序喂进 actor。** 每块各开一个 `Task { await feed() }` 看着没问题，
   但 Task 进 actor 的先后不保证 —— 大回复被切成几块时偶尔乱序，拼出一行坏 JSON 被丢掉，
@@ -408,6 +412,9 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 - **`argv[0]` 是相对路径时 URL 会一直带着 base**，往上退五层退的只是 `relativePath`，
   打印出来完全正确，但 `Process` 用它启动子进程会落到工作目录下 ——
   算仓库根必须先 `.absoluteURL`
+- **代码里 new 出来的 `NSWindow` 默认 `isReleasedWhenClosed = true`**，而 ARC 这边还攥着一份，
+  关窗那一下多释放一次，崩在 `NSApplication.run` 的 autorelease pool 里（SIGSEGV，
+  堆栈里看不到任何项目代码）。`openMainWindow` 里显式关掉了，关窗改成退出应用
 
 ### 打包
 

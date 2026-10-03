@@ -114,26 +114,29 @@ struct ApplyPanel: View {
             }
             ForEach(model.pipeline, id: \.id) { r in
                 let isOpen = openApp == r.id
-                LedgerRow(leadWidth: 96) {
+                let toggle = {
+                    openApp = isOpen ? nil : r.id
+                    if !isOpen { Task { await model.openApplication(r.id) } }
+                }
+                LedgerRow(leadWidth: 72) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(String(r.sentAt.prefix(10)))
+                        Text(String(r.sentAt.prefix(10)).dropFirst(5))
                             .font(D.small).monospacedDigit().foregroundStyle(D.quiet)
-                        Text("\(Int(r.daysSince)) 天前").font(D.tiny).foregroundStyle(D.faint)
+                        Text(Words.daysAgo(Int(r.daysSince))).font(D.tiny).foregroundStyle(D.faint)
                     }
                 } content: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: D.inline) {
-                            Text("\(r.company)　\(r.title)").font(D.bodyEmph)
+                            Text("\(r.company) · \(r.title)").font(D.bodyEmph)
                             Spacer(minLength: D.inline)
-                            Text(r.status).font(D.small).foregroundStyle(D.quiet)
-                            Button(isOpen ? "收起" : "展开") {
-                                openApp = isOpen ? nil : r.id
-                                if !isOpen { Task { await model.openApplication(r.id) } }
-                            }
-                            .controlSize(.small)
+                            StateWord(text: Words.event(r.status))
+                            Disclosure(open: isOpen, action: toggle)
                         }
+                        // 整行都能点开，不只是那个角
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: toggle)
                         HStack(spacing: D.group) {
-                            Text(r.channel).font(D.small).foregroundStyle(D.faint)
+                            Text(Words.channel(r.channel)).font(D.small).foregroundStyle(D.faint)
                             if Int(r.unconfirmedEvents) > 0 {
                                 StateWord(text: "\(Int(r.unconfirmedEvents)) 条待确认", owed: true)
                             }
@@ -167,12 +170,13 @@ struct ApplyPanel: View {
             prepLine(id)
 
             ForEach(model.timeline, id: \.id) { e in
-                LedgerRow(dense: true, leadWidth: 104) {
-                    Text(String(e.occurredAt.prefix(16)).replacingOccurrences(of: "T", with: " "))
+                LedgerRow(dense: true, leadWidth: 84) {
+                    // 事件时间和排期一样是带偏移的绝对时刻，按本机时区念 —— 切字符串念出来的是 UTC
+                    Text(Self.when(e.occurredAt))
                         .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
                 } content: {
                     HStack(alignment: .firstTextBaseline, spacing: D.inline) {
-                        Text(e.type).font(D.small)
+                        Text(Words.event(e.type)).font(D.small)
                         // 「我说的」和「平台给的回执」不能混成一个状态
                         Text(e.externalEvidence ? "平台回执" : "我报告的")
                             .font(D.tiny).foregroundStyle(D.faint)
@@ -193,13 +197,17 @@ struct ApplyPanel: View {
 
             HStack(spacing: D.inline) {
                 Picker("", selection: $model.newEventType) {
-                    ForEach(model.eventTypes, id: \.self) { Text($0).tag($0) }
+                    ForEach(model.eventTypes, id: \.self) { Text(Words.event($0)).tag($0) }
                 }.labelsHidden().frame(width: 130)
                 Button("记一条事件") { Task { await model.addEvent(id) } }
                     .controlSize(.small).disabled(model.newEventType.isEmpty)
             }
         }
-        .padding(.top, 4)
+        // 展开的那块垫一层极淡的底：它是这一行的附页，不是下一行
+        .padding(D.group)
+        .background(D.well)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .padding(.top, 6)
     }
 
     // MARK: 备战包

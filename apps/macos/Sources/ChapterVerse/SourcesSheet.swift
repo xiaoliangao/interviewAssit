@@ -235,7 +235,7 @@ struct SourceEditor: View, Identifiable {
                 Button("保存") {
                     Task { if await model.saveSource(draft()) { onClose() } }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.ink)
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 if !isNew {
                     Text("名字不能改 —— 它是这条源跑过多少次的账本键")

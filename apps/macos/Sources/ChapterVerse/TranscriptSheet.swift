@@ -82,7 +82,7 @@ struct TranscriptSheet: View {
                 Button("取消") { dismiss() }
                 Spacer()
                 Button(working ? "切分中…" : "切成问答") { Task { await extract() } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.ink)
                     .disabled(working || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         } else if problem == nil {
@@ -135,7 +135,7 @@ struct TranscriptSheet: View {
             Spacer()
             Button("回到脱敏稿") { turns = nil; problem = nil }
             Button(working ? "存着…" : "存成一场面经") { Task { await save() } }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.ink)
                 .disabled(working || label.isEmpty || !list.contains { !$0.question.isEmpty })
         }
         Text("存的时候不带自评。答得怎么样，之后在逐题复盘里自己判 —— 自评会改到账本里，誊写不该有这个后果。")

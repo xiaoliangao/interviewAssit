@@ -11,8 +11,12 @@ import SwiftUI
 /// 是界面的第一职责。所以其余一切 —— 分数、公司、日期、正文 —— 一律不上色，
 /// 把唯一的高饱和度留给那一件事。
 ///
-/// 底色和文字色全部走系统语义色，不自己定义调色板。这是你每天要待很久的
-/// macOS 工具，该像系统自带应用一样，深色模式也因此天然正确。
+/// **整体是一张校样。** 名字取自 *chapter and verse*（出处一字不差地指出来），
+/// 朱本来就是校对批注的颜色 —— 所以标题用宋体、底色是略带暖意的纸、
+/// 页面是一栏限宽的版心，而不是铺满窗口的表格。字重和留白分层，不靠框。
+///
+/// 文字色仍走系统语义色（`primary` / `secondary`），深色模式因此天然正确；
+/// 只有纸色和墨色按钮是自己定的，而且两套外观各给一份。
 enum D {
     // MARK: 颜色
 
@@ -25,33 +29,59 @@ enum D {
     static let quiet = Color.secondary
     /// 比 secondary 再退一层。给那些「在那儿就行，不需要读」的东西
     static let faint = Color.secondary.opacity(0.65)
-    static let rule = Color.primary.opacity(0.08)
-    static let paper = Color(nsColor: .textBackgroundColor)
-    static let sunken = Color(nsColor: .underPageBackgroundColor)
+    static let rule = Color.primary.opacity(0.09)
+    /// 纸。只暖一点点 —— 暖到能和系统白区分开、又不至于像泛黄的旧纸。
+    /// 深色下是带一点棕的墨底，而不是纯黑：纯黑上的朱会发荧光
+    static let paper = Color(
+        light: Color(red: 0.984, green: 0.978, blue: 0.962),
+        dark: Color(red: 0.121, green: 0.117, blue: 0.110))
+    /// 比纸再沉一档。代码块、答案这种「贴在纸上的另一张纸」
+    static let sunken = Color(
+        light: Color(red: 0.950, green: 0.942, blue: 0.922),
+        dark: Color(red: 0.160, green: 0.155, blue: 0.146))
+    /// 卡片的底：极淡。卡片只需要划出边界，不需要自己成为页面上最重的东西
+    static let well = Color.primary.opacity(0.025)
+    /// 墨色按钮的底和字。主操作一页最多一个，所以它可以是全页最重的一块
+    static let inkFill = Color(
+        light: Color(red: 0.14, green: 0.13, blue: 0.12),
+        dark: Color(red: 0.92, green: 0.90, blue: 0.86))
+    static let onInk = Color(
+        light: Color(red: 0.984, green: 0.978, blue: 0.962),
+        dark: Color(red: 0.121, green: 0.117, blue: 0.110))
 
-    // MARK: 字号
+    // MARK: 字
     //
-    // 11 / 12 / 13 / 15 / 20 / 28。正文 13（macOS 默认），
-    // 每一档之间差得足够多，让层级不靠猜。
+    // 正文是系统字（苹方），13 / 12 / 11 三档；标题是宋体粗，16 / 24。
+    // 宋体只用在 ≥ 16 的地方 —— 小字号下它的横画太细，读起来发虚。
+    // 数字用 New York（系统衬线）的等宽数位，和宋体标题是同一种笔意。
 
     static let body = Font.system(size: 13)
     static let bodyEmph = Font.system(size: 13, weight: .medium)
     static let small = Font.system(size: 12)
     static let tiny = Font.system(size: 11)
-    static let sectionTitle = Font.system(size: 15, weight: .semibold)
-    static let panelTitle = Font.system(size: 20, weight: .semibold)
+    static let sectionTitle = display(16)
+    static let panelTitle = display(24)
+    /// 题面。被练、被追问的那一句话，是这一屏的主角
+    static let question = display(18)
     /// 要被互相比较的数字。等宽数位，不是等宽字体 —— 前者是功能，后者是装饰
-    static let figure = Font.system(size: 28, weight: .medium).monospacedDigit()
+    static let figure = Font.system(size: 30, weight: .regular, design: .serif).monospacedDigit()
+    static let figureSmall = Font.system(size: 17, weight: .regular, design: .serif).monospacedDigit()
+
+    /// 宋体粗。系统自带（Songti.ttc），找不到时 SwiftUI 会退回系统字，不会崩
+    static func display(_ size: CGFloat) -> Font { .custom("STSongti-SC-Bold", size: size) }
 
     // MARK: 间距
     //
-    // 4 的倍数。行内 8、组内 12、组间 24、页边 28
+    // 4 的倍数。行内 8、组内 12、组间 28、页边 32
 
     static let inline: CGFloat = 8
     static let group: CGFloat = 12
-    static let between: CGFloat = 24
-    static let page: CGFloat = 28
+    static let between: CGFloat = 28
+    static let page: CGFloat = 32
 
+    /// 版心宽。行尾的按钮离行首超过这个距离，眼睛就接不上了 ——
+    /// 以前内容铺满整个窗口，「加题」和它属于的那一行隔着大半屏
+    static let column: CGFloat = 780
     /// 正文限宽。超过 66 个字符一行，眼睛回到行首时会找错行
     static let proseWidth: CGFloat = 620
 }
@@ -71,7 +101,10 @@ extension Color {
 // 面板之间共用同一套词汇。同一种东西在哪个面板都长一样，
 // 人只需要学一次
 
-/// 面板头：标题 + 一行摘要 + 分隔线。每个面板都这三行，形成节奏
+/// 面板头：宋体标题 + 一行摘要 + 一道墨线。
+///
+/// 墨线比页面里别的分隔线重 —— 那是书页上标题下面的那一道，
+/// 它说「从这里开始是正文」，别的线只是在正文里分行
 struct PanelHeader<Trailing: View>: View {
     let title: String
     let summary: String
@@ -79,15 +112,18 @@ struct PanelHeader<Trailing: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center, spacing: D.inline) {
                 Text(title).font(D.panelTitle)
-                Spacer()
-                trailing
+                Spacer(minLength: D.group)
+                trailing.controlSize(.small)
             }
-            Text(summary)
-                .font(D.small).foregroundStyle(D.quiet)
-                .padding(.top, 2)
-            Divider().overlay(D.rule).padding(.top, D.group).padding(.bottom, -D.inline)
+            if !summary.isEmpty {
+                Text(summary)
+                    .font(D.small).foregroundStyle(D.quiet)
+                    .padding(.top, 6)
+            }
+            Rectangle().fill(D.ink.opacity(0.75)).frame(height: 1)
+                .padding(.top, 14).padding(.bottom, -6)
         }
     }
 }
@@ -98,7 +134,7 @@ extension PanelHeader where Trailing == EmptyView {
     }
 }
 
-/// 小节标题。不用全大写 eyebrow，不用装饰线 —— 一个字重的差别就够了
+/// 小节标题。不用全大写 eyebrow，不用装饰线 —— 宋体和字重的差别就够了
 struct SectionHead: View {
     let text: String
     var count: Int?
@@ -107,13 +143,15 @@ struct SectionHead: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(text).font(D.sectionTitle)
             if let count {
-                Text("\(count)").font(D.small).foregroundStyle(D.faint).monospacedDigit()
+                Text("\(count)")
+                    .font(.system(size: 13, design: .serif)).monospacedDigit()
+                    .foregroundStyle(D.faint)
             }
         }
     }
 }
 
-/// 一个待办数字。大字号 + 小标签，右对齐等宽
+/// 一个待办数字。大字号 + 小标签
 struct Figure: View {
     let value: Int
     let label: String
@@ -128,6 +166,51 @@ struct Figure: View {
                 .foregroundStyle(value == 0 ? D.faint : (owed ? D.vermilion : D.ink))
             Text(label).font(D.tiny).foregroundStyle(D.quiet)
         }
+    }
+}
+
+/// 议程的一项：左边一个数，右边「这是什么事 · 为什么 · 下一步」。
+///
+/// 今日页的每一条都是这个形状。数放在页边而不是标题里，
+/// 扫一眼左栏就知道今天一共欠了几件、各欠多少 —— 和账本行左栏放状态是同一个道理
+struct AgendaItem<Content: View>: View {
+    /// 页边那个数。nil 时放一个记号（比如锁），不硬凑一个数
+    var figure: String?
+    var symbol: String?
+    var owed = false
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: D.group + 4) {
+            Group {
+                if let figure {
+                    Text(figure).font(D.figure)
+                } else if let symbol {
+                    Image(systemName: symbol).font(.system(size: 20, weight: .light))
+                }
+            }
+            .foregroundStyle(owed ? D.vermilion : D.ink)
+            .frame(width: 56, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(D.sectionTitle)
+                content
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// 字标。衬线斜体的「&」是这个名字里唯一的装饰
+struct Wordmark: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            Text("Chapter ")
+            Text("&").italic()
+            Text(" Verse")
+        }
+        .font(.system(size: 12, design: .serif))
+        .foregroundStyle(D.faint)
     }
 }
 
@@ -157,7 +240,7 @@ struct LedgerRow<Leading: View, Content: View>: View {
             leading.frame(width: leadWidth, alignment: .leading)
             content.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, dense ? 5 : D.group)
+        .padding(.vertical, dense ? 6 : D.group)
     }
 }
 
@@ -185,11 +268,116 @@ struct Empty: View {
     }
 }
 
+/// 墨色按钮：一页里那一个主操作。
+///
+/// 不用系统的 `.borderedProminent`：它是强调色（多半是蓝），而这套界面里
+/// 除了朱没有第二种颜色。也不能简单地把 tint 设成 primary —— 深色模式下
+/// primary 是白，按钮字也是白，字就没了
+struct InkButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var size
+
+    func makeBody(configuration: Configuration) -> some View {
+        let small = size == .small || size == .mini
+        // 禁用时不是「半透明的墨块」—— 那是一大块灰底配灰字，看着像坏了。
+        // 退成一张淡底灰字的空白按钮：还在那儿，但显然现在点不了
+        configuration.label
+            .font(.system(size: small ? 12 : 13, weight: .medium))
+            .foregroundStyle(enabled ? D.onInk : D.faint)
+            .padding(.horizontal, small ? 10 : 14)
+            .padding(.vertical, small ? 3 : 5)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(enabled ? D.inkFill : D.ink.opacity(0.06)))
+            .opacity(configuration.isPressed ? 0.78 : 1)
+            .contentShape(Rectangle())
+    }
+}
+
+extension ButtonStyle where Self == InkButtonStyle {
+    static var ink: InkButtonStyle { .init() }
+}
+
+/// 展开 / 收起。一个转过去的角，而不是两个字的按钮 ——
+/// 一列「展开 展开 展开」读起来像是每一行都有件事要你做
+struct Disclosure: View {
+    let open: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .rotationEffect(.degrees(open ? 90 : 0))
+                .foregroundStyle(D.quiet)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(open ? "收起" : "展开")
+    }
+}
+
 extension View {
-    /// 面板统一的外边距和底色
-    func panelSurface() -> some View {
-        self.padding(.horizontal, D.page)
-            .padding(.vertical, D.between)
+    /// 面板统一的版心：限宽、居中、纸色。
+    ///
+    /// `wide` 给真正需要横向空间的面板（多列表单）。
+    /// 其余一律进版心 —— 宽屏上铺满只会让行尾离行首更远
+    func panelSurface(wide: Bool = false) -> some View {
+        self.frame(maxWidth: wide ? .infinity : D.column, alignment: .leading)
+            .padding(.horizontal, D.page)
+            .padding(.top, D.between)
+            .padding(.bottom, D.between * 2)
+            .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    /// 卡片：极淡的底 + 一条发丝边。事实库那种一段一段的表单用
+    func card() -> some View {
+        self.padding(D.between - D.inline)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(D.well)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(D.rule))
+    }
+}
+
+// MARK: - 词
+
+/// core 里的枚举值是英文的（sent / chat / rejected），界面上念成人话。
+///
+/// 对不上的原样显示：宁可露一个英文词，也不要把一个新加的状态
+/// 静默显示成别的状态
+enum Words {
+    static func event(_ t: String) -> String {
+        [
+            "sent": "已投递", "acknowledged": "收到回执", "replied": "有人回复",
+            "screening": "筛选中", "assessment": "笔试 / 测评", "interview": "面试",
+            "offer": "offer", "rejected": "没过", "withdrawn": "撤回了",
+        ][t] ?? t
+    }
+
+    static func channel(_ c: String) -> String {
+        ["chat": "直聊", "form": "网申", "email": "邮件投递", "external": "外部渠道", "unknown": "渠道未知",
+         "boss": "BOSS 直聊"][c] ?? c
+    }
+
+    /// 打分维度的人话名字。
+    ///
+    /// 枚举值是契约里的标识符，不是给人读的 —— 界面上出现 `core_stack`
+    /// 和出现一个文件路径是同一类问题。认不出来的（用户自定义维度）
+    /// 原样显示，总比显示空白强
+    static func dim(_ k: String) -> String {
+        [
+            "core_stack": "技术栈", "experience": "工作年限", "salary": "薪资",
+            "location": "城市", "schedule": "作息", "company": "公司", "education": "学历",
+        ][k] ?? k
+    }
+
+    /// 「0 天前」不是人话
+    static func daysAgo(_ n: Int) -> String {
+        switch n {
+        case ..<1: return "今天"
+        case 1: return "昨天"
+        default: return "\(n) 天前"
+        }
     }
 }

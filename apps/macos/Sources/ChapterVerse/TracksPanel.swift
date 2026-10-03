@@ -243,7 +243,7 @@ struct DesignTrackSheet: View {
                     }
                     Prose(text: "阅读链接只从你这份文件里出现过的地址里挑。模型没法在这里编一个看起来很像的地址 —— 那种错误能打开、内容却是另一回事。",
                           font: D.tiny).foregroundStyle(D.faint)
-                    Button("看看这条路线") { onClose() }.buttonStyle(.borderedProminent)
+                    Button("看看这条路线") { onClose() }.buttonStyle(.ink)
                 }
             } else {
                 HStack(spacing: D.inline) {
@@ -282,7 +282,7 @@ struct DesignTrackSheet: View {
                                     .map(String.init))
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.ink)
                     .disabled(model.busy || id.trimmingCharacters(in: .whitespaces).isEmpty
                               || label.trimmingCharacters(in: .whitespaces).isEmpty)
                 }

@@ -338,7 +338,7 @@ struct ReviewPanel: View {
                     creating = false
                     Task { await model.startReview(kind: k, label: l) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.ink)
                 .disabled(newLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -451,7 +451,7 @@ struct RecordingsView: View {
                     consent = false
                     Task { await model.importRecording(label: l, jobId: j.isEmpty ? nil : j) }
                 }
-                .buttonStyle(.borderedProminent).disabled(!consent || model.busy)
+                .buttonStyle(.ink).disabled(!consent || model.busy)
                 Text("WAV 直接可用；其它格式装了 ffmpeg 会自动转成 16kHz 单声道。原文件不会被改动。")
                     .font(D.tiny).foregroundStyle(D.faint)
             }

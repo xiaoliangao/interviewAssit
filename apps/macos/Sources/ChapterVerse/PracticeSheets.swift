@@ -82,7 +82,7 @@ struct AddQuestionSheet: View {
                             url: url.isEmpty ? nil : url)
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.ink)
                 .disabled(content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                           || sourceRef.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -147,7 +147,7 @@ struct ExpandSheet: View {
                         topic: topic, seeking: seeking, difficulty: difficulty)
                 }
             }
-            .buttonStyle(.borderedProminent).disabled(model.busy)
+            .buttonStyle(.ink).disabled(model.busy)
 
             if added > 0 {
                 Text("已收进题库 \(added) 道。").font(D.small).foregroundStyle(D.quiet)
@@ -211,7 +211,7 @@ struct ExpandSheet: View {
                         picked = []
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.ink)
                 .disabled(model.busy || picked.isEmpty)
             }
         }
@@ -259,7 +259,7 @@ struct ImportMdSheet: View {
                             .filter { !$0.duplicate }.map { Int($0.line) })
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.ink)
                 Text(".md / .markdown / .txt 都行。文件不会被改动。")
                     .font(D.tiny).foregroundStyle(D.faint)
             }
@@ -280,7 +280,7 @@ struct ImportMdSheet: View {
                   font: D.tiny).foregroundStyle(D.faint)
             HStack {
                 Button("再导一份") { parsed = nil; done = nil; picked = [] }
-                Button("完成") { onClose() }.buttonStyle(.borderedProminent)
+                Button("完成") { onClose() }.buttonStyle(.ink)
             }
         }
     }
@@ -351,7 +351,7 @@ struct ImportMdSheet: View {
                     Button("收进题库（\(picked.count) 条）") {
                         Task { done = await model.importMarkdown(lines: picked.sorted(), real: real) }
                     }
-                    .buttonStyle(.borderedProminent).disabled(picked.isEmpty)
+                    .buttonStyle(.ink).disabled(picked.isEmpty)
                     Text("收进的是\(model.practiceKind == .concept ? "八股" : (model.practiceKind == .algorithm ? "算法" : "代码"))题库。")
                         .font(D.tiny).foregroundStyle(D.faint)
                 }
@@ -436,7 +436,7 @@ struct VaultSheet: View {
                     }
                 }
                 // 还没接的时候它是这一页唯一该点的东西；接过之后主按钮是「扫一遍」
-                if cfg == nil { pick.buttonStyle(.borderedProminent) } else { pick }
+                if cfg == nil { pick.buttonStyle(.ink) } else { pick }
                 if cfg != nil {
                     Button("不再接") {
                         Task { await model.forgetVault(); cfg = nil; scan = nil }
@@ -477,7 +477,7 @@ struct VaultSheet: View {
                             busy = false
                         }
                     }
-                    .buttonStyle(.borderedProminent).disabled(busy)
+                    .buttonStyle(.ink).disabled(busy)
                 }
             }
         }
@@ -529,7 +529,7 @@ struct VaultSheet: View {
                 Button("收进八股题库（\(picked.count) 道）") {
                     Task { done = await model.importVault(ids: picked.sorted()) }
                 }
-                .buttonStyle(.borderedProminent).disabled(picked.isEmpty)
+                .buttonStyle(.ink).disabled(picked.isEmpty)
             }
         }
     }
@@ -570,7 +570,7 @@ struct VaultSheet: View {
                   font: D.tiny).foregroundStyle(D.faint)
             HStack {
                 Button("再扫一遍") { scan = nil; done = nil; picked = [] }
-                Button("完成") { onClose() }.buttonStyle(.borderedProminent)
+                Button("完成") { onClose() }.buttonStyle(.ink)
             }
         }
     }

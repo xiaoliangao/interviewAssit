@@ -236,7 +236,7 @@ struct SettingsPanel: View {
                     editing = nil; key = ""
                     Task { await model.saveProvider(key: k.isEmpty ? nil : k) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.ink)
                 .disabled(model.pLabel.isEmpty || model.pModel.isEmpty)
             }
             .frame(width: 420)

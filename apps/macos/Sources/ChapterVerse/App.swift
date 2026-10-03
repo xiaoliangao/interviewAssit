@@ -588,7 +588,10 @@ struct SetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: D.between) {
-            PanelHeader(title: "先把事实库建起来", summary: "这是第一次打开，还没有可用的事实库。")
+            VStack(alignment: .leading, spacing: D.group) {
+                Wordmark()
+                PanelHeader(title: "先把事实库建起来", summary: "这是第一次打开，还没有可用的事实库。")
+            }
 
             Prose(text: "会在你的数据目录里生成一份模板：基本档案、一条示例主张、仓库清单、采集源、一份打分规则，外加一份说明。已经存在的文件一个都不会被覆盖。")
 
@@ -603,7 +606,7 @@ struct SetupView: View {
             Button(model.busy ? "正在生成…" : "生成事实库模板") {
                 Task { await model.scaffoldFacts() }
             }
-            .buttonStyle(.borderedProminent).disabled(model.busy)
+            .buttonStyle(.ink).disabled(model.busy)
         }
         .panelSurface()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -632,18 +635,18 @@ struct SidebarView: View {
             Section {
                 // 今日不属于任何一段：它是每天的入口，不是某个阶段里的一步
                 row(.today, count: nil, owed: alerts)
-            }
-            if let t = model.today {
-                Section {
-                    // 不是图表，是「今天还欠什么」。欠的才上朱
-                    HStack(alignment: .top, spacing: D.between) {
-                        Figure(value: Int(t.newToday), label: "新增")
-                        Figure(value: Int(t.unscored), label: "待打分", owed: true)
+                if let t = model.today {
+                    // 不是图表，是「今天还欠什么」。欠的才上朱。
+                    // 以前是两个 28 号的大数字独占一段，比面板标题还抢眼 ——
+                    // 侧栏是目录，目录里不该有全屏最大的字
+                    HStack(alignment: .firstTextBaseline, spacing: D.group) {
+                        digest(Int(t.newToday), "新增")
+                        digest(Int(t.unscored), "待打分", owed: true)
                         if !t.brokenSources.isEmpty {
-                            Figure(value: t.brokenSources.count, label: "源异常", owed: true)
+                            digest(t.brokenSources.count, "源异常", owed: true)
                         }
                     }
-                    .padding(.bottom, 4)
+                    .padding(.leading, 28).padding(.bottom, 2)
                 }
             }
             // 分组照文档的分法：按你在哪个阶段用它，不按功能相似度
@@ -685,22 +688,42 @@ struct SidebarView: View {
                 Text(t).font(D.tiny).foregroundStyle(D.quiet)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, D.group).padding(.vertical, D.inline)
+            } else {
+                // 标题栏藏起来之后，这是界面里唯一写着名字的地方
+                Wordmark().frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, D.group + 4).padding(.vertical, D.group)
             }
         }
     }
 
     @ViewBuilder private func row(_ p: Panel, count: Int?, owed: Int = 0) -> some View {
         HStack {
-            Label(p.title, systemImage: p.icon)
+            // 图标压成灰。侧栏默认拿强调色（多半是蓝）给图标上色，
+            // 一列蓝图标是这套界面里唯一一块既不是墨、也不是朱的颜色
+            Label {
+                Text(p.title)
+            } icon: {
+                Image(systemName: p.icon).foregroundStyle(D.quiet)
+            }
             Spacer()
             if owed > 0 {
                 // 有多少条等着你判断 —— 这是侧栏唯一该上色的地方
-                Text("\(owed)").font(D.small).monospacedDigit().foregroundStyle(D.vermilion)
+                Text("\(owed)").font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(D.vermilion)
             } else if let count, count > 0 {
-                Text("\(count)").font(D.small).monospacedDigit().foregroundStyle(D.faint)
+                Text("\(count)").font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
             }
         }
         .tag(p)
+    }
+
+    /// 今日下面那一行小结。数字用衬线，和今日页页边的大数字是同一种字
+    @ViewBuilder private func digest(_ n: Int, _ label: String, owed: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text("\(n)").font(D.figureSmall)
+                .foregroundStyle(n == 0 ? D.faint : (owed ? D.vermilion : D.ink))
+            Text(label).font(D.tiny).foregroundStyle(D.quiet)
+        }
     }
 }
 
@@ -735,6 +758,7 @@ struct JobsPanel: View {
                 Divider().overlay(D.rule)
                 GroupedJobList(model: model, selected: $selected)
             }
+            .background(D.paper)
             .frame(minWidth: 320, idealWidth: 360)
 
             DetailPane(model: model).frame(minWidth: 360)
@@ -792,6 +816,9 @@ struct GroupedJobList: View {
             }
         }
         .listStyle(.inset)
+        // 列表自带一块纯白底，夹在两块纸色中间像是贴上去的一条胶带
+        .scrollContentBackground(.hidden)
+        .background(D.paper)
     }
 
     @ViewBuilder private func header(_ g: JobGroup) -> some View {
@@ -803,21 +830,22 @@ struct GroupedJobList: View {
                 Image(systemName: shut ? "chevron.right" : "chevron.down")
                     .font(.system(size: 9)).foregroundStyle(D.faint)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(g.label).font(D.bodyEmph).foregroundStyle(D.ink).lineLimit(1)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(g.label).font(D.bodyEmph).foregroundStyle(D.ink).lineLimit(1)
+                        // 以前是「投过 1　3　100」三个裸数字并排，谁是谁全靠猜
+                        Text("\(Int(g.count)) 个" + (g.applied > 0 ? " · 投过 \(Int(g.applied))" : ""))
+                            .font(D.tiny).monospacedDigit().foregroundStyle(D.quiet).lineLimit(1)
+                    }
                     if !g.hint.isEmpty {
                         Text(g.hint).font(D.tiny).foregroundStyle(D.faint).lineLimit(1)
                     }
                 }
                 Spacer(minLength: D.inline)
-                // 投过几个要看得见：同一家投过 3 个和一个没投过，下一步完全不同
-                if g.applied > 0 {
-                    Text("投过 \(Int(g.applied))").font(D.tiny).foregroundStyle(D.quiet)
-                }
-                Text("\(Int(g.count))").font(D.small).monospacedDigit().foregroundStyle(D.quiet)
+                // 这一堆里最高的那个分。和下面每行右边的分数对齐，一眼看出谁是头名
                 Text(g.topScore.map { String(Int($0)) } ?? "—")
                     .font(D.small).monospacedDigit()
-                    .foregroundStyle(g.topScore == nil ? D.faint : D.ink)
-                    .frame(width: 24, alignment: .trailing)
+                    .foregroundStyle(g.topScore == nil ? D.faint : D.quiet)
+                    .help("这一堆里的最高分")
             }
             .contentShape(Rectangle())
         }
@@ -953,7 +981,7 @@ struct PasteJobSheet: View {
                     open = false
                     Task { await model.pasteJob(t) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.ink)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).count < 20)
             }
         }
@@ -1076,16 +1104,7 @@ struct JobDetailView: View {
     @State private var reason: JobsIgnoreArg1 = .技术栈不对口
     @State private var note = ""
 
-    /// 打分维度的人话名字。
-    ///
-    /// 枚举值是契约里的标识符，不是给人读的 —— 界面上出现 `core_stack`
-    /// 和出现一个文件路径是同一类问题。认不出来的（用户自定义维度）
-    /// 原样显示，总比显示空白强
-    private static let dimName: [String: String] = [
-        "core_stack": "技术栈", "experience": "工作年限", "salary": "薪资",
-        "location": "城市", "schedule": "作息", "company": "公司", "education": "学历",
-    ]
-    private static func dim(_ k: String) -> String { dimName[k] ?? k }
+    private static func dim(_ k: String) -> String { Words.dim(k) }
 
     private var summary: String {
         [detail.company, detail.city ?? "", detail.salaryRaw ?? "薪资未披露"]
@@ -1208,7 +1227,7 @@ struct JobDetailView: View {
                     ignoring = false; note = ""
                     Task { await model.ignoreJob(detail.jobId, reason: r, note: n) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.ink)
             }
         }
         .padding(D.page).frame(width: 420)
@@ -1618,8 +1637,25 @@ func openMainWindow(_ model: AppModel) -> NSWindow {
                      styleMask: [.titled, .closable, .miniaturizable, .resizable],
                      backing: .buffered, defer: false)
     w.title = "Chapter & Verse"
+    // 标题栏透明、内容铺到顶：侧栏的灰和正文的纸各自通到窗口上沿，
+    // 不再被一条灰色标题栏横着压一刀。窗口标题不显示 —— 侧栏里就是目录，
+    // 正文顶上就是面板标题，第三处写名字只是占地方
+    w.styleMask.insert(.fullSizeContentView)
+    w.titlebarAppearsTransparent = true
+    w.titleVisibility = .hidden
+    // 代码里 new 出来的 NSWindow 默认关了就释放自己，而 ARC 这边还攥着一份 ——
+    // 关窗那一下多释放一次，崩在 NSApplication.run 的 autorelease pool 里（踩过，SIGSEGV）
+    w.isReleasedWhenClosed = false
+    w.minSize = NSSize(width: 900, height: 560)
     w.contentView = NSHostingView(rootView: ContentView(model: model))
     w.center()
+    // 记住上次的大小和位置。没存过时 center() 的结果就是初值
+    w.setFrameAutosaveName("main")
+    // 单窗口应用：窗口关了就退出。不然进程和 sidecar 在后台空转，
+    // 而 Dock 上点图标也不会再开出窗口（没有实现 reopen）
+    NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+        NSApp.terminate(nil)
+    }
     w.makeKeyAndOrderFront(nil)
     return w
 }

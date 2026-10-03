@@ -73,7 +73,7 @@ struct ResumePanel: View {
                             jdText: model.detail == nil ? jdText : nil)
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.ink)
                 .disabled(model.busy || (model.detail == nil && jdText.count < 20))
             }
 

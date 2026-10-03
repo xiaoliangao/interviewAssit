@@ -59,11 +59,11 @@ struct DrillView: View {
                         .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
                 }
 
-                Prose(text: q.content, font: D.sectionTitle)
+                Prose(text: q.content, font: D.question)
                 Text("来源：\(q.sourceRef)").font(D.tiny).foregroundStyle(D.faint)
 
                 if !revealed {
-                    Button("看答案") { revealed = true }.buttonStyle(.borderedProminent)
+                    Button("看答案") { revealed = true }.buttonStyle(.ink)
                 } else {
                     VStack(alignment: .leading, spacing: D.group) {
                         VStack(alignment: .leading, spacing: 4) {

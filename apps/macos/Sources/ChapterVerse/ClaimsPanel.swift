@@ -82,15 +82,18 @@ struct ClaimsPanel: View {
             StateWord(text: c.status, owed: c.status == "待确认" || c.status == "已过期")
         } content: {
             VStack(alignment: .leading, spacing: D.inline) {
+                let toggle = {
+                    expanded = isOpen ? nil : c.id
+                    note = ""
+                }
                 HStack(alignment: .top, spacing: D.inline) {
                     Prose(text: c.sourceFact)
                     Spacer(minLength: D.inline)
-                    Button(isOpen ? "收起" : "展开") {
-                        expanded = isOpen ? nil : c.id
-                        note = ""
-                    }
-                    .controlSize(.small)
+                    Disclosure(open: isOpen, action: toggle)
                 }
+                // 整行标题都能点开，不只是那个角
+                .contentShape(Rectangle())
+                .onTapGesture(perform: toggle)
 
                 HStack(spacing: D.group) {
                     // 历史责任。灰字不是弱化，是「这里改不了」
@@ -183,7 +186,7 @@ struct ClaimsPanel: View {
                     .textFieldStyle(.roundedBorder).frame(maxWidth: 320)
                 if c.status != "已确认" {
                     Button("确认") { Task { await model.setStatus(c.id, "已确认", note) } }
-                        .buttonStyle(.borderedProminent).controlSize(.small)
+                        .buttonStyle(.ink).controlSize(.small)
                 }
                 if c.status != "不采用" {
                     Button("不采用") { Task { await model.setStatus(c.id, "不采用", note) } }
