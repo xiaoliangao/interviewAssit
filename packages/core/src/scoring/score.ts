@@ -3,6 +3,8 @@ import { roleLabel } from '../jobs/ingest.js';
 import {
   annualTotal, attr, canonTech, degreeRank,
   type SalaryParse, type StoredAttrs, type TechRequirements,
+  PAY_DAYS_PER_MONTH,
+  perMonthFactor,
 } from '../jobs/parse.js';
 import { normalizeStack } from '../jobs/tech-catalog.js';
 
@@ -222,10 +224,18 @@ function scoreSalary(input: ScoreInput, max: number): Component | null {
   if (annual <= floorAnnual) score = 0;
   else if (annual >= targetAnnual) score = max;
   else score = Math.round(((annual - floorAnnual) / (targetAnnual - floorAnnual)) * max);
-  const monthsNote =
+  // 按天、按时给的是折算出来的月薪 —— 折算依据要写出来，不然「年包约 6.5 万」
+  // 看着像 JD 原文给的数
+  const f = perMonthFactor(input.salary.raw);
+  const basis = f === PAY_DAYS_PER_MONTH ? '按每月 21.75 个计薪日折算'
+    : f === 8 * PAY_DAYS_PER_MONTH ? '按每天 8 小时、每月 21.75 个计薪日折算'
+    : f !== 1 ? '按每月 52/12 周折算' : '';
+  const monthsGuess =
     input.salary.monthsConfidence === 'inferred' || input.salary.monthsConfidence === 'unknown'
-      ? '（薪数未披露，按 12 薪估算）'
+      ? '薪数未披露，按 12 薪估算'
       : '';
+  const notes = [basis, monthsGuess].filter(Boolean);
+  const monthsNote = notes.length ? `（${notes.join('；')}）` : '';
   return {
     score,
     max_score: max,

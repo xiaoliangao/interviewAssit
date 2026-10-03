@@ -54,6 +54,25 @@ export interface SalaryParse {
 const WAN = 10_000;
 
 /**
+ * 法定月计薪天数（劳社部发〔2008〕3 号：(365−104) ÷ 12）。日薪 × 它 = 月薪。
+ *
+ * 实习岗几乎全写「200-300元/天」。以前这里没有「按天」这个概念：粘贴通道把 200
+ * 当成 200K 月薪（年包三百万、薪资项满分），BOSS 通道又把它当成月薪 200 元
+ * （薪资项 0 分）—— 同一个岗位两条路各错一边。月薪是打分的统一口径，
+ * 所以按天、按时的都在入库前折成月薪，折算依据写进打分证据
+ */
+export const PAY_DAYS_PER_MONTH = 21.75;
+
+/** 薪资写的是按什么周期给的 → 折成月薪要乘几。年薪另有一套（除以薪数），不走这里 */
+export function perMonthFactor(raw: string): number {
+  const s = raw.replace(/\s+/g, '');
+  if (/(\/|每)(小?时|h\b)|时薪/i.test(s)) return 8 * PAY_DAYS_PER_MONTH;
+  if (/(\/|每)(天|日)|日薪/.test(s)) return PAY_DAYS_PER_MONTH;
+  if (/(\/|每)周|周薪/.test(s)) return 52 / 12;
+  return 1;
+}
+
+/**
  * 薪资解析。这是全场最脏的一块 —— 每个平台写法都不一样，
  * 而它又直接决定你要不要点进去看。
  *
@@ -71,7 +90,7 @@ export function parseSalary(raw: string): SalaryParse {
   if (/\d\s*[-~–至到]?\s*\d*\s*(人|名|位|岁|年(?!薪)|个月(?!薪))/.test(s)) return base;
 
   // 没有任何金额单位时，只有数值本身已经是「元」的量级才敢认。
-  const hasMoneyMarker = /[kK千wW万元¥￥$]|薪|月薪|年薪|salary|per\s*month/i.test(s);
+  const hasMoneyMarker = /[kK千wW万元¥￥$]|薪|月薪|年薪|salary|per\s*month|\/(天|日|小?时|周)/i.test(s);
   const bareNumbers = (s.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
   if (!hasMoneyMarker && !bareNumbers.every((n) => n >= 1000)) return base;
 
@@ -82,31 +101,34 @@ export function parseSalary(raw: string): SalaryParse {
     base.monthsConfidence = 'explicit_jd';
   }
 
-  const toYuan = (n: number, unit: string, annual: boolean): number => {
+  const annual = /年薪|\/年|per\s*year|annual/i.test(s);
+  const factor = annual ? 1 : perMonthFactor(s);
+
+  const toYuan = (n: number, unit: string): number => {
     let v = n;
     if (/[wW万]/.test(unit)) v = n * WAN;
     else if (/[kK千]/.test(unit)) v = n * 1000;
+    // 按天、按时、写明了「元」的：数字本身就是元，不再猜 K
+    else if (factor !== 1 || unit === '元') v = n;
     // 没单位的大数（30000）按元算；小数（30）在年薪语境下按万算
     else if (!annual && n < 1000) v = n * 1000;
     else if (annual && n < 500) v = n * WAN;
-    if (annual) v = Math.round(v / (base.months ?? 12));
-    return Math.round(v);
+    if (annual) v = v / (base.months ?? 12);
+    return Math.round(v * factor);
   };
-
-  const annual = /年薪|\/年|per\s*year|annual/i.test(s);
 
   // 区间：25-40K / 2.5-4万 / 25000-40000 / 8k~12k
   const range = s.match(/(\d+(?:\.\d+)?)\s*([kK千wW万]?)\s*[-~–至到]\s*(\d+(?:\.\d+)?)\s*([kK千wW万]?)/);
   if (range) {
     const [, a, ua, b, ub] = range;
     const unit = ub || ua || '';
-    base.min = toYuan(Number(a), ua || unit, annual);
-    base.max = toYuan(Number(b), unit, annual);
+    base.min = toYuan(Number(a), ua || unit);
+    base.max = toYuan(Number(b), unit);
   } else {
-    // 单值：月薪 30K / 30万年薪
-    const single = s.match(/(\d+(?:\.\d+)?)\s*([kK千wW万])/);
+    // 单值：月薪 30K / 30万年薪 / 150元/天
+    const single = s.match(/(\d+(?:\.\d+)?)\s*([kK千wW万元])/);
     if (single) {
-      base.min = base.max = toYuan(Number(single[1]), single[2]!, annual);
+      base.min = base.max = toYuan(Number(single[1]), single[2]!);
     }
   }
 

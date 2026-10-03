@@ -87,6 +87,13 @@ describe('薪资解析：认不出就全 null，不猜', () => {
     expect(parseBossSalary(undefined)).toEqual({ min: null, max: null, months: null });
   });
 
+  it('BOSS 实习的 200-300元/天：折成月薪，不是月薪 200 元', () => {
+    expect(parseBossSalary('200-300元/天')).toEqual({
+      min: Math.round(200 * 21.75), max: Math.round(300 * 21.75), months: null,
+    });
+    expect(parseBossSalary('4000-6000元/月')).toEqual({ min: 4000, max: 6000, months: null });
+  });
+
   it('51job 的月薪与年薪', () => {
     expect(parse51Salary('2.5-4万/月')).toEqual({ min: 25000, max: 40000, months: null });
     expect(parse51Salary('15-25K·13薪')).toEqual({ min: 15000, max: 25000, months: 13 });

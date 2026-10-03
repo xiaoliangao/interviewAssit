@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Rubric } from '@assit/contract';
 import {
   annualTotal,
   coverage,
@@ -10,6 +11,7 @@ import {
   parseSalary,
   parseSchedule,
   parseTechStack,
+  scoreJob,
 } from '@assit/core';
 
 /**
@@ -36,6 +38,39 @@ describe('薪资解析：每个平台写法都不一样', () => {
       expect([s.min, s.max, s.months]).toEqual([min, max, months]);
     });
   }
+
+  it('实习的按天、按时折成月薪：数字本身是元，不当成 K', () => {
+    // 以前「200-300元/天」被读成 200K-300K 月薪，年包三百万、薪资项满分
+    const d = parseSalary('200-300元/天');
+    expect([d.min, d.max]).toEqual([Math.round(200 * 21.75), Math.round(300 * 21.75)]);
+    expect(d.monthsConfidence).toBe('inferred');
+    expect(annualTotal(d)).toBeLessThan(100_000);
+
+    expect(parseSalary('150元/天').min).toBe(Math.round(150 * 21.75));
+    expect(parseSalary('25-30元/时').min).toBe(Math.round(25 * 8 * 21.75));
+    // 写明按月的不受影响
+    expect(parseSalary('4000-6000元/月').min).toBe(4000);
+    expect(parseSalary('8000元').min).toBe(8000);
+  });
+
+  it('日薪进打分：按折算后的月薪比，证据里写明是折算的', () => {
+    const r = Rubric.parse({
+      profile: { degree: '本科', exp_years: 0, cities: ['杭州'], accept_remote: true, stack: [],
+        salary_floor_yuan: 4000, salary_target_yuan: 6000 },
+    });
+    const jd = '岗位职责：后端开发实习。';
+    const t = scoreJob({
+      rubric: r, rubricVersion: 't', profileVersion: 'p', jdText: jd,
+      attrs: parseJob({ jdText: jd, companyName: '某某科技' }).attrs, city: '杭州',
+      salary: parseSalary('200-300元/天'), outsourcingLikelihood: null,
+    });
+    const sal = t.components.salary!;
+    // 月中位 250×21.75≈5438，在下限 4000 和目标 6000 之间 —— 不是满分，也不是 0
+    expect(sal.score).toBeGreaterThan(0);
+    expect(sal.score).toBeLessThan(sal.max_score);
+    expect(sal.evidence).toContain('按每月 21.75 个计薪日折算');
+    expect(sal.evidence).toContain('年包约 6.5 万');
+  });
 
   it('年薪换算回月薪', () => {
     const s = parseSalary('年薪50-70万');

@@ -4,6 +4,7 @@ import { Posting } from '@assit/contract';
 import type { CapturedResponse, RiskVerdict, SiteMatcher } from './cdp.js';
 import { riskFromMessage } from './cdp.js';
 import { paths } from '../util/paths.js';
+import { perMonthFactor } from '../jobs/parse.js';
 
 /**
  * 每个平台的 matcher（DESIGN §4.2 / §4.3）。
@@ -55,7 +56,12 @@ interface BossJob {
   encryptBossId?: string;
 }
 
-/** 「25-40K·15薪」→ 月薪区间 + 薪资月数。认不出就全 null，不猜。 */
+/**
+ * 「25-40K·15薪」→ 月薪区间 + 薪资月数。认不出就全 null，不猜。
+ *
+ * 实习岗写的是「200-300元/天」：按天的折成月薪（见 `perMonthFactor`）。
+ * 以前这里把 200 原样当月薪，一个日薪 300 的实习在打分里成了「月薪 300 元」
+ */
 export function parseBossSalary(desc: string | undefined): {
   min: number | null;
   max: number | null;
@@ -66,7 +72,8 @@ export function parseBossSalary(desc: string | undefined): {
   const m = desc.match(/(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*([KkWw千万元])/);
   if (!m) return { min: null, max: null, months };
   const unit = m[3]!.toLowerCase();
-  const mul = unit === 'k' || unit === '千' ? 1000 : unit === 'w' || unit === '万' ? 10_000 : 1;
+  const mul = (unit === 'k' || unit === '千' ? 1000 : unit === 'w' || unit === '万' ? 10_000 : 1)
+    * perMonthFactor(desc);
   return { min: Math.round(Number(m[1]) * mul), max: Math.round(Number(m[2]) * mul), months };
 }
 
