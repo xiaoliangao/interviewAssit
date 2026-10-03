@@ -78,7 +78,7 @@ Chapter & Verse（CV）—— 本地优先的个人求职工作台。主链路�
 | **S1** | 可信桌面投递流程（事实复核、简历采用与版本、投递管线、最小安装包） |
 | **S2** | 跟踪、排期与版本化备战 |
 | **S3** | 面试、复盘与复习闭环 |
-| **S4** | 采集与浏览器扩展（CDP 详情、本地桥配对、扩展、三类网申字段） |
+| **S4** | 采集与内置浏览器（CDP / 读页面详情、内置浏览器收录、三类网申字段）。2026-10-03 起桌面端不做本地桥配对和扩展首站，A 段已做 |
 | **S5** | 增强、接口与分发（图谱、MCP、内置动作助手、正式打包） |
 
 **每阶段只有验收通过才算关闭；已有功能主要补连线与缺陷，不重建模块。**
@@ -149,11 +149,13 @@ pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，23 项，要本机 
 | `--ui-check` | 起真的 sidecar、走真实调用、把读回来的正文打出来。**「没有报错」不等于「渲染出了内容」**，一棵空的视图树同样安安静静。顺带扫路径泄漏（`/Users/`、`assit `、`.yaml`、`sqlite`、`CLI`、`终端`） |
 | `--shot <图> [面板]` | 离屏渲染成 PNG。视觉问题读代码看不出来 —— 对比度、一屏挤不挤、哪块文字糊了，只有看图才知道。`CV_APPEARANCE=light\|dark` 指定外观，`CV_SHOT_SIZE=宽x高` 改画布（默认 1180×760，事实库那种长表单要 1700 以上才拍得全 —— **拍不全等于没拍**）。`CV_SHOT_GENERATE=1` 让简历面板先生成一版最终稿再拍（「这一版」那几块只有生成过才画得出来）；`CV_SHOT_PREP=1` 为第一条投递生成（或取回）一版备战包，拍的是那张 sheet —— 两个都是写操作，只对临时数据目录开 |
 | `--gui-check` | **照双击那条路启动**，再问「窗口里到底有没有东西」。和 `--ui-check` 的区别不是查得更细，是**入口不同** —— 后者自己调 `boot()`，所以真启动路径根本不 boot 时它照样全绿。这个坑真出过：窗口开着、面板画着，一条数据都没有 |
+| `--web-check` | 内置浏览器（2026-10-03）。开浏览器窗口装一张**内置的合成表单页**，经 sidecar 走 `HostBrowserBridge` 把桥走一遍：snapshot 的数量和 label、填写读回、`<select>` 选中、文件框读回名字和大小、页面世界收到了 input / change、能力 6 项旁听否，再开一次 `https://example.com` 证明 https 能加载。全过打印 `WEB-CHECK OK`。**不碰任何招聘网站**。`CV_WEB_SHOT=<图>` 拍下窗口（先试 `screencapture -l`，拍不到就 cacheDisplay + takeSnapshot 合成）；`CV_WEB_PROBE=0` 不开 example.com。`--ui-check` 里那一行「内置浏览器 能力 6 项 · 旁听 否」也是经 sidecar 问回来的 |
 
 ```bash
 cd apps/macos && swift build
 ./.build/debug/ChapterVerse --ui-check                 # 读回真实数据
 ./.build/debug/ChapterVerse --gui-check                # 真窗口这条路有没有数据
+./.build/debug/ChapterVerse --web-check                # 内置浏览器：合成表单页上把桥走一遍
 ./.build/debug/ChapterVerse --shot out.png             # 离屏渲染成图（默认岗位池）
 CV_SHOT_SIZE=1180x1700 ./.build/debug/ChapterVerse --shot out.png facts   # 长表单要加高才拍得全
 ./.build/debug/ChapterVerse --shot out.png practice.tracks   # 指定面板；练习底下四栏写成 practice.<栏>
@@ -172,11 +174,12 @@ pnpm workspace（`packages/*` + `apps/*`），TypeScript 全栈，ESM（`"type":
 packages/contract/   Zod schema，三端共用的类型（claim / posting / profile / rubric / codemap / registry / sources）
 packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/index.ts（TS 源码，不预编译）
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
+  └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。136 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/sidecar/        领域进程。169 个 handler，唯一打开数据库的进程，不认识任何外壳
 apps/macos/          SwiftUI 外壳（唯一的图形外壳）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
-tests/               55 个测试文件，全部在根 tests/ 下，不与源码同目录
+tests/               66 个测试文件，全部在根 tests/ 下，不与源码同目录
 docs/                DESIGN / plan / code-review / review / spike / archive
                      plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
 data/                gitignore，见下
@@ -194,7 +197,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（142 个通道的参数与返回类型）、`HostProtocol`（6 项反向能力）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（175 个通道的参数与返回类型）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -210,7 +213,7 @@ sidecar 的 `on()` 对着这张表做类型检查，**对不上就编译不过**
 
 - **外壳绝对不要自己开数据库。** `db/file-ops.ts` 的 prepared → committed → published 协议和 `openDb()` 的启动恢复都假设只有一个所有者，第二个连接会制造出 core 看不见的中间状态
 - **sidecar 不认识任何外壳。** 一旦 import 了外壳侧的东西，「换外壳时它一行不用改」就不成立 —— 而这种依赖是悄悄长出来的（要弹个对话框，顺手 import 一下就通了）。`tests/protocol.test.ts` 直接扫源码拦这条
-- 需要外壳能力的地方走 `host()` 反向调用（PDF、文件对话框、确认框、`openPath`、重启）。这六条就是外壳可替换性的分界线
+- 需要外壳能力的地方走 `host()` 反向调用（PDF、文件对话框、确认框、`openPath`、重启，加内置浏览器的六项 `host:web-*`）。这十二条就是外壳可替换性的分界线
 - 录音只有导入，没有录制：`audio/recording.ts` 里那个模块级的 `live` Map 和 `startRecording` / `appendChunk` / `stopRecording` 已经删掉了（§8.5 改过一次方向，别照着旧代码找）
 - **绝对不要 `console.log` 到 stdout** —— 那会往帧流里插一行不是 JSON 的字，宿主的解析器就此错位。日志走 `log()` 包成帧，或者走 stderr
 
@@ -352,9 +355,18 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 那是每次跑完当场记下的事实；早先拿 platform 去 LIKE，于是一个用 api 采集器
 抓腾讯的源永远匹配不上自己抓回来的岗位，界面上写着 0，池子里躺着 30 个。
 
-要登录的平台（BOSS / 51job / 猎聘 / 智联）走 `cdp`，它需要外部的浏览器桥
-（`agent-browser-cli`，运行期工具不是 npm 依赖）。**桥不在是常态不是故障** ——
-`sources:bridge` 单独问一次，并且「这条路缺什么」要在**点采集之前**说出来。
+要登录的平台（BOSS / 51job / 猎聘 / 智联）走 `cdp`，**两个壳用两座桥**（DESIGN §4.2 ⑤）：
+
+- **图形外壳走内置浏览器**（`HostBrowserBridge`，sidecar 在 `sources:collect` 里注入）。
+  WebKit 旁听不了网络，`collectViaCdp` 按 `capabilities().netListen` 改走读页面模式 ——
+  只有 BOSS 有读页面模式（`matchers.ts` 顶部的 `BOSS_DOM` 表，**结构未经真实页面核对**），
+  别的平台在这里明说采不了。采集源列表的「缺什么」按这条路说
+- **CLI 走扩展桥**（`agent-browser-cli`，运行期工具不是 npm 依赖）。**桥不在是常态不是故障** ——
+  `sources:bridge` 单独问一次。旁听那条路一字没改
+
+两条路的闸门一样：先 `reserve` 再开页、首轮 1 页 1 条、命中风控即停上锁。读页面模式下
+详情页一页一个 `reserve`；**正文只在认不出岗位结构时才碰风控关键字** —— JD 里写着
+「身份验证」的岗位多的是。「这条路缺什么」要在**点采集之前**说出来。
 
 ### 三态与「未知保持未知」
 
@@ -388,9 +400,17 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 `apps/macos/Sources/ChapterVerse/`，SwiftUI + AppKit，**唯一的图形外壳**（Electron 那份 2026-09-18 删了）。
 
 - `App.swift` —— `AppModel` 是唯一的状态持有者（`@MainActor`），面板只读它；
-  还有 `--ui-check` / `--shot` 两个自检入口
+  还有 `--ui-check` / `--shot` / `--gui-check` 自检入口
 - `SidecarClient.swift` —— 起进程、帧收发、反向调用分发。工作目录固定在仓库根
-- `Host.swift` —— 六项反向能力（PDF、选文件、选目录、openPath、确认框、重启）
+- `Host.swift` —— 十二项反向能力：PDF、选文件、选目录、openPath、确认框、重启，
+  加内置浏览器的六项 `host:web-*`（全转给 `WebHost`）
+- `WebHost.swift` —— 内置浏览器的标签页（tabId → `WKWebView`）。**页面脚本只在
+  `WKContentWorld.defaultClient` 里跑**（和页面共享 DOM、不共享 JS 全局）；脚本全是 core 给的，
+  这里一个选择器都不写。数据存 `WKWebsiteDataStore.default()`（和 Safari / Chrome 分开，
+  要在这里单独登录），UA 用本机 Safari 的版本号、不冒充 Chrome；网站弹文件框时默认停在采用中的简历
+- `BrowserWindow.swift` —— 内置浏览器的独立窗口（左网页、右侧栏）、岗位池「内置浏览器」入口、
+  `--web-check`。侧栏只回答「池里有没有、投过没、冷却、分数」并给「收进岗位池」「记录这次投递」，
+  **没有任何替你点页面按钮的代码**（`tests/protocol.test.ts` 扫源码拦）
 - `Generated/Protocol.swift` —— `pnpm gen:swift` 产出，**不要手改**
 - `Design.swift` —— 视觉系统。整个界面只有墨色和纸色，**唯一的彩色是「朱」，
   而朱只出现在「你还欠一个判断」的地方**。看见红就是还没弄完。
@@ -414,7 +434,23 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
   算仓库根必须先 `.absoluteURL`
 - **代码里 new 出来的 `NSWindow` 默认 `isReleasedWhenClosed = true`**，而 ARC 这边还攥着一份，
   关窗那一下多释放一次，崩在 `NSApplication.run` 的 autorelease pool 里（SIGSEGV，
-  堆栈里看不到任何项目代码）。`openMainWindow` 里显式关掉了，关窗改成退出应用
+  堆栈里看不到任何项目代码）。`openMainWindow` 里显式关掉了，关窗改成退出应用；
+  内置浏览器的窗口同样关掉了，关窗只是收起来
+
+### 可移植性：内置浏览器换平台换什么
+
+平台中立、换平台**一行不动**的：core（`web/scripts.ts` 的 JS 片段、`HostBrowserBridge`、
+matcher 和 `BOSS_DOM` 表、风控判定、闸门、入库）、sidecar、`HostProtocol` 里那六项 `host:web-*` 的语义。
+
+Windows（WebView2）要换的只有外壳那一侧：
+
+- 六项 `host:web-*` 的实现。`web-eval` 用 `ExecuteScriptAsync`；WebView2 没有现成的隔离世界，
+  要用 CDP 的 `Page.createIsolatedWorld` 建一个，别图省事跑进页面世界
+- `web-upload`：WebView2 没有 `callAsyncJavaScript(arguments:)`，把 core 的 `UPLOAD_BODY`
+  包成 `((ref, name, mime, base64) => {…})(…)` 再执行（core 的 `UPLOAD_JS` 就是这个形状）
+- `web-capabilities` 报 `netListen: true`，并补上旁听的三条通道（CDP Network 域）——
+  `HostProtocol` 里现在还没有它们，`HostBrowserBridge` 的旁听三条现在一律抛错
+- 数据目录、UA、文件框这三处平台细节
 
 ### 打包
 
@@ -494,6 +530,8 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | `tests/redact.test.ts` | 脱敏守门：输入含 `AKIA…` / 内网 IP / 连接串 / 私钥块，断言输出不含 |
 | `tests/protocol.test.ts` | 契约守门：协议里每个通道都有实现、纯外壳通道没被 sidecar 也接一遍、反向能力外壳都给了、sidecar 不认识外壳、Swift 生成物没漂移 |
 | `tests/sidecar.test.ts` | 传输守门：真起一个 sidecar 进程走真实帧 —— 一来一回、异常变成结构化错误、反向调用、二进制（PCM）过 JSON 不坏、帧在任意字节位置被切开都能拼回来 |
+| `tests/web-scripts.test.ts` | 页面脚本守门（vm + 手写 DOM 桩 `tests/dom-stub.ts`，不引 jsdom）：按钮不给 ref、label 三种取法、原生 setter 让 React 那层追踪认得、`<select>` 选中、文件读回名字和大小 |
+| `tests/boss-dom.test.ts` | 读页面守门：合成 BOSS 页逐字段、薪资混淆记 null、HR 名字不进来、改版报错不返回空、风控页 / 登录页 / 弹层上锁、JD 里的「身份验证」不触发、首轮 / 详情预算 |
 
 §12.3 还规定了一组纪律测试（路由表里的任务必须有调用方、CLI 声明的 option 必须被 action 读、正文不得出现「还没做 / 暂不支持」、源码不得出现 `.submit(`）—— **这几条仍然只有 DESIGN 里的规定，没有对应测试文件**，`--ui-check` 只覆盖了路径泄漏那一条。`tests/protocol.test.ts` 是这一类里第一个落地的，但它管的是调用契约，不是上面那四条。别把它们当成已有的防线。
 
@@ -513,8 +551,14 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 
   三条红线：绝不自动点提交（`forms/apply.ts` 里没有那条代码路径，不是「默认关」）；改写不能突破 claim 的 `responsibility_level` 且必须记录用了哪些 `claim_ids`；填表结果进快照，和 PDF 投递一视同仁。
 
-  **`packages/core/src/forms/` 已经写完（classify / plan / apply，23 个测试），但目前没有调用方 —— 这是预期的。** 它的调用方是浏览器扩展（S4.4/S4.5），还没做。不要因为「搜不到 caller」就以为它是死代码，也不要临时给它接一个外壳入口：填表要在页面里做，外壳够不着 DOM。
+  **`packages/core/src/forms/` 已经写完（classify / plan / apply，23 个测试），但目前没有调用方 —— 这是预期的。** 它的调用方是内置浏览器的 B 段（S4.5，另开工单；2026-10-03 之前写的是浏览器扩展）。A 段已经把 `HostBrowserBridge` 的 snapshot / fill / upload 做好并看读回值，B 段要做的是计划 → 人审 → 填写这一圈和表单快照。不要因为「搜不到 caller」就以为它是死代码，也不要绕过 B 段临时接一个入口。
 - 采集借用户自己已登录的浏览器会话，串行、限频，遇验证码/风控即停，不绕过
+- **内置浏览器零注入（DESIGN §4.2 ⑤）。** 工具不发任何请求，让真实页面自己发；页面里跑的
+  只有「读 DOM、滚动」，填表只往表单控件里写值、只加一个 `data-cv-ref` 属性。
+  不往页面世界里改脚本、不包 `fetch` / `XMLHttpRequest` —— 那是可被检测的注入。
+  `tests/protocol.test.ts` 对着真正交给页面的那些字符串扫 fetch / XHR / click / submit
+- **侧栏不点页面。** 内置浏览器的侧栏和外壳里没有任何点「沟通」「投递」「提交」的代码路径 ——
+  按钮在 snapshot 里根本拿不到 ref。投递由人在页面里点完，回来「记录这次投递」
 - 默认不存 HR 姓名职位（存加盐的用途限定标识）；手动录入的面经带他人姓名时提示去标识化
 - 凭据全走系统 keychain（shell 出 `security` / `secret-tool`，密码走 stdin **不进 argv**），DB 里只存引用名。Windows 无后端，明确失败而非退化
 - **这个工具不录音**（§8.5，2026-09-18 从「应用内一键录制」改回来的）。只接受导入你自己录好的文件：
