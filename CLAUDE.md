@@ -396,8 +396,12 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
   而朱只出现在「你还欠一个判断」的地方**。看见红就是还没弄完
 - 面板一个文件，重的那几个再拆一个 `*Editing.swift` 放 `AppModel` 的扩展
 
-两个非直觉的坑，都踩过：
+三个非直觉的坑，都踩过：
 
+- **管道里读出来的块必须按顺序喂进 actor。** 每块各开一个 `Task { await feed() }` 看着没问题，
+  但 Task 进 actor 的先后不保证 —— 大回复被切成几块时偶尔乱序，拼出一行坏 JSON 被丢掉，
+  丢的若是 reply，那个 `await` 永远不返回：窗口画出来了、点不动，日志里什么都没有。
+  真实数据上约 7% 的启动会中。`SidecarClient` 现在走一条 `AsyncStream`，坏帧也会记日志
 - **`NavigationSplitView` 的 detail 列是懒创建的**，截图拍不到 —— 所以 `--shot` 装的是
   `ShotView`（同样的内容换成 `HStack`），而且走真实窗口 + `cacheDisplay`，
   不用 `ImageRenderer`（List / ScrollView 底下是 AppKit 控件，它渲不出来，只给一张占位图）

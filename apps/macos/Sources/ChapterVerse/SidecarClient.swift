@@ -76,10 +76,27 @@ public actor SidecarClient {
             }
         }
 
-        fromChild.fileHandleForReading.readabilityHandler = { [weak self] h in
+        // **块的顺序必须和管道里的顺序一样。** 以前这里每来一块就开一个 `Task { feed }`，
+        // 而各自开的 Task 进 actor 的先后是不保证的：一条大回复被切成几块时，
+        // 后一块偶尔先拼进缓冲区，拼出一行乱码 JSON，被当成坏帧丢掉 ——
+        // 丢的是 reply，等它的 await 就永远不返回。启动卡在 boot() 里、
+        // 窗口画出来了却点不动，真实数据上大约十几次一回（踩过）。
+        // 现在读管道那一侧只管按到达顺序投进一条流，由唯一一个消费者按顺序喂
+        var push: AsyncStream<Data>.Continuation!
+        let chunks = AsyncStream<Data>(bufferingPolicy: .unbounded) { push = $0 }
+        let sink = push!
+        fromChild.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
-            guard let self, !d.isEmpty else { return }
-            Task { await self.feed(d) }
+            if d.isEmpty {
+                // 读到头了。不摘掉 handler 的话它会带着空数据一直被叫
+                h.readabilityHandler = nil
+                sink.finish()
+            } else {
+                sink.yield(d)
+            }
+        }
+        Task { [weak self] in
+            for await d in chunks { await self?.feed(d) }
         }
         process.terminationHandler = { [weak self] p in
             Task { await self?.died("sidecar 退出了（code=\(p.terminationStatus)）") }
@@ -175,7 +192,13 @@ public actor SidecarClient {
 
     private func handle(_ line: Data) {
         guard let obj = try? JSONDecoder().decode(JSONValue.self, from: line),
-              case .object(let f) = obj, case .string(let t)? = f["t"] else { return }
+              case .object(let f) = obj, case .string(let t)? = f["t"] else {
+            // 不能悄悄丢：丢的要是一条 reply，等它的那个 await 就永远等不到，
+            // 界面卡死而日志里一个字都没有（踩过，见 start() 里读管道那段）
+            let head = String(decoding: line.prefix(120), as: UTF8.self)
+            log("[sidecar] 丢了一帧（\(line.count) 字节，解析不了）：\(head)")
+            return
+        }
         switch t {
         case "ready":
             guard case .number(let pid)? = f["pid"],
