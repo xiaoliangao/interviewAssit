@@ -1795,6 +1795,8 @@ func runGuiCheck(_ model: AppModel) async -> Int32 {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { c.resume(returning: true) }
     }
     check("主队列活着", alive, "app.run() 之后 Task / DispatchQueue.main 仍被排空")
+    // 常驻式滚动条会在内置浏览器的页面右边、下边各画一条灰杠
+    check("滚动条覆盖式", NSScroller.preferredScrollerStyle == .overlay, "只在滚动时出现，不常驻")
 
     print((ok ? "GUI-CHECK OK" : "GUI-CHECK FAIL") + "\n" + out.joined(separator: "\n"))
     await model.client.stop()
@@ -1812,6 +1814,11 @@ struct Main {
     @MainActor
     static func main() {
         let args = CommandLine.arguments
+        // 滚动条只在滚动时出现（覆盖式），不常驻。系统接着鼠标时默认是常驻式，
+        // 内置浏览器里一张比视口宽的页会在右边和下边各长出一条灰杠，看着像我们加的。
+        // 这是本应用自己域里的偏好，不动系统设置、不往页面里注入任何东西；
+        // 必须在任何视图（含 WebKit）起来之前写，AppKit 和 WebContent 进程都是启动时读一次
+        UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
         let app = NSApplication.shared
 
         if let i = args.firstIndex(of: "--shot"), i + 1 < args.count {
