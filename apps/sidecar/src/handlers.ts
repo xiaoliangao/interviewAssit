@@ -234,7 +234,8 @@ export function registerHandlers(): void {
   // 是对你自己的一个承诺，不该等到你点进某个面板才兑现。
   try {
     const p = pruneRecordings(getDb());
-    if (p.purged.length) console.log(`[rec] 过期清理 ${p.purged.length} 份音频`);
+    // stderr，不是 stdout：stdout 是帧流，插一行不是 JSON 的字宿主的解析器就此错位
+    if (p.purged.length) console.error(`[rec] 过期清理 ${p.purged.length} 份音频`);
   } catch (e) {
     console.error('[rec] 启动清理失败：', (e as Error).message);
   }
