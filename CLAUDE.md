@@ -148,7 +148,7 @@ pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，23 项，要本机 
 |---|---|
 | `--ui-check` | 起真的 sidecar、走真实调用、把读回来的正文打出来。**「没有报错」不等于「渲染出了内容」**，一棵空的视图树同样安安静静。顺带扫路径泄漏（`/Users/`、`assit `、`.yaml`、`sqlite`、`CLI`、`终端`） |
 | `--shot <图> [面板]` | 离屏渲染成 PNG。视觉问题读代码看不出来 —— 对比度、一屏挤不挤、哪块文字糊了，只有看图才知道。`CV_APPEARANCE=light\|dark` 指定外观，`CV_SHOT_SIZE=宽x高` 改画布（默认 1180×760，事实库那种长表单要 1700 以上才拍得全 —— **拍不全等于没拍**）。`CV_SHOT_GENERATE=1` 让简历面板先生成一版最终稿再拍（「这一版」那几块只有生成过才画得出来）；`CV_SHOT_PREP=1` 为第一条投递生成（或取回）一版备战包，拍的是那张 sheet —— 两个都是写操作，只对临时数据目录开 |
-| `--gui-check` | **照双击那条路启动**，再问「窗口里到底有没有东西」。和 `--ui-check` 的区别不是查得更细，是**入口不同** —— 后者自己调 `boot()`，所以真启动路径根本不 boot 时它照样全绿。这个坑真出过：窗口开着、面板画着，一条数据都没有 |
+| `--gui-check` | **照双击那条路启动**，再问「窗口里到底有没有东西」。和 `--ui-check` 的区别不是查得更细，是**入口不同** —— 后者自己调 `boot()`，所以真启动路径根本不 boot 时它照样全绿。这个坑真出过：窗口开着、面板画着，一条数据都没有。现在它整段跑在 `app.run()` **之后**的一个 Task 里，所以多了一条「主队列活着」—— 能跑到那一行本身就是证据，还配了一个走 Timer 的 25 秒看门狗（主队列死了的时候只有运行循环自己的东西还能报） |
 | `--web-check` | 内置浏览器（2026-10-03）。开浏览器窗口装一张**内置的合成表单页**，经 sidecar 走 `HostBrowserBridge` 把桥走一遍：snapshot 的数量和 label、填写读回、`<select>` 选中、文件框读回名字和大小、页面世界收到了 input / change、能力 6 项旁听否，再开一次 `https://example.com` 证明 https 能加载。最后开一次 `http://127.0.0.1:1/`（WebKit 自己的端口黑名单当场拒绝，不走网络）证明**打不开的页面会说原因**。全过打印 `WEB-CHECK OK`。**不碰任何招聘网站**。`CV_WEB_SHOT=<图>` 拍下窗口（先试 `screencapture -l`，拍不到就 cacheDisplay + takeSnapshot 合成）；`CV_WEB_PROBE=0` 不开 example.com，`CV_WEB_PROBE=<http(s) 网址>` 改探那个网址 —— 打包后想证明「这台机器开得了 BOSS 首页」就靠这个，只开一次、不登录。`--ui-check` 里那一行「内置浏览器 能力 6 项 · 旁听 否」也是经 sidecar 问回来的。正常启动时 `CV_OPEN_WEB=<网址>` 会顺手把内置浏览器开到那一页（`open --env CV_OPEN_WEB=… ChapterVerse.app` 也行）——给「先登录好再测」用，只开页不采集；从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过 |
 
 ```bash
@@ -420,7 +420,7 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
   core 的英文枚举（sent / chat / core_stack）过 `Words` 再上屏
 - 面板一个文件，重的那几个再拆一个 `*Editing.swift` 放 `AppModel` 的扩展
 
-六个非直觉的坑，都踩过：
+七个非直觉的坑，都踩过：
 
 - **管道里读出来的块必须按顺序喂进 actor。** 每块各开一个 `Task { await feed() }` 看着没问题，
   但 Task 进 actor 的先后不保证 —— 大回复被切成几块时偶尔乱序，拼出一行坏 JSON 被丢掉，
@@ -442,6 +442,13 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
   `WebHost.errors` 把原因留下，`LoadFailure` 画出来，刷新改成重开那个网址。
   这台机器上最常见的一种：代理软件只给了本地端口、没开系统代理 —— 内置浏览器和 Safari 一样
   只认系统设置，不认别处配的 `HTTPS_PROXY`
+- **`main()` 不能是 `async` 的。** Darwin 上 async main 用 `dispatch_main()` 驱动，`app.run()` 于是嵌在
+  主队列的一个 block 里 —— 嵌套的运行循环不能再次排空主队列，`app.run()` 之后 `Task { @MainActor }`、
+  `DispatchQueue.main.async`、WebKit 的导航回调**一个都不执行**，只有运行循环自己的事件（点击、重绘、
+  Timer）还活着。症状：窗口画着、面板有数据（`boot()` 在 run 之前跑完的）、按钮按下去没反应、
+  内置浏览器一片空白连错误页都没有。之前「`app.run()` 一接管主线程，视图上的 `.task` 就再也没被排上」
+  那条经验是它的另一张脸，当时的绕法是把 `boot()` 挪到 run 之前 —— 绕过了启动，绕不过之后的每一次点击。
+  现在 `main()` 是同步的 `@MainActor`，所有异步工作（含四种自检）都放进 Task 由 `app.run()` 驱动
 - **手工建窗口、`app.run()` 起的 App 没有菜单栏，于是 ⌘V 在整个 App 里都是死的。**
   ⌘C / ⌘V / ⌘A / ⌘Z 不是输入框自己认的，是 AppKit 顺着「编辑」菜单的 key equivalent
   转给第一响应者 —— 没这个菜单，按 ⌘V 只会往框里打一个字母 v。右键菜单照样能粘，

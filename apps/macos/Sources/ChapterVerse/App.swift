@@ -1759,6 +1759,12 @@ func runGuiCheck(_ model: AppModel) async -> Int32 {
           "\(NSApp.windows.count) 个窗口")
     // 没有「编辑」菜单，⌘V 在整个 App 里都是死的 —— 而它看起来只像「这个输入框坏了」
     check("编辑菜单", hasPasteMenuItem(), "⌘C / ⌘V / ⌘A 靠它转发")
+    // 主队列活着：app.run() 之后 DispatchQueue.main / Task 仍被排空。能跑到这一行本身已经是证据
+    // （这段就在 app.run() 之后的一个 Task 里），再用 asyncAfter 明确验一次
+    let alive = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { c.resume(returning: true) }
+    }
+    check("主队列活着", alive, "app.run() 之后 Task / DispatchQueue.main 仍被排空")
 
     print((ok ? "GUI-CHECK OK" : "GUI-CHECK FAIL") + "\n" + out.joined(separator: "\n"))
     await model.client.stop()
@@ -1767,55 +1773,70 @@ func runGuiCheck(_ model: AppModel) async -> Int32 {
 
 @main
 struct Main {
-    static func main() async {
-        if let i = CommandLine.arguments.firstIndex(of: "--shot"),
-           i + 1 < CommandLine.arguments.count {
-            let app = NSApplication.shared
+    /// **`main()` 必须是同步的。** 之前是 `async`：Darwin 上 async main 用 `dispatch_main()` 驱动，
+    /// 于是 `app.run()` 嵌在主队列的一个 block 里面 —— 嵌套的运行循环不能再次排空主队列，
+    /// `app.run()` 之后 `Task { @MainActor }`、`DispatchQueue.main.async`、WebKit 的导航回调
+    /// **一个都不会执行**，只有运行循环自己的事件（点击、重绘、Timer）还活着。
+    /// 症状就是「窗口画着、面板有数据（boot 在 run 之前跑完的）、按钮按下去没反应、网页一片空白」。
+    /// 自检模式同理：都放进 Task 里，由 `app.run()` 驱动，跑完 exit
+    @MainActor
+    static func main() {
+        let args = CommandLine.arguments
+        let app = NSApplication.shared
+
+        if let i = args.firstIndex(of: "--shot"), i + 1 < args.count {
             app.setActivationPolicy(.accessory)
             // `--shot <图> [面板]`，面板名就是 Panel 的 rawValue，默认岗位池。
             // 底下还分栏的面板（练习、面经）写成 `practice.tracks`、`review.recordings`
-            let arg = CommandLine.arguments.count > i + 2 ? CommandLine.arguments[i + 2] : ""
+            let arg = args.count > i + 2 ? args[i + 2] : ""
             let parts = arg.split(separator: ".", maxSplits: 1).map(String.init)
             let wanted = Panel(rawValue: parts.first ?? "") ?? .jobs
-            let code = await runShot(to: CommandLine.arguments[i + 1],
-                                     panel: wanted, subTab: parts.count > 1 ? parts[1] : "")
-            exit(code)
+            Task { @MainActor in
+                exit(await runShot(to: args[i + 1], panel: wanted, subTab: parts.count > 1 ? parts[1] : ""))
+            }
+            app.run()
+            return
         }
         // `--web-check` 要一个看得见的窗口（截图用），所以是 regular，不是 accessory
-        if CommandLine.arguments.contains("--web-check") {
-            let app = NSApplication.shared
+        if args.contains("--web-check") {
             app.setActivationPolicy(.regular)
-            await MainActor.run { installMainMenu() }
-            exit(await runWebCheck())
+            installMainMenu()
+            Task { @MainActor in exit(await runWebCheck()) }
+            app.run()
+            return
         }
-        if CommandLine.arguments.contains("--ui-check") {
-            let app = NSApplication.shared
+        if args.contains("--ui-check") {
             app.setActivationPolicy(.accessory)
-            let code = await runUICheck()
-            exit(code)
+            Task { @MainActor in exit(await runUICheck()) }
+            app.run()
+            return
         }
-        let model = await AppModel()
-        let app = NSApplication.shared
+
+        let model = AppModel()
         app.setActivationPolicy(.regular)
-        await MainActor.run { installMainMenu() }
-        _ = await MainActor.run { openMainWindow(model) }
-        await MainActor.run { app.activate(ignoringOtherApps: true) }
+        installMainMenu()
+        _ = openMainWindow(model)
+        app.activate(ignoringOtherApps: true)
 
-        // **在 app.run() 之前把 sidecar 起起来，不要靠视图的 `.task`。**
-        //
-        // `app.run()` 一接管主线程，挂在 SwiftUI 视图上的那个 task 就再也没被排上 ——
-        // 结果是窗口开着、面板画着，但一条数据都没有。这个 bug 活了很久没被发现：
-        // `--ui-check` 和 `--shot` 都是显式 `await model.boot()`，
-        // 唯独真窗口这条路没有任何自检覆盖。`--gui-check` 就是补这一条的。
-        await model.boot()
-
-        if CommandLine.arguments.contains("--gui-check") {
-            exit(await runGuiCheck(model))
+        let guiCheck = args.contains("--gui-check")
+        if guiCheck {
+            // 看门狗走 Timer（运行循环自己的东西）：主队列要是没人排空，底下那个 Task 永远不开始，
+            // 自检就会无声地挂住 —— 那正是它要抓的病，所以得有个不靠主队列的东西来报
+            Timer.scheduledTimer(withTimeInterval: 25, repeats: false) { _ in
+                print("GUI-CHECK FAIL\n  主队列活着  ✗  app.run() 之后 Task 一直没被排上（25 秒）")
+                exit(1)
+            }
         }
-        // CV_OPEN_WEB=<网址>：启动就把内置浏览器开到那一页。给「先登录好再测」和外部驱动用 ——
-        // 从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过。只开页，不采集、不登录
-        if let u = ProcessInfo.processInfo.environment["CV_OPEN_WEB"], u.hasPrefix("http") {
-            await MainActor.run { WebHost.shared.userOpen(u, newTab: true) }
+        Task { @MainActor in
+            // 到这一行就说明主队列在 app.run() 之后仍被排空 —— 以前到不了
+            await model.boot()
+            if guiCheck { exit(await runGuiCheck(model)) }
+            // CV_OPEN_WEB=<网址>：启动就把内置浏览器开到那一页。给「先登录好再测」和外部驱动用 ——
+            // 从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过。只开页，不采集、不登录
+            if let u = ProcessInfo.processInfo.environment["CV_OPEN_WEB"], u.hasPrefix("http") {
+                BrowserWindow.show(model)
+                WebHost.shared.userOpen(u, newTab: true)
+            }
         }
         app.run()
     }

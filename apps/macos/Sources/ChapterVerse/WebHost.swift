@@ -50,6 +50,12 @@ final class WebHost: NSObject, ObservableObject {
 
     var currentError: LoadError? { currentId.flatMap { errors[$0] } }
 
+    /// 导航追踪，走 stderr。「页面一片空白」时唯一能回答「load 走到了哪一步」的东西
+    private func trace(_ w: WKWebView, _ what: String) {
+        let id = ids[ObjectIdentifier(w)] ?? "?"
+        FileHandle.standardError.write("[web] \(id) \(what) url=\(w.url?.absoluteString ?? "nil") loading=\(w.isLoading)\n".data(using: .utf8)!)
+    }
+
     /// 网站弹文件框时默认停在哪个文件上：采用中的那一版简历。侧栏读到 `web:context` 后填
     var uploadDefault: URL?
     /// 把当前标签页摆进窗口。窗口那一层装上它；没装时页面照样在屏幕外跑
@@ -111,7 +117,8 @@ final class WebHost: NSObject, ObservableObject {
         }
         let (id, w) = makeTab(configuration)
         show(id, background: false)
-        w.load(URLRequest(url: u))
+        let nav = w.load(URLRequest(url: u))
+        trace(w, "userOpen \(u.absoluteString) nav=\(nav == nil ? "nil" : "ok") window=\(w.window == nil ? "none" : "yes")")
         return id
     }
 
@@ -320,21 +327,29 @@ final class WebHost: NSObject, ObservableObject {
 
 extension WebHost: WKNavigationDelegate, WKUIDelegate {
     func webView(_ w: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        trace(w, "start")
         // 新一次导航开始，上一次的失败就作废（重试、或者人换了个网址）
         if let id = ids[ObjectIdentifier(w)], errors.removeValue(forKey: id) != nil { sync(w) }
     }
 
+    func webView(_ w: WKWebView, didCommit navigation: WKNavigation!) { trace(w, "commit") }
+
+    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { trace(w, "WebContent 进程没了") }
+
     func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) {
+        trace(w, "finish")
         finished(w)
     }
 
     func webView(_ w: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        trace(w, "fail \((error as NSError).domain) \((error as NSError).code) \(error.localizedDescription)")
         if Self.isNotAFailure(error) { return }
         failed(w, error)
         finished(w)
     }
 
     func webView(_ w: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        trace(w, "prov-fail \((error as NSError).domain) \((error as NSError).code) \(error.localizedDescription)")
         if Self.isNotAFailure(error) { return }
         failed(w, error)
         finished(w)
