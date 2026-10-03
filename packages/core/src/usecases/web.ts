@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { preflight } from '../apply/index.js';
 import { artifactPath } from '../artifacts.js';
 import type { BrowserBridge } from '../collectors/bridge/types.js';
@@ -9,7 +10,8 @@ import { trip } from '../guard/index.js';
 import { ingestPosting } from '../jobs/ingest.js';
 import { jobDetail } from '../jobs/query.js';
 import { adoptedFor } from '../resume/versions.js';
-import { READ_LOCATION_JS } from '../web/scripts.js';
+import { ensureDir, paths, todayLocal } from '../util/paths.js';
+import { OUTLINE_JS, READ_LOCATION_JS } from '../web/scripts.js';
 import { extraTech, versions, type Versions } from './context.js';
 import { scoreAll } from './ingest.js';
 
@@ -89,6 +91,30 @@ function uploadDefault(db: Db, jobId: string | null): WebPageContext['resume'] {
   if (!latest?.renderedSha256) return null;
   const file = artifactPath(latest.renderedSha256, 'resume.pdf');
   return fs.existsSync(file) ? { path: file, label: latest.label } : null;
+}
+
+export interface WebOutlineResult {
+  /** 存在数据目录 out/ 下的那份文本 */
+  path: string;
+  lines: number;
+  title: string;
+}
+
+/**
+ * 把眼前这一页的结构（标签 / class / 短文本，不带正文）存成一份文本，给开发者对着写选择器。
+ *
+ * 不进库、不打分、不走预算 —— 读的是你自己开的这一页，和「收进岗位池」同一条边界。
+ * 这是采集器跟着网站改版的正道：拿一份真实结构来改，而不是猜、也不是拿用户的账号去跑脚本
+ */
+export async function outline(bridge: BrowserBridge, tabId: string): Promise<WebOutlineResult> {
+  const r = (await bridge.exec(tabId, OUTLINE_JS())) as { url?: string; title?: string; lines?: string[] } | null;
+  const lines = r?.lines ?? [];
+  const now = new Date();
+  const p = (n: number): string => String(n).padStart(2, '0');
+  const stamp = `${todayLocal(now)}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+  const file = path.join(ensureDir(paths.out), `page-outline-${stamp}.txt`);
+  fs.writeFileSync(file, [`# ${r?.title ?? ''}`, `# ${r?.url ?? ''}`, `# ${now.toString()}`, '', ...lines].join('\n') + '\n');
+  return { path: file, lines: lines.length, title: r?.title ?? '' };
 }
 
 export function context(db: Db, url: string): WebPageContext {

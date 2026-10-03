@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
-  CHANNELS, FILL_JS, HOST_CHANNELS, READ_LOCATION_JS, READ_TEXT_JS, SCROLL_JS, SHELL_ONLY, SNAPSHOT_JS,
+  CHANNELS, FILL_JS, HOST_CHANNELS, READ_LOCATION_JS, READ_TEXT_JS, OUTLINE_JS, SCROLL_JS, SHELL_ONLY, SNAPSHOT_JS,
   UPLOAD_BODY, UPLOAD_JS, bossDom,
 } from '@assit/core';
 
@@ -190,7 +190,7 @@ describe('内置浏览器：零注入、隔离世界、不点页面', () => {
   it('交给页面的 JS 不发请求、不点按钮、不往页面里塞脚本', () => {
     const scripts: Record<string, string> = {
       SNAPSHOT: SNAPSHOT_JS(), FILL: FILL_JS('@e1', 'x'), UPLOAD_BODY, UPLOAD: UPLOAD_JS('@e1', 'a.pdf', 'application/pdf', 'AA=='),
-      READ_TEXT: READ_TEXT_JS, READ_LOCATION: READ_LOCATION_JS, SCROLL: SCROLL_JS,
+      READ_TEXT: READ_TEXT_JS, READ_LOCATION: READ_LOCATION_JS, SCROLL: SCROLL_JS, OUTLINE: OUTLINE_JS(),
       'BOSS 列表': bossDom.listJs, 'BOSS 详情': bossDom.detailJs,
       'BOSS 列表就绪': bossDom.listReadyJs, 'BOSS 详情就绪': bossDom.detailReadyJs,
     };

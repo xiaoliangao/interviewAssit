@@ -80,6 +80,8 @@ final class AppModel: ObservableObject {
     @Published var jobPrep: PrepPackRow?
     /// 让别的面板把人带去某个面板（备战包里「按这个包出一套题」要切到模拟面试）
     @Published var jumpTo: Panel?
+    /// 主窗口左边的目录收起了没有。浏览器面板的工具条和 ⌃⌘S 都改它
+    @Published var sidebarCollapsed = false
     @Published var lastEffects: [ReverseEdgeEffect] = []
     /// 这一题写到一半的答案。和接入点草稿、事件类型一样放在这里 ——
     /// 听写要往里追加文字，而面板里的 @State 外面够不着
@@ -220,7 +222,7 @@ final class AppModel: ObservableObject {
 
     func boot() async {
         // sidecar 开页采集时，内置浏览器的窗口要自己出来（DESIGN §4.2 ⑤）
-        BrowserWindow.install(self)
+        BrowserPanel.install(self)
         guard let plan = Self.launchPlan() else {
             failure = "找不到 tsx，先在仓库根跑一次 pnpm install"
             return
@@ -485,12 +487,13 @@ final class AppModel: ObservableObject {
 }
 
 enum Panel: String, CaseIterable, Identifiable {
-    case today, jobs, apply, claims, facts, resume, repos, practice, mock, review, settings
+    case today, jobs, browser, apply, claims, facts, resume, repos, practice, mock, review, settings
     var id: String { rawValue }
     var title: String {
         switch self {
         case .today: return "今日"
         case .jobs: return "岗位池"
+        case .browser: return "内置浏览器"
         case .claims: return "主张账本"
         case .facts: return "事实库"
         case .resume: return "简历"
@@ -506,6 +509,7 @@ enum Panel: String, CaseIterable, Identifiable {
         switch self {
         case .today: return "sun.horizon"
         case .jobs: return "tray.full"
+        case .browser: return "globe"
         case .claims: return "checkmark.seal"
         case .facts: return "person.text.rectangle"
         case .resume: return "doc.richtext"
@@ -542,12 +546,17 @@ struct ContentView: View {
     }
 
     private var main: some View {
-        NavigationSplitView {
+        // 侧栏可折叠（⌃⌘S，浏览器工具条上也有一颗）：网页要宽，220 的目录在那时候是奢侈品
+        let columns = Binding<NavigationSplitViewVisibility>(
+            get: { model.sidebarCollapsed ? .detailOnly : .all },
+            set: { model.sidebarCollapsed = ($0 == .detailOnly) })
+        return NavigationSplitView(columnVisibility: columns) {
             SidebarView(model: model, panel: $panel).frame(minWidth: 220)
         } detail: {
             switch panel {
             case .today: TodayPanel(model: model, panel: $panel)
             case .jobs: JobsPanel(model: model, selected: $selected)
+            case .browser: BrowserView(model: model, web: WebHost.shared)
             case .claims: ClaimsPanel(model: model)
             case .facts: FactsPanel(model: model)
             case .resume: ResumePanel(model: model)
@@ -567,6 +576,13 @@ struct ContentView: View {
             guard let p else { return }
             panel = p
             model.jumpTo = nil
+        }
+        // 视图出现之前就有人要求跳转（sidecar 开页、自检）：onChange 不管初值，这里补上
+        .onAppear {
+            if let p = model.jumpTo {
+                panel = p
+                model.jumpTo = nil
+            }
         }
         // 备战包从三个面板都能打开，所以 sheet 挂在这一层
         .sheet(item: $model.prepPack) { v in PrepSheet(model: model, view: v) }
@@ -649,6 +665,9 @@ struct SidebarView: View {
             // 分组照文档的分法：按你在哪个阶段用它，不按功能相似度
             Section("投递") {
                 row(.jobs, count: model.jobs.count)
+                // 浏览器是主窗口里的一个面板，不是另一扇窗（2026-10-03 用户要求「一个窗口内完成」）。
+                // 页面本身活在 WebHost 里，切走再切回来原样还在
+                row(.browser, count: nil)
                 row(.apply, count: model.pipeline.count,
                     owed: model.pipeline.reduce(0) { $0 + Int($1.unconfirmedEvents) })
                 row(.facts, count: nil)
@@ -1034,6 +1053,8 @@ struct ShotView: View {
             switch panel {
             case .today:
                 TodayPanel(model: model, panel: .constant(.today)).frame(maxWidth: .infinity)
+            case .browser:
+                BrowserView(model: model, web: WebHost.shared).frame(maxWidth: .infinity)
             case .jobs:
                 // 用的就是真界面那个列表控件，不再在这里另抄一份 ——
                 // 抄的那份漂移了，截图就再也拍不出真实的样子（已经发生过）
@@ -1720,7 +1741,13 @@ func openMainWindow(_ model: AppModel) -> NSWindow {
         NSApp.terminate(nil)
     }
     w.makeKeyAndOrderFront(nil)
+    MainWindow.current = w
     return w
+}
+
+/// 主窗口的引用。内置浏览器是它里面的一个面板，sidecar 开页时要把这扇窗叫到前面来
+enum MainWindow {
+    @MainActor static var current: NSWindow?
 }
 
 /// `--gui-check`：**照双击那条路启动**，然后问一句「窗口里到底有没有东西」。
@@ -1834,7 +1861,7 @@ struct Main {
             // CV_OPEN_WEB=<网址>：启动就把内置浏览器开到那一页。给「先登录好再测」和外部驱动用 ——
             // 从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过。只开页，不采集、不登录
             if let u = ProcessInfo.processInfo.environment["CV_OPEN_WEB"], u.hasPrefix("http") {
-                BrowserWindow.show(model)
+                BrowserPanel.show(model)
                 WebHost.shared.userOpen(u, newTab: true)
             }
         }

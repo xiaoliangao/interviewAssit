@@ -316,6 +316,7 @@ export function registerHandlers(): void {
   on('web:capabilities', () => webBridge().capabilities());
   on('web:context', (url: string) => ucWeb.context(getDb(), url));
   on('web:ingest-current', (tabId: string) => ucWeb.ingestCurrent(getDb(), webBridge(), tabId));
+  on('web:outline', (tabId: string) => ucWeb.outline(webBridge(), tabId));
   // 自检：不碰库，只在外壳给的那张合成表单页上把桥走一遍
   on('web:check', (tabId: string, opts: { file: string; probeUrl?: string | null }) =>
     webSelfCheck(webBridge(), tabId, opts));

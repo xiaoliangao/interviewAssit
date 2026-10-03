@@ -4746,6 +4746,18 @@ public struct WebIngestResult: Codable, Sendable {
     }
 }
 
+public struct WebOutlineResult: Codable, Sendable {
+    public let path: String
+    public let lines: Double
+    public let title: String
+
+    public init(path: String, lines: Double, title: String) {
+        self.path = path
+        self.lines = lines
+        self.title = title
+    }
+}
+
 public struct WebPageContext: Codable, Sendable {
     public let url: String
     public let site: String?
@@ -5901,5 +5913,12 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("web:ingest-current", args)
+    }
+
+    /// `web:outline`
+    public func webOutline(_ a0: String) async throws -> WebOutlineResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("web:outline", args)
     }
 }

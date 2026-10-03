@@ -197,6 +197,53 @@ export const READ_TEXT_JS = `(() => ({
 /** 只要地址和标题。认平台用它 —— 不为了一个 URL 把整页正文搬过来 */
 export const READ_LOCATION_JS = `(() => ({ url: location.href, title: document.title }))()`;
 
+/**
+ * 页面结构大纲：标签、id、class、data-* 属性名、链接路径、短文本。给人看的 ——
+ * 「别硬猜页面结构，去看一眼再改采集器」的那一眼，就是这份。BOSS 之类的站改版时，
+ * 对着它写 `BOSS_DOM` 的选择器，不用拿用户的登录态去跑任何自动化。
+ *
+ * 不带正文：文本只留 24 字，连续 7 位以上的数字打成 #（手机号、工号之类）。
+ * 同级超过 12 个只记前 12 个 —— 列表页有几十张卡片，看清一张的结构就够
+ */
+export function OUTLINE_JS(maxLines = 3000, maxDepth = 18): string {
+  return `(() => {
+  const out = [];
+  const skip = new Set(['SCRIPT', 'STYLE', 'SVG', 'PATH', 'NOSCRIPT', 'LINK', 'META', 'TEMPLATE', 'IFRAME']);
+  const short = (s) => String(s || '').replace(/\\s+/g, ' ').trim().slice(0, 24).replace(/\\d{7,}/g, '#');
+  const leafy = /^(H[1-6]|LABEL|BUTTON|A|LI|SPAN|P|EM|B|STRONG|TD|TH|DT|DD)$/;
+  const walk = (el, depth) => {
+    if (out.length >= ${maxLines} || depth > ${maxDepth}) return;
+    const tag = el.tagName;
+    if (!tag || skip.has(tag)) return;
+    let line = '  '.repeat(depth) + tag.toLowerCase();
+    if (el.id) line += '#' + el.id;
+    const cls = (typeof el.className === 'string' ? el.className : '').split(/\\s+/).filter(Boolean);
+    if (cls.length) line += '.' + cls.slice(0, 6).join('.');
+    const data = [];
+    const names = el.getAttributeNames ? el.getAttributeNames() : Array.from(el.attributes || [], (a) => a.name);
+    for (const name of names) {
+      if (name.startsWith('data-') && name !== 'data-cv-ref') data.push(name);
+    }
+    if (data.length) line += ' [' + data.slice(0, 5).join(' ') + ']';
+    if (tag === 'A') {
+      const h = el.getAttribute('href') || '';
+      if (h) line += ' → ' + h.split('?')[0].split('#')[0].slice(0, 80);
+    }
+    const kids = el.children ? Array.from(el.children) : [];
+    if (!kids.length || leafy.test(tag)) {
+      const t = short(el.innerText != null ? el.innerText : el.textContent);
+      if (t) line += ' "' + t + '"';
+    }
+    out.push(line);
+    const n = kids.length;
+    for (const k of kids.slice(0, 12)) walk(k, depth + 1);
+    if (n > 12) out.push('  '.repeat(depth + 1) + '… 同级还有 ' + (n - 12) + ' 个');
+  };
+  if (document.body) walk(document.body, 0);
+  return { url: location.href, title: document.title, lines: out };
+})()`;
+}
+
 /** 滚到底。滚动让页面自己去加载下一页 —— 工具不发请求，只让页面发 */
 export const SCROLL_JS = `(() => {
   const h = (document.body && document.body.scrollHeight) || 0;

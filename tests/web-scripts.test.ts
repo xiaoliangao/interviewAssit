@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FILL_JS,
+  OUTLINE_JS,
   READ_LOCATION_JS,
   READ_TEXT_JS,
   SCROLL_JS,
@@ -177,5 +178,38 @@ describe('读与滚', () => {
     expect(t.text).toContain('自我评价');
     expect(page.run(SCROLL_JS)).toBe(4000);
     expect(page.scrolls).toBe(1);
+  });
+});
+
+describe('OUTLINE_JS：页面结构大纲，给人对着写选择器', () => {
+  it('记标签 / id / class / 短文本，不带长正文；同级超过 12 个只记前 12 个', () => {
+    const many = Array.from({ length: 20 }, (_, i) => `<li class="job-card"><span class="job-name">岗位 ${i}</span></li>`).join('');
+    const html = `<!doctype html><html><head><title>大纲</title></head><body>
+      <div id="main" class="wrap  list" data-v-1 data-jobid="x"><ul class="job-list-box">${many}</ul>
+      <p class="desc">${'很长的职位描述'.repeat(20)}</p><a class="job-name" href="/job_detail/abc.html?lid=token&securityId=s">看详情</a></div>
+      <script>var secret = 1</script></body></html>`;
+    const r = stubPage(html).run<{ url: string; title: string; lines: string[] }>(OUTLINE_JS());
+    expect(r.title).toBe('大纲');
+    const text = r.lines.join('\n');
+    expect(text).toContain('div#main.wrap.list [data-v-1 data-jobid]');
+    expect(text).toContain('ul.job-list-box');
+    // 20 张卡片只记 12 张，剩下的说一句
+    expect(r.lines.filter((l) => l.includes('li.job-card')).length).toBe(12);
+    expect(text).toContain('… 同级还有 8 个');
+    // 正文只留 24 字；链接只留路径，查询串（会话令牌）不留；script 不进来
+    const desc = r.lines.find((l) => l.includes('p.desc'))!;
+    expect(desc.length).toBeLessThan(60);
+    expect(text).toContain('→ /job_detail/abc.html');
+    expect(text).not.toContain('lid=');
+    expect(text).not.toContain('secret');
+  });
+
+  it('连续 7 位以上的数字打成 #：手机号、工号不该出现在给开发者看的文件里', () => {
+    const r = stubPage('<html><head><title>t</title></head><body><p>联系 13800138000 或 12345</p></body></html>')
+      .run<{ lines: string[] }>(OUTLINE_JS());
+    const text = r.lines.join('\n');
+    expect(text).toContain('#');
+    expect(text).not.toContain('13800138000');
+    expect(text).toContain('12345');
   });
 });

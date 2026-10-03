@@ -19,7 +19,7 @@ import type {
 import type { BridgeTab } from '../collectors/bridge/types.js';
 import type { WebCapabilities, WebUploadFile, WebUploadReadBack } from '../web/types.js';
 import type { WebCheckReport } from '../web/selfcheck.js';
-import type { WebIngestResult, WebPageContext } from '../usecases/web.js';
+import type { WebIngestResult, WebOutlineResult, WebPageContext } from '../usecases/web.js';
 // usecases/index.ts 用的是 `export * as ucClaims` 命名空间导出，
 // 裸名字在 core 根上取不到 —— 直接连源模块，省掉一层限定名噪音。
 import type { IgnoreReason, ResponsibilityLevel } from '@assit/contract';
@@ -371,6 +371,8 @@ export interface IpcProtocol {
   'web:context': { params: [url: string]; result: WebPageContext };
   /** 读你眼前这一页的岗位详情 → 入库 → 打分。只读页面，不开新页，不点任何东西 */
   'web:ingest-current': { params: [tabId: string]; result: WebIngestResult };
+  /** 把眼前这一页的结构存成文本（标签 / class / 短文本，不带正文），给开发者对着写选择器 */
+  'web:outline': { params: [tabId: string]; result: WebOutlineResult };
 }
 
 
@@ -658,4 +660,5 @@ export const CHANNELS = [
   'web:check',
   'web:context',
   'web:ingest-current',
+  'web:outline',
 ] as const satisfies readonly Channel[];

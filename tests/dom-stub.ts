@@ -61,6 +61,7 @@ export class StubElement extends StubNode {
   setAttribute(k: string, v: string): void { this.attrs.set(k.toLowerCase(), String(v)); }
   removeAttribute(k: string): void { this.attrs.delete(k.toLowerCase()); }
   hasAttribute(k: string): boolean { return this.attrs.has(k.toLowerCase()); }
+  getAttributeNames(): string[] { return [...this.attrs.keys()]; }
   get id(): string { return this.getAttribute('id') ?? ''; }
   get className(): string { return this.getAttribute('class') ?? ''; }
   get classList(): { contains: (c: string) => boolean } {

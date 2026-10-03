@@ -2,27 +2,27 @@ import AppKit
 import SwiftUI
 import WebKit
 
-/// 内置浏览器的窗口（DESIGN §4.2 ⑤）：左边是网页，右边是侧栏。
+/// 内置浏览器（DESIGN §4.2 ⑤）：主窗口里的一个面板，左边是网页，右边是侧栏。
 ///
 /// 桌面端不再装 Chrome 扩展、不再配对本地桥，浏览器就嵌在 App 里。侧栏回答两件事 ——
 /// 「这一页我见过没有、投过没有、值不值得」和「收进岗位池」—— 而这两件都只读页面，
 /// **侧栏里没有任何替你点页面按钮的东西**。打招呼、投递都在页面里由你自己点，点完回来记一笔。
 ///
-/// 一个独立的 NSWindow，不是主窗口里的一个面板：网页要宽，侧栏要一直在旁边，
-/// 塞进八个面板里的任何一个都会挤掉其中一边。
-enum BrowserWindow {
-    @MainActor private static var window: NSWindow?
-
-    /// 让 WebHost 知道怎么把页面摆出来。启动时装一次；之后 sidecar 开页时窗口会自己出来
+/// 起初是一扇独立的窗（「网页要宽，侧栏要一直在旁边」），2026-10-03 用户要求在一个窗口内完成，
+/// 于是收进主窗口：目录可折叠、右侧栏可收起，网页该宽的时候就能宽。
+/// 页面本身活在 `WebHost` 里，切到别的面板再切回来原样还在
+enum BrowserPanel {
+    /// 让 WebHost 知道怎么把页面摆出来。启动时装一次；之后 sidecar 开页时面板会自己切过来
     @MainActor static func install(_ model: AppModel) {
         WebHost.shared.present = { background in show(model, activate: !background) }
     }
 
-    /// 打开（或拿回）那个窗口。activate = 切到前台；不切时只是摆到本应用其他窗口前面，不抢焦点
+    /// 切到浏览器面板，并把主窗口叫出来。activate = 切到前台；不切时只是摆到前面，不抢焦点。
+    /// 返回主窗口：自检拍它用
     @MainActor @discardableResult
     static func show(_ model: AppModel, activate: Bool = true) -> NSWindow {
-        let w = window ?? make(model)
-        window = w
+        let w = MainWindow.current ?? openMainWindow(model)
+        model.jumpTo = .browser
         if activate {
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -31,29 +31,13 @@ enum BrowserWindow {
         }
         return w
     }
-
-    @MainActor private static func make(_ model: AppModel) -> NSWindow {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
-                         styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                         backing: .buffered, defer: false)
-        w.title = "内置浏览器"
-        // 代码里 new 出来的窗口默认关了就释放自己，而这里还攥着一份 ——
-        // 关窗那一下多释放一次，崩在 autorelease pool 里（主窗口踩过，见 openMainWindow）。
-        // 关掉只是收起来：标签页还在，下次打开原样回来
-        w.isReleasedWhenClosed = false
-        w.minSize = NSSize(width: 900, height: 560)
-        w.contentView = NSHostingView(rootView: BrowserView(model: model, web: WebHost.shared))
-        w.center()
-        w.setFrameAutosaveName("browser")
-        return w
-    }
 }
 
 extension AppModel {
     /// 岗位池工具条上的「内置浏览器」：选中的岗位有 BOSS 地址就开它，没有就开 BOSS 首页。
     /// 已经有标签页、又没选岗位时只把窗口叫出来 —— 连点几下不该攒出一排同样的首页
     func openBrowser() {
-        BrowserWindow.show(self)
+        BrowserPanel.show(self)
         if let u = detail?.urls.first(where: { $0.contains("zhipin.com") }) {
             WebHost.shared.userOpen(u, newTab: true)
         } else if WebHost.shared.tabs.isEmpty {
@@ -67,12 +51,14 @@ extension AppModel {
 struct BrowserView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var web: WebHost
+    /// 右侧栏收起与否，记住上次的选择。BOSS 的列表页本身就要 1200 宽，侧栏在那时候是奢侈品
+    @AppStorage("browser.sidebar") private var sidebarShown = true
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 TabStrip(web: web)
-                BrowserToolbar(web: web)
+                BrowserToolbar(web: web, sidebarShown: $sidebarShown, collapseNav: { model.sidebarCollapsed.toggle() })
                 Divider().overlay(D.rule)
                 if web.currentId == nil {
                     VStack(alignment: .leading, spacing: D.group) {
@@ -89,8 +75,10 @@ struct BrowserView: View {
                 }
             }
             .frame(minWidth: 560)
-            Divider().overlay(D.rule)
-            BrowserSidebar(model: model, web: web).frame(width: 300)
+            if sidebarShown {
+                Divider().overlay(D.rule)
+                BrowserSidebar(model: model, web: web).frame(width: 300)
+            }
         }
         .background(D.paper)
     }
@@ -152,12 +140,17 @@ struct TabStrip: View {
 /// 后退、前进、刷新、地址栏。这些都是「你在浏览」—— 和自动化无关
 struct BrowserToolbar: View {
     @ObservedObject var web: WebHost
+    @Binding var sidebarShown: Bool
+    /// 折叠主窗口左边的目录（⌃⌘S 同效）
+    var collapseNav: () -> Void = {}
     @State private var address = ""
 
     private var currentURL: String { web.tabs.first { $0.id == web.currentId }?.url ?? "" }
 
     var body: some View {
         HStack(spacing: D.inline) {
+            Button(action: collapseNav) { Image(systemName: "sidebar.left") }
+                .keyboardShortcut("s", modifiers: [.command, .control]).help("收起 / 展开左边的目录（⌃⌘S）")
             Button { web.goBack() } label: { Image(systemName: "chevron.left") }
                 .disabled(!web.canGoBack).help("后退")
             Button { web.goForward() } label: { Image(systemName: "chevron.right") }
@@ -169,6 +162,8 @@ struct BrowserToolbar: View {
             TextField("输入网址", text: $address)
                 .textFieldStyle(.roundedBorder).font(D.small)
                 .onSubmit { web.userOpen(address) }
+            Button { sidebarShown.toggle() } label: { Image(systemName: "sidebar.right") }
+                .help(sidebarShown ? "收起右边的侧栏" : "展开右边的侧栏")
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, D.group).padding(.vertical, 6)
@@ -211,6 +206,7 @@ struct BrowserSidebar: View {
     @ObservedObject var web: WebHost
     @State private var ctx: WebPageContext?
     @State private var result: WebIngestResult?
+    @State private var outline: WebOutlineResult?
     @State private var problem: String?
     @State private var working = false
 
@@ -220,8 +216,9 @@ struct BrowserSidebar: View {
     var body: some View {
         ScrollView {
             PageVerdict(
-                title: tab?.title, url: url, ctx: ctx, result: result, problem: problem, working: working,
+                title: tab?.title, url: url, ctx: ctx, result: result, outline: outline, problem: problem, working: working,
                 onIngest: { Task { await ingest() } },
+                onOutline: { Task { await saveOutline() } },
                 onRecord: { jobId in
                     Task {
                         await model.startRecord(jobId)
@@ -234,6 +231,7 @@ struct BrowserSidebar: View {
         .background(D.paper)
         .task(id: url) {
             result = nil
+            outline = nil
             problem = nil
             await load()
         }
@@ -252,6 +250,13 @@ struct BrowserSidebar: View {
         } catch {
             problem = Self.say(error)
         }
+    }
+
+    /// 把眼前这一页的结构存成文本。网站改版、侧栏认不出页面时，这就是「去看一眼」的那一眼
+    private func saveOutline() async {
+        guard let id = web.currentId else { return }
+        problem = nil
+        do { outline = try await model.client.webOutline(id) } catch { problem = Self.say(error) }
     }
 
     private func ingest() async {
@@ -288,9 +293,11 @@ struct PageVerdict: View {
     let url: String
     let ctx: WebPageContext?
     let result: WebIngestResult?
+    let outline: WebOutlineResult?
     let problem: String?
     let working: Bool
     let onIngest: () -> Void
+    let onOutline: () -> Void
     let onRecord: (String) -> Void
 
     var body: some View {
@@ -319,6 +326,23 @@ struct PageVerdict: View {
             }
             if let p = problem {
                 Prose(text: p, font: D.small).foregroundStyle(D.vermilion)
+            }
+            if url.hasPrefix("http") {
+                // 采集器跟着网站改版的正道：拿一份真实结构来改，不猜、也不拿你的账号跑脚本。
+                // 只记标签和样式名，正文不带；文件落在数据目录的 out 下
+                VStack(alignment: .leading, spacing: 4) {
+                    if let o = outline {
+                        Text("已存好这一页的结构 · \(o.lines) 行").font(D.tiny).foregroundStyle(D.quiet)
+                        Button("打开所在目录") {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: o.path)])
+                        }
+                        .controlSize(.small)
+                    } else {
+                        Button("把这一页的结构存给开发者", action: onOutline).controlSize(.small)
+                        Prose(text: "页面认不出、或者网站改版时用。只记标签和样式名，不带正文。", font: D.tiny)
+                            .foregroundStyle(D.faint)
+                    }
+                }
             }
             Divider().overlay(D.rule)
             Prose(text: "这里不会替你点页面上的任何按钮。打招呼、投递都在页面里由你自己点，点完回到这里记一笔。",
@@ -446,7 +470,7 @@ func runWebCheck() async -> Int32 {
         print("WEB-CHECK FAIL 启动就失败了：\(f)")
         return 1
     }
-    let win = BrowserWindow.show(model)
+    let win = BrowserPanel.show(model)
     let tab = await WebHost.shared.openHTML(webCheckHTML)
     let pdf = FileManager.default.temporaryDirectory
         .appendingPathComponent("cv-web-check-\(UUID().uuidString.prefix(8)).pdf")
@@ -491,6 +515,16 @@ func runWebCheck() async -> Int32 {
         }
     } catch {
         check("经 sidecar 走桥", false, error.localizedDescription)
+    }
+
+    // 页面结构大纲真的落了盘：这条路是采集器跟着网站改版的正道，坏了就只能回去猜页面结构
+    do {
+        let o = try await model.client.webOutline(tab)
+        let text = (try? String(contentsOfFile: o.path, encoding: .utf8)) ?? ""
+        check("结构大纲", o.lines > 10 && text.contains("input#name") && !text.contains("cv-check-1"),
+              "\(Int(o.lines)) 行 · 有控件标签、没有填进去的值")
+    } catch {
+        check("结构大纲", false, error.localizedDescription)
     }
 
     // 打不开的页面要说原因。靶子是本机的 1 号端口：WebKit 自己的端口黑名单当场拒绝，

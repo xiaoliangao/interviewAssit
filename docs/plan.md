@@ -324,7 +324,7 @@ S4.3 先用最多 1 人日验证服务端身份与安装方案，计入该阶段
 - **内核**：先 `reserve` 再开页；首轮 1 页 1 条、不滚动、不开详情；详情页一页一个 `reserve`，每轮最多 20 个（`detailLimit`，日上限仍由 `perStage.detail` 管），详情页之间 10–25 秒；池里已有 JD 全文的不重开、也不拿摘要盖它
 - **风控看页面**：地址跳到登录（登录墙锁）/ 安全校验页（验证码锁）、标题或弹层里有关键字；正文只在认不出岗位结构时才查 —— JD 里写着「身份验证」「芯片验证」的岗位不会被当成验证页
 - **收录与侧栏**：`web:context`（池里有没有、投过没、90 天冷却、当前分、默认上传哪份简历）、`web:ingest-current`（只读眼前这一页 → 入库 → 打分；沿用池里那条的城市，免得身份键对不上另建一条）。`sources:collect` 在 sidecar 里注入内置浏览器那座桥，CLI 不传
-- **Swift**：`WebHost.swift`（标签页、隔离世界执行、上传、能力、Safari UA、`WKWebsiteDataStore.default()`、网站弹文件框时默认停在采用中的简历）、`BrowserWindow.swift`（独立窗口 + 侧栏 + 岗位池「内置浏览器」入口）；侧栏里没有点页面按钮的代码
+- **Swift**：`WebHost.swift`（标签页、隔离世界执行、上传、能力、Safari UA、`WKWebsiteDataStore.default()`、网站弹文件框时默认停在采用中的简历）、`BrowserWindow.swift`（内置浏览器面板 + 侧栏 + 岗位池「内置浏览器」入口；起初是独立窗口，2026-10-03 按用户要求收进主窗口，目录与右侧栏都可收起；侧栏多了「把这一页的结构存给开发者」`web:outline`）；侧栏里没有点页面按钮的代码
 - **自检**：`--ui-check` 多一行「内置浏览器 能力 6 项 · 旁听 否」；新增 `--web-check`
 
 验收有断言：`tests/web-scripts.test.ts`（vm + 手写 DOM 桩：ref 生成与旧 ref 摘除、label 三种取法、nearby 跳过相邻控件、原生 setter 让 React 那层 value 追踪认得、`<select>` 按文字和 value 选中、文件读回名字和大小）、`tests/boss-dom.test.ts`（合成列表页 / 详情页逐字段、薪资混淆 → null、HR 名字不进来、改版 → 报错不返回空、风控页 / 登录页 / 弹层 → 上锁、「身份验证」不触发、首轮、详情预算、已有全文不重开、51job 明说采不了）、`tests/web-bridge.test.ts`、`tests/web-usecase.test.ts`、`tests/sidecar.test.ts`（真进程：能力反向调用、收录落库）、`tests/protocol.test.ts`（六项能力都在契约里且外壳都实现；交给页面的 JS 不含 fetch / XHR / sendBeacon / click / submit / createElement；Swift 只在 `.defaultClient` 里跑脚本；浏览器的 Swift 文件里没有点击、派事件、选择器）。变异验过（逐条记在回执里）：FILL 改成直接赋值、去掉 label[for]、按钮给 ref、上传读回写死、薪资判据去掉、认不出返回空数组、正文关键字 / 登录页 / 弹层判据各去掉、详情页不 reserve、首轮也开详情、已有全文也重开、城市改用详情页、能力探测去掉、eval 进页面世界、读页面脚本塞 fetch、侧栏塞一段 click，都红。`tests/cdp.test.ts` 一条未改照过。`--web-check` 在本机跑通：6 个控件、label、写入读回、下拉、文件读回 193 字节、页面世界收到事件、`https://example.com` 加载。
