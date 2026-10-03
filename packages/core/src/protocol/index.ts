@@ -369,6 +369,8 @@ export interface IpcProtocol {
   'web:check': { params: [tabId: string, opts: { file: string; probeUrl?: string | null }]; result: WebCheckReport };
   /** 这一页是不是认得的岗位页；是的话池里有没有、投过没、冷却、当前分 */
   'web:context': { params: [url: string]; result: WebPageContext };
+  /** 同上，但按标签页问：列表页右边嵌着详情时，地址里没有岗位 id，得读那一块自己的链接 */
+  'web:context-tab': { params: [tabId: string]; result: WebPageContext };
   /** 读你眼前这一页的岗位详情 → 入库 → 打分。只读页面，不开新页，不点任何东西 */
   'web:ingest-current': { params: [tabId: string]; result: WebIngestResult };
   /** 把眼前这一页的结构存成文本（标签 / class / 短文本，不带正文），给开发者对着写选择器 */
@@ -659,6 +661,7 @@ export const CHANNELS = [
   'web:capabilities',
   'web:check',
   'web:context',
+  'web:context-tab',
   'web:ingest-current',
   'web:outline',
 ] as const satisfies readonly Channel[];

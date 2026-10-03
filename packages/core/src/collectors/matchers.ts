@@ -108,9 +108,11 @@ export function bossCityCode(city: string | undefined): string | undefined {
 //   - 薪资在渲染层被字体混淆，读到的是私有区字形 → 记 null。不猜，也不解字体
 //   - HR 姓名就在页面上，但表里没有它的选择器：读不到的东西就存不进去（DESIGN §13.2）
 //
-// **结构未经真实页面核对（2026-10-03），试验后回填。** 写这张表时拿不到登录后的真实页面，
-// 也不许用自动化去碰真实账号。每一项给了新旧两版 PC 站的候选（逗号分隔）；
-// 同一项里的候选不能互为祖先 —— querySelector 按文档顺序取，祖先永远先命中。
+// **2026-10-04 对过真实页面**：用户在内置浏览器里导出的两份结构大纲（`web:outline`）——
+// 新版列表页 `/web/geek/jobs`（左卡片、右边嵌一块详情）和独立详情页 `/job_detail/<id>.html`。
+// 每一项是逗号分隔的候选，**按列出的先后取**，不按文档顺序：真实详情页顶上有一条吸顶小横幅
+// `.smallbanner .company-info .name`，写的是「职位名 + 薪资」，文档里排在侧栏公司链接前面 ——
+// 按文档顺序取，公司名就成了职位名（合成页上没有这条横幅，测试一直绿着，踩过）。
 // 认不出时抛 UnrecognizedResponse 并说清缺哪一项，不静默返回空数组。
 
 export const BOSS_DOM = {
@@ -128,16 +130,26 @@ export const BOSS_DOM = {
     empty: '.job-empty-wrapper, .job-empty, .search-job-result .empty',
   },
   detail: {
+    /** 独立详情页是 job-banner；列表页右边嵌的那块是 job-detail-box */
     root: '.job-banner, .job-detail-box',
-    title: '.job-banner h1, .job-detail-info h1',
-    salary: '.job-banner .salary, .job-detail-info .salary',
+    title: '.job-banner h1, .job-detail-info .job-name, .job-detail-info h1',
+    /** 独立详情页上薪资是明文；列表页（卡片和右边那块）是字体混淆的 */
+    salary: '.job-banner .salary, .job-detail-info .job-salary, .job-detail-info .salary',
     city: '.text-city',
     /** 不是笔误：BOSS 自己的类名就拼成 experiece */
     experience: '.text-experiece, .text-experience',
     degree: '.text-degree',
-    jd: '.job-sec-text, .job-detail-section .desc',
+    /** 列表页右边那块的城市 / 周期 / 学历没有类名，只有顺序（城市、作息与周期、学历） */
+    tags: '.job-detail-header .tag-list li',
+    jd: '.job-sec-text, .job-detail-body .desc, .job-detail-section .desc',
     skills: '.job-keyword-list li',
-    company: '.sider-company .company-info a, .job-company .company-name, .company-info .name',
+    /** 列表页右边那块里没有公司名（只有「公司 · HR」那一行），公司取左边选中的那张卡片 */
+    company: '.sider-company .company-info a, .job-company .company-name, .job-card-wrap.active .boss-name, .company-info .name',
+    /**
+     * 这一块详情是哪个岗位。独立详情页看地址；列表页的地址里没有 id，
+     * 取右边那块底部「查看更多信息」的链接，退而取选中卡片的标题链接
+     */
+    link: '.job-detail-box .more-job-btn, .job-card-wrap.active a.job-name',
   },
   /** 弹层。风控的滑块、验证提示常常是盖在正常页面上的一层 */
   overlay: '.dialog-wrap, .boss-popup__wrapper, .geetest_panel, .geetest_holder, .verify-wrap, .page-verify',
@@ -148,7 +160,24 @@ const DOM_HELPERS = `
   const q = (root, sel) => { try { return root.querySelector(sel); } catch (e) { return null; } };
   const qa = (root, sel) => { try { return Array.from(root.querySelectorAll(sel)); } catch (e) { return []; } };
   const text = (el) => el ? String(el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim() : '';
-  const first = (root, sel) => qa(root, sel).map(text).find(Boolean) || '';
+  // 候选按列出的先后试，不按文档顺序 —— 见 BOSS_DOM 顶上那段（吸顶横幅抢了公司名）
+  const cands = (sel) => String(sel).split(',').map((s) => s.trim()).filter(Boolean);
+  const first = (root, sel) => {
+    for (const c of cands(sel)) { const t = qa(root, c).map(text).find(Boolean); if (t) return t; }
+    return '';
+  };
+  const pick = (root, sel) => {
+    for (const c of cands(sel)) { const el = q(root, c); if (el) return el; }
+    return null;
+  };
+  const hrefOf = (root, sel) => {
+    for (const c of cands(sel)) {
+      const a = q(root, c);
+      const h = a ? String(a.getAttribute('href') || '') : '';
+      if (h) return h;
+    }
+    return '';
+  };
   const block = (el) => el ? String(el.innerText || el.textContent || '')
     .replace(/[ \\t\\u00a0]+/g, ' ').replace(/ *\\n */g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim() : '';
   const overlayText = qa(document, S.overlay).map(text).filter(Boolean).join(' ').slice(0, 500);
@@ -182,17 +211,26 @@ const bossDetailJs = `(() => {
   const S = ${JSON.stringify(BOSS_DOM)};
   ${DOM_HELPERS}
   const found = !!q(document, S.detail.root);
+  const tags = qa(document, S.detail.tags).map(text);
   const job = found ? {
     title: first(document, S.detail.title),
     salary: first(document, S.detail.salary),
-    city: first(document, S.detail.city),
-    experience: first(document, S.detail.experience),
-    degree: first(document, S.detail.degree),
-    jd: block(q(document, S.detail.jd)),
+    city: first(document, S.detail.city) || tags[0] || '',
+    experience: first(document, S.detail.experience) || tags[1] || '',
+    degree: first(document, S.detail.degree) || tags[2] || '',
+    jd: block(pick(document, S.detail.jd)),
     skills: qa(document, S.detail.skills).map(text).filter(Boolean),
     company: first(document, S.detail.company),
+    href: hrefOf(document, S.detail.link),
   } : null;
   return { url: location.href, title: document.title, root: found, overlayText, bodyText: bodyIf(found), job };
+})()`;
+
+/** 眼前这一页在讲哪个岗位：只读地址和一条链接。侧栏两秒问一次，所以不搬正文 */
+const bossCurrentJs = `(() => {
+  const S = ${JSON.stringify(BOSS_DOM)};
+  ${DOM_HELPERS}
+  return { url: location.href, href: hrefOf(document, S.detail.link) };
 })()`;
 
 const readyJs = (what: string): string => `(() => {
@@ -213,7 +251,7 @@ interface DomPage {
   cards?: { href: string; title: string; salary: string; area: string; company: string; tags: string[]; skills: string[] }[];
   job?: {
     title: string; salary: string; city: string; experience: string; degree: string;
-    jd: string; skills: string[]; company: string;
+    jd: string; skills: string[]; company: string; href?: string;
   } | null;
 }
 
@@ -331,6 +369,13 @@ export const bossDom: DomMatcher = {
   listJs: bossListJs,
   detailReadyJs: readyJs('has(S.detail.root)'),
   detailJs: bossDetailJs,
+  currentJs: bossCurrentJs,
+  jobIdFromPage(raw) {
+    const o = (typeof raw === 'object' && raw ? raw : {}) as { url?: unknown; href?: unknown };
+    const url = typeof o.url === 'string' ? o.url : '';
+    if (!isBossUrl(url)) return null;
+    return bossDom.jobIdFromUrl(url) ?? bossJobIdFromHref(typeof o.href === 'string' ? o.href : '');
+  },
   pageRisk: bossPageRisk,
 
   parseListDom(raw) {
@@ -387,9 +432,10 @@ export const bossDom: DomMatcher = {
     if (!page.root || !j) {
       throw new UnrecognizedResponse('BOSS', page.url, `详情页找不到岗位区（${BOSS_DOM.detail.root}）`);
     }
-    const id = bossDom.jobIdFromUrl(page.url);
+    // 独立详情页看地址；列表页右边那块的地址里没有 id，看那一块自己的链接
+    const id = bossDom.jobIdFromUrl(page.url) ?? bossJobIdFromHref(j.href ?? '');
     const lacks = [
-      !id && '地址里的岗位 id',
+      !id && `岗位 id（地址里没有，${BOSS_DOM.detail.link} 也没有）`,
       !j.title && `职位名（${BOSS_DOM.detail.title}）`,
       !j.company && `公司（${BOSS_DOM.detail.company}）`,
       !j.jd && `JD 正文（${BOSS_DOM.detail.jd}）`,
@@ -432,7 +478,8 @@ export const bossMatcher: SiteMatcher = {
     // 会得到一个静默的全国结果，那比报错难发现得多。
     const code = bossCityCode(city);
     if (code) p.set('city', code);
-    return `https://www.zhipin.com/web/geek/job?${p.toString()}`;
+    // 新版站的列表页是 /web/geek/jobs（2026-10-04 用户实际用的那一页）
+    return `https://www.zhipin.com/web/geek/jobs?${p.toString()}`;
   },
   matches(url) {
     return url.includes('/wapi/zpgeek/search/joblist.json');

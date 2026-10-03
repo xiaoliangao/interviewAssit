@@ -34,8 +34,13 @@ final class WebHost: NSObject, ObservableObject {
     @Published var currentId: String?
     @Published private(set) var loading = false
     /// 全览：页面比视口宽时整页缩到刚好放下（用户要求「不管面板多宽，默认看到整站」）；
-    /// 关掉就是 1:1。记住上次的选择。缩的是 WKWebView 的 magnification —— 只是画小了，
-    /// 页面自己的排版一个像素都没动，也没往页面里注入任何东西
+    /// 关掉就是 1:1。记住上次的选择。
+    ///
+    /// 缩的是 `pageZoom`（和 Safari 的 ⌘- 一样），**不是 `magnification`**。后者是捏合缩放：
+    /// 画小了，但页面的排版视口还是原来那么宽 —— 按视口定尺寸的东西（`100vw` 的顶栏、
+    /// `100vh` 的吸顶详情区）跟着一起缩，于是顶栏只铺到 80% 宽、详情区底下空一截（踩过，
+    /// BOSS 的列表页上一眼就看得出）。pageZoom 是让排版视口变宽再整体画小，页面按更宽的
+    /// 窗口重新排一遍，顶栏、吸顶区都是满的。两种都不往页面里注入任何东西
     @Published var fitToWidth: Bool = (UserDefaults.standard.object(forKey: "browser.fit") as? Bool) ?? true {
         didSet {
             UserDefaults.standard.set(fitToWidth, forKey: "browser.fit")
@@ -44,8 +49,9 @@ final class WebHost: NSObject, ObservableObject {
     }
     /// 当前页的缩放（1 = 原大）。工具条上那个百分比
     @Published private(set) var zoom: CGFloat = 1
-    /// 每页的排版宽度（CSS 像素），加载完读一次、稍后再读一次（SPA 的内容是之后才画的）
-    private var layoutWidths: [String: CGFloat] = [:]
+    /// 每个站的最小排版宽度（CSS 像素）：页面在当前缩放下横向溢出时量到的宽度。
+    /// 按站记、不按页记 —— 同一个站的页面最小宽度差不多，换页时不用先回到 100% 再缩一次（会闪）
+    private var minWidths: [String: CGFloat] = [:]
     private var frameObservers: [String: NSObjectProtocol] = [:]
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
@@ -145,7 +151,6 @@ final class WebHost: NSObject, ObservableObject {
         ids.removeValue(forKey: ObjectIdentifier(w))
         observers.removeValue(forKey: id)
         if let o = frameObservers.removeValue(forKey: id) { NotificationCenter.default.removeObserver(o) }
-        layoutWidths.removeValue(forKey: id)
         resumeWaiters(id)
         let at = tabs.firstIndex { $0.id == id } ?? 0
         tabs.removeAll { $0.id == id }
@@ -274,7 +279,7 @@ final class WebHost: NSObject, ObservableObject {
     }
 
     private func syncChrome() {
-        zoom = current?.magnification ?? 1
+        zoom = current?.pageZoom ?? 1
         loading = current?.isLoading ?? false
         canGoBack = current?.canGoBack ?? false
         canGoForward = current?.canGoForward ?? false
@@ -314,29 +319,38 @@ final class WebHost: NSObject, ObservableObject {
 
     // MARK: 全览
 
-    /// 页面的排版宽度（CSS 像素）。只读两个数、不碰 DOM —— 这是视口适配，不是页面逻辑，
+    /// 内容宽度和排版视口宽度（都是 CSS 像素）。只读两个数、不碰 DOM —— 这是视口适配，不是页面逻辑，
     /// 所以不走 core 的脚本表：Windows 那边 WebView2 有自己的 ZoomFactor，要的也不是这段
-    private static let layoutWidthJS =
-        "Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0)"
+    private static let layoutWidthJS = """
+        [Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0),
+         document.documentElement.clientWidth]
+        """
 
+    /// 按站记宽度用的键。本地装进来的页（about:blank）没有 host，按协议名记
+    private static func siteKey(_ w: WKWebView) -> String? { w.url.map { $0.host ?? $0.scheme ?? "" } }
+
+    /// 当前缩放下横向溢出了，溢出时的内容宽度就是这个站的最小排版宽度；没溢出就什么都不改
     private func measure(_ w: WKWebView) {
-        guard let id = ids[ObjectIdentifier(w)] else { return }
+        guard let host = Self.siteKey(w) else { return }
         w.evaluateJavaScript(Self.layoutWidthJS, in: nil, in: .defaultClient) { [weak self] r in
-            guard case .success(let v) = r, let n = v as? Double, n > 0 else { return }
+            guard case .success(let v) = r, let a = v as? [Double], a.count == 2, a[0] > a[1] + 2 else { return }
             Task { @MainActor in
-                self?.layoutWidths[id] = CGFloat(n)
+                self?.minWidths[host] = CGFloat(a[0])
                 self?.refit(w)
             }
         }
     }
 
-    /// 比视口宽就缩到刚好放下，不比视口宽就 1:1。关了全览一律 1:1
+    /// 视口比这个站的最小排版宽度窄就缩到刚好放下，不窄就 1:1。关了全览一律 1:1。
+    /// 不缩到一半以下：哪个页面里有一条横向溢出的长轮播，量出来的宽度会离谱
     private func refit(_ w: WKWebView) {
         guard let id = ids[ObjectIdentifier(w)] else { return }
         let vw = w.bounds.width
         var z: CGFloat = 1
-        if fitToWidth, let pw = layoutWidths[id], pw > 0, vw > 0 { z = min(1, vw / pw) }
-        if abs(w.magnification - z) > 0.005 { w.setMagnification(z, centeredAt: .zero) }
+        if fitToWidth, let host = Self.siteKey(w), let mw = minWidths[host], mw > 0, vw > 0 {
+            z = max(0.5, min(1, vw / mw))
+        }
+        if abs(w.pageZoom - z) > 0.005 { w.pageZoom = z }
         if id == currentId, zoom != z { zoom = z }
     }
 
@@ -386,7 +400,11 @@ extension WebHost: WKNavigationDelegate, WKUIDelegate {
         if let id = ids[ObjectIdentifier(w)], errors.removeValue(forKey: id) != nil { sync(w) }
     }
 
-    func webView(_ w: WKWebView, didCommit navigation: WKNavigation!) { trace(w, "commit") }
+    func webView(_ w: WKWebView, didCommit navigation: WKNavigation!) {
+        trace(w, "commit")
+        // 新的一页开始画之前先按这个站记下的宽度定好缩放：没记过的站回到 1:1，加载完再量
+        refit(w)
+    }
 
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { trace(w, "WebContent 进程没了") }
 

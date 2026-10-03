@@ -117,9 +117,27 @@ export async function outline(bridge: BrowserBridge, tabId: string): Promise<Web
   return { path: file, lines: lines.length, title: r?.title ?? '' };
 }
 
-export function context(db: Db, url: string): WebPageContext {
+/**
+ * 按标签页问：先读这一页在讲哪个岗位（地址，或者列表页右边那块详情的链接），再查池子。
+ * 列表页上点另一张卡片时地址不变，只有这样才认得出右边换了岗位
+ */
+export async function contextForTab(db: Db, bridge: BrowserBridge, tabId: string): Promise<WebPageContext> {
+  const cur = await currentOf(bridge, tabId);
+  return context(db, cur.url, cur.jobId);
+}
+
+async function currentOf(bridge: BrowserBridge, tabId: string): Promise<{ url: string; m: SiteMatcher | null; jobId: string | null }> {
+  const loc = (await bridge.exec(tabId, READ_LOCATION_JS)) as { url?: string } | null;
+  const url = loc?.url ?? '';
   const m = matcherFor(url);
-  const platformJobId = m?.dom?.jobIdFromUrl(url) ?? null;
+  if (!m?.dom) return { url, m: m ?? null, jobId: null };
+  const jobId = m.dom.jobIdFromPage(await bridge.exec(tabId, m.dom.currentJs));
+  return { url, m, jobId };
+}
+
+export function context(db: Db, url: string, pageJobId: string | null = null): WebPageContext {
+  const m = matcherFor(url);
+  const platformJobId = m?.dom?.jobIdFromUrl(url) ?? (m?.dom ? pageJobId : null);
   const base: WebPageContext = {
     url, site: m?.site ?? null, siteLabel: m?.label ?? null, platformJobId,
     job: null, applied: null, cooldown: null, resume: null,
@@ -158,12 +176,11 @@ export function context(db: Db, url: string): WebPageContext {
  * 只认岗位详情页：列表页上的卡片只有摘要，收进来会让人以为 JD 就这么三行。
  */
 export async function ingestCurrent(db: Db, bridge: BrowserBridge, tabId: string): Promise<WebIngestResult> {
-  const loc = (await bridge.exec(tabId, READ_LOCATION_JS)) as { url?: string } | null;
-  const url = loc?.url ?? '';
-  const m = matcherFor(url);
+  const { m, jobId } = await currentOf(bridge, tabId);
   if (!m?.dom) throw new Error('这一页不是认得的招聘站。现在能收录的只有 BOSS 的岗位详情页。');
-  if (!m.dom.jobIdFromUrl(url)) {
-    throw new Error(`这一页不是 ${m.label} 的岗位详情页。点进一个岗位、看到完整的职位描述之后再收。`);
+  // 独立详情页、或者列表页右边已经展开了一个岗位，都算；光有列表没展开不算
+  if (!jobId) {
+    throw new Error(`这一页上没有展开的 ${m.label} 岗位。在列表里点一个岗位、右边出现职位描述之后再收。`);
   }
 
   const raw = await bridge.exec(tabId, m.dom.detailJs);

@@ -26,8 +26,11 @@ import {
   BOSS_JOB_ID,
   BOSS_REDESIGNED_HTML,
   BOSS_RISK_HTML,
+  NEW_LIST_JOB_ID,
+  NEW_LIST_URL,
   bossDetailHtml,
   bossListHtml,
+  bossNewListHtml,
   fakeWebHost,
 } from './web-fakes.js';
 
@@ -145,6 +148,55 @@ describe('详情页 → Posting', () => {
     expect(bossDom.jobIdFromUrl(`${BOSS_DETAIL_URL}?lid=1&securityId=2`)).toBe(BOSS_JOB_ID);
     expect(bossDom.jobIdFromUrl(SEARCH)).toBeNull();
     expect(bossDom.jobIdFromUrl(`https://evil.example/job_detail/${BOSS_JOB_ID}.html`)).toBeNull();
+  });
+});
+
+describe('新版列表页（2026-10-04 对过真实结构）', () => {
+  it('左边的卡片照样读得出：链接里的 id、职位名、公司、城市到区；卡片上的薪资是混淆字体，记 null', () => {
+    const ps = bossDom.parseListDom(stubPage(bossNewListHtml(), NEW_LIST_URL).run(bossDom.listJs));
+    expect(ps.map((p) => p.platform_job_id)).toEqual(['o0t1h2e3r4abcdef~', NEW_LIST_JOB_ID]);
+    expect(ps[1]).toMatchObject({ title: 'AI Agent 开发实习生（全栈）', company_name: '知识坐标某某', salary_min_yuan: null });
+    expect(ps[1]!.city).toContain('杭州');
+  });
+
+  it('右边嵌着的详情：id 取那一块「查看更多信息」的链接，公司取选中的卡片，城市 / 周期 / 学历按顺序', () => {
+    const p = bossDom.parseDetailDom(stubPage(bossNewListHtml(), NEW_LIST_URL).run(bossDom.detailJs));
+    expect(p).toMatchObject({
+      platform_job_id: NEW_LIST_JOB_ID,
+      url: `https://www.zhipin.com/job_detail/${NEW_LIST_JOB_ID}.html`,
+      title: 'AI Agent 开发实习生（全栈）',
+      company_name: '知识坐标某某',
+      city: '杭州',
+      salary_min_yuan: null,
+      collected_by: 'boss-dom@1+detail',
+    });
+    expect(p.jd_text).toContain('参与 AI Agent 系统开发');
+    expect(p.attrs.education?.value).toBe('本科');
+    // HR 的名字就在那一块里（「某女士 在线」），但表里没有它的选择器
+    expect(JSON.stringify(p)).not.toContain('某女士');
+  });
+
+  it('那一块没有「查看更多信息」时，退而取选中卡片的标题链接', () => {
+    const p = bossDom.parseDetailDom(stubPage(bossNewListHtml({ moreLink: false }), NEW_LIST_URL).run(bossDom.detailJs));
+    expect(p.platform_job_id).toBe(NEW_LIST_JOB_ID);
+  });
+
+  it('眼前这一页讲的是哪个岗位：详情页看地址，列表页看右边那块；只有列表、没展开的是 null；别的站是 null', () => {
+    const cur = (html: string, url: string): string | null => bossDom.jobIdFromPage(stubPage(html, url).run(bossDom.currentJs));
+    expect(cur(bossDetailHtml(), `${BOSS_DETAIL_URL}?securityId=x`)).toBe(BOSS_JOB_ID);
+    expect(cur(bossNewListHtml(), NEW_LIST_URL)).toBe(NEW_LIST_JOB_ID);
+    expect(cur(bossNewListHtml({ pane: false, active: false }), NEW_LIST_URL)).toBeNull();
+    // 链接长在别的站上也不认：id 只从 zhipin.com 的页面里取
+    expect(cur(bossNewListHtml(), 'https://evil.example/web/geek/jobs')).toBeNull();
+  });
+
+  it('真实详情页顶上的吸顶横幅写着「职位名 + 薪资」，排在侧栏公司前面：公司名不能取到它', () => {
+    const raw = stubPage(bossDetailHtml(), BOSS_DETAIL_URL).run(bossDom.detailJs) as { job: { company: string } };
+    expect(raw.job.company).toBe('某某科技');
+  });
+
+  it('搜索页用新版站的地址 /web/geek/jobs', () => {
+    expect(bossMatcher.searchUrl('agent', '杭州')).toMatch(/^https:\/\/www\.zhipin\.com\/web\/geek\/jobs\?/);
   });
 });
 

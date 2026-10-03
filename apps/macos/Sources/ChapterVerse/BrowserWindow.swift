@@ -391,6 +391,20 @@ struct BrowserSidebar: View {
             outline = nil
             problem = nil
             await load()
+            // BOSS 的新版列表页上点另一张卡片：地址不变，右边嵌着的详情换了。
+            // 每两秒问一次「右边那块是哪个岗位」—— 只读一条链接（core 的 currentJs），不碰正文；
+            // 认不出的站不问。切走面板、换地址时这个 task 跟着取消
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !Task.isCancelled, ctx?.site != nil, !working, let id = web.currentId,
+                      let fresh = try? await model.client.webContextTab(id) else { continue }
+                if fresh.platformJobId != ctx?.platformJobId {
+                    ctx = fresh
+                    result = nil
+                    problem = nil
+                    web.uploadDefault = fresh.resume.map { URL(fileURLWithPath: $0.path) }
+                }
+            }
         }
     }
 
@@ -400,7 +414,10 @@ struct BrowserSidebar: View {
             return
         }
         do {
-            let c = try await model.client.webContext(url)
+            // 按标签页问，不按地址问：列表页右边嵌着详情时，岗位 id 不在地址里
+            let c: WebPageContext
+            if let id = web.currentId { c = try await model.client.webContextTab(id) }
+            else { c = try await model.client.webContext(url) }
             ctx = c
             // 网站弹文件框时默认停在这一版简历上
             web.uploadDefault = c.resume.map { URL(fileURLWithPath: $0.path) }
@@ -786,14 +803,20 @@ func runWebCheck() async -> Int32 {
         check("结构大纲", false, error.localizedDescription)
     }
 
-    // 全览：比视口宽的页要缩到刚好放下。一张 2400 像素宽的本地页，不联网
+    // 全览：比视口宽的页要缩到刚好放下，而且**排版视口要跟着变宽** —— 只是画小（magnification）
+    // 的话 100vw 的顶栏只铺到一部分宽，那正是要防的样子。页宽取当前视口的 1.6 倍现算 ——
+    // 写死一个数的话，窗口一窄就撞上「不缩到一半以下」的下限，测的成了下限而不是适配。本地页，不联网
+    let vw0 = WebHost.shared.current?.bounds.width ?? 900
+    let pw = Double(max(1000, Int(vw0 * 1.6)))
     let wide = await WebHost.shared.openHTML(
-        "<!doctype html><html><head><title>宽页</title></head><body style='margin:0'><div style='width:2400px;height:40px'></div></body></html>")
-    try? await Task.sleep(nanoseconds: 2_200_000_000)
+        "<!doctype html><html><head><title>宽页</title></head><body style='margin:0;min-width:\(Int(pw))px'><div style='height:40px'></div></body></html>")
+    try? await Task.sleep(nanoseconds: 2_600_000_000)
     let vw = WebHost.shared.current?.bounds.width ?? 0
     let z = WebHost.shared.zoom
-    check("全览缩放", WebHost.shared.fitToWidth && z < 1 && abs(z - vw / 2400) < 0.03,
-          "视口 \(Int(vw)) · 页宽 2400 · 缩到 \(Int((z * 100).rounded()))%")
+    var layout = 0.0
+    if case .number(let n)? = try? await WebHost.shared.eval(wide, "document.documentElement.clientWidth") { layout = n }
+    check("全览缩放", WebHost.shared.fitToWidth && z < 1 && abs(z - vw / pw) < 0.03 && layout >= pw - 10,
+          "视口 \(Int(vw)) · 页宽 \(Int(pw)) · 缩到 \(Int((z * 100).rounded()))% · 排版视口 \(Int(layout))")
     WebHost.shared.close(wide)
 
     // 打不开的页面要说原因。靶子是本机的 1 号端口：WebKit 自己的端口黑名单当场拒绝，

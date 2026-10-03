@@ -4,8 +4,10 @@ import { stubPage, type StubPage } from './dom-stub.js';
 /**
  * BOSS PC 站的合成页面 + 一个照着 `host:web-*` 应答的假外壳。
  *
- * **页面是合成的**，结构照写这段代码时所知的 BOSS PC 站（新旧两版里的旧版）拼出来，
- * 没有对着真实页面核对过 —— 和 matchers.ts 里那张选择器表同一个前提。
+ * **页面是合成的**，但 2026-10-04 起照真实结构拼：用户在内置浏览器里导出的两份结构大纲
+ * （新版列表页 `/web/geek/jobs` 和独立详情页）。`bossNewListHtml` 是新版列表页（右边嵌着详情），
+ * `bossDetailHtml` 带上了真实详情页顶上那条吸顶小横幅 —— 它在文档里排在侧栏公司链接前面，
+ * 按文档顺序取字会把职位名当成公司名。旧版列表页 `bossListHtml` 留着，列表卡片的选择器两版都认。
  * 里面的人名只有「某女士」这种占位，不含任何真实 HR 姓名。
  *
  * 假外壳不是 mock 掉桥：它把 core 给的脚本原样交给 DOM 桩去跑，
@@ -51,6 +53,61 @@ export const bossListHtml = (cards: string[], extra = ''): string => `<!doctype 
 </div></div>${extra}
 </body></html>`;
 
+/** 新版列表页的一张卡片（2026-10-04 对过真实结构） */
+const newCard = (o: { id: string; title: string; company: string; area: string; active?: boolean }): string => `
+  <div class="card-area is-seen"><div class="job-card-wrap${o.active ? ' active' : ''}">
+    <li class="job-card-box">
+      <div class="job-info">
+        <div class="job-title clearfix">
+          <a class="job-name" href="/job_detail/${o.id}.html">${o.title}</a>
+          <span class="job-salary">&#xe031;&#xe034;&#xe030;-&#xe035;&#xe030;&#xe030;元/天</span>
+        </div>
+        <ul class="tag-list"><li>4天/周</li><li>3个月</li><li>本科</li></ul>
+      </div>
+      <div class="job-card-footer">
+        <a class="boss-info" href="/gongsi/c0ffee.html"><div class="boss-logo"><img src="l.png"></div><span class="boss-name">${o.company}</span></a>
+        <span class="company-location">${o.area}</span>
+      </div>
+    </li>
+  </div></div>`;
+
+export const NEW_LIST_JOB_ID = 'n3w4l5i6s7t8abcd~';
+export const NEW_LIST_URL = 'https://www.zhipin.com/web/geek/jobs?city=101210100&jobType=1902&query=agent';
+
+/**
+ * 新版列表页：左边卡片，右边嵌着选中那一张的详情。地址里没有岗位 id ——
+ * 右边那块是哪个岗位，看它底部「查看更多信息」的链接，退而看选中卡片。
+ * 右边那块的薪资是混淆字体；城市 / 周期 / 学历是三个没有类名的 li；正文里夹着反爬的隐藏字
+ */
+export const bossNewListHtml = (opts: { pane?: boolean; moreLink?: boolean; active?: boolean } = {}): string => {
+  const pane = opts.pane ?? true;
+  const active = opts.active ?? true;
+  return `<!doctype html>
+<html><head><title>「杭州招聘」-2026年杭州人才招聘信息 - BOSS直聘</title></head><body>
+<div class="job-recommend-result"><div class="recommend-result-inner"><div class="recommend-result-job clearfix">
+  <div class="job-list-container"><ul class="rec-job-list">
+    ${newCard({ id: 'o0t1h2e3r4abcdef~', title: '研发效能 Agent 工程师', company: '另一家大厂', area: '杭州·余杭区·仓前' })}
+    ${newCard({ id: NEW_LIST_JOB_ID, title: 'AI Agent 开发实习生（全栈）', company: '知识坐标某某', area: '杭州·余杭区·仓前', active })}
+  </ul></div>
+  ${pane ? `<div class="job-detail-container"><div class="job-detail-box">
+    <div class="job-detail-header has-shadow"><div class="job-header-info">
+      <div class="job-detail-info"><span class="job-name">AI Agent 开发实习生（全栈）</span><span class="job-salary">&#xe031;-&#xe035;元/天</span></div>
+      <ul class="tag-list"><li><a href="/c101210100/">杭州</a></li><li><span>4天/周 3个月</span></li><li><span>本科</span></li></ul>
+    </div>
+    <div class="job-detail-op clearfix"><a class="op-btn op-btn-like" href="javascript:;">收藏</a><a class="op-btn op-btn-chat" href="javascript:;">立即沟通</a></div></div>
+    <div class="job-detail-body">
+      <div class="job-detail-operate"><a class="link-report-new" href="javascript:;">举报</a></div>
+      <h3 class="title">职位描述</h3>
+      <p class="desc">【岗位职责】<br>1.参与 AI Agent 系统开发，包括任务规划、工具调用、RAG 检索增强。<br>【任职要求】<br>1.熟悉 Python / TypeScript，了解 LLM 应用开发。</p>
+      <div class="job-boss-info"><div><h2 class="name">某女士 在线</h2><div class="boss-info-attr">知识坐标某某 · hr</div></div></div>
+      <div class="job-address"><span class="job-address-title">工作地址</span><p class="job-address-desc">杭州余杭区某某广场</p></div>
+      ${opts.moreLink ?? true ? `<a class="more-job-btn" href="/job_detail/${NEW_LIST_JOB_ID}.html">查看更多信息</a>` : ''}
+    </div>
+  </div></div>` : ''}
+</div></div></div>
+</body></html>`;
+};
+
 export const BOSS_CARDS = {
   normal: card({
     id: BOSS_JOB_ID, title: '后端开发工程师', area: '杭州·余杭区·仓前', salary: '25-40K·15薪',
@@ -77,6 +134,9 @@ export const bossDetailHtml = (opts: { jd?: string; salary?: string } = {}): str
     <p><a class="text-desc text-city" href="/c101210100/">杭州</a><span class="text-desc text-experiece">3-5年</span><span class="text-desc text-degree">本科</span></p>
   </div>
   <div class="job-op"><a class="btn btn-startchat" href="javascript:;">立即沟通</a></div>
+</div></div></div>
+<div class="smallbanner"><div class="inner home-inner"><div class="company-info">
+  <div class="name"><span class="job-title">后端开发工程师</span><span class="badge">${opts.salary ?? '25-40K·15薪'}</span></div>
 </div></div></div>
 <div class="job-box"><div class="inner home-inner"><div class="job-detail">
   <div class="job-detail-section">

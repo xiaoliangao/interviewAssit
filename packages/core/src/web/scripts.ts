@@ -240,7 +240,8 @@ export function OUTLINE_JS(maxLines = 3000, maxDepth = 18): string {
     if (n > 12) out.push('  '.repeat(depth + 1) + '… 同级还有 ' + (n - 12) + ' 个');
   };
   if (document.body) walk(document.body, 0);
-  return { url: location.href, title: document.title, lines: out };
+  // 地址只留到路径：查询串里有会话令牌（BOSS 的 securityId 一长串），给开发者看的文件里不该有
+  return { url: String(location.href).split(/[?#]/)[0], title: document.title, lines: out };
 })()`;
 }
 

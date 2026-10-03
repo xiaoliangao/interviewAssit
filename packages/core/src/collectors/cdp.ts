@@ -85,6 +85,10 @@ export interface DomMatcher {
   parseDetailDom(raw: unknown): Posting;
   /** 页面级风控：跳到了登录 / 验证页，或者弹层里、认不出结构的正文里有风控关键字 */
   pageRisk(raw: unknown): RiskVerdict;
+  /** 眼前这一页在讲哪个岗位：只读地址和一条链接，侧栏两秒问一次 */
+  currentJs: string;
+  /** currentJs 的结果 → 平台岗位 id。列表页右边嵌着详情时也认得出（地址里没有 id） */
+  jobIdFromPage(raw: unknown): string | null;
 }
 
 export interface SiteMatcher {

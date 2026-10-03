@@ -24,8 +24,11 @@ import {
   BOSS_DETAIL_URL,
   BOSS_JOB_ID,
   BOSS_RISK_HTML,
+  NEW_LIST_JOB_ID,
+  NEW_LIST_URL,
   bossDetailHtml,
   bossListHtml,
+  bossNewListHtml,
   fakeWebHost,
 } from './web-fakes.js';
 
@@ -126,10 +129,33 @@ describe('web:ingest-current', () => {
 
   it('列表页、别的站：不收，说清要去哪一页', async () => {
     const list = await browserOn(bossListHtml([BOSS_CARDS.normal]), bossMatcher.searchUrl('后端'));
-    await expect(ucWeb.ingestCurrent(db, list.bridge, list.tabId)).rejects.toThrow(/不是 BOSS 直聘 的岗位详情页/);
+    await expect(ucWeb.ingestCurrent(db, list.bridge, list.tabId)).rejects.toThrow(/没有展开的 BOSS 直聘 岗位/);
     const other = await browserOn('<html><body>hi</body></html>', 'https://example.com/');
     await expect(ucWeb.ingestCurrent(db, other.bridge, other.tabId)).rejects.toThrow(/不是认得的招聘站/);
     expect((db.prepare('SELECT COUNT(*) n FROM jobs').get() as { n: number }).n).toBe(0);
+  });
+});
+
+describe('列表页右边嵌着详情（新版 BOSS，地址里没有岗位 id）', () => {
+  it('按标签页问：认得出右边是哪个岗位；地址版的 web:context 认不出（所以侧栏要按标签页问）', async () => {
+    const { bridge, tabId } = await browserOn(bossNewListHtml(), NEW_LIST_URL);
+    expect((await ucWeb.contextForTab(db, bridge, tabId)).platformJobId).toBe(NEW_LIST_JOB_ID);
+    expect(ucWeb.context(db, NEW_LIST_URL).platformJobId).toBeNull();
+  });
+
+  it('在列表页上直接收：入库的是右边那一个，只跑「读」不开新页；收完再问，池里有它', async () => {
+    const { bridge, tabId, calls } = await browserOn(bossNewListHtml(), NEW_LIST_URL);
+    const r = await ucWeb.ingestCurrent(db, bridge, tabId);
+    expect(r).toMatchObject({ title: 'AI Agent 开发实习生（全栈）', company: '知识坐标某某' });
+    expect(calls.every((c) => c === 'host:web-eval')).toBe(true);
+    const c = await ucWeb.contextForTab(db, bridge, tabId);
+    expect(c.job).toMatchObject({ title: 'AI Agent 开发实习生（全栈）', hasFullJd: true });
+  });
+
+  it('只有列表、右边没展开：不收，说清要先点一个岗位', async () => {
+    const { bridge, tabId } = await browserOn(bossNewListHtml({ pane: false, active: false }), NEW_LIST_URL);
+    expect((await ucWeb.contextForTab(db, bridge, tabId)).platformJobId).toBeNull();
+    await expect(ucWeb.ingestCurrent(db, bridge, tabId)).rejects.toThrow(/在列表里点一个岗位/);
   });
 });
 

@@ -5908,6 +5908,13 @@ public extension SidecarClient {
         return try await call("web:context", args)
     }
 
+    /// `web:context-tab`
+    public func webContextTab(_ a0: String) async throws -> WebPageContext {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("web:context-tab", args)
+    }
+
     /// `web:ingest-current`
     public func webIngestCurrent(_ a0: String) async throws -> WebIngestResult {
         var args: [JSONValue] = []

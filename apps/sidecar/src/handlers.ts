@@ -315,6 +315,7 @@ export function registerHandlers(): void {
   // 收录读的是你眼前这一页，投递仍由你在页面里点完、回来记一笔
   on('web:capabilities', () => webBridge().capabilities());
   on('web:context', (url: string) => ucWeb.context(getDb(), url));
+  on('web:context-tab', (tabId: string) => ucWeb.contextForTab(getDb(), webBridge(), tabId));
   on('web:ingest-current', (tabId: string) => ucWeb.ingestCurrent(getDb(), webBridge(), tabId));
   on('web:outline', (tabId: string) => ucWeb.outline(webBridge(), tabId));
   // 自检：不碰库，只在外壳给的那张合成表单页上把桥走一遍
