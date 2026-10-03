@@ -1731,6 +1731,9 @@ func openMainWindow(_ model: AppModel) -> NSWindow {
     // 关窗那一下多释放一次，崩在 NSApplication.run 的 autorelease pool 里（踩过，SIGSEGV）
     w.isReleasedWhenClosed = false
     w.minSize = NSSize(width: 900, height: 560)
+    // CV_APPEARANCE=light|dark：真窗口也认，不只 --shot 认。内置浏览器的网页是另一个进程画的，
+    // 离屏截图拍不到它 —— 要看两种外观下网页和侧栏摆在一起的样子，只能拍真窗口。没设就跟系统
+    applyAppearance(w)
     w.contentView = NSHostingView(rootView: ContentView(model: model))
     w.center()
     // 记住上次的大小和位置。没存过时 center() 的结果就是初值

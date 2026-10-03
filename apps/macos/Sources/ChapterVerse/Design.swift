@@ -66,6 +66,10 @@ enum D {
     /// 要被互相比较的数字。等宽数位，不是等宽字体 —— 前者是功能，后者是装饰
     static let figure = Font.system(size: 30, weight: .regular, design: .serif).monospacedDigit()
     static let figureSmall = Font.system(size: 17, weight: .regular, design: .serif).monospacedDigit()
+    /// 照原样抄下来的字符串：网址、失败时的原地址。等宽 ——「出处一字不差」，
+    /// 一个字符一个格子，抄错一位看得出来。正文里不用它
+    static let verbatim = Font.system(size: 12, design: .monospaced)
+    static let verbatimSmall = Font.system(size: 11, design: .monospaced)
 
     /// 宋体粗。系统自带（Songti.ttc），找不到时 SwiftUI 会退回系统字，不会崩
     static func display(_ size: CGFloat) -> Font { .custom("STSongti-SC-Bold", size: size) }
@@ -295,6 +299,71 @@ struct InkButtonStyle: ButtonStyle {
 
 extension ButtonStyle where Self == InkButtonStyle {
     static var ink: InkButtonStyle { .init() }
+}
+
+/// 图标按钮：工具条上那种只有一个图形的按钮。
+///
+/// 图形压成灰，禁用时再退一档，悬停时才回到墨色。不用系统的 `.borderless`：
+/// 它拿强调色（多半是蓝）给图形上色，一排蓝箭头会是界面里唯一一块
+/// 既不是墨、也不是朱的颜色 —— 和侧栏图标压灰是同一个理由
+struct IconButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        IconButtonBody(configuration: configuration)
+    }
+}
+
+/// 悬停态得存在一个 View 里，ButtonStyle 自己存不住 @State
+private struct IconButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isEnabled) private var enabled
+    @State private var hover = false
+
+    var body: some View {
+        configuration.label
+            .font(.system(size: 13))
+            // 禁用的不藏起来 —— 后退钮消失会让一排按钮左右跳；退成一个很淡的影子
+            .foregroundStyle(!enabled ? D.quiet.opacity(0.3) : (hover ? D.ink : D.quiet))
+            .frame(width: 26, height: 24)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(D.ink.opacity(!enabled ? 0 : configuration.isPressed ? 0.10 : hover ? 0.05 : 0)))
+            .contentShape(Rectangle())
+            .onHover { hover = $0 }
+    }
+}
+
+extension ButtonStyle where Self == IconButtonStyle {
+    static var icon: IconButtonStyle { .init() }
+}
+
+/// 旁注式按钮：次要操作写成一行灰色小字，悬停才描下划线。
+///
+/// 墨色按钮一屏只有一个。剩下那些「有时候用得上」的操作要是都长成按钮，
+/// 就会和主操作争视线 —— 校样页边的批注是这个分量：在那儿，找得到，不喊你。
+/// 不用 SwiftUI 自带的 `.link`：那是强调色
+struct NoteButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        NoteButtonBody(configuration: configuration)
+    }
+}
+
+private struct NoteButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isEnabled) private var enabled
+    @State private var hover = false
+
+    var body: some View {
+        configuration.label
+            .font(D.tiny)
+            .foregroundStyle(!enabled ? D.faint : (hover ? D.ink : D.quiet))
+            .underline(hover && enabled)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .contentShape(Rectangle())
+            .onHover { hover = $0 }
+    }
+}
+
+extension ButtonStyle where Self == NoteButtonStyle {
+    static var note: NoteButtonStyle { .init() }
 }
 
 /// 展开 / 收起。一个转过去的角，而不是两个字的按钮 ——

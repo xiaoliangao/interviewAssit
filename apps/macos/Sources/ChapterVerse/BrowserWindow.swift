@@ -57,17 +57,12 @@ struct BrowserView: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                TabStrip(web: web)
+                // 一个标签都没有时不留一条空的标签栏 —— 空栏看着像少画了什么
+                if !web.tabs.isEmpty { TabStrip(web: web) }
                 BrowserToolbar(web: web, sidebarShown: $sidebarShown, collapseNav: { model.sidebarCollapsed.toggle() })
                 Divider().overlay(D.rule)
                 if web.currentId == nil {
-                    VStack(alignment: .leading, spacing: D.group) {
-                        Empty(text: "还没有打开的页面。在上面的地址栏输入网址，或者从 BOSS 直聘开始。")
-                        Button("打开 BOSS 直聘") { web.userOpen("https://www.zhipin.com/", newTab: true) }
-                            .buttonStyle(.ink)
-                    }
-                    .padding(D.page)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    BrowserEmpty { web.userOpen("https://www.zhipin.com/", newTab: true) }
                 } else if let e = web.currentError {
                     LoadFailure(error: e, retry: { web.reload() })
                 } else {
@@ -76,11 +71,32 @@ struct BrowserView: View {
             }
             .frame(minWidth: 560)
             if sidebarShown {
-                Divider().overlay(D.rule)
-                BrowserSidebar(model: model, web: web).frame(width: 300)
+                // 通到窗口上沿：标题栏是透明的，竖线停在半空会让顶上那一截看着像少画了一笔
+                Divider().overlay(D.rule).ignoresSafeArea(.container, edges: .top)
+                BrowserSidebar(model: model, web: web).frame(width: BrowserSidebar.width)
             }
         }
         .background(D.paper)
+    }
+}
+
+/// 还没有打开的页面。和别的面板一样是一页校样：宋体标题、墨线、一句请你动手的话
+struct BrowserEmpty: View {
+    let openBoss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: D.between) {
+            PanelHeader(title: "内置浏览器", summary: "还没有打开的页面")
+            VStack(alignment: .leading, spacing: D.group) {
+                Prose(text: "在上面的地址栏输入网址，或者从 BOSS 直聘开始。")
+                // 第一次进来最容易卡住的就是这一步：在 Chrome 里登录过，到这里却是未登录
+                Prose(text: "这里的登录和 Safari、Chrome 是分开的，要在这里单独登录一次；之后会一直记着。",
+                      font: D.small).foregroundStyle(D.quiet)
+            }
+            Button("打开 BOSS 直聘", action: openBoss).buttonStyle(.ink)
+        }
+        .panelSurface()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -91,22 +107,34 @@ struct LoadFailure: View {
     let retry: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: D.group) {
-            Text("打不开 \(error.host)").font(D.sectionTitle)
-            Text(error.what).font(D.body)
-            Text(error.url).font(D.tiny).foregroundStyle(D.faint).lineLimit(2).textSelection(.enabled)
-            if let why = error.why {
-                Prose(text: why, font: D.small).foregroundStyle(D.quiet)
+        VStack(alignment: .leading, spacing: D.between) {
+            PanelHeader(title: "打不开 \(error.host)", summary: "")
+            VStack(alignment: .leading, spacing: D.group) {
+                Text(error.what).font(D.bodyEmph)
+                // 原样的网址放在一块沉底里：要对着它找「哪一位打错了」，得一字不差、能选中复制
+                Text(error.url)
+                    .font(D.verbatim).foregroundStyle(D.quiet)
+                    .lineLimit(3).truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .frame(maxWidth: D.proseWidth, alignment: .leading)
+                    .background(D.sunken)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                if let why = error.why {
+                    Prose(text: why, font: D.small).foregroundStyle(D.quiet)
+                }
             }
             Button("重试", action: retry).buttonStyle(.ink)
         }
-        .padding(D.page)
-        .frame(maxWidth: 560, alignment: .leading)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .panelSurface()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
-/// 最简单的标签条：点一下切过去，× 关掉
+/// 标签条。当前那一个是墨字、字重高一档，脚下一道墨线 —— 像书边上翻到的那一页的索引签。
+///
+/// 不给当前标签垫一块底色：这套界面分层靠字重和留白，不靠框；
+/// 深色下那块底和纸几乎一样深，本来也看不出哪个是当前
 struct TabStrip: View {
     @ObservedObject var web: WebHost
 
@@ -114,26 +142,59 @@ struct TabStrip: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 2) {
                 ForEach(web.tabs) { t in
-                    let on = t.id == web.currentId
-                    HStack(spacing: 6) {
-                        Text(t.title).font(D.tiny).lineLimit(1)
-                            .foregroundStyle(on ? D.ink : D.quiet)
-                        Button { web.close(t.id) } label: {
-                            Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
-                        }
-                        .buttonStyle(.plain).foregroundStyle(D.faint).help("关掉这个标签页")
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 5)
-                    .frame(maxWidth: 200, alignment: .leading)
-                    .background(on ? D.sunken : Color.clear)
-                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                    .contentShape(Rectangle())
-                    .onTapGesture { web.select(t.id) }
+                    TabItem(title: t.title, on: t.id == web.currentId, failed: web.errors[t.id] != nil,
+                            select: { web.select(t.id) }, close: { web.close(t.id) })
                 }
             }
-            .padding(.horizontal, D.inline).padding(.vertical, 4)
+            .padding(.horizontal, D.inline)
         }
         .frame(height: 32)
+    }
+}
+
+private struct TabItem: View {
+    let title: String
+    let on: Bool
+    /// 这一页没打开。只是一个灰色记号 —— 打不开不是「你欠一个判断」，不上朱
+    let failed: Bool
+    let select: () -> Void
+    let close: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if failed {
+                Image(systemName: "exclamationmark.circle").font(.system(size: 10)).foregroundStyle(D.quiet)
+            }
+            Text(title.isEmpty ? "新标签页" : title)
+                .font(.system(size: 12, weight: on ? .medium : .regular))
+                .foregroundStyle(on ? D.ink : D.quiet)
+                .lineLimit(1).truncationMode(.tail)
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(D.quiet)
+            // 不在当前、又没悬停时藏起来：一排 × 读起来像一排「关掉我」。
+            // 看不见的时候也点不到，免得点标签右半边时误关
+            .opacity(on || hover ? 1 : 0)
+            .allowsHitTesting(on || hover)
+            .help("关掉这个标签页")
+        }
+        .padding(.leading, 12).padding(.trailing, 6)
+        .frame(height: 30)
+        .frame(maxWidth: 200, alignment: .leading)
+        .background(alignment: .bottom) {
+            Rectangle().fill(on ? D.ink : Color.clear).frame(height: 2)
+        }
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+            .fill(D.ink.opacity(hover && !on ? 0.04 : 0)).padding(.bottom, 2))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: select)
+        .onHover { hover = $0 }
+        .help(title)
     }
 }
 
@@ -148,9 +209,10 @@ struct BrowserToolbar: View {
     private var currentURL: String { web.tabs.first { $0.id == web.currentId }?.url ?? "" }
 
     var body: some View {
-        HStack(spacing: D.inline) {
+        HStack(spacing: 2) {
             Button(action: collapseNav) { Image(systemName: "sidebar.left") }
                 .keyboardShortcut("s", modifiers: [.command, .control]).help("收起 / 展开左边的目录（⌃⌘S）")
+                .padding(.trailing, 6)
             Button { web.goBack() } label: { Image(systemName: "chevron.left") }
                 .disabled(!web.canGoBack).help("后退")
             Button { web.goForward() } label: { Image(systemName: "chevron.right") }
@@ -159,16 +221,37 @@ struct BrowserToolbar: View {
                 Image(systemName: web.loading ? "xmark" : "arrow.clockwise")
             }
             .help("刷新")
-            TextField("输入网址", text: $address)
-                .textFieldStyle(.roundedBorder).font(D.small)
-                .onSubmit { web.userOpen(address) }
+            AddressField(text: $address) { web.userOpen(address) }
+                .padding(.horizontal, 6)
             Button { sidebarShown.toggle() } label: { Image(systemName: "sidebar.right") }
                 .help(sidebarShown ? "收起右边的侧栏" : "展开右边的侧栏")
         }
-        .buttonStyle(.borderless)
-        .padding(.horizontal, D.group).padding(.vertical, 6)
+        .buttonStyle(.icon)
+        .padding(.horizontal, D.inline).padding(.vertical, 6)
         .onAppear { address = currentURL }
         .onChange(of: currentURL) { address = $0 }
+    }
+}
+
+/// 地址栏。网址是「出处」，所以用等宽、放在一块沉底里，和失败页上那块原地址是同一个样子。
+/// 不用 `.roundedBorder`：那是系统的白底蓝焦点环，放在纸上像贴了一张别的应用的截图
+private struct AddressField: View {
+    @Binding var text: String
+    let submit: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("输入网址", text: $text)
+            .textFieldStyle(.plain)
+            .font(D.verbatim)
+            .focused($focused)
+            .onSubmit(submit)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(D.sunken))
+            // 焦点不用系统的蓝环，描一道深一点的墨线就够看出「现在在这里打字」
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .stroke(focused ? D.ink.opacity(0.35) : D.rule, lineWidth: 1))
     }
 }
 
@@ -202,6 +285,9 @@ struct WebContainer: NSViewRepresentable {
 ///
 /// 这一层只管读和写（`web:context` / `web:ingest-current`），怎么画在 `PageVerdict`
 struct BrowserSidebar: View {
+    /// 300 放得下一条账本行（标签 + 一句十几个字的结论）不折两次；再宽就是在和网页抢地方
+    static let width: CGFloat = 300
+
     @ObservedObject var model: AppModel
     @ObservedObject var web: WebHost
     @State private var ctx: WebPageContext?
@@ -214,20 +300,16 @@ struct BrowserSidebar: View {
     private var url: String { tab?.url ?? "" }
 
     var body: some View {
-        ScrollView {
-            PageVerdict(
-                title: tab?.title, url: url, ctx: ctx, result: result, outline: outline, problem: problem, working: working,
-                onIngest: { Task { await ingest() } },
-                onOutline: { Task { await saveOutline() } },
-                onRecord: { jobId in
-                    Task {
-                        await model.startRecord(jobId)
-                        await load()
-                    }
-                })
-            .padding(D.group + 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        PageVerdict(
+            title: tab?.title, url: url, ctx: ctx, result: result, outline: outline, problem: problem, working: working,
+            onIngest: { Task { await ingest() } },
+            onOutline: { Task { await saveOutline() } },
+            onRecord: { jobId in
+                Task {
+                    await model.startRecord(jobId)
+                    await load()
+                }
+            })
         .background(D.paper)
         .task(id: url) {
             result = nil
@@ -287,7 +369,10 @@ struct BrowserSidebar: View {
 ///
 /// 朱只用在「你还欠一个判断」上：90 天内投过同类岗（要不要再投，是你的决定）、
 /// 风控锁上了或者页面认不出（要你来看一眼）。已投过、分数这些是事实，不上色。
-/// **这里没有任何替你点页面的按钮**：收录读页面，「记录这次投递」是你在页面里投完之后的那一笔
+/// **这里没有任何替你点页面的按钮**：收录读页面，「记录这次投递」是你在页面里投完之后的那一笔。
+///
+/// 上面滚动的是「这一页怎么样」，底下钉住的是「这一栏是什么」—— 后者不随页面变，
+/// 所以不该跟着正文一起被滚走，也不该和结论挤在一处抢眼
 struct PageVerdict: View {
     let title: String?
     let url: String
@@ -300,111 +385,210 @@ struct PageVerdict: View {
     let onOutline: () -> Void
     let onRecord: (String) -> Void
 
+    /// 侧栏的左右边距。比面板页边（32）收一档 —— 300 宽里留 64 的边，正文只剩一半
+    private let inset: CGFloat = D.group + 8
+
     var body: some View {
-        VStack(alignment: .leading, spacing: D.group) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("这一页").font(D.sectionTitle)
-                if let title {
-                    Text(title).font(D.small).lineLimit(3)
-                    Text(url).font(D.tiny).foregroundStyle(D.faint).lineLimit(2).textSelection(.enabled)
-                } else {
-                    Text("没有打开的页面").font(D.small).foregroundStyle(D.quiet)
-                }
-            }
-            Divider().overlay(D.rule)
-            content
-            if let r = result {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("已收进岗位池").font(D.bodyEmph)
-                    Text("\(Words.ingest(r.outcome)) · JD \(Int(r.jdChars)) 字"
-                         + (r.finalScore.map { " · \(Int($0)) 分" } ?? ""))
-                        .font(D.small).foregroundStyle(D.quiet)
-                    ForEach(r.notes, id: \.self) { n in
-                        Prose(text: n, font: D.tiny).foregroundStyle(D.faint)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: D.between - D.inline) {
+                    page
+                    if title != nil { job }
+                    if let r = result { receipt(r) }
+                    if let p = problem {
+                        Prose(text: p, font: D.small).foregroundStyle(D.vermilion)
                     }
                 }
-            }
-            if let p = problem {
-                Prose(text: p, font: D.small).foregroundStyle(D.vermilion)
-            }
-            if url.hasPrefix("http") {
-                // 采集器跟着网站改版的正道：拿一份真实结构来改，不猜、也不拿你的账号跑脚本。
-                // 只记标签和样式名，正文不带；文件落在数据目录的 out 下
-                VStack(alignment: .leading, spacing: 4) {
-                    if let o = outline {
-                        Text("已存好这一页的结构 · \(o.lines) 行").font(D.tiny).foregroundStyle(D.quiet)
-                        Button("打开所在目录") {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: o.path)])
-                        }
-                        .controlSize(.small)
-                    } else {
-                        Button("把这一页的结构存给开发者", action: onOutline).controlSize(.small)
-                        Prose(text: "页面认不出、或者网站改版时用。只记标签和样式名，不带正文。", font: D.tiny)
-                            .foregroundStyle(D.faint)
-                    }
-                }
+                .padding(.horizontal, inset).padding(.top, D.group).padding(.bottom, D.between)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider().overlay(D.rule)
-            Prose(text: "这里不会替你点页面上的任何按钮。打招呼、投递都在页面里由你自己点，点完回到这里记一笔。",
-                  font: D.tiny).foregroundStyle(D.faint)
+            footer
+                .padding(.horizontal, inset).padding(.vertical, D.group)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    @ViewBuilder private var content: some View {
+    // MARK: 这一页
+
+    private var page: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionHead(text: "这一页")
+            if let title {
+                Text(title).font(D.bodyEmph).lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(url).font(D.verbatimSmall).foregroundStyle(D.faint)
+                    .lineLimit(2).truncationMode(.middle)
+                    .textSelection(.enabled)
+            } else {
+                Text("没有打开的页面").font(D.small).foregroundStyle(D.quiet)
+            }
+        }
+    }
+
+    // MARK: 岗位
+
+    private var job: some View {
+        VStack(alignment: .leading, spacing: D.inline) {
+            SectionHead(text: "岗位")
+            verdict
+        }
+    }
+
+    @ViewBuilder private var verdict: some View {
         if let c = ctx {
             if c.site == nil {
-                Empty(text: "不是认得的招聘站。收录现在只认 BOSS 直聘的岗位详情页。")
+                state("不是认得的招聘站", note: "收录现在只认 BOSS 直聘的岗位详情页。")
             } else if c.platformJobId == nil {
-                VStack(alignment: .leading, spacing: 4) {
-                    StateWord(text: "\(c.siteLabel ?? "") · 不是岗位详情页")
-                    Prose(text: "点进一个岗位、看到完整的职位描述之后，这里才能收录。", font: D.tiny)
-                        .foregroundStyle(D.faint)
-                }
+                state("\(c.siteLabel ?? "") · 不是岗位详情页", note: "点进一个岗位、看到完整的职位描述之后，这里才能收录。")
             } else if let j = c.job {
                 inPool(c, j)
             } else {
-                VStack(alignment: .leading, spacing: D.inline) {
+                VStack(alignment: .leading, spacing: D.group) {
                     StateWord(text: "还没收进岗位池")
                     Button(working ? "正在读这一页…" : "收进岗位池", action: onIngest)
                         .buttonStyle(.ink).disabled(working)
-                    Prose(text: "读的是你眼前这一页的岗位详情（JD 全文），不开新页。", font: D.tiny)
-                        .foregroundStyle(D.faint)
+                    note("读的是你眼前这一页的岗位详情（JD 全文），不开新页。")
                 }
             }
         } else if url.hasPrefix("http") {
-            Text("读取中…").font(D.tiny).foregroundStyle(D.faint)
+            Text("读取中…").font(D.small).foregroundStyle(D.faint)
         } else if !url.isEmpty {
-            Empty(text: "这是一张本地页面，不是招聘站。")
+            state("这是一张本地页面，不是招聘站。", note: nil)
         }
     }
 
+    /// 池里已有这一条：先说是哪家哪个岗，再一行一件事地列账。
+    /// 账本行的左栏是「问的是什么」，右栏是答案 —— 四行对齐，扫一眼左栏就知道问全了没有
     @ViewBuilder private func inPool(_ c: WebPageContext, _ j: WebPageContext_job) -> some View {
-        VStack(alignment: .leading, spacing: D.inline) {
-            HStack(alignment: .firstTextBaseline, spacing: D.group) {
-                Text(j.finalScore.map { String(Int($0)) } ?? "—").font(D.figure)
-                    .foregroundStyle(j.finalScore == nil ? D.faint : D.ink)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(j.company).font(D.bodyEmph).lineLimit(1)
-                    Text(j.title).font(D.small).foregroundStyle(D.quiet).lineLimit(2)
+        VStack(alignment: .leading, spacing: D.group) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(j.company).font(D.bodyEmph).lineLimit(1)
+                Text(j.title).font(D.small).foregroundStyle(D.quiet).lineLimit(2)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Divider().overlay(D.rule)
+                ledger("池里") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(j.hasFullJd ? "已收 · 有 JD 全文" : "已收 · 只有列表摘要").font(D.small)
+                        if !j.hasFullJd {
+                            Button(working ? "正在读这一页…" : "用这一页补全 JD", action: onIngest)
+                                .controlSize(.small).disabled(working)
+                        }
+                    }
+                }
+                ledger("投过") {
+                    if let a = c.applied {
+                        Text("这一条已投过 · \(String(a.sentAt.prefix(10)))").font(D.small)
+                    } else {
+                        Text("还没投").font(D.small).foregroundStyle(D.quiet)
+                    }
+                }
+                // 这一条已经投了，冷却说的就是它自己 —— 再上一行朱是把同一个事实念两遍
+                if c.applied == nil {
+                    ledger("冷却") { cooldown(c.cooldown) }
+                }
+                ledger("分数") {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let s = j.finalScore {
+                            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                                Text(String(Int(s))).font(D.figureSmall)
+                                Text("分").font(D.tiny).foregroundStyle(D.quiet)
+                            }
+                        } else {
+                            // 没分就说没分，不放一个「—」占着数字的位置再念一遍
+                            Text("还没有分").font(D.small).foregroundStyle(D.quiet)
+                        }
+                        // 没披露的维度不计分母，分数因此可能被封顶 —— 写出来，别让一个分数假装是全貌
+                        if !j.unknownDims.isEmpty {
+                            Text("未披露：" + j.unknownDims.map(Words.dim).joined(separator: "、"))
+                                .font(D.tiny).foregroundStyle(D.faint)
+                        }
+                    }
                 }
             }
-            StateWord(text: "已在岗位池" + (j.hasFullJd ? "" : " · 只有列表摘要"))
-            if let a = c.applied {
-                StateWord(text: "这一条已投过 · \(String(a.sentAt.prefix(10)))")
-            } else if let cd = c.cooldown, cd.blocked {
-                StateWord(text: cd.reason, owed: true)
-            }
-            if !j.hasFullJd {
-                Button(working ? "正在读这一页…" : "用这一页补全 JD", action: onIngest)
-                    .controlSize(.small).disabled(working)
-            }
             if c.applied == nil {
-                Button("记录这次投递") { onRecord(j.jobId) }
-                    .buttonStyle(.ink)
-                Prose(text: "先在页面里自己点「沟通」或投递，回来再记。记的时候要指认你实际发出去的那份简历。",
-                      font: D.tiny).foregroundStyle(D.faint)
+                VStack(alignment: .leading, spacing: D.inline) {
+                    Button("记录这次投递") { onRecord(j.jobId) }
+                        .buttonStyle(.ink)
+                    note("先在页面里自己点「沟通」或投递，回来再记。记的时候要指认你实际发出去的那份简历。")
+                }
+                .padding(.top, 4)
             }
         }
+    }
+
+    @ViewBuilder private func cooldown(_ cd: WebPageContext_cooldown?) -> some View {
+        if let cd, cd.blocked {
+            // 全栏唯一可能出现的朱：要不要再投一次同类岗，是你的决定
+            StateWord(text: cd.reason, owed: true).fixedSize(horizontal: false, vertical: true)
+        } else if let n = cd?.daysAgo {
+            Text("\(Int(n)) 天前投过同类岗，已过冷却期").font(D.small).foregroundStyle(D.quiet)
+        } else {
+            Text("没投过这家的同类岗").font(D.small).foregroundStyle(D.quiet)
+        }
+    }
+
+    private func ledger<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(spacing: 0) {
+            LedgerRow(dense: true, leadWidth: 32) {
+                Text(label).font(D.tiny).foregroundStyle(D.faint).padding(.top, 1)
+            } content: {
+                content()
+            }
+            .padding(.vertical, 2)
+            Divider().overlay(D.rule)
+        }
+    }
+
+    // MARK: 回执与底栏
+
+    private func receipt(_ r: WebIngestResult) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
+                Text("已收进岗位池").font(.system(size: 12, weight: .medium))
+            }
+            Text("\(Words.ingest(r.outcome)) · JD \(Int(r.jdChars)) 字"
+                 + (r.finalScore.map { " · \(Int($0)) 分" } ?? ""))
+                .font(D.tiny).foregroundStyle(D.quiet)
+            ForEach(r.notes, id: \.self) { n in note(n) }
+        }
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: D.group) {
+            if url.hasPrefix("http") {
+                // 采集器跟着网站改版的正道：拿一份真实结构来改，不猜、也不拿你的账号跑脚本。
+                // 只记标签和样式名，正文不带；文件落在数据目录的 out 下
+                VStack(alignment: .leading, spacing: 3) {
+                    if let o = outline {
+                        HStack(spacing: D.inline) {
+                            Text("已存好这一页的结构 · \(Int(o.lines)) 行").font(D.tiny).foregroundStyle(D.quiet)
+                            Button("打开所在目录") {
+                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: o.path)])
+                            }
+                            .buttonStyle(.note)
+                        }
+                    } else {
+                        Button("把这一页的结构存给开发者", action: onOutline).buttonStyle(.note)
+                        note("页面认不出、或者网站改版时用。只记标签和样式名，不带正文。")
+                    }
+                }
+            }
+            note("这里不会替你点页面上的任何按钮。打招呼、投递都在页面里由你自己点，点完回到这里记一笔。")
+        }
+    }
+
+    private func state(_ word: String, note text: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            StateWord(text: word)
+            if let text { note(text) }
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Prose(text: text, font: D.tiny).foregroundStyle(D.faint)
     }
 }
 
