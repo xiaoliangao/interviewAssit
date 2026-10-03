@@ -1812,6 +1812,11 @@ struct Main {
         if CommandLine.arguments.contains("--gui-check") {
             exit(await runGuiCheck(model))
         }
+        // CV_OPEN_WEB=<网址>：启动就把内置浏览器开到那一页。给「先登录好再测」和外部驱动用 ——
+        // 从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过。只开页，不采集、不登录
+        if let u = ProcessInfo.processInfo.environment["CV_OPEN_WEB"], u.hasPrefix("http") {
+            await MainActor.run { WebHost.shared.userOpen(u, newTab: true) }
+        }
         app.run()
     }
 }
