@@ -16,6 +16,10 @@ import type {
   AppContext, AppSnapshot, DomainView, Facets, FactsView, GuardRow, LatexProbe, ProviderView,
   RepoSession, SettingsView, TrackStageView,
 } from './types.js';
+import type { BridgeTab } from '../collectors/bridge/types.js';
+import type { WebCapabilities, WebUploadFile, WebUploadReadBack } from '../web/types.js';
+import type { WebCheckReport } from '../web/selfcheck.js';
+import type { WebIngestResult, WebPageContext } from '../usecases/web.js';
 // usecases/index.ts 用的是 `export * as ucClaims` 命名空间导出，
 // 裸名字在 core 根上取不到 —— 直接连源模块，省掉一层限定名噪音。
 import type { IgnoreReason, ResponsibilityLevel } from '@assit/contract';
@@ -355,6 +359,18 @@ export interface IpcProtocol {
   'vault:forget': { params: []; result: boolean };
   'vault:scan': { params: []; result: VaultScan | null };
   'vault:import': { params: [input: { ids?: string[] }]; result: { added: number; skippedDuplicates: number; withAnswer: number } };
+
+  // ── web ─────────────────────────────────────────────────────
+  // 内置浏览器（DESIGN §4.2 ⑤）。sidecar 经 `host:web-*` 反过来用外壳的浏览器 ——
+  // 这里没有任何一条会去点页面上的按钮：收录读的是你眼前这一页，投递仍由你在页面里点
+  /** 外壳的内置浏览器能做什么。经 sidecar 问一圈，证明反向调用这条路是通的 */
+  'web:capabilities': { params: []; result: WebCapabilities };
+  /** 自检用：在给定标签页上走一遍 snapshot / 填写读回 / 下拉选中 / 文件读回 */
+  'web:check': { params: [tabId: string, opts: { file: string; probeUrl?: string | null }]; result: WebCheckReport };
+  /** 这一页是不是认得的岗位页；是的话池里有没有、投过没、冷却、当前分 */
+  'web:context': { params: [url: string]; result: WebPageContext };
+  /** 读你眼前这一页的岗位详情 → 入库 → 打分。只读页面，不开新页，不点任何东西 */
+  'web:ingest-current': { params: [tabId: string]; result: WebIngestResult };
 }
 
 
@@ -366,8 +382,8 @@ export interface IpcProtocol {
  * sidecar 发起，宿主实现。
  *
  * 这组能力是外壳可替换性的分界线。Electron 用 dialog / BrowserWindow.printToPDF
- * 实现它们，将来的 SwiftUI 外壳用 NSOpenPanel / WKWebView 实现同样这六条，
- * 而 sidecar 里的 137 个 handler 一行都不用改。
+ * 实现过前六条，SwiftUI 外壳用 NSOpenPanel / WKWebView 实现同样这些，
+ * 而 sidecar 里的 handler 一行都不用改。后六条是内置浏览器（2026-10-03）。
  */
 export interface HostProtocol {
   /** 把 HTML 排成 PDF。Electron 用自带 Chromium，Swift 用 WKWebView 的分页打印 */
@@ -386,6 +402,28 @@ export interface HostProtocol {
   };
   /** 恢复备份之后重启。宿主自己决定怎么重启 */
   'host:relaunch': { params: []; result: void };
+
+  // ── 内置浏览器（DESIGN §4.2 ⑤）──────────────────────────────
+  //
+  // 六条，平台中立：macOS 用 WKWebView，将来 Windows 用 WebView2。外壳只开页、
+  // 跑 core 给的那段字、把结果交回来 —— 选择器、风控、入库全在 core。
+  // 旁听网络不在这六条里：WebKit 没有那条通道，`web-capabilities` 如实报 netListen: false。
+
+  /** 开一个标签页，等首屏加载完。background = 不抢焦点 */
+  'host:web-open': { params: [url: string, opts: { background?: boolean; timeoutMs?: number }]; result: BridgeTab };
+  'host:web-close': { params: [tabId: string]; result: void };
+  'host:web-tabs': { params: []; result: BridgeTab[] };
+  /**
+   * 在**隔离世界**里执行一段 JS（macOS 是 `WKContentWorld.defaultClient`），返回可 JSON 化的值。
+   * 隔离世界和页面共享 DOM、不共享 JS 全局 —— 页面看不见我们的变量，我们也不碰它的脚本
+   */
+  'host:web-eval': { params: [tabId: string, js: string]; result: unknown };
+  /**
+   * 把字节递给页面的文件框。`script` 是 core 的 `UPLOAD_BODY`（同一份 JS，两个平台共用），
+   * 以 `ref, name, mime, base64` 为参数执行；返回文件框读回来的名字和大小
+   */
+  'host:web-upload': { params: [tabId: string, ref: string, file: WebUploadFile, script: string]; result: WebUploadReadBack };
+  'host:web-capabilities': { params: []; result: WebCapabilities };
 }
 
 export type HostChannel = keyof HostProtocol;
@@ -399,6 +437,12 @@ export const HOST_CHANNELS = [
   'host:open-path',
   'host:confirm',
   'host:relaunch',
+  'host:web-open',
+  'host:web-close',
+  'host:web-tabs',
+  'host:web-eval',
+  'host:web-upload',
+  'host:web-capabilities',
 ] as const satisfies readonly HostChannel[];
 
 /**
@@ -610,4 +654,8 @@ export const CHANNELS = [
   'vault:pick',
   'vault:save',
   'vault:scan',
+  'web:capabilities',
+  'web:check',
+  'web:context',
+  'web:ingest-current',
 ] as const satisfies readonly Channel[];

@@ -1,0 +1,189 @@
+import type { HostCall } from '@assit/core';
+import { stubPage, type StubPage } from './dom-stub.js';
+
+/**
+ * BOSS PC 站的合成页面 + 一个照着 `host:web-*` 应答的假外壳。
+ *
+ * **页面是合成的**，结构照写这段代码时所知的 BOSS PC 站（新旧两版里的旧版）拼出来，
+ * 没有对着真实页面核对过 —— 和 matchers.ts 里那张选择器表同一个前提。
+ * 里面的人名只有「某女士」这种占位，不含任何真实 HR 姓名。
+ *
+ * 假外壳不是 mock 掉桥：它把 core 给的脚本原样交给 DOM 桩去跑，
+ * 所以 HostBrowserBridge、页面脚本、matcher 走的都是真代码，换掉的只有浏览器。
+ */
+
+export const BOSS_JOB_ID = 'a1b2c3d4e5f6g7h8~';
+export const BOSS_DETAIL_URL = `https://www.zhipin.com/job_detail/${BOSS_JOB_ID}.html`;
+
+const card = (o: {
+  id?: string; title: string; area: string; salary: string; tags: string[]; company: string; skills: string[];
+}): string => `
+  <li class="job-card-wrapper">
+    <div class="job-card-body clearfix">
+      ${o.id ? `<a href="/job_detail/${o.id}.html?lid=8xLu&securityId=Zq9T" class="job-card-left">` : '<div class="job-card-left">'}
+        <div class="job-title clearfix">
+          <span class="job-name">${o.title}</span>
+          <span class="job-area-wrapper"><span class="job-area">${o.area}</span></span>
+        </div>
+        <div class="job-info clearfix">
+          <span class="salary">${o.salary}</span>
+          <ul class="tag-list">${o.tags.map((t) => `<li>${t}</li>`).join('')}</ul>
+          <div class="info-public">某女士<em>招聘者</em></div>
+        </div>
+      ${o.id ? '</a>' : '</div>'}
+      <div class="job-card-right">
+        <div class="company-info">
+          <h3 class="company-name"><a href="/gongsi/c0ffee.html">${o.company}</a></h3>
+          <ul class="company-tag-list"><li>互联网</li><li>B轮</li><li>100-499人</li></ul>
+        </div>
+      </div>
+    </div>
+    <div class="job-card-footer clearfix">
+      <ul class="tag-list">${o.skills.map((t) => `<li>${t}</li>`).join('')}</ul>
+      <div class="info-desc">五险一金，带薪年假</div>
+    </div>
+  </li>`;
+
+export const bossListHtml = (cards: string[], extra = ''): string => `<!doctype html>
+<html><head><title>「后端开发招聘」-BOSS直聘</title></head><body>
+<div class="page-job-wrapper"><div class="search-job-result">
+  <ul class="job-list-box">${cards.join('\n')}</ul>
+</div></div>${extra}
+</body></html>`;
+
+export const BOSS_CARDS = {
+  normal: card({
+    id: BOSS_JOB_ID, title: '后端开发工程师', area: '杭州·余杭区·仓前', salary: '25-40K·15薪',
+    tags: ['3-5年', '本科'], company: '某某科技', skills: ['Go', 'MySQL', 'Redis'],
+  }),
+  /** 薪资走了混淆字体：读出来是私有区字形，不是数字 */
+  obfuscated: card({
+    id: 'z9y8x7w6v5u4t3s2~', title: 'Java 开发', area: '杭州·西湖区', salary: '&#xe031;&#xe032;-&#xe035;&#xe030;K',
+    tags: ['1-3年', '大专'], company: '另一家网络', skills: ['Java'],
+  }),
+  intern: card({
+    id: 'i0n1t2e3r4n5abcd~', title: '后端开发实习生', area: '上海·浦东新区', salary: '200-300元/天',
+    tags: ['在校/应届', '本科'], company: '某某科技', skills: [],
+  }),
+  /** 广告位：没有岗位链接 */
+  noLink: card({ title: '推广', area: '杭州', salary: '面议', tags: [], company: '推广位', skills: [] }),
+};
+
+export const bossDetailHtml = (opts: { jd?: string; salary?: string } = {}): string => `<!doctype html>
+<html><head><title>「后端开发工程师招聘」_某某科技招聘-BOSS直聘</title></head><body>
+<div class="job-banner"><div class="inner home-inner"><div class="job-primary detail-box">
+  <div class="info-primary">
+    <div class="name"><h1 title="后端开发工程师">后端开发工程师</h1><span class="salary">${opts.salary ?? '25-40K·15薪'}</span></div>
+    <p><a class="text-desc text-city" href="/c101210100/">杭州</a><span class="text-desc text-experiece">3-5年</span><span class="text-desc text-degree">本科</span></p>
+  </div>
+  <div class="job-op"><a class="btn btn-startchat" href="javascript:;">立即沟通</a></div>
+</div></div></div>
+<div class="job-box"><div class="inner home-inner"><div class="job-detail">
+  <div class="job-detail-section">
+    <h3>职位描述</h3>
+    <ul class="job-keyword-list"><li>Go</li><li>Kubernetes</li></ul>
+    <div class="job-sec-text">${opts.jd ?? '岗位职责：<br>1. 负责订单系统的设计与开发；<br>2. 参与用户身份验证模块的重构。<br>任职要求：<br>1. 本科及以上学历，3 年以上 Go 经验；<br>2. 熟悉 MySQL、Redis，有高并发经验优先。'}</div>
+  </div>
+  <div class="job-boss-info"><h2 class="name">某女士</h2><div class="boss-info-attr">某某科技 · 招聘者</div></div>
+</div>
+<div class="sider-company"><p>公司基本信息</p>
+  <div class="company-info">
+    <a href="/gongsi/c0ffee.html" ka="job-detail-company-logo_custompage"><img src="logo.png"></a>
+    <a href="/gongsi/c0ffee.html" ka="job-detail-company_custompage">某某科技</a>
+  </div>
+</div>
+</div></div></body></html>`;
+
+export const BOSS_RISK_HTML = `<!doctype html><html><head><title>BOSS直聘</title></head><body>
+<div class="error-content"><p>当前 IP 地址可能存在异常访问行为，完成验证后即可正常使用。</p><div class="btn">点击进行验证</div></div>
+</body></html>`;
+
+export const BOSS_EMPTY_HTML = `<!doctype html><html><head><title>BOSS直聘</title></head><body>
+<div class="search-job-result"><div class="job-empty-wrapper">没有找到相关职位，换个关键词试试</div></div>
+</body></html>`;
+
+/** 改了版的列表页：卡片换了类名，旧选择器一个都对不上 */
+export const BOSS_REDESIGNED_HTML = `<!doctype html><html><head><title>BOSS直聘</title></head><body>
+<div class="job-feed"><div class="feed-item"><span class="t">后端开发</span><span class="c">某某科技</span></div></div>
+</body></html>`;
+
+export const FORM_HTML = `<!doctype html><html><head><title>合成网申表</title></head><body><form>
+<label for="name">姓名</label><input id="name" name="name">
+<label for="degree">学历</label><select id="degree" name="degree"><option value="">请选择</option><option>本科</option><option>硕士</option></select>
+<input type="file" name="resume">
+</form></body></html>`;
+
+export interface FakeHost {
+  host: HostCall;
+  /** 按顺序记下开过的地址 */
+  opened: string[];
+  /** 当前开着的标签页 */
+  pages: Map<string, StubPage & { url: string }>;
+  /** 每个 host 通道被叫了几次 */
+  calls: string[];
+  /** 读页面模式下滚了几次（所有标签页加起来） */
+  scrolls(): number;
+}
+
+/**
+ * 照 `host:web-*` 应答的假外壳。`route(url)` 决定开一个地址时给哪张页面；
+ * 返回 null 表示这个地址打不开。
+ */
+export function fakeWebHost(
+  route: (url: string) => string | null,
+  opts: { netListen?: boolean } = {},
+): FakeHost {
+  const pages = new Map<string, StubPage & { url: string }>();
+  const opened: string[] = [];
+  const calls: string[] = [];
+  let seq = 0;
+  let closedScrolls = 0;
+  const tab = (id: string): StubPage => {
+    const p = pages.get(id);
+    if (!p) throw new Error(`没有这个标签页：${id}`);
+    return p;
+  };
+  const impl = async (ch: string, args: unknown[]): Promise<unknown> => {
+    calls.push(ch);
+    switch (ch) {
+      case 'host:web-capabilities':
+        return {
+          netListen: opts.netListen ?? false, engine: 'DOM 桩',
+          channels: ['host:web-open', 'host:web-close', 'host:web-tabs', 'host:web-eval', 'host:web-upload', 'host:web-capabilities'],
+        };
+      case 'host:web-open': {
+        const url = args[0] as string;
+        opened.push(url);
+        const html = route(url);
+        if (html === null) throw new Error(`打不开 ${url}`);
+        const id = `t${++seq}`;
+        pages.set(id, Object.assign(stubPage(html, url), { url }));
+        return { tabId: id, url, title: tab(id).document.title };
+      }
+      case 'host:web-close': {
+        const p = pages.get(args[0] as string);
+        if (p) closedScrolls += p.scrolls;
+        pages.delete(args[0] as string);
+        return undefined;
+      }
+      case 'host:web-tabs':
+        return [...pages.entries()].map(([tabId, p]) => ({ tabId, url: p.url, title: p.document.title }));
+      case 'host:web-eval':
+        return tab(args[0] as string).run(args[1] as string) ?? null;
+      case 'host:web-upload': {
+        const [id, ref, file, script] = args as [string, string, { name: string; mime: string; base64: string }, string];
+        const call = `((ref, name, mime, base64) => {${script}})(${[ref, file.name, file.mime, file.base64].map((x) => JSON.stringify(x)).join(', ')})`;
+        return tab(id).run(call);
+      }
+      default:
+        throw new Error(`外壳没有实现 ${ch}`);
+    }
+  };
+  return {
+    host: impl as unknown as HostCall,
+    opened,
+    pages,
+    calls,
+    scrolls: () => closedScrolls + [...pages.values()].reduce((n, p) => n + p.scrolls, 0),
+  };
+}

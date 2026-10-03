@@ -21,6 +21,7 @@ export * from './domains/index.js';
 export * from './jobs/index.js';
 export * from './scoring/index.js';
 export * from './collectors/index.js';
+export * from './web/index.js';
 export * from './resume/index.js';
 export * from './usecases/index.js';
 export * from './protocol/index.js';

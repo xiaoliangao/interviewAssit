@@ -55,10 +55,26 @@ export interface ElementRef {
   options?: string[];
 }
 
+/**
+ * 桥能做什么。目前只问一件事：能不能旁听页面自己的网络响应。
+ *
+ * 能 → 内核走旁听（接口返回本来就是明文，免疫前端改版和字体混淆）；
+ * 不能（macOS 的 WebKit 没有这条通道）→ 内核改走读渲染结果。
+ */
+export interface BridgeCapabilities {
+  netListen: boolean;
+  engine: string;
+}
+
 export interface BrowserBridge {
   readonly name: string;
   /** 桥是否可用。不可用要给出可执行的下一步，不是一句「失败」 */
   health(): Promise<{ ok: boolean; detail: string }>;
+  /**
+   * 能力探测。可选：没实现的桥按「能旁听」算 —— 扩展桥（agent-browser-cli）
+   * 本来就是靠 `chrome.debugger` 旁听的，它的行为一字不变
+   */
+  capabilities?(): Promise<BridgeCapabilities>;
   tabs(): Promise<BridgeTab[]>;
   open(url: string, opts?: OpenOptions): Promise<BridgeTab>;
   /** 开始旁听。之后页面自己发的请求都会被记下来 */

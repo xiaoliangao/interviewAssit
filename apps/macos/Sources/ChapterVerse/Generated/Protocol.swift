@@ -1010,6 +1010,34 @@ public enum DueQuestion_sourceType: String, Codable, Sendable, CaseIterable {
     case official_doc = "official_doc"
 }
 
+public struct ElementRef: Codable, Sendable {
+    public let ref: String
+    public let tag: String
+    public let type: String?
+    public let name: String?
+    public let id: String?
+    public let label: String?
+    public let placeholder: String?
+    public let nearby: String?
+    public let required: Bool?
+    public let value: String?
+    public let options: [String]?
+
+    public init(ref: String, tag: String, type: String? = nil, name: String? = nil, id: String? = nil, label: String? = nil, placeholder: String? = nil, nearby: String? = nil, required: Bool? = nil, value: String? = nil, options: [String]? = nil) {
+        self.ref = ref
+        self.tag = tag
+        self.type = type
+        self.name = name
+        self.id = id
+        self.label = label
+        self.placeholder = placeholder
+        self.nearby = nearby
+        self.required = required
+        self.value = value
+        self.options = options
+    }
+}
+
 public struct EngineInfo: Codable, Sendable {
     public let engine: EngineInfo_engine
     public let bin: String
@@ -4602,6 +4630,198 @@ public enum Violation_kind: String, Codable, Sendable, CaseIterable {
     case expired_certificate = "expired_certificate"
 }
 
+public struct WebCapabilities: Codable, Sendable {
+    public let netListen: Bool
+    public let engine: String
+    public let channels: [String]
+
+    public init(netListen: Bool, engine: String, channels: [String]) {
+        self.netListen = netListen
+        self.engine = engine
+        self.channels = channels
+    }
+}
+
+public struct WebCheckArg1: Codable, Sendable {
+    public let file: String
+    public let probeUrl: String?
+
+    public init(file: String, probeUrl: String? = nil) {
+        self.file = file
+        self.probeUrl = probeUrl
+    }
+}
+
+public struct WebCheckFill: Codable, Sendable {
+    public let ref: String
+    public let label: String
+    public let wrote: String
+    public let readBack: String?
+    public let ok: Bool
+    public let error: String?
+
+    public init(ref: String, label: String, wrote: String, readBack: String? = nil, ok: Bool, error: String? = nil) {
+        self.ref = ref
+        self.label = label
+        self.wrote = wrote
+        self.readBack = readBack
+        self.ok = ok
+        self.error = error
+    }
+}
+
+public struct WebCheckReport: Codable, Sendable {
+    public let capabilities: WebCapabilities
+    public let elements: [ElementRef]
+    public let filled: [WebCheckFill]
+    public let selected: WebCheckFill?
+    public let uploaded: WebCheckReport_uploaded?
+    public let pageText: String
+    public let probe: WebCheckReport_probe?
+    public let errors: [String]
+
+    public init(capabilities: WebCapabilities, elements: [ElementRef], filled: [WebCheckFill], selected: WebCheckFill? = nil, uploaded: WebCheckReport_uploaded? = nil, pageText: String, probe: WebCheckReport_probe? = nil, errors: [String]) {
+        self.capabilities = capabilities
+        self.elements = elements
+        self.filled = filled
+        self.selected = selected
+        self.uploaded = uploaded
+        self.pageText = pageText
+        self.probe = probe
+        self.errors = errors
+    }
+}
+
+public struct WebCheckReport_probe: Codable, Sendable {
+    public let url: String
+    public let title: String
+    public let chars: Double
+    public let error: String?
+
+    public init(url: String, title: String, chars: Double, error: String? = nil) {
+        self.url = url
+        self.title = title
+        self.chars = chars
+        self.error = error
+    }
+}
+
+public struct WebCheckReport_uploaded: Codable, Sendable {
+    public let ref: String
+    public let name: String?
+    public let size: Double?
+    public let expectedSize: Double
+    public let ok: Bool
+    public let error: String?
+
+    public init(ref: String, name: String? = nil, size: Double? = nil, expectedSize: Double, ok: Bool, error: String? = nil) {
+        self.ref = ref
+        self.name = name
+        self.size = size
+        self.expectedSize = expectedSize
+        self.ok = ok
+        self.error = error
+    }
+}
+
+public struct WebIngestResult: Codable, Sendable {
+    public let jobId: String
+    public let postingId: String
+    public let outcome: String
+    public let company: String
+    public let title: String
+    public let finalScore: Double?
+    public let jdChars: Double
+    public let notes: [String]
+
+    public init(jobId: String, postingId: String, outcome: String, company: String, title: String, finalScore: Double? = nil, jdChars: Double, notes: [String]) {
+        self.jobId = jobId
+        self.postingId = postingId
+        self.outcome = outcome
+        self.company = company
+        self.title = title
+        self.finalScore = finalScore
+        self.jdChars = jdChars
+        self.notes = notes
+    }
+}
+
+public struct WebPageContext: Codable, Sendable {
+    public let url: String
+    public let site: String?
+    public let siteLabel: String?
+    public let platformJobId: String?
+    public let job: WebPageContext_job?
+    public let applied: WebPageContext_applied?
+    public let cooldown: WebPageContext_cooldown?
+    public let resume: WebPageContext_resume?
+
+    public init(url: String, site: String? = nil, siteLabel: String? = nil, platformJobId: String? = nil, job: WebPageContext_job? = nil, applied: WebPageContext_applied? = nil, cooldown: WebPageContext_cooldown? = nil, resume: WebPageContext_resume? = nil) {
+        self.url = url
+        self.site = site
+        self.siteLabel = siteLabel
+        self.platformJobId = platformJobId
+        self.job = job
+        self.applied = applied
+        self.cooldown = cooldown
+        self.resume = resume
+    }
+}
+
+public struct WebPageContext_applied: Codable, Sendable {
+    public let id: String
+    public let sentAt: String
+
+    public init(id: String, sentAt: String) {
+        self.id = id
+        self.sentAt = sentAt
+    }
+}
+
+public struct WebPageContext_cooldown: Codable, Sendable {
+    public let blocked: Bool
+    public let reason: String
+    public let daysAgo: Double?
+
+    public init(blocked: Bool, reason: String, daysAgo: Double? = nil) {
+        self.blocked = blocked
+        self.reason = reason
+        self.daysAgo = daysAgo
+    }
+}
+
+public struct WebPageContext_job: Codable, Sendable {
+    public let jobId: String
+    public let postingId: String
+    public let company: String
+    public let title: String
+    public let finalScore: Double?
+    public let cappedBy: String?
+    public let unknownDims: [String]
+    public let hasFullJd: Bool
+
+    public init(jobId: String, postingId: String, company: String, title: String, finalScore: Double? = nil, cappedBy: String? = nil, unknownDims: [String], hasFullJd: Bool) {
+        self.jobId = jobId
+        self.postingId = postingId
+        self.company = company
+        self.title = title
+        self.finalScore = finalScore
+        self.cappedBy = cappedBy
+        self.unknownDims = unknownDims
+        self.hasFullJd = hasFullJd
+    }
+}
+
+public struct WebPageContext_resume: Codable, Sendable {
+    public let path: String
+    public let label: String
+
+    public init(path: String, label: String) {
+        self.path = path
+        self.label = label
+    }
+}
+
 public struct NoResult: Codable, Sendable {}
 
 public extension SidecarClient {
@@ -5653,5 +5873,33 @@ public extension SidecarClient {
     public func vaultScan() async throws -> VaultScan? {
         let args: [JSONValue] = []
         return try await call("vault:scan", args)
+    }
+
+    /// `web:capabilities`
+    public func webCapabilities() async throws -> WebCapabilities {
+        let args: [JSONValue] = []
+        return try await call("web:capabilities", args)
+    }
+
+    /// `web:check`
+    public func webCheck(_ a0: String, _ a1: WebCheckArg1) async throws -> WebCheckReport {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("web:check", args)
+    }
+
+    /// `web:context`
+    public func webContext(_ a0: String) async throws -> WebPageContext {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("web:context", args)
+    }
+
+    /// `web:ingest-current`
+    public func webIngestCurrent(_ a0: String) async throws -> WebIngestResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("web:ingest-current", args)
     }
 }

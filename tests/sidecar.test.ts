@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Frame } from '@assit/core';
 import { decodeArgs, encodeArgs, lineSplitter, writeFrame } from '@assit/core';
 import { seedProfileFile } from './helpers.js';
+import { stubPage } from './dom-stub.js';
+import { BOSS_DETAIL_URL, BOSS_JOB_ID, bossDetailHtml } from './web-fakes.js';
 
 /**
  * 传输层的集成测试：真起一个 sidecar 进程，真走 stdio 上的帧。
@@ -191,6 +193,29 @@ describe('sidecar 传输层', () => {
     expect(r.ok).toBe(true);
     // 宿主回了 null（用户取消），handler 照约定返回 null
     if (r.ok) expect(r.data).toBeNull();
+  });
+
+  // 内置浏览器（DESIGN §4.2 ⑤）：sidecar 经 host:web-* 反过来用外壳的浏览器。
+  // 这里的「外壳」把 core 给的脚本交给 DOM 桩去跑 —— 换掉的只有浏览器，桥和入库都是真的
+  it('内置浏览器：能力经反向调用问回来；收录眼前这一页走 host:web-eval 落进库', async () => {
+    const page = stubPage(bossDetailHtml(), BOSS_DETAIL_URL);
+    hostCalls.length = 0;
+    hostImpl = (ch, args) => {
+      if (ch === 'host:web-capabilities') return { netListen: false, engine: 'DOM 桩', channels: ['host:web-eval'] };
+      if (ch === 'host:web-eval') return page.run(args[1] as string) ?? null;
+      throw new Error(`没准备 ${ch}`);
+    };
+    const caps = await call('web:capabilities', []);
+    expect(caps.ok && caps.data).toMatchObject({ netListen: false, engine: 'DOM 桩' });
+
+    const r = await call('web:ingest-current', ['t1']);
+    expect(r.ok, r.ok ? '' : r.error).toBe(true);
+    if (!r.ok) return;
+    expect(r.data).toMatchObject({ outcome: 'new_job', company: '某某科技', title: '后端开发工程师' });
+    // 只读页面：没开新页、没传文件
+    expect(new Set(hostCalls)).toEqual(new Set(['host:web-capabilities', 'host:web-eval']));
+    const ctx = await call('web:context', [BOSS_DETAIL_URL]);
+    expect(ctx.ok && ctx.data).toMatchObject({ site: 'boss', platformJobId: BOSS_JOB_ID, job: { hasFullJd: true } });
   });
 
   // 帧格式支持二进制（`__b64`），但**当前没有任何通道用它** ——

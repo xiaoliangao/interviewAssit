@@ -1,4 +1,5 @@
 import type { Db } from '../db/index.js';
+import type { BrowserBridge } from '../collectors/bridge/types.js';
 import { loadSources, runSource, type SourceRunResult } from '../collectors/run.js';
 import { ingestPosting, pastedPosting, reparseJobs } from '../jobs/ingest.js';
 import { scoreAllJobs, type ScoredJob } from '../scoring/run.js';
@@ -39,6 +40,11 @@ export function pasteJob(db: Db, input: PasteInput): PasteResult {
 export interface CollectOptions {
   sourceId?: string;
   limit?: number;
+  /**
+   * 要登录的平台用哪座浏览器桥。CLI 不传（扩展桥）；图形外壳传内置浏览器 ——
+   * 同一个「采一遍」，两个壳各自的浏览器
+   */
+  bridge?: BrowserBridge;
 }
 
 /**
@@ -54,7 +60,9 @@ export async function collect(db: Db, opts: CollectOptions = {}): Promise<Source
   }
   const tech = extraTech();
   const out: SourceRunResult[] = [];
-  for (const s of all) out.push(await runSource(db, s, { limit: opts.limit ?? 200, extraTech: tech }));
+  for (const s of all) {
+    out.push(await runSource(db, s, { limit: opts.limit ?? 200, extraTech: tech, bridge: opts.bridge }));
+  }
   return out;
 }
 

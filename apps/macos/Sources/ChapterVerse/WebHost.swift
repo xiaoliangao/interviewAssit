@@ -1,0 +1,342 @@
+import AppKit
+import WebKit
+
+/// 内置浏览器的标签页（DESIGN §4.2 ⑤）。
+///
+/// 外壳这一侧只做三件事：开页、把 core 给的那段 JS 交给页面、把结果交回去。
+/// 选择器、风控判定、入库全在 core —— 这里一个选择器都不写，否则 macOS 和
+/// 将来的 Windows（WebView2）各抄一份，抄本会漂移。
+///
+/// 两条不能松的：
+/// - **页面脚本只在隔离世界（`WKContentWorld.defaultClient`）里跑。** 隔离世界和页面共享 DOM、
+///   不共享 JS 全局 —— 页面看不见我们的变量，我们也不改它的脚本、不包它的 fetch
+/// - **这里没有任何点页面按钮的代码。** 打招呼、投递都由人在页面里点
+///
+/// 数据存在 `WKWebsiteDataStore.default()`：App 自己的容器，天然和 Safari / Chrome 隔开 ——
+/// 在这里登录 BOSS 是单独登录一次，不借、也不碰你浏览器里的 cookie。
+@MainActor
+final class WebHost: NSObject, ObservableObject {
+    static let shared = WebHost()
+
+    /// 外壳实现的六项网页能力。`host:web-capabilities` 把它原样报出去，自检拿它数「能力 6 项」
+    static let channels = [
+        "host:web-open", "host:web-close", "host:web-tabs",
+        "host:web-eval", "host:web-upload", "host:web-capabilities",
+    ]
+
+    struct Tab: Identifiable, Equatable {
+        let id: String
+        var title: String
+        var url: String
+    }
+
+    @Published private(set) var tabs: [Tab] = []
+    @Published var currentId: String?
+    @Published private(set) var loading = false
+    @Published private(set) var canGoBack = false
+    @Published private(set) var canGoForward = false
+
+    /// 网站弹文件框时默认停在哪个文件上：采用中的那一版简历。侧栏读到 `web:context` 后填
+    var uploadDefault: URL?
+    /// 把当前标签页摆进窗口。窗口那一层装上它；没装时页面照样在屏幕外跑
+    var present: ((_ background: Bool) -> Void)?
+
+    private var views: [String: WKWebView] = [:]
+    private var ids: [ObjectIdentifier: String] = [:]
+    private var observers: [String: [NSKeyValueObservation]] = [:]
+    private var waiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    private var seq = 0
+
+    private lazy var configuration: WKWebViewConfiguration = {
+        let c = WKWebViewConfiguration()
+        c.websiteDataStore = .default()
+        // 本机 Safari 本尊的 UA 尾巴。**不冒充 Chrome** —— WKWebView 本来就是 WebKit，
+        // 说自己是 Safari 是实话；读不到 Safari 的版本就不设，用 WebKit 的默认值
+        if let name = Self.safariName() { c.applicationNameForUserAgent = name }
+        // 页面自己弹窗（不是你点出来的）一律不开
+        c.preferences.javaScriptCanOpenWindowsAutomatically = false
+        return c
+    }()
+
+    var current: WKWebView? { currentId.flatMap { views[$0] } }
+
+    // MARK: 标签页
+
+    /// 开一个标签页，等首屏加载完。到点还没完就照常返回 —— SPA 的卡片本来就是之后才画的，
+    /// core 会自己等「卡片出来了没有」，这里卡住只会让一次超时变成一次失败
+    func open(_ url: String, background: Bool, timeoutMs: Int?) async throws -> JSONValue {
+        guard let u = URL(string: url), let scheme = u.scheme?.lowercased(), ["http", "https"].contains(scheme) else {
+            throw HostError("内置浏览器只开 http / https 的地址：\(url)")
+        }
+        let (id, w) = makeTab(configuration)
+        show(id, background: background)
+        w.load(URLRequest(url: u))
+        await waitLoad(id, timeoutMs: timeoutMs ?? 30_000)
+        return tabJSON(id)
+    }
+
+    /// 自检用：把一张内置的合成页装进一个新标签页。不联网
+    func openHTML(_ html: String) async -> String {
+        let (id, w) = makeTab(configuration)
+        show(id, background: false)
+        w.loadHTMLString(html, baseURL: nil)
+        await waitLoad(id, timeoutMs: 10_000)
+        return id
+    }
+
+    /// 人在地址栏里敲的、或者从岗位池点「内置浏览器」带过来的。和 `open` 的区别是不等加载、不回值
+    func userOpen(_ text: String, newTab: Bool = false) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, let u = URL(string: t.contains("://") ? t : "https://\(t)") else { return }
+        if !newTab, let w = current {
+            w.load(URLRequest(url: u))
+            return
+        }
+        let (id, w) = makeTab(configuration)
+        show(id, background: false)
+        w.load(URLRequest(url: u))
+    }
+
+    func close(_ id: String) {
+        guard let w = views.removeValue(forKey: id) else { return }
+        w.stopLoading()
+        w.navigationDelegate = nil
+        w.uiDelegate = nil
+        w.removeFromSuperview()
+        ids.removeValue(forKey: ObjectIdentifier(w))
+        observers.removeValue(forKey: id)
+        resumeWaiters(id)
+        let at = tabs.firstIndex { $0.id == id } ?? 0
+        tabs.removeAll { $0.id == id }
+        if currentId == id {
+            // 关掉当前页回到它左边那一页 —— 采集开过又关掉的页，不该把你丢到最后一个标签上
+            currentId = tabs.isEmpty ? nil : tabs[max(0, min(at - 1, tabs.count - 1))].id
+            syncChrome()
+        }
+    }
+
+    func select(_ id: String) {
+        guard views[id] != nil else { return }
+        currentId = id
+        syncChrome()
+        present?(true)
+    }
+
+    func tabList() -> JSONValue {
+        .array(tabs.map { tabJSON($0.id) })
+    }
+
+    // MARK: 页面脚本
+
+    /// 在隔离世界里执行一段 core 给的 JS，返回可 JSON 化的值
+    func eval(_ id: String, _ js: String) async throws -> JSONValue {
+        guard let w = views[id] else { throw HostError("内置浏览器里没有这个标签页：\(id)") }
+        return try await withCheckedThrowingContinuation { c in
+            w.evaluateJavaScript(js, in: nil, in: .defaultClient) { r in
+                switch r {
+                case .success(let v): c.resume(returning: Self.json(v))
+                case .failure(let e):
+                    // 脚本没有返回值（undefined）时 WebKit 报「不支持的类型」—— 那是「没有值」，不是失败
+                    if Self.isUndefined(e) { c.resume(returning: .null) }
+                    else { c.resume(throwing: HostError("页面脚本出错：\(Self.message(e))")) }
+                }
+            }
+        }
+    }
+
+    /// 把字节递给文件框。`script` 是 core 的 `UPLOAD_BODY`；字节作为参数绑定进去，不拼进脚本源码
+    func upload(_ id: String, ref: String, file: JSONValue, script: String) async throws -> JSONValue {
+        guard let w = views[id] else { throw HostError("内置浏览器里没有这个标签页：\(id)") }
+        guard case .object(let f) = file, case .string(let name)? = f["name"],
+              case .string(let mime)? = f["mime"], case .string(let b64)? = f["base64"] else {
+            throw HostError("host:web-upload 的文件参数不对")
+        }
+        let args: [String: Any] = ["ref": ref, "name": name, "mime": mime, "base64": b64]
+        return try await withCheckedThrowingContinuation { c in
+            w.callAsyncJavaScript(script, arguments: args, in: nil, in: .defaultClient) { r in
+                switch r {
+                case .success(let v): c.resume(returning: Self.json(v))
+                case .failure(let e): c.resume(throwing: HostError("页面脚本出错：\(Self.message(e))"))
+                }
+            }
+        }
+    }
+
+    /// macOS 的 WebKit 没有旁听网络的通道：如实报 false，core 改走读页面模式
+    func capabilities() -> JSONValue {
+        .object([
+            "netListen": .bool(false),
+            "engine": .string(Self.engineName()),
+            "channels": .array(Self.channels.map { .string($0) }),
+        ])
+    }
+
+    // MARK: 浏览器框架（后退、前进、刷新）
+
+    func goBack() { current?.goBack() }
+    func goForward() { current?.goForward() }
+    func reload() { current?.reload() }
+
+    // MARK: 内部
+
+    private func makeTab(_ cfg: WKWebViewConfiguration) -> (String, WKWebView) {
+        seq += 1
+        let id = "t\(seq)"
+        let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 1100, height: 800), configuration: cfg)
+        w.navigationDelegate = self
+        w.uiDelegate = self
+        w.allowsBackForwardNavigationGestures = true
+        views[id] = w
+        ids[ObjectIdentifier(w)] = id
+        tabs.append(Tab(id: id, title: "新标签页", url: ""))
+        let touch: (WKWebView) -> Void = { [weak self] w in
+            Task { @MainActor in self?.sync(w) }
+        }
+        observers[id] = [
+            w.observe(\.title) { w, _ in touch(w) },
+            w.observe(\.url) { w, _ in touch(w) },
+            w.observe(\.isLoading) { w, _ in touch(w) },
+            w.observe(\.canGoBack) { w, _ in touch(w) },
+            w.observe(\.canGoForward) { w, _ in touch(w) },
+        ]
+        return (id, w)
+    }
+
+    /// 新开的页成为当前页 —— 采集开的页也是：工具在做什么，你看得见。
+    /// background 只是不抢焦点（不把应用切到前台），不是藏起来
+    private func show(_ id: String, background: Bool) {
+        currentId = id
+        syncChrome()
+        present?(background)
+    }
+
+    private func sync(_ w: WKWebView) {
+        guard let id = ids[ObjectIdentifier(w)], let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let title = (w.title ?? "").isEmpty ? (w.url?.host ?? "新标签页") : w.title!
+        let url = w.url?.absoluteString ?? ""
+        if tabs[i].title != title || tabs[i].url != url { tabs[i] = Tab(id: id, title: title, url: url) }
+        if id == currentId { syncChrome() }
+    }
+
+    private func syncChrome() {
+        loading = current?.isLoading ?? false
+        canGoBack = current?.canGoBack ?? false
+        canGoForward = current?.canGoForward ?? false
+    }
+
+    private func tabJSON(_ id: String) -> JSONValue {
+        let t = tabs.first { $0.id == id }
+        return .object([
+            "tabId": .string(id),
+            "url": .string(views[id]?.url?.absoluteString ?? t?.url ?? ""),
+            "title": .string(views[id]?.title ?? t?.title ?? ""),
+        ])
+    }
+
+    private func waitLoad(_ id: String, timeoutMs: Int) async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            waiters[id, default: []].append(c)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(max(timeoutMs, 0)) * 1_000_000)
+                self?.resumeWaiters(id)
+            }
+        }
+    }
+
+    private func resumeWaiters(_ id: String) {
+        for c in waiters.removeValue(forKey: id) ?? [] { c.resume() }
+    }
+
+    private func finished(_ w: WKWebView) {
+        guard let id = ids[ObjectIdentifier(w)] else { return }
+        resumeWaiters(id)
+        sync(w)
+    }
+
+    // MARK: 工具
+
+    /// 本机 Safari 的版本，拼成 WebKit 的 UA 尾巴。读不到就是 nil
+    static func safariName() -> String? {
+        let plist = URL(fileURLWithPath: "/Applications/Safari.app/Contents/Info.plist")
+        guard let d = NSDictionary(contentsOf: plist),
+              let v = d["CFBundleShortVersionString"] as? String, !v.isEmpty else { return nil }
+        return "Version/\(v) Safari/605.1.15"
+    }
+
+    static func engineName() -> String {
+        let v = Bundle(for: WKWebView.self).infoDictionary?["CFBundleShortVersionString"] as? String
+        return v.map { "WebKit \($0)" } ?? "WebKit"
+    }
+
+    /// evaluateJavaScript 交回来的 Foundation 值 → JSONValue
+    static func json(_ v: Any?) -> JSONValue {
+        switch v {
+        case nil, is NSNull: return .null
+        case let n as NSNumber:
+            return CFGetTypeID(n) == CFBooleanGetTypeID() ? .bool(n.boolValue) : .number(n.doubleValue)
+        case let s as String: return .string(s)
+        case let a as [Any]: return .array(a.map { json($0) })
+        case let d as [String: Any]: return .object(d.mapValues { json($0) })
+        default: return .string(String(describing: v!))
+        }
+    }
+
+    private static func isUndefined(_ e: Error) -> Bool {
+        let ns = e as NSError
+        return ns.domain == WKError.errorDomain && ns.code == WKError.Code.javaScriptResultTypeIsUnsupported.rawValue
+    }
+
+    private static func message(_ e: Error) -> String {
+        let ns = e as NSError
+        return (ns.userInfo["WKJavaScriptExceptionMessage"] as? String) ?? e.localizedDescription
+    }
+}
+
+extension WebHost: WKNavigationDelegate, WKUIDelegate {
+    func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) {
+        finished(w)
+    }
+
+    func webView(_ w: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        finished(w)
+    }
+
+    func webView(_ w: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        // 被下一次跳转顶掉的那一次（-999）不算完：等跳过去的那一页
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        finished(w)
+    }
+
+    /// 页面要开新窗口（`target=_blank`、你点出来的那种）：在内置浏览器里开一个新标签页。
+    /// 必须用 WebKit 给的这份配置 —— 换一份它会直接崩
+    func webView(_ w: WKWebView, createWebViewWith cfg: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        let (id, nw) = makeTab(cfg)
+        show(id, background: false)
+        return nw
+    }
+
+    func webViewDidClose(_ w: WKWebView) {
+        if let id = ids[ObjectIdentifier(w)] { close(id) }
+    }
+
+    /// 网站弹文件框：由 App 弹系统的选文件框，默认停在采用中的那一版简历上。
+    /// 传哪一份是人选的 —— 这里只是把最可能的那一份摆在眼前
+    func webView(_ w: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let p = NSOpenPanel()
+        p.canChooseFiles = true
+        p.canChooseDirectories = parameters.allowsDirectories
+        p.allowsMultipleSelection = parameters.allowsMultipleSelection
+        p.message = uploadDefault == nil
+            ? "选一份要交给这个网页的文件"
+            : "默认停在采用中的那一版简历上。传哪一份，由你决定。"
+        // 给的是文件地址时，选文件框会停在它所在的目录、并把它选中
+        if let u = uploadDefault { p.directoryURL = u }
+        if let win = w.window {
+            p.beginSheetModal(for: win) { r in completionHandler(r == .OK ? p.urls : nil) }
+        } else {
+            completionHandler(p.runModal() == .OK ? p.urls : nil)
+        }
+    }
+}

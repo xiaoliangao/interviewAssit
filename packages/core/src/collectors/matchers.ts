@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Posting } from '@assit/contract';
-import type { CapturedResponse, RiskVerdict, SiteMatcher } from './cdp.js';
-import { riskFromMessage } from './cdp.js';
+import type { CapturedResponse, DomMatcher, RiskVerdict, SiteMatcher } from './cdp.js';
+import { DETAIL_SUFFIX, RISK_MESSAGE_KEYWORDS, riskFromMessage } from './cdp.js';
 import { paths } from '../util/paths.js';
-import { perMonthFactor } from '../jobs/parse.js';
+import { parseEducation, parseExperience, perMonthFactor } from '../jobs/parse.js';
 
 /**
  * 每个平台的 matcher（DESIGN §4.2 / §4.3）。
@@ -101,6 +101,328 @@ export function bossCityCode(city: string | undefined): string | undefined {
   return cityCodes[city] ?? cityCodes[city.replace(/[市省]$/, '')];
 }
 
+// ── BOSS · 读页面模式（内置浏览器，DESIGN §4.2 ⑤）──────────────────────────
+//
+// macOS 的 WebKit 没有旁听通道，所以内置浏览器上读的是渲染结果。代价写在这里：
+//   - 选择器跟着前端改版走（旁听模式免疫这件事）—— 所以它们全在下面这一张表里，改版只改这一处
+//   - 薪资在渲染层被字体混淆，读到的是私有区字形 → 记 null。不猜，也不解字体
+//   - HR 姓名就在页面上，但表里没有它的选择器：读不到的东西就存不进去（DESIGN §13.2）
+//
+// **结构未经真实页面核对（2026-10-03），试验后回填。** 写这张表时拿不到登录后的真实页面，
+// 也不许用自动化去碰真实账号。每一项给了新旧两版 PC 站的候选（逗号分隔）；
+// 同一项里的候选不能互为祖先 —— querySelector 按文档顺序取，祖先永远先命中。
+// 认不出时抛 UnrecognizedResponse 并说清缺哪一项，不静默返回空数组。
+
+export const BOSS_DOM = {
+  list: {
+    card: 'li.job-card-wrapper, li.job-card-box',
+    link: 'a.job-card-left, a.job-name, a[href*="/job_detail/"]',
+    title: '.job-name',
+    salary: '.salary, .job-salary',
+    area: '.job-area, .company-location',
+    /** 经验 / 学历那一排。只取第一排 —— 卡片底部那一排是技能 */
+    tags: '.job-info .tag-list, .job-card-body .tag-list',
+    skills: '.job-card-footer .tag-list li',
+    company: '.company-name, .boss-name',
+    /** 明确认出来的「没有结果」。只有它出现时，零张卡片才不算结构认不出 */
+    empty: '.job-empty-wrapper, .job-empty, .search-job-result .empty',
+  },
+  detail: {
+    root: '.job-banner, .job-detail-box',
+    title: '.job-banner h1, .job-detail-info h1',
+    salary: '.job-banner .salary, .job-detail-info .salary',
+    city: '.text-city',
+    /** 不是笔误：BOSS 自己的类名就拼成 experiece */
+    experience: '.text-experiece, .text-experience',
+    degree: '.text-degree',
+    jd: '.job-sec-text, .job-detail-section .desc',
+    skills: '.job-keyword-list li',
+    company: '.sider-company .company-info a, .job-company .company-name, .company-info .name',
+  },
+  /** 弹层。风控的滑块、验证提示常常是盖在正常页面上的一层 */
+  overlay: '.dialog-wrap, .boss-popup__wrapper, .geetest_panel, .geetest_holder, .verify-wrap, .page-verify',
+} as const;
+
+/** 页面里跑的公共几行：容错的选择、取字、弹层的字、认不出结构时的正文 */
+const DOM_HELPERS = `
+  const q = (root, sel) => { try { return root.querySelector(sel); } catch (e) { return null; } };
+  const qa = (root, sel) => { try { return Array.from(root.querySelectorAll(sel)); } catch (e) { return []; } };
+  const text = (el) => el ? String(el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim() : '';
+  const first = (root, sel) => qa(root, sel).map(text).find(Boolean) || '';
+  const block = (el) => el ? String(el.innerText || el.textContent || '')
+    .replace(/[ \\t\\u00a0]+/g, ' ').replace(/ *\\n */g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim() : '';
+  const overlayText = qa(document, S.overlay).map(text).filter(Boolean).join(' ').slice(0, 500);
+  // 认出了岗位结构就不带正文：JD 里写着「身份验证」「芯片验证」的岗位多的是，
+  // 拿整页正文去碰风控关键字，会把这类岗位全当成验证页锁上
+  const bodyIf = (found) => found ? '' : text(document.body).slice(0, 2000);
+`;
+
+const bossListJs = `(() => {
+  const S = ${JSON.stringify(BOSS_DOM)};
+  ${DOM_HELPERS}
+  const cards = qa(document, S.list.card).map((c) => {
+    const a = q(c, S.list.link);
+    const info = q(c, S.list.tags);
+    return {
+      href: a ? String(a.getAttribute('href') || '') : '',
+      title: first(c, S.list.title),
+      salary: first(c, S.list.salary),
+      area: first(c, S.list.area),
+      company: first(c, S.list.company),
+      tags: info ? qa(info, 'li').map(text).filter(Boolean) : [],
+      skills: qa(c, S.list.skills).map(text).filter(Boolean),
+    };
+  });
+  const found = cards.length > 0;
+  return { url: location.href, title: document.title, root: found,
+    empty: !found && !!q(document, S.list.empty), overlayText, bodyText: bodyIf(found), cards };
+})()`;
+
+const bossDetailJs = `(() => {
+  const S = ${JSON.stringify(BOSS_DOM)};
+  ${DOM_HELPERS}
+  const found = !!q(document, S.detail.root);
+  const job = found ? {
+    title: first(document, S.detail.title),
+    salary: first(document, S.detail.salary),
+    city: first(document, S.detail.city),
+    experience: first(document, S.detail.experience),
+    degree: first(document, S.detail.degree),
+    jd: block(q(document, S.detail.jd)),
+    skills: qa(document, S.detail.skills).map(text).filter(Boolean),
+    company: first(document, S.detail.company),
+  } : null;
+  return { url: location.href, title: document.title, root: found, overlayText, bodyText: bodyIf(found), job };
+})()`;
+
+const readyJs = (what: string): string => `(() => {
+  const S = ${JSON.stringify(BOSS_DOM)};
+  const has = (sel) => { try { return !!document.querySelector(sel); } catch (e) { return false; } };
+  // 安全校验页（security-check）通常是一闪而过、算完令牌自己跳回来的 —— 那不算好了，接着等。
+  // 等到超时还停在那儿，pageRisk 会按地址认出来
+  return ${what} || has(S.overlay) || /\\/web\\/user\\/|\\/passport\\//i.test(location.pathname);
+})()`;
+
+interface DomPage {
+  url: string;
+  title: string;
+  root: boolean;
+  empty?: boolean;
+  overlayText: string;
+  bodyText: string;
+  cards?: { href: string; title: string; salary: string; area: string; company: string; tags: string[]; skills: string[] }[];
+  job?: {
+    title: string; salary: string; city: string; experience: string; degree: string;
+    jd: string; skills: string[]; company: string;
+  } | null;
+}
+
+function asPage(raw: unknown): DomPage {
+  let v = raw;
+  if (typeof v === 'string') {
+    try {
+      v = JSON.parse(v);
+    } catch {
+      throw new UnrecognizedResponse('BOSS', '(页面)', '读页面脚本返回的不是 JSON');
+    }
+  }
+  const o = v as Partial<DomPage> | null;
+  if (!o || typeof o !== 'object' || typeof o.url !== 'string') {
+    throw new UnrecognizedResponse('BOSS', '(页面)', '读页面脚本没有返回记录（外壳没跑起来，或页面还没开）');
+  }
+  return {
+    url: o.url, title: String(o.title ?? ''), root: Boolean(o.root), empty: Boolean(o.empty),
+    overlayText: String(o.overlayText ?? ''), bodyText: String(o.bodyText ?? ''),
+    cards: Array.isArray(o.cards) ? o.cards : undefined, job: o.job ?? null,
+  };
+}
+
+/** `/job_detail/<encryptJobId>.html` 里的那个 id。查询串（lid / securityId）是会话令牌，不留 */
+export function bossJobIdFromHref(href: string): string | null {
+  return href.match(/\/job_detail\/([^/?#.]+)\.html/)?.[1] ?? null;
+}
+
+function isBossUrl(url: string): boolean {
+  try {
+    const h = new URL(url).hostname;
+    return h === 'zhipin.com' || h.endsWith('.zhipin.com');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 薪资文本 → 结构化。**字体混淆时记 null，不猜。**
+ *
+ * 判据：不含阿拉伯数字，或者混着私有区字形（U+E000–U+F8FF，BOSS 的混淆字体就落在这里）。
+ * 后一条比工单写的严一点：一半数字一半字形的串，解析器会认出半截数字，那比 null 更糟。
+ * 「面议」也会落到 null —— 和接口模式里 parseBossSalary 给的结构化结果一样，都是未知。
+ */
+export function bossDomSalary(text: string | undefined | null): {
+  raw: string | null; min: number | null; max: number | null; months: number | null;
+} {
+  const t = (text ?? '').trim();
+  if (!/[0-9]/.test(t) || /[\uE000-\uF8FF]/.test(t)) return { raw: null, min: null, max: null, months: null };
+  return { raw: t, ...parseBossSalary(t) };
+}
+
+/** 「杭州·余杭区·仓前」→「杭州 余杭区」。和接口模式拼出来的城市一个样，身份键才对得上 */
+function bossCity(area: string | null | undefined): string | null {
+  const parts = (area ?? '').split(/[·•\s]+/).map((x) => x.trim()).filter(Boolean);
+  return parts.length ? parts.slice(0, 2).join(' ') : null;
+}
+
+function bossAttrs(tags: string, skills: string[]): Posting['attrs'] {
+  const exp = parseExperience(tags);
+  const edu = parseEducation(tags);
+  return {
+    ...(skills.length > 0 ? { tech_stack: { value: skills, confidence: 'explicit_jd' as const, source: null } } : {}),
+    ...(edu.value !== null ? { education: edu } : {}),
+    ...(exp.value !== null ? { exp_years_min: exp } : {}),
+  };
+}
+
+/** 列表页读出来的只有摘要；开过详情页的带这个后缀。再采到同一条时据此不重开详情 */
+export const BOSS_DOM_LIST = 'boss-dom@1';
+export const BOSS_DOM_DETAIL = `${BOSS_DOM_LIST}${DETAIL_SUFFIX}`;
+
+/** 关键字落在哪类锁上。滑块 / 验证是验证码那一类，频繁是限流那一类 */
+function keywordLock(reason: string): RiskVerdict['lock'] {
+  return /频繁/.test(reason) ? 'rate_limited' : 'captcha';
+}
+
+export function bossPageRisk(raw: unknown): RiskVerdict {
+  const page = asPage(raw);
+  let pathname = '';
+  try {
+    pathname = new URL(page.url).pathname;
+  } catch {
+    pathname = '';
+  }
+  if (/\/web\/user\/|\/passport\//i.test(pathname)) {
+    return { blocked: true, lock: 'login_wall', reason: `跳到了登录页（${pathname}）：登录态没了，或者平台要你重新登录` };
+  }
+  if (/security-check|verify|captcha|slider/i.test(pathname)) {
+    return { blocked: true, lock: 'captcha', reason: `停在了安全校验页（${pathname}）` };
+  }
+  for (const [where, text] of [['标题', page.title], ['弹层', page.overlayText]] as const) {
+    const v = riskFromMessage(text);
+    if (v.blocked) return { blocked: true, lock: keywordLock(v.reason!), reason: `${where}${v.reason!.replace('响应 message', '')}` };
+  }
+  // 正文只在认不出岗位结构时才带回来（见 DOM_HELPERS 的 bodyIf）
+  if (!page.root) {
+    const hit = RISK_MESSAGE_KEYWORDS.find((k) => page.bodyText.includes(k));
+    if (hit) return { blocked: true, lock: keywordLock(hit), reason: `页面认不出岗位结构，正文里有「${hit}」` };
+  }
+  return { blocked: false };
+}
+
+export const bossDom: DomMatcher = {
+  isSite: isBossUrl,
+  jobIdFromUrl(url) {
+    if (!isBossUrl(url)) return null;
+    try {
+      return bossJobIdFromHref(new URL(url).pathname);
+    } catch {
+      return null;
+    }
+  },
+  listReadyJs: readyJs('has(S.list.card) || has(S.list.empty)'),
+  listJs: bossListJs,
+  detailReadyJs: readyJs('has(S.detail.root)'),
+  detailJs: bossDetailJs,
+  pageRisk: bossPageRisk,
+
+  parseListDom(raw) {
+    const page = asPage(raw);
+    if (!page.root || !page.cards) {
+      // 明确认出来的空结果是一个答案；零张卡片又认不出空结果，是结构变了
+      if (page.empty) return [];
+      throw new UnrecognizedResponse('BOSS', page.url, `列表页找不到岗位卡片（${BOSS_DOM.list.card}）`);
+    }
+    const out: Posting[] = [];
+    const missing = { link: 0, title: 0, company: 0 };
+    for (const c of page.cards) {
+      const id = bossJobIdFromHref(c.href ?? '');
+      if (!id) missing.link += 1;
+      if (!c.title) missing.title += 1;
+      if (!c.company) missing.company += 1;
+      if (!id || !c.title || !c.company) continue;
+      const sal = bossDomSalary(c.salary);
+      const skills = (c.skills ?? []).filter(Boolean);
+      const tags = (c.tags ?? []).filter(Boolean);
+      pushPosting(
+        {
+          platform: 'boss',
+          platform_job_id: id,
+          url: `https://www.zhipin.com/job_detail/${id}.html`,
+          company_name: c.company,
+          title: c.title,
+          city: bossCity(c.area),
+          salary_raw: sal.raw,
+          salary_min_yuan: sal.min,
+          salary_max_yuan: sal.max,
+          salary_months: sal.months,
+          // 卡片上只有摘要。JD 全文要开详情页 —— 那是另一次 reserve，由内核按预算决定
+          jd_text: [c.title, skills.join('、'), ...tags].filter(Boolean).join('\n'),
+          apply_channel: 'chat',
+          attrs: bossAttrs(tags.join(' '), skills),
+          collected_by: BOSS_DOM_LIST,
+          collected_at: now(),
+        },
+        out, 'BOSS', page.url,
+      );
+    }
+    if (out.length === 0) {
+      const lacks = Object.entries({ 链接: missing.link, 职位名: missing.title, 公司: missing.company })
+        .filter(([, n]) => n > 0).map(([k, n]) => `缺${k} ${n} 张`).join('、');
+      throw new UnrecognizedResponse('BOSS', page.url, `有 ${page.cards.length} 张卡片，一张都认不全：${lacks}`);
+    }
+    return out;
+  },
+
+  parseDetailDom(raw) {
+    const page = asPage(raw);
+    const j = page.job;
+    if (!page.root || !j) {
+      throw new UnrecognizedResponse('BOSS', page.url, `详情页找不到岗位区（${BOSS_DOM.detail.root}）`);
+    }
+    const id = bossDom.jobIdFromUrl(page.url);
+    const lacks = [
+      !id && '地址里的岗位 id',
+      !j.title && `职位名（${BOSS_DOM.detail.title}）`,
+      !j.company && `公司（${BOSS_DOM.detail.company}）`,
+      !j.jd && `JD 正文（${BOSS_DOM.detail.jd}）`,
+    ].filter(Boolean);
+    if (lacks.length > 0) {
+      throw new UnrecognizedResponse('BOSS', page.url, `详情页缺：${lacks.join('、')}`);
+    }
+    const sal = bossDomSalary(j.salary);
+    const out: Posting[] = [];
+    pushPosting(
+      {
+        platform: 'boss',
+        platform_job_id: id!,
+        url: `https://www.zhipin.com/job_detail/${id}.html`,
+        company_name: j.company,
+        title: j.title,
+        city: bossCity(j.city),
+        salary_raw: sal.raw,
+        salary_min_yuan: sal.min,
+        salary_max_yuan: sal.max,
+        salary_months: sal.months,
+        jd_text: j.jd,
+        apply_channel: 'chat',
+        attrs: bossAttrs([j.experience, j.degree].filter(Boolean).join(' '), (j.skills ?? []).filter(Boolean)),
+        collected_by: BOSS_DOM_DETAIL,
+        collected_at: now(),
+      },
+      out, 'BOSS', page.url,
+    );
+    return out[0]!;
+  },
+};
+
 export const bossMatcher: SiteMatcher = {
   site: 'boss',
   label: 'BOSS 直聘',
@@ -176,6 +498,7 @@ export const bossMatcher: SiteMatcher = {
     }
     return out;
   },
+  dom: bossDom,
 };
 
 // ── 51job（前程无忧）──────────────────────────────────────────────────────

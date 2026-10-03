@@ -148,7 +148,7 @@ describe('采集源增删改', () => {
     saveSource(draft({ id: 'bd', platform: 'api', adapter: 'bytedance', board: null }), file);
     saveSource(draft(), file);
     const rows = listSources(db);
-    expect(rows.find((r) => r.id === 'boss')?.needs).toContain('浏览器桥');
+    expect(rows.find((r) => r.id === 'boss')?.needs).toContain('内置浏览器');
     expect(rows.find((r) => r.id === 'bd')?.needs).toContain('405');
     expect(rows.find((r) => r.id === 'gh')?.needs).toBe('');
   });

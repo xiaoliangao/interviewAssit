@@ -1,0 +1,305 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  BOSS_DOM,
+  GuardBlocked,
+  HostBrowserBridge,
+  RiskTripped,
+  UnrecognizedResponse,
+  bossDom,
+  bossMatcher,
+  collectViaCdp,
+  ingestPosting,
+  lockState,
+  openDb,
+  reserve,
+  type Db,
+} from '@assit/core';
+import { JobSource } from '@assit/contract';
+import { stubPage } from './dom-stub.js';
+import {
+  BOSS_CARDS,
+  BOSS_DETAIL_URL,
+  BOSS_EMPTY_HTML,
+  BOSS_JOB_ID,
+  BOSS_REDESIGNED_HTML,
+  BOSS_RISK_HTML,
+  bossDetailHtml,
+  bossListHtml,
+  fakeWebHost,
+} from './web-fakes.js';
+
+/**
+ * BOSS 读页面模式的契约（DESIGN §4.2 ⑤）。
+ *
+ * 夹具是合成的 —— 拿不到登录后的真实页面，也不许用自动化去碰真实账号。
+ * 所以这里锁的是「matcher 顶部那张选择器表 + 页面脚本 + 解析」这一整条：
+ * 合成页 → 页面脚本（在 DOM 桩里真跑）→ Posting，逐个字段断言。
+ * 真实页面结构变了，改的是选择器表，这些断言照旧成立。
+ */
+
+const SEARCH = bossMatcher.searchUrl('后端', '杭州');
+const listPage = (html: string, url = SEARCH): unknown => stubPage(html, url).run(bossDom.listJs);
+const detailPage = (html: string, url = BOSS_DETAIL_URL): unknown => stubPage(html, url).run(bossDom.detailJs);
+
+describe('列表页 → Posting', () => {
+  it('合成列表页逐项：链接里的 id、城市到区、薪资、经验学历、技能；广告位不算', () => {
+    const out = bossDom.parseListDom(listPage(bossListHtml([BOSS_CARDS.normal, BOSS_CARDS.intern, BOSS_CARDS.noLink])));
+    expect(out).toHaveLength(2);
+    const p = out[0]!;
+    expect(p).toMatchObject({
+      platform: 'boss',
+      platform_job_id: BOSS_JOB_ID,
+      // 查询串里的 lid / securityId 是会话令牌，不留
+      url: `https://www.zhipin.com/job_detail/${BOSS_JOB_ID}.html`,
+      company_name: '某某科技',
+      title: '后端开发工程师',
+      // 和旁听模式拼出来的「杭州 余杭区」一个样，身份键才对得上
+      city: '杭州 余杭区',
+      salary_raw: '25-40K·15薪',
+      salary_min_yuan: 25_000,
+      salary_max_yuan: 40_000,
+      salary_months: 15,
+      apply_channel: 'chat',
+      collected_by: 'boss-dom@1',
+    });
+    expect(p.attrs.tech_stack).toMatchObject({ value: ['Go', 'MySQL', 'Redis'], confidence: 'explicit_jd' });
+    expect(p.attrs.education).toMatchObject({ value: '本科', confidence: 'explicit_jd' });
+    expect(p.attrs.exp_years_min).toMatchObject({ value: 3, confidence: 'explicit_jd' });
+    // 卡片上只有摘要，不冒充 JD 全文
+    expect(p.jd_text).toBe('后端开发工程师\nGo、MySQL、Redis\n3-5年\n本科');
+  });
+
+  it('HR 的名字就在卡片上，但不会进来 —— 选择器表里根本没有它', () => {
+    const out = bossDom.parseListDom(listPage(bossListHtml([BOSS_CARDS.normal])));
+    const all = JSON.stringify(out);
+    expect(all).not.toContain('某女士');
+    expect(all).not.toContain('招聘者');
+    expect(all).not.toContain('securityId');
+  });
+
+  it('薪资被字体混淆：四个薪资字段全记 null，不猜', () => {
+    const [p] = bossDom.parseListDom(listPage(bossListHtml([BOSS_CARDS.obfuscated])));
+    expect(p).toMatchObject({ salary_raw: null, salary_min_yuan: null, salary_max_yuan: null, salary_months: null });
+    expect(p!.title).toBe('Java 开发');
+  });
+
+  it('实习日薪折成月薪；「在校/应届」是 0 年经验', () => {
+    const [p] = bossDom.parseListDom(listPage(bossListHtml([BOSS_CARDS.intern])));
+    expect(p!.salary_min_yuan).toBe(Math.round(200 * 21.75));
+    expect(p!.attrs.exp_years_min?.value).toBe(0);
+    expect(p!.attrs.tech_stack).toBeUndefined();
+  });
+
+  it('明确认出来的「没有结果」是一个答案：空数组', () => {
+    expect(bossDom.parseListDom(listPage(BOSS_EMPTY_HTML))).toEqual([]);
+  });
+
+  it('改了版认不出：抛 UnrecognizedResponse，说清找不到的是卡片 —— 不静默返回空数组', () => {
+    expect(() => bossDom.parseListDom(listPage(BOSS_REDESIGNED_HTML))).toThrow(UnrecognizedResponse);
+    expect(() => bossDom.parseListDom(listPage(BOSS_REDESIGNED_HTML))).toThrow(BOSS_DOM.list.card);
+  });
+
+  it('卡片在、但一张都认不全：说清缺的是哪一项', () => {
+    expect(() => bossDom.parseListDom(listPage(bossListHtml([BOSS_CARDS.noLink]))))
+      .toThrow(/有 1 张卡片，一张都认不全：缺链接 1 张/);
+  });
+});
+
+describe('详情页 → Posting', () => {
+  it('JD 全文、城市、经验、学历、技能；公司取侧栏里有字的那个链接', () => {
+    const p = bossDom.parseDetailDom(detailPage(bossDetailHtml()));
+    expect(p).toMatchObject({
+      platform: 'boss',
+      platform_job_id: BOSS_JOB_ID,
+      url: BOSS_DETAIL_URL,
+      company_name: '某某科技',
+      title: '后端开发工程师',
+      city: '杭州',
+      salary_min_yuan: 25_000,
+      collected_by: 'boss-dom@1+detail',
+    });
+    expect(p.jd_text).toBe(
+      '岗位职责：\n1. 负责订单系统的设计与开发；\n2. 参与用户身份验证模块的重构。\n' +
+        '任职要求：\n1. 本科及以上学历，3 年以上 Go 经验；\n2. 熟悉 MySQL、Redis，有高并发经验优先。',
+    );
+    expect(p.attrs.exp_years_min?.value).toBe(3);
+    expect(p.attrs.education?.value).toBe('本科');
+    expect(p.attrs.tech_stack?.value).toEqual(['Go', 'Kubernetes']);
+    expect(JSON.stringify(p)).not.toContain('某女士');
+  });
+
+  it('详情页的薪资混淆了同样记 null', () => {
+    const p = bossDom.parseDetailDom(detailPage(bossDetailHtml({ salary: '&#xe032;&#xe035;K' })));
+    expect(p.salary_raw).toBeNull();
+    expect(p.salary_min_yuan).toBeNull();
+  });
+
+  it('JD 正文读不到：抛，说清缺 JD 正文和对应的选择器', () => {
+    expect(() => bossDom.parseDetailDom(detailPage(bossDetailHtml({ jd: '' })))).toThrow(/详情页缺：JD 正文/);
+  });
+
+  it('地址认 id：只认 zhipin.com 的 job_detail', () => {
+    expect(bossDom.jobIdFromUrl(`${BOSS_DETAIL_URL}?lid=1&securityId=2`)).toBe(BOSS_JOB_ID);
+    expect(bossDom.jobIdFromUrl(SEARCH)).toBeNull();
+    expect(bossDom.jobIdFromUrl(`https://evil.example/job_detail/${BOSS_JOB_ID}.html`)).toBeNull();
+  });
+});
+
+describe('页面级风控', () => {
+  it('认不出岗位结构、正文写着要验证：上锁那一类', () => {
+    const v = bossDom.pageRisk(listPage(BOSS_RISK_HTML));
+    expect(v).toMatchObject({ blocked: true, lock: 'captcha' });
+    expect(v.reason).toContain('验证');
+  });
+
+  it('跳到登录页是登录墙；停在安全校验页是验证码', () => {
+    expect(bossDom.pageRisk(listPage('<html><body>请登录</body></html>', 'https://www.zhipin.com/web/user/?ka=header-login')))
+      .toMatchObject({ blocked: true, lock: 'login_wall' });
+    expect(bossDom.pageRisk(listPage('<html><body></body></html>', 'https://www.zhipin.com/web/common/security-check.html?seed=x')))
+      .toMatchObject({ blocked: true, lock: 'captcha' });
+  });
+
+  it('卡片都在，但弹层里写着访问频繁：照样停', () => {
+    const html = bossListHtml([BOSS_CARDS.normal], '<div class="dialog-wrap"><p>您的访问频繁，请稍后再试</p></div>');
+    expect(bossDom.pageRisk(listPage(html))).toMatchObject({ blocked: true, lock: 'rate_limited' });
+  });
+
+  it('JD 里写着「身份验证」不算 —— 认出了岗位结构，就不拿正文去碰关键字', () => {
+    expect(bossDom.pageRisk(detailPage(bossDetailHtml())).blocked).toBe(false);
+    expect(bossDom.pageRisk(listPage(bossListHtml([BOSS_CARDS.normal]))).blocked).toBe(false);
+  });
+});
+
+// ── 内核：旁听不了网络的桥上，collectViaCdp 改走读页面 ──────────────────────
+
+let dir: string;
+let db: Db;
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assit-bossdom-'));
+  process.env.ASSIT_DATA_DIR = dir;
+  db = openDb();
+  db.prepare(`INSERT INTO platform_safety_state (platform, first_run_cleared_at) VALUES ('boss', datetime('now'))`).run();
+});
+afterEach(() => {
+  db.close();
+  delete process.env.ASSIT_DATA_DIR;
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const src = (over: Partial<Record<string, unknown>> = {}) =>
+  JobSource.parse({ platform: 'cdp', id: 'boss', site: 'boss', keywords: ['后端'], cities: ['杭州'], enabled: true, ...over }) as any;
+const noSleep = async (): Promise<void> => undefined;
+const INTERN_URL = 'https://www.zhipin.com/job_detail/i0n1t2e3r4n5abcd~.html';
+const accessCount = (stage: string): number =>
+  (db.prepare("SELECT COUNT(*) n FROM platform_access_events WHERE platform='boss' AND stage=?").get(stage) as { n: number }).n;
+
+/** 列表页给两张卡片，详情页各给一张 */
+const site = (over: Record<string, string | null> = {}) => fakeWebHost((url) => {
+  if (url in over) return over[url]!;
+  if (url.includes('/web/geek/job')) return bossListHtml([BOSS_CARDS.normal, BOSS_CARDS.intern]);
+  if (url === BOSS_DETAIL_URL) return bossDetailHtml();
+  if (url === INTERN_URL) return bossDetailHtml({ jd: '实习职责：参与后端接口开发。' });
+  return null;
+});
+
+describe('读页面模式的内核', () => {
+  it('只导航、滚动、读：列表一页一个 reserve，详情一页一个 reserve，JD 换成全文', async () => {
+    const f = site();
+    const r = await collectViaCdp(db, src(), { bridge: new HostBrowserBridge(f.host), sleepImpl: noSleep, scrolls: 2 });
+    expect(r.postings).toHaveLength(2);
+    expect(r.postings[0]!.jd_text).toContain('负责订单系统的设计与开发');
+    expect(r.postings[0]!.collected_by).toBe('boss-dom@1+detail');
+    // 身份相关的字段以列表为准：城市还是「杭州 余杭区」，不被详情页的「杭州」盖掉
+    expect(r.postings[0]!.city).toBe('杭州 余杭区');
+    // 技能取两边的并集
+    expect(r.postings[0]!.attrs.tech_stack?.value).toEqual(['Go', 'MySQL', 'Redis', 'Kubernetes']);
+    expect(f.opened[0]).toContain('zhipin.com/web/geek/job');
+    expect(f.opened.slice(1)).toEqual([BOSS_DETAIL_URL, INTERN_URL]);
+    expect(f.scrolls()).toBe(2);
+    expect(accessCount('list')).toBe(1);
+    expect(accessCount('detail')).toBe(2);
+    // 零注入：外壳只被要过「开、跑一段字、关」，没有传文件，标签页都关了
+    expect(new Set(f.calls)).toEqual(new Set(['host:web-capabilities', 'host:web-open', 'host:web-eval', 'host:web-close']));
+    expect(f.pages.size).toBe(0);
+  });
+
+  it('首轮闸门照旧：只开 1 页、只收 1 条、不滚动、不开详情', async () => {
+    db.prepare("DELETE FROM platform_safety_state WHERE platform = 'boss'").run();
+    const f = site();
+    const r = await collectViaCdp(db, src(), { bridge: new HostBrowserBridge(f.host), sleepImpl: noSleep, scrolls: 3 });
+    expect(r.postings).toHaveLength(1);
+    expect(f.scrolls()).toBe(0);
+    expect(f.opened).toHaveLength(1);
+    // 只有首轮那一句：详情页是压根没去试，不是试了被闸门拦下
+    expect(r.rejected.map((x) => x.reason)).toEqual([expect.stringContaining('首轮闸门')]);
+  });
+
+  it('详情页预算用完就停：后面的收摘要，并且说出来', async () => {
+    const f = site();
+    const r = await collectViaCdp(db, src(), {
+      bridge: new HostBrowserBridge(f.host), sleepImpl: noSleep, scrolls: 0,
+      budget: { dailyPages: 120, perStage: { list: 40, detail: 1 } },
+    });
+    expect(r.postings).toHaveLength(2);
+    expect(r.postings[0]!.collected_by).toBe('boss-dom@1+detail');
+    expect(r.postings[1]!.collected_by).toBe('boss-dom@1');
+    expect(f.opened).toHaveLength(2);
+    expect(r.rejected.some((x) => x.reason.startsWith('详情页停在这里'))).toBe(true);
+  });
+
+  it('池里已有全文的岗位不重开详情，也不拿列表摘要去盖它', async () => {
+    const first = await collectViaCdp(db, src(), { bridge: new HostBrowserBridge(site().host), sleepImpl: noSleep, scrolls: 0 });
+    for (const p of first.postings) ingestPosting(db, p);
+    const f = site();
+    const r = await collectViaCdp(db, src(), { bridge: new HostBrowserBridge(f.host), sleepImpl: noSleep, scrolls: 0 });
+    expect(r.postings).toHaveLength(0);
+    expect(f.opened).toHaveLength(1);
+    expect(r.rejected.some((x) => x.reason.includes('2 条池里已经有 JD 全文'))).toBe(true);
+  });
+
+  it('列表页是风控页：上锁、抛 RiskTripped、不开详情、不重试', async () => {
+    const f = site({ [SEARCH]: BOSS_RISK_HTML });
+    await expect(collectViaCdp(db, src(), { bridge: new HostBrowserBridge(f.host), sleepImpl: noSleep }))
+      .rejects.toThrow(RiskTripped);
+    expect(lockState(db, 'boss')).toMatchObject({ locked: true, kind: 'captcha' });
+    expect(f.opened).toHaveLength(1);
+    expect(() => reserve(db, 'boss')).toThrow(GuardBlocked);
+    expect(f.pages.size).toBe(0);
+  });
+
+  it('详情页跳到了登录页：上锁（登录墙）、抛', async () => {
+    const f = fakeWebHost((url) => {
+      if (url.includes('/web/geek/job')) return bossListHtml([BOSS_CARDS.normal]);
+      return '<html><body>请先登录</body></html>';
+    });
+    // 假外壳开详情页时地址被「跳」到了登录页
+    const host = (async (ch: string, args: unknown[]) => {
+      if (ch === 'host:web-open' && String(args[0]).includes('job_detail')) {
+        return (f.host as any)('host:web-open', ['https://www.zhipin.com/web/user/?ka=header-login', args[1]]);
+      }
+      return (f.host as any)(ch, args);
+    }) as any;
+    await expect(collectViaCdp(db, src(), { bridge: new HostBrowserBridge(host), sleepImpl: noSleep, scrolls: 0 }))
+      .rejects.toThrow(/登录页/);
+    expect(lockState(db, 'boss')).toMatchObject({ locked: true, kind: 'login_wall' });
+  });
+
+  it('列表页改了版：不上锁（改版和风控是两回事），rejected 里说清找不到卡片', async () => {
+    const f = site({ [SEARCH]: BOSS_REDESIGNED_HTML });
+    const r = await collectViaCdp(db, src(), { bridge: new HostBrowserBridge(f.host), sleepImpl: noSleep });
+    expect(r.postings).toHaveLength(0);
+    expect(r.rejected[0]!.reason).toContain('找不到岗位卡片');
+    expect(lockState(db, 'boss').locked).toBe(false);
+  });
+
+  it('没有读页面模式的平台在内置浏览器上明说采不了，指向粘贴', async () => {
+    const f = site();
+    await expect(
+      collectViaCdp(db, src({ id: '51', site: '51job' }), { bridge: new HostBrowserBridge(f.host), sleepImpl: noSleep }),
+    ).rejects.toThrow(/还没有读页面模式[\s\S]*粘贴岗位/);
+    expect(f.opened).toHaveLength(0);
+  });
+});

@@ -1,4 +1,5 @@
 import type { JobSource, Posting } from '@assit/contract';
+import type { LockKind } from '../guard/index.js';
 import type { CapturedResponse } from './bridge/types.js';
 
 /**
@@ -32,6 +33,8 @@ export interface RiskVerdict {
   blocked: boolean;
   code?: number;
   reason?: string;
+  /** 上哪种锁。读页面模式分得清登录墙和验证码；旁听模式按码判，不填 */
+  lock?: LockKind;
 }
 
 /**
@@ -48,6 +51,40 @@ export function riskFromMessage(message: string | undefined | null): RiskVerdict
   if (!message) return { blocked: false };
   const hit = RISK_MESSAGE_KEYWORDS.find((k) => message.includes(k));
   return hit ? { blocked: true, reason: `响应 message 命中「${hit}」` } : { blocked: false };
+}
+
+/**
+ * 读页面模式（DESIGN §4.2 ⑤）：桥旁听不了网络时（macOS 的 WebKit），读渲染结果。
+ *
+ * 和旁听模式比，它多扛两件事 —— 选择器跟着前端改版走、薪资被字体混淆 ——
+ * 所以每个平台的选择器集中放在 matcher 顶部一张表里，`parse*Dom` 认不出就抛，
+ * 混淆的薪资记 null。它仍然是零注入：在页面里跑的只有「读」和「滚」。
+ *
+ * `listJs` / `detailJs` 在页面里跑，返回可 JSON 化的原始记录；`parse*Dom` 在 core 里把它
+ * 翻成 Posting。分两半是因为前一半要在页面里跑（只能是字符串），后一半要能单测。
+ */
+/**
+ * 开过详情页、拿到 JD 全文的那条 Posting，`collected_by` 以它结尾。
+ * 再采到同一条时内核据此不重开详情、也不拿列表摘要盖掉全文
+ */
+export const DETAIL_SUFFIX = '+detail';
+
+export interface DomMatcher {
+  /** 这个 URL 是不是这个平台的岗位详情页；是就给出平台岗位 id，不是给 null */
+  jobIdFromUrl(url: string): string | null;
+  /** 这个 URL 是不是这个平台的站（首页、列表、详情都算） */
+  isSite(url: string): boolean;
+  /** 列表页「好了没有」：卡片、空结果、登录墙、风控弹层任一出现都算好了 —— 好了才读 */
+  listReadyJs: string;
+  listJs: string;
+  /** 列表页原始记录 → Posting[]。认不出结构必须抛，并说清缺哪一项 */
+  parseListDom(raw: unknown): Posting[];
+  detailReadyJs: string;
+  detailJs: string;
+  /** 详情页原始记录 → 一条 Posting，`jd_text` 是 JD 全文，`collected_by` 以 DETAIL_SUFFIX 结尾 */
+  parseDetailDom(raw: unknown): Posting;
+  /** 页面级风控：跳到了登录 / 验证页，或者弹层里、认不出结构的正文里有风控关键字 */
+  pageRisk(raw: unknown): RiskVerdict;
 }
 
 export interface SiteMatcher {
@@ -67,6 +104,18 @@ export interface SiteMatcher {
   riskCodes: readonly number[];
   /** 先看码表，没命中再看 message 关键字 */
   risk(res: CapturedResponse): RiskVerdict;
+  /** 读页面模式。没有它的平台在旁听不了网络的桥上采不了 */
+  dom?: DomMatcher;
+}
+
+export class DomModeUnsupported extends Error {
+  constructor(label: string, engine: string) {
+    super(
+      `${label} 还没有读页面模式，而这座桥（${engine}）旁听不了网络。\n` +
+        '现在能用的替代：在岗位池里「粘贴岗位」，复制 JD 粘进来 —— 下游处理和自动采集完全一样。',
+    );
+    this.name = 'DomModeUnsupported';
+  }
 }
 
 export class CdpNotImplemented extends Error {

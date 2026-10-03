@@ -7,6 +7,8 @@ import { ensureDir, paths } from '../util/paths.js';
 import { writeFileAtomic } from '../util/atomic.js';
 import { loadSources, sourceHealth, type SourceHealth } from './run.js';
 import { AgentBrowserCliBridge } from './bridge/index.js';
+import { SITE_MATCHERS } from './cdp-run.js';
+import type { CdpSite } from './cdp.js';
 
 /**
  * 采集源的增删改（`facts/sources.yaml`）。
@@ -169,7 +171,13 @@ function toYamlObject(d: SourceDraft): Record<string, unknown> {
  */
 function needsOf(d: SourceDraft): string {
   if (d.platform === 'cdp') {
-    return '要先装浏览器桥，并且在浏览器里登录这个平台';
+    // 这份列表只给图形外壳看（CLI 不读它），而图形外壳走的是内置浏览器（DESIGN §4.2 ⑤）。
+    // 内置浏览器旁听不了网络，所以没有读页面模式的平台在这里采不了 —— 要在点之前说
+    const m = SITE_MATCHERS[d.site as CdpSite];
+    if (!m?.dom) {
+      return `内置浏览器还读不了${m?.label ?? d.site ?? '这个平台'}的页面，现在只有 BOSS 能采。这个平台的岗位先手动粘贴`;
+    }
+    return `要先在内置浏览器里登录${m.label}（岗位池上方「内置浏览器」）`;
   }
   if (d.platform === 'api' && d.adapter === 'bytedance' && !d.browserUa) {
     return '字节的接口对非浏览器 UA 直接返回 405 —— 要采就得打开「用浏览器 UA」';

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
   BridgeUnavailable,
+  type BridgeCapabilities,
   type BridgeTab,
   type BrowserBridge,
   type CapturedResponse,
@@ -102,6 +103,11 @@ export class AgentBrowserCliBridge implements BrowserBridge {
     } catch (e) {
       return { ok: false, detail: (e as Error).message };
     }
+  }
+
+  /** 扩展靠 `chrome.debugger` 挂到你的 Chrome 上，旁听是它的本行 */
+  async capabilities(): Promise<BridgeCapabilities> {
+    return { netListen: true, engine: 'Chrome（扩展桥）' };
   }
 
   async tabs(): Promise<BridgeTab[]> {

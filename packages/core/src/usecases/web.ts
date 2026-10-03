@@ -1,0 +1,187 @@
+import fs from 'node:fs';
+import { preflight } from '../apply/index.js';
+import { artifactPath } from '../artifacts.js';
+import type { BrowserBridge } from '../collectors/bridge/types.js';
+import { RiskTripped, SITE_MATCHERS } from '../collectors/cdp-run.js';
+import type { SiteMatcher } from '../collectors/cdp.js';
+import type { Db } from '../db/index.js';
+import { trip } from '../guard/index.js';
+import { ingestPosting } from '../jobs/ingest.js';
+import { jobDetail } from '../jobs/query.js';
+import { adoptedFor } from '../resume/versions.js';
+import { READ_LOCATION_JS } from '../web/scripts.js';
+import { extraTech, versions, type Versions } from './context.js';
+import { scoreAll } from './ingest.js';
+
+/**
+ * 内置浏览器侧栏的两件事（DESIGN §4.2 ⑤）：看清你眼前这一页、把它收进岗位池。
+ *
+ * 两件都只读你已经打开的那一页 —— 不开新页、不翻列表、不点任何按钮。
+ * 所以它们不走 AccessGuard 的预算：预算管的是「工具替你开了几页」，而这一页是你自己开的。
+ * 风控判定照做：页面要是已经在验证码上，照样上锁，自动采集随之停下。
+ */
+
+export interface WebPageContext {
+  url: string;
+  /** 认出来的平台（`boss`）。null = 不是认得的招聘站 */
+  site: string | null;
+  siteLabel: string | null;
+  /** 是岗位详情页时，平台上的岗位 id */
+  platformJobId: string | null;
+  /** 池里的那一条。null = 还没收（或者这一页不是岗位详情） */
+  job: {
+    jobId: string;
+    postingId: string;
+    company: string;
+    title: string;
+    /** 当前打分规则下的分。没配规则、或者还没打分是 null —— 不拿旧版本的分冒充 */
+    finalScore: number | null;
+    cappedBy: string | null;
+    unknownDims: string[];
+    /** 池里这条有没有 JD 全文。只有列表摘要时，侧栏会提示可以收一下补全 */
+    hasFullJd: boolean;
+  } | null;
+  /** 这一条挂牌投过。是「已经投了」不是「投过同类」 */
+  applied: { id: string; sentAt: string } | null;
+  /** 90 天内投过同公司同类岗（另一条挂牌）。提醒，不是禁止 */
+  cooldown: { blocked: boolean; reason: string; daysAgo: number | null } | null;
+  /**
+   * 网站弹文件框时默认停在哪份简历上：这个岗位采用的那一版，没有就是最近采用的一版。
+   * 路径只给外壳定位文件框用，界面上不印
+   */
+  resume: { path: string; label: string } | null;
+}
+
+export interface WebIngestResult {
+  jobId: string;
+  postingId: string;
+  /** new_job / merged_into_existing / jd_changed / unchanged */
+  outcome: string;
+  company: string;
+  title: string;
+  finalScore: number | null;
+  jdChars: number;
+  notes: string[];
+}
+
+function matcherFor(url: string): SiteMatcher | null {
+  return Object.values(SITE_MATCHERS).find((m) => m?.dom?.isSite(url)) ?? null;
+}
+
+function versionsOrNull(): Versions | null {
+  try {
+    return versions();
+  } catch {
+    return null;
+  }
+}
+
+/** 采用中的那一版简历的 PDF。HTML 兜底的版本（PDF 没出来）没有可传的文件 */
+function uploadDefault(db: Db, jobId: string | null): WebPageContext['resume'] {
+  const forJob = jobId ? adoptedFor(db, jobId) : null;
+  const latest = forJob ?? (db
+    .prepare(
+      `SELECT label, rendered_sha256 renderedSha256 FROM resume_versions
+        WHERE adopted_at IS NOT NULL AND rendered_sha256 IS NOT NULL
+        ORDER BY adopted_at DESC LIMIT 1`,
+    )
+    .get() as { label: string; renderedSha256: string } | undefined) ?? null;
+  if (!latest?.renderedSha256) return null;
+  const file = artifactPath(latest.renderedSha256, 'resume.pdf');
+  return fs.existsSync(file) ? { path: file, label: latest.label } : null;
+}
+
+export function context(db: Db, url: string): WebPageContext {
+  const m = matcherFor(url);
+  const platformJobId = m?.dom?.jobIdFromUrl(url) ?? null;
+  const base: WebPageContext = {
+    url, site: m?.site ?? null, siteLabel: m?.label ?? null, platformJobId,
+    job: null, applied: null, cooldown: null, resume: null,
+  };
+  if (!m || !platformJobId) return { ...base, resume: uploadDefault(db, null) };
+
+  const posting = db
+    .prepare('SELECT id, job_id jobId, collected_by collectedBy FROM postings WHERE platform = ? AND platform_job_id = ?')
+    .get(m.site, platformJobId) as { id: string; jobId: string; collectedBy: string | null } | undefined;
+  if (!posting) return { ...base, resume: uploadDefault(db, null) };
+
+  const pre = preflight(db, { jobId: posting.jobId, postingId: posting.id });
+  const v = versionsOrNull();
+  const d = v ? jobDetail(db, v, posting.jobId) : null;
+  return {
+    ...base,
+    job: {
+      jobId: posting.jobId,
+      postingId: posting.id,
+      company: pre.company,
+      title: pre.title,
+      finalScore: d?.finalScore ?? null,
+      cappedBy: d?.cappedBy ?? null,
+      unknownDims: d?.unknownDims ?? [],
+      hasFullJd: (posting.collectedBy ?? '').endsWith('+detail'),
+    },
+    applied: pre.alreadyApplied,
+    cooldown: { blocked: pre.cooldown.blocked, reason: pre.cooldown.reason, daysAgo: pre.cooldown.daysAgo ?? null },
+    resume: uploadDefault(db, posting.jobId),
+  };
+}
+
+/**
+ * 读你眼前这一页 → 入库 → 打这一条的分。
+ *
+ * 只认岗位详情页：列表页上的卡片只有摘要，收进来会让人以为 JD 就这么三行。
+ */
+export async function ingestCurrent(db: Db, bridge: BrowserBridge, tabId: string): Promise<WebIngestResult> {
+  const loc = (await bridge.exec(tabId, READ_LOCATION_JS)) as { url?: string } | null;
+  const url = loc?.url ?? '';
+  const m = matcherFor(url);
+  if (!m?.dom) throw new Error('这一页不是认得的招聘站。现在能收录的只有 BOSS 的岗位详情页。');
+  if (!m.dom.jobIdFromUrl(url)) {
+    throw new Error(`这一页不是 ${m.label} 的岗位详情页。点进一个岗位、看到完整的职位描述之后再收。`);
+  }
+
+  const raw = await bridge.exec(tabId, m.dom.detailJs);
+  const risk = m.dom.pageRisk(raw);
+  if (risk.blocked) {
+    // 你眼前这一页已经在验证码上了：自动采集要跟着停，不然下一轮会一头撞上去
+    trip(db, m.site, risk.lock ?? 'rate_limited', risk.reason ?? '未知');
+    throw new RiskTripped(m.label, risk.reason ?? '未知');
+  }
+  const p = m.dom.parseDetailDom(raw);
+
+  // 详情页只写城市、不写区，列表页写到区。池里已经有这条挂牌时沿用它那个岗位的城市 ——
+  // 否则身份键对不上，入库会另建一个岗位、再把挂牌挪过去，同一个岗位在池里成了两条
+  const prev = db
+    .prepare(
+      `SELECT j.city FROM postings p JOIN jobs j ON j.id = p.job_id
+        WHERE p.platform = ? AND p.platform_job_id = ?`,
+    )
+    .get(p.platform, p.platform_job_id) as { city: string | null } | undefined;
+  if (prev?.city && (!p.city || prev.city.startsWith(p.city))) p.city = prev.city;
+
+  const r = ingestPosting(db, p, { extraTech: extraTech() });
+  const notes = [...r.notes];
+  let finalScore: number | null = null;
+  try {
+    const s = scoreAll(db, { jobId: r.jobId });
+    finalScore = s.scored.find((x) => x.jobId === r.jobId)?.trace.final_score ?? null;
+    // 已有同版本的分不重算，scored 里就没有它 —— 去库里读当前版本那一份
+    if (finalScore === null) {
+      const d = jobDetail(db, { profileVersion: s.profileVersion, rubricVersion: s.rubricVersion }, r.jobId);
+      finalScore = d?.finalScore ?? null;
+    }
+  } catch (e) {
+    // 入库已经成功了，打不上分不该让它看起来像失败
+    notes.push(`没打上分：${(e as Error).message.split('\n')[0] ?? ''}`);
+  }
+  return {
+    jobId: r.jobId,
+    postingId: r.postingId,
+    outcome: r.outcome,
+    company: p.company_name,
+    title: p.title,
+    finalScore,
+    jdChars: p.jd_text.length,
+    notes,
+  };
+}

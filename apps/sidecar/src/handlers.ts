@@ -12,6 +12,9 @@ import {
   ucClaims,
   ucRepomap,
   ucResume,
+  ucWeb,
+  HostBrowserBridge,
+  webSelfCheck,
   allTemplates,
   importTemplate,
   removeTemplate,
@@ -189,6 +192,9 @@ import { on } from './registry.js';
 /** 正在念的那一句。开口下一句之前先把上一句掐掉 */
 let speaking: SpeakHandle | null = null;
 
+/** 内置浏览器那座桥。每次新建：它只是 `host()` 外面薄薄一层，能力探测按次缓存 */
+const webBridge = (): HostBrowserBridge => new HostBrowserBridge(host);
+
 let db: Db | null = null;
 function getDb(): Db {
   if (!db) db = openDb();
@@ -284,7 +290,9 @@ export function registerHandlers(): void {
 
   on('sources:health', () => sourceHealth(getDb(), loadSources()));
 
-  on('sources:collect', (sourceId?: string) => ucIngest.collect(getDb(), { sourceId }));
+  // 要登录的平台走外壳的内置浏览器（DESIGN §4.2 ⑤）。CLI 那边不传桥，用的是扩展桥
+  on('sources:collect', (sourceId?: string) =>
+    ucIngest.collect(getDb(), { sourceId, bridge: webBridge() }));
 
   // 采集源的增删改。三个写通道都回列表 —— 界面不用自己拼一份新状态，
   // 也就不会出现「界面上关掉了、文件里还开着」
@@ -299,6 +307,17 @@ export function registerHandlers(): void {
     return listSources(getDb());
   });
   on('sources:bridge', () => probeBridge());
+
+  // ── 内置浏览器（DESIGN §4.2 ⑤）────────────────────────────────────────
+  //
+  // 浏览器在外壳里，这里经 `host:web-*` 反过来用它。这几条都不点页面上的任何按钮：
+  // 收录读的是你眼前这一页，投递仍由你在页面里点完、回来记一笔
+  on('web:capabilities', () => webBridge().capabilities());
+  on('web:context', (url: string) => ucWeb.context(getDb(), url));
+  on('web:ingest-current', (tabId: string) => ucWeb.ingestCurrent(getDb(), webBridge(), tabId));
+  // 自检：不碰库，只在外壳给的那张合成表单页上把桥走一遍
+  on('web:check', (tabId: string, opts: { file: string; probeUrl?: string | null }) =>
+    webSelfCheck(webBridge(), tabId, opts));
 
   on('score:run', (force?: boolean) => ucIngest.scoreAll(getDb(), { force: Boolean(force) }));
 

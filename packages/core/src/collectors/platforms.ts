@@ -1,5 +1,6 @@
 import { Posting, type JobSource } from '@assit/contract';
 import { fetchJson, fetchText, serialMap, type FetchOptions } from './_shared/http.js';
+import type { BrowserBridge } from './bridge/types.js';
 import { PORTAL_ADAPTERS } from './cn-portals.js';
 import {
   htmlToText,
@@ -34,6 +35,11 @@ export interface CollectOptions extends FetchOptions {
    * 内存里的闸门重启一次就形同虚设。其余通道是无状态的公开接口，不需要。
    */
   db?: unknown;
+  /**
+   * 通道 B 用哪座浏览器桥。不给就是扩展桥（CLI 走这条）；
+   * 图形外壳传内置浏览器那一座 —— 桥是谁，matcher、闸门和入库都不用知道
+   */
+  bridge?: BrowserBridge;
   /** 单次最多取多少条，防止一个大板子把岗位池冲掉 */
   limit?: number;
   intervalMs?: number;
@@ -316,7 +322,7 @@ export function collect(source: JobSource, opts: CollectOptions = {}): Promise<C
       }
       // 动态 import 打断循环依赖：cdp-run 要 platforms 的 CollectResult 类型
       return import('./cdp-run.js').then((m) =>
-        m.collectViaCdp(opts.db as never, source, { limit: opts.limit }),
+        m.collectViaCdp(opts.db as never, source, { limit: opts.limit, bridge: opts.bridge }),
       );
     }
   }

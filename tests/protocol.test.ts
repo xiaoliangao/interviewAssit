@@ -4,7 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { CHANNELS, HOST_CHANNELS, SHELL_ONLY } from '@assit/core';
+import {
+  CHANNELS, FILL_JS, HOST_CHANNELS, READ_LOCATION_JS, READ_TEXT_JS, SCROLL_JS, SHELL_ONLY, SNAPSHOT_JS,
+  UPLOAD_BODY, UPLOAD_JS, bossDom,
+} from '@assit/core';
 
 /**
  * 调用契约的纪律测试（DESIGN §12.3 那一组里的第一个）。
@@ -162,5 +165,54 @@ describe('外壳调用契约', () => {
 
   it('通道名没有重复声明', () => {
     expect(new Set(CHANNELS).size).toBe(CHANNELS.length);
+  });
+});
+
+/**
+ * 内置浏览器的三条底线（DESIGN §4.2 ⑤ / §7.2 / §13.1），能拿源码断言的部分。
+ *
+ * 「零注入」「不点页面」写在注释里挡不住任何东西 —— 下一个人要在侧栏加个
+ * 「一键打招呼」，顺手写一句 `.click()` 就通了。所以对着**真正交给页面的那些字符串**
+ * 和外壳里浏览器那两个文件扫一遍。
+ */
+describe('内置浏览器：零注入、隔离世界、不点页面', () => {
+  const BROWSER_SWIFT = [
+    'apps/macos/Sources/ChapterVerse/WebHost.swift',
+  ];
+
+  it('六项网页能力都在反向契约里（外壳实现了没有，由上面那条「反向能力在外壳里都有实现」管）', () => {
+    expect(HOST_CHANNELS.filter((c) => c.startsWith('host:web-')).sort()).toEqual([
+      'host:web-capabilities', 'host:web-close', 'host:web-eval', 'host:web-open', 'host:web-tabs', 'host:web-upload',
+    ]);
+  });
+
+  it('交给页面的 JS 不发请求、不点按钮、不往页面里塞脚本', () => {
+    const scripts: Record<string, string> = {
+      SNAPSHOT: SNAPSHOT_JS(), FILL: FILL_JS('@e1', 'x'), UPLOAD_BODY, UPLOAD: UPLOAD_JS('@e1', 'a.pdf', 'application/pdf', 'AA=='),
+      READ_TEXT: READ_TEXT_JS, READ_LOCATION: READ_LOCATION_JS, SCROLL: SCROLL_JS,
+      'BOSS 列表': bossDom.listJs, 'BOSS 详情': bossDom.detailJs,
+      'BOSS 列表就绪': bossDom.listReadyJs, 'BOSS 详情就绪': bossDom.detailReadyJs,
+    };
+    const banned = /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\.click\s*\(|\.submit\s*\(|requestSubmit|createElement\s*\(|appendChild|insertAdjacent|innerHTML\s*=|\beval\s*\(|new\s+Function/;
+    const hits = Object.entries(scripts).filter(([, js]) => banned.test(js)).map(([k, js]) => `${k}: ${js.match(banned)![0]}`);
+    expect(hits, `这些片段越界了：${hits.join('；')}`).toEqual([]);
+  });
+
+  it('外壳只在隔离世界（.defaultClient）里跑页面脚本，从不进页面世界', () => {
+    for (const f of BROWSER_SWIFT) {
+      const src = read(f);
+      expect(src, `${f} 碰了页面世界`).not.toMatch(/WKContentWorld\.page\b|(?:in|contentWorld):\s*\.page\b/);
+      const calls = [...src.matchAll(/(evaluateJavaScript|callAsyncJavaScript)\(/g)];
+      for (const c of calls) {
+        const tail = src.slice(c.index!, c.index! + 260);
+        expect(tail, `${f} 里有一处 ${c[1]} 没指定 .defaultClient`).toMatch(/in:\s*\.defaultClient/);
+      }
+    }
+  });
+
+  it('外壳的浏览器代码里没有自己写的页面脚本：没有点击、没有提交、没有派事件', () => {
+    for (const f of BROWSER_SWIFT) {
+      expect(read(f), `${f} 里出现了点页面的代码`).not.toMatch(/\.click\s*\(|\.submit\s*\(|requestSubmit|dispatchEvent|querySelector/);
+    }
   });
 });
