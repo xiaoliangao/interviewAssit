@@ -82,6 +82,8 @@ struct BrowserView: View {
                     }
                     .padding(D.page)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else if let e = web.currentError {
+                    LoadFailure(error: e, retry: { web.reload() })
                 } else {
                     WebContainer(web: web)
                 }
@@ -91,6 +93,28 @@ struct BrowserView: View {
             BrowserSidebar(model: model, web: web).frame(width: 300)
         }
         .background(D.paper)
+    }
+}
+
+/// 打不开的页面。WebKit 失败时什么都不画，空白上看不出「网址打错」和「代理没开」的区别 ——
+/// 这里把原因说出来，再给一个真能重试的按钮（失败的页没有「当前页」，刷新钮背后得重开那个网址）
+struct LoadFailure: View {
+    let error: WebHost.LoadError
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: D.group) {
+            Text("打不开 \(error.host)").font(D.sectionTitle)
+            Text(error.what).font(D.body)
+            Text(error.url).font(D.tiny).foregroundStyle(D.faint).lineLimit(2).textSelection(.enabled)
+            if let why = error.why {
+                Prose(text: why, font: D.small).foregroundStyle(D.quiet)
+            }
+            Button("重试", action: retry).buttonStyle(.ink)
+        }
+        .padding(D.page)
+        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
@@ -436,7 +460,9 @@ func runWebCheck() async -> Int32 {
         if !pass { ok = false }
     }
 
-    let probe = ProcessInfo.processInfo.environment["CV_WEB_PROBE"] == "0" ? nil : "https://example.com"
+    // CV_WEB_PROBE：0 不探；给一个 http(s) 网址就探它（打包后想证明「这台机器开得了 BOSS」就靠这个）；别的都探 example.com
+    let probeEnv = ProcessInfo.processInfo.environment["CV_WEB_PROBE"]
+    let probe: String? = probeEnv == "0" ? nil : (probeEnv?.hasPrefix("http") == true ? probeEnv : "https://example.com")
     do {
         let r = try await model.client.webCheck(tab, WebCheckArg1(file: pdf.path, probeUrl: probe))
         let caps = r.capabilities
@@ -459,12 +485,28 @@ func runWebCheck() async -> Int32 {
         check("页面收到事件", seen.allSatisfy(r.pageText.contains),
               seen.filter(r.pageText.contains).joined(separator: "、"))
         if let p = r.probe {
-            check("https 加载", p.error == nil && p.title == "Example Domain" && p.chars > 0,
+            let expectTitle = probe == "https://example.com" ? p.title == "Example Domain" : true
+            check("https 加载", p.error == nil && expectTitle && p.chars > 0,
                   p.error ?? "\(p.title) · 正文 \(Int(p.chars)) 字")
         }
     } catch {
         check("经 sidecar 走桥", false, error.localizedDescription)
     }
+
+    // 打不开的页面要说原因。靶子是本机的 1 号端口：WebKit 自己的端口黑名单当场拒绝，
+    // 不走网络、不碰任何真实站点、和代理无关 —— 换台机器结果也一样
+    let bad = WebHost.shared.userOpen("http://127.0.0.1:1/", newTab: true)
+    var failure: WebHost.LoadError?
+    for _ in 0..<40 where failure == nil {
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        failure = bad.flatMap { WebHost.shared.errors[$0] }
+    }
+    let badTab = bad.flatMap { id in WebHost.shared.tabs.first { $0.id == id } }
+    check("打不开会说原因",
+          failure.map { !$0.what.isEmpty && $0.url.hasPrefix("http://127.0.0.1:1") } ?? false,
+          failure.map { "\($0.what) · 标签「\(badTab?.title ?? "")」" } ?? "10 秒内没有报错")
+    // 留着窗口给外面拍的时候，拍的就是这一页；平时关掉它，截图还是合成表单页
+    if ProcessInfo.processInfo.environment["CV_WEB_HOLD"] == nil, let bad { WebHost.shared.close(bad) }
 
     // 截图：给回执留一张「合成表单页 + 侧栏」。先让侧栏和页面画完
     try? await Task.sleep(nanoseconds: 1_200_000_000)

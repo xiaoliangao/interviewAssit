@@ -35,6 +35,20 @@ final class WebHost: NSObject, ObservableObject {
     @Published private(set) var loading = false
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
+    /// 打不开的页面：标签页 → 原因。WebKit 开页失败只回调一次、不画任何东西，页面区就是一片空白 ——
+    /// 「网址打错」「代理没开」「证书被拆」在空白上长得一模一样，所以这里得把原因留下来
+    @Published private(set) var errors: [String: LoadError] = [:]
+
+    struct LoadError: Equatable {
+        let url: String
+        /// 一句话结论
+        let what: String
+        /// 多半是环境的那几种，给一句往哪儿看
+        let why: String?
+        var host: String { URL(string: url)?.host ?? url }
+    }
+
+    var currentError: LoadError? { currentId.flatMap { errors[$0] } }
 
     /// 网站弹文件框时默认停在哪个文件上：采用中的那一版简历。侧栏读到 `web:context` 后填
     var uploadDefault: URL?
@@ -72,6 +86,8 @@ final class WebHost: NSObject, ObservableObject {
         show(id, background: background)
         w.load(URLRequest(url: u))
         await waitLoad(id, timeoutMs: timeoutMs ?? 30_000)
+        // 开失败了就说失败：交一张空白页回去，core 只会报「认不出岗位结构」，离真因差着一层
+        if let e = errors[id] { throw HostError("打不开 \(e.host)：\(e.what)") }
         return tabJSON(id)
     }
 
@@ -85,16 +101,18 @@ final class WebHost: NSObject, ObservableObject {
     }
 
     /// 人在地址栏里敲的、或者从岗位池点「内置浏览器」带过来的。和 `open` 的区别是不等加载、不回值
-    func userOpen(_ text: String, newTab: Bool = false) {
+    @discardableResult
+    func userOpen(_ text: String, newTab: Bool = false) -> String? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, let u = URL(string: t.contains("://") ? t : "https://\(t)") else { return }
+        guard !t.isEmpty, let u = URL(string: t.contains("://") ? t : "https://\(t)") else { return nil }
         if !newTab, let w = current {
             w.load(URLRequest(url: u))
-            return
+            return currentId
         }
         let (id, w) = makeTab(configuration)
         show(id, background: false)
         w.load(URLRequest(url: u))
+        return id
     }
 
     func close(_ id: String) {
@@ -175,7 +193,12 @@ final class WebHost: NSObject, ObservableObject {
 
     func goBack() { current?.goBack() }
     func goForward() { current?.goForward() }
-    func reload() { current?.reload() }
+    /// 打不开的那一页没有「当前页」，WebKit 的 reload 会静静地什么都不做 —— 重新开一次那个网址
+    func reload() {
+        guard let id = currentId, let w = views[id] else { return }
+        if w.url == nil, let e = errors[id], let u = URL(string: e.url) { w.load(URLRequest(url: u)) }
+        else { w.reload() }
+    }
 
     // MARK: 内部
 
@@ -212,8 +235,11 @@ final class WebHost: NSObject, ObservableObject {
 
     private func sync(_ w: WKWebView) {
         guard let id = ids[ObjectIdentifier(w)], let i = tabs.firstIndex(where: { $0.id == id }) else { return }
-        let title = (w.title ?? "").isEmpty ? (w.url?.host ?? "新标签页") : w.title!
-        let url = w.url?.absoluteString ?? ""
+        // 开失败后 WebKit 把 url 清回 nil；这时标签和地址栏留着没打开的那个网址，人才知道失败的是哪一个
+        let err = w.url == nil ? errors[id] : nil
+        let url = w.url?.absoluteString ?? err?.url ?? ""
+        let title = err.map { "打不开 · \($0.host)" }
+            ?? ((w.title ?? "").isEmpty ? (w.url?.host ?? "新标签页") : w.title!)
         if tabs[i].title != title || tabs[i].url != url { tabs[i] = Tab(id: id, title: title, url: url) }
         if id == currentId { syncChrome() }
     }
@@ -293,18 +319,65 @@ final class WebHost: NSObject, ObservableObject {
 }
 
 extension WebHost: WKNavigationDelegate, WKUIDelegate {
+    func webView(_ w: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        // 新一次导航开始，上一次的失败就作废（重试、或者人换了个网址）
+        if let id = ids[ObjectIdentifier(w)], errors.removeValue(forKey: id) != nil { sync(w) }
+    }
+
     func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) {
         finished(w)
     }
 
     func webView(_ w: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if Self.isNotAFailure(error) { return }
+        failed(w, error)
         finished(w)
     }
 
     func webView(_ w: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        // 被下一次跳转顶掉的那一次（-999）不算完：等跳过去的那一页
-        if (error as NSError).code == NSURLErrorCancelled { return }
+        if Self.isNotAFailure(error) { return }
+        failed(w, error)
         finished(w)
+    }
+
+    /// 被下一次跳转顶掉的那一次（-999）不算完：等跳过去的那一页。
+    /// 页面跳到 App 自定义协议（bosszp:// 之类）时 WebKit 报 102「被策略打断」，那也不是打不开
+    private static func isNotAFailure(_ e: Error) -> Bool {
+        let ns = e as NSError
+        return (ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled)
+            // 102 = WebKitErrorFrameLoadInterruptedByPolicyChange，Swift 的 WKError.Code 里没有这一个
+            || (ns.domain == WKError.errorDomain && ns.code == 102)
+    }
+
+    private func failed(_ w: WKWebView, _ e: Error) {
+        guard let id = ids[ObjectIdentifier(w)] else { return }
+        let ns = e as NSError
+        let url = (ns.userInfo[NSURLErrorFailingURLStringErrorKey] as? String)
+            ?? w.url?.absoluteString ?? tabs.first { $0.id == id }?.url ?? ""
+        let (what, why) = Self.describe(ns)
+        errors[id] = LoadError(url: url, what: what, why: why)
+    }
+
+    /// 把 WebKit 的错误说成人话。why 只在「多半是环境」的那几种上给 ——
+    /// 这台机器上最常见的一种：代理软件只给了一个本地端口、没开系统代理，
+    /// 而内置浏览器和 Safari 一样只认系统设置，不认别处配的代理变量
+    static func describe(_ ns: NSError) -> (String, String?) {
+        let net = "内置浏览器走的是系统设置里的网络和代理，和 Safari 一样。开着代理软件的话，看看它的系统代理（或 TUN 模式）是不是打开了；关掉代理也试一次。"
+        guard ns.domain == NSURLErrorDomain else { return (ns.localizedDescription, nil) }
+        switch ns.code {
+        case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed:
+            return ("找不到这个域名", "网址可能打错了。BOSS 直聘是 www.zhipin.com。")
+        case NSURLErrorNotConnectedToInternet: return ("没有网络连接", nil)
+        case NSURLErrorTimedOut: return ("连接超时", net)
+        case NSURLErrorCannotConnectToHost: return ("连不上服务器", net)
+        case NSURLErrorNetworkConnectionLost: return ("连接中断了", net)
+        case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted,
+             NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
+             NSURLErrorServerCertificateNotYetValid:
+            return ("建立不了安全连接", "证书不被信任 —— 中间可能有代理在拆 https。" + net)
+        case NSURLErrorBadURL, NSURLErrorUnsupportedURL: return ("这不是一个能打开的网址", nil)
+        default: return (ns.localizedDescription, nil)
+        }
     }
 
     /// 页面要开新窗口（`target=_blank`、你点出来的那种）：在内置浏览器里开一个新标签页。

@@ -149,7 +149,7 @@ pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，23 项，要本机 
 | `--ui-check` | 起真的 sidecar、走真实调用、把读回来的正文打出来。**「没有报错」不等于「渲染出了内容」**，一棵空的视图树同样安安静静。顺带扫路径泄漏（`/Users/`、`assit `、`.yaml`、`sqlite`、`CLI`、`终端`） |
 | `--shot <图> [面板]` | 离屏渲染成 PNG。视觉问题读代码看不出来 —— 对比度、一屏挤不挤、哪块文字糊了，只有看图才知道。`CV_APPEARANCE=light\|dark` 指定外观，`CV_SHOT_SIZE=宽x高` 改画布（默认 1180×760，事实库那种长表单要 1700 以上才拍得全 —— **拍不全等于没拍**）。`CV_SHOT_GENERATE=1` 让简历面板先生成一版最终稿再拍（「这一版」那几块只有生成过才画得出来）；`CV_SHOT_PREP=1` 为第一条投递生成（或取回）一版备战包，拍的是那张 sheet —— 两个都是写操作，只对临时数据目录开 |
 | `--gui-check` | **照双击那条路启动**，再问「窗口里到底有没有东西」。和 `--ui-check` 的区别不是查得更细，是**入口不同** —— 后者自己调 `boot()`，所以真启动路径根本不 boot 时它照样全绿。这个坑真出过：窗口开着、面板画着，一条数据都没有 |
-| `--web-check` | 内置浏览器（2026-10-03）。开浏览器窗口装一张**内置的合成表单页**，经 sidecar 走 `HostBrowserBridge` 把桥走一遍：snapshot 的数量和 label、填写读回、`<select>` 选中、文件框读回名字和大小、页面世界收到了 input / change、能力 6 项旁听否，再开一次 `https://example.com` 证明 https 能加载。全过打印 `WEB-CHECK OK`。**不碰任何招聘网站**。`CV_WEB_SHOT=<图>` 拍下窗口（先试 `screencapture -l`，拍不到就 cacheDisplay + takeSnapshot 合成）；`CV_WEB_PROBE=0` 不开 example.com。`--ui-check` 里那一行「内置浏览器 能力 6 项 · 旁听 否」也是经 sidecar 问回来的 |
+| `--web-check` | 内置浏览器（2026-10-03）。开浏览器窗口装一张**内置的合成表单页**，经 sidecar 走 `HostBrowserBridge` 把桥走一遍：snapshot 的数量和 label、填写读回、`<select>` 选中、文件框读回名字和大小、页面世界收到了 input / change、能力 6 项旁听否，再开一次 `https://example.com` 证明 https 能加载。最后开一次 `http://127.0.0.1:1/`（WebKit 自己的端口黑名单当场拒绝，不走网络）证明**打不开的页面会说原因**。全过打印 `WEB-CHECK OK`。**不碰任何招聘网站**。`CV_WEB_SHOT=<图>` 拍下窗口（先试 `screencapture -l`，拍不到就 cacheDisplay + takeSnapshot 合成）；`CV_WEB_PROBE=0` 不开 example.com，`CV_WEB_PROBE=<http(s) 网址>` 改探那个网址 —— 打包后想证明「这台机器开得了 BOSS 首页」就靠这个，只开一次、不登录。`--ui-check` 里那一行「内置浏览器 能力 6 项 · 旁听 否」也是经 sidecar 问回来的 |
 
 ```bash
 cd apps/macos && swift build
@@ -420,7 +420,7 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
   core 的英文枚举（sent / chat / core_stack）过 `Words` 再上屏
 - 面板一个文件，重的那几个再拆一个 `*Editing.swift` 放 `AppModel` 的扩展
 
-五个非直觉的坑，都踩过：
+六个非直觉的坑，都踩过：
 
 - **管道里读出来的块必须按顺序喂进 actor。** 每块各开一个 `Task { await feed() }` 看着没问题，
   但 Task 进 actor 的先后不保证 —— 大回复被切成几块时偶尔乱序，拼出一行坏 JSON 被丢掉，
@@ -436,6 +436,12 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
   关窗那一下多释放一次，崩在 `NSApplication.run` 的 autorelease pool 里（SIGSEGV，
   堆栈里看不到任何项目代码）。`openMainWindow` 里显式关掉了，关窗改成退出应用；
   内置浏览器的窗口同样关掉了，关窗只是收起来
+- **WebKit 开页失败只回调一次、什么都不画**，页面区就是一片空白 —— 「网址打错」「代理没开」
+  「证书被拆」在空白上长得一模一样；而失败后 `url` 清回 nil，照常同步的话标签和地址栏也跟着清空，
+  人连「打不开的是哪个」都看不见。更糟的是失败的页没有「当前页」，`reload()` 静静地什么都不做。
+  `WebHost.errors` 把原因留下，`LoadFailure` 画出来，刷新改成重开那个网址。
+  这台机器上最常见的一种：代理软件只给了本地端口、没开系统代理 —— 内置浏览器和 Safari 一样
+  只认系统设置，不认别处配的 `HTTPS_PROXY`
 - **手工建窗口、`app.run()` 起的 App 没有菜单栏，于是 ⌘V 在整个 App 里都是死的。**
   ⌘C / ⌘V / ⌘A / ⌘Z 不是输入框自己认的，是 AppKit 顺着「编辑」菜单的 key equivalent
   转给第一响应者 —— 没这个菜单，按 ⌘V 只会往框里打一个字母 v。右键菜单照样能粘，
