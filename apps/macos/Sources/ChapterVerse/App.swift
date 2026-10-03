@@ -1635,6 +1635,61 @@ func shoot<V: View>(_ root: V, size: NSSize, to path: String, model: AppModel) a
     return 0
 }
 
+/// 菜单栏。
+///
+/// 手工建窗口、`app.run()` 启动的 App 没有 nib，也就没有菜单 —— 而 ⌘C / ⌘V / ⌘A / ⌘Z
+/// 这些快捷键是 AppKit 顺着「编辑」菜单的 key equivalent 转给第一响应者的。
+/// 没有这个菜单，整个 App 里（事实库的表单、内置浏览器的登录框）都粘不了东西，
+/// 右键菜单倒是能用，所以这个坑很久没被发现（踩过）。`--gui-check` 现在会查它
+@MainActor
+func installMainMenu() {
+    let main = NSMenu()
+
+    let appItem = NSMenuItem()
+    let appMenu = NSMenu()
+    appMenu.addItem(withTitle: "关于 Chapter & Verse",
+                    action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+    appMenu.addItem(.separator())
+    appMenu.addItem(withTitle: "隐藏 Chapter & Verse", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+    appMenu.addItem(.separator())
+    appMenu.addItem(withTitle: "退出 Chapter & Verse", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    appItem.submenu = appMenu
+    main.addItem(appItem)
+
+    let editItem = NSMenuItem()
+    let edit = NSMenu(title: "编辑")
+    // undo: / redo: 不是 NSText 的方法，走 NSResponder 的动态分发
+    edit.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+    let redo = NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "z")
+    redo.keyEquivalentModifierMask = [.command, .shift]
+    edit.addItem(redo)
+    edit.addItem(.separator())
+    edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    edit.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    editItem.submenu = edit
+    main.addItem(editItem)
+
+    let windowItem = NSMenuItem()
+    let window = NSMenu(title: "窗口")
+    window.addItem(withTitle: "最小化", action: #selector(NSWindow.miniaturize(_:)), keyEquivalent: "m")
+    window.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    windowItem.submenu = window
+    main.addItem(windowItem)
+
+    NSApp.mainMenu = main
+    NSApp.windowsMenu = window
+}
+
+/// 「编辑」菜单里有没有粘贴。`--gui-check` 用
+@MainActor
+func hasPasteMenuItem() -> Bool {
+    NSApp.mainMenu?.items.contains { top in
+        top.submenu?.items.contains { $0.action == #selector(NSText.paste(_:)) } == true
+    } == true
+}
+
 /// 真正的那个窗口。
 ///
 /// 单独拎出来是为了让 `--gui-check` 和双击启动走**同一段代码** ——
@@ -1702,6 +1757,8 @@ func runGuiCheck(_ model: AppModel) async -> Int32 {
     // 窗口真的在屏幕上 —— 「起来了」和「看得见」是两回事
     check("窗口在屏上", NSApp.windows.contains { $0.isVisible },
           "\(NSApp.windows.count) 个窗口")
+    // 没有「编辑」菜单，⌘V 在整个 App 里都是死的 —— 而它看起来只像「这个输入框坏了」
+    check("编辑菜单", hasPasteMenuItem(), "⌘C / ⌘V / ⌘A 靠它转发")
 
     print((ok ? "GUI-CHECK OK" : "GUI-CHECK FAIL") + "\n" + out.joined(separator: "\n"))
     await model.client.stop()
@@ -1728,6 +1785,7 @@ struct Main {
         if CommandLine.arguments.contains("--web-check") {
             let app = NSApplication.shared
             app.setActivationPolicy(.regular)
+            await MainActor.run { installMainMenu() }
             exit(await runWebCheck())
         }
         if CommandLine.arguments.contains("--ui-check") {
@@ -1739,6 +1797,7 @@ struct Main {
         let model = await AppModel()
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
+        await MainActor.run { installMainMenu() }
         _ = await MainActor.run { openMainWindow(model) }
         await MainActor.run { app.activate(ignoringOtherApps: true) }
 
