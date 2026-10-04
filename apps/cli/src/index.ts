@@ -28,8 +28,11 @@ import {
   removeRepo,
   repoStatuses,
   updateRepo,
-  DEFAULT_PROVIDERS,
-  DEFAULT_ROUTES,
+  ALL_TASKS,
+  LOCAL_ENGINES,
+  buildRegistry,
+  localInferenceStatus,
+  useLocalModel,
   bossCopy,
   createPrepPack,
   latestPrepPack,
@@ -40,7 +43,6 @@ import {
   type Provider,
   type ProviderEntry,
   type ProviderSpec,
-  buildProvider,
   complete,
   collect,
   addQuestion,
@@ -247,11 +249,21 @@ program
 
 program
   .command('providers')
-  .description('探测可用的模型 provider，并显示各自能处理的最高敏感级')
-  .action(async () => {
+  .description('列出配置的模型接入点、各自能处理的最高敏感级，以及这台机器上的本机推理服务')
+  .option('--use-local <engine>', '用本机推理服务里的一个模型（ollama / lmstudio），配合 --model')
+  .option('--model <name>', '--use-local 要用的模型名，必须是那一家现在列得出来的')
+  .action(async (opts: { useLocal?: string; model?: string }) => {
+    // 选模型是唯一的写操作，而且要两个参数都给：不替人挑模型
+    if (opts.useLocal || opts.model) {
+      if (!opts.useLocal || !opts.model) throw new Error('--use-local 和 --model 要一起给');
+      const r = await useLocalModel(opts.useLocal as never, opts.model);
+      console.log(`${C.green('ok')} ${r.id} 用 ${r.model}，按本机推理对待（可以处理保密级内容）`);
+      console.log(C.dim('  这是你的声明：系统证实不了那个端口后面不是一条转发到云端的中转。'));
+    }
+
     // 用户在桌面端配的接入点也要列出来，而且路由表必须是实际生效的那份 ——
-    // 这里打印 DEFAULT_ROUTES、应用里跑 routesWithConfig，是两个都「正常工作」
-    // 但各说各话的界面，那种不一致最难自己想明白。
+    // 打印一份默认表、应用里跑另一份，是两个都「正常工作」但各说各话的界面，
+    // 那种不一致最难自己想明白。
     let cfg: ProviderEntry[] = [];
     let cfgError: string | null = null;
     try {
@@ -262,27 +274,19 @@ program
     if (cfgError) console.log(C.red(`模型配置读不了：${cfgError}`));
 
     console.log(C.bold('provider              类型    最高敏感级  可用  说明'));
-    // 内置的用 buildProvider（按 kind 分派），用户配的必须用 buildUserProvider ——
-    // 后者按 protocol 分派并且从钥匙串取 key。混用的结果是一个 openai 接入点
-    // 被当成 anthropic 去探测，然后报「不可用」。
-    const rows: { spec: ProviderSpec; provider: Provider; note: string }[] = DEFAULT_PROVIDERS.map((spec) => ({
-      spec,
-      provider: buildProvider(spec),
-      note:
-        spec.max_visibility === 'nda'
-          ? '内容不出本机'
-          : `需要 ${spec.credential_ref ?? 'API key'}`,
-    }));
+    // 用户配的必须用 buildUserProvider —— 它按 protocol 分派并且从钥匙串取 key。
+    const rows: { spec: ProviderSpec; provider: Provider; note: string }[] = [];
     for (const e of cfg) {
       const spec = providerSpecOf(e);
       rows.push({
         spec,
         provider: buildUserProvider(e),
         note: `${e.enabled ? '' : '已停用 · '}${e.label || e.id}${
-          spec.kind === 'local' ? ' · 回环地址，内容不出本机' : ' · 云端，只能处理 public'
+          spec.kind === 'local' ? ' · 本机推理，内容不出本机' : ` · 云端，最高只能处理 ${spec.max_visibility}`
         }`,
       });
     }
+    if (rows.length === 0) console.log(C.dim('  （一个都没配）'));
     for (const { spec, provider, note } of rows) {
       const ok = await provider.isAvailable();
       console.log(
@@ -290,16 +294,41 @@ program
           `${ok ? C.green(' ✓  ') : C.dim(' ✗  ')}  ${C.dim(note)}`,
       );
     }
+
+    console.log('');
+    console.log(C.bold('本机推理'));
+    const local = await localInferenceStatus({ version: 1, providers: cfg });
+    for (const e of local.engines) {
+      const head = `  ${e.label.padEnd(10)} `;
+      if (!e.running) {
+        console.log(head + C.dim(e.chosen ? `没开 · 选过 ${e.chosen.model}` : `没检测到 · ${e.site}`));
+        continue;
+      }
+      const chosen = e.chosen
+        ? e.chosen.missing
+          ? C.yellow(`选过的 ${e.chosen.model} 已经不在了`)
+          : C.green(`在用 ${e.chosen.model}`)
+        : C.yellow('还没选模型');
+      console.log(head + `开着 · ${e.models.length} 个模型 · ${chosen}`);
+      if (!e.chosen && e.models.length > 0) {
+        console.log(C.dim(`             assit providers --use-local ${e.engine} --model ${e.models[0]}`));
+      }
+    }
+    if (local.others.length > 0) console.log(C.dim(`  另外手动配的本机接入点：${local.others.join('、')}`));
+
     console.log('');
     console.log(C.bold('任务路由（实际生效的）'));
-    for (const [task, r] of Object.entries(cfgError ? DEFAULT_ROUTES : routesWithConfig())) {
-      console.log(`  ${task.padEnd(16)} ${r.provider} ${C.dim(`→ ${r.fallback.join(' → ')}`)}`);
+    const routes = cfgError ? {} : routesWithConfig();
+    for (const task of ALL_TASKS) {
+      const r = routes[task];
+      const rest = r && r.fallback.length ? ` ${C.dim(`→ ${r.fallback.join(' → ')}`)}` : '';
+      console.log(`  ${task.padEnd(20)} ${r ? r.provider + rest : C.dim('（没有接入点）')}`);
     }
     console.log(C.dim('  接入点在应用的「设置」里配。'));
     console.log('');
     console.log(
       C.dim(
-        '  private / nda 的载荷只有 local:* 能处理。没配本地模型时，私有仓库解析会硬失败 —— 这是设计如此。',
+        '  nda 的载荷只有本机推理能处理；没有它时，保密级的仓库和主张会被路由层拦下 —— 这是设计如此。',
       ),
     );
   });
@@ -922,7 +951,7 @@ program
         console.error(C.red(e.message));
         console.error('');
         console.error(C.dim('  这是设计如此：私有仓库的代码不走云端模型。'));
-        console.error(C.dim('  装个 ollama（brew install ollama && ollama pull qwen2.5-coder:7b）后重试。'));
+        console.error(C.dim('  装 Ollama 或 LM Studio、在里面下载一个模型，再用 `assit providers --use-local <ollama|lmstudio> --model <名字>` 选上它后重试。'));
         process.exit(2);
       }
       throw e;
@@ -2540,16 +2569,29 @@ program
     ]);
     const chrome = findChrome();
     rows.push(['Chrome（PDF 渲染）', Boolean(chrome), chrome ?? '装一个，或设 CHROME_PATH']);
-    let anyLocal = false;
-    for (const spec of DEFAULT_PROVIDERS) {
-      const ok = await buildProvider(spec).isAvailable();
-      if (ok && spec.kind === 'local') anyLocal = true;
+    // 「选了本机模型、而且它此刻开着」才算 ok。探到 Ollama 但没选模型不算 ——
+    // 路由不会替你挑一个，所以对保密级内容来说它和没装一样
+    let localOk = false;
+    let localNote = '';
+    try {
+      const entries = readProviderConfig().providers;
+      const reg = buildRegistry({ version: 1, providers: entries });
+      for (const p of reg.values()) {
+        if (p.spec.kind === 'local' && p.spec.model.trim() && (await p.isAvailable())) localOk = true;
+      }
+      if (!localOk) {
+        const st = await localInferenceStatus({ version: 1, providers: entries });
+        const up = st.engines.filter((e) => e.running);
+        localNote = st.configured
+          ? '选过本机模型，但它现在没开'
+          : up.length > 0
+            ? `检测到 ${up.map((e) => e.label).join(' / ')}，还没选模型：assit providers 看怎么选`
+            : `没检测到 ${LOCAL_ENGINES.map((e) => e.label).join(' / ')}。没有它时，保密级的仓库和主张会被路由层拦下`;
+      }
+    } catch (e) {
+      localNote = (e as Error).message;
     }
-    rows.push([
-      '本地模型（处理 private/nda 的唯一途径）',
-      anyLocal,
-      anyLocal ? 'ok' : '没有本地模型时，私有仓库解析会被路由层拦下',
-    ]);
+    rows.push(['本机推理（处理 nda 的唯一途径）', localOk, localOk ? 'ok' : localNote]);
     for (const [name, ok, note] of rows) {
       console.log(`${ok ? C.green(' ✓') : C.yellow(' ✗')}  ${name.padEnd(40)} ${C.dim(note)}`);
     }

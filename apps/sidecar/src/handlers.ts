@@ -1,7 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import pathMod from 'node:path';
 import {
-  DEFAULT_PROVIDERS,
   bossCopy,
   screenResume,
   screensFor,
@@ -67,7 +66,8 @@ import {
   currentProfileVersion,
   drillBoard,
   dueToday,
-  buildProvider,
+  localInferenceStatus,
+  useLocalModel,
   detectBackend,
   facets,
   funnel,
@@ -1108,20 +1108,12 @@ export function registerHandlers(): void {
       };
     });
 
-    const builtins = [];
-    for (const spec of DEFAULT_PROVIDERS) {
-      let available = false;
-      try {
-        available = await buildProvider(spec).isAvailable();
-      } catch {
-        available = false;
-      }
-      builtins.push({ id: spec.id, kind: spec.kind, model: spec.model, available });
-    }
+    // 配置读不了时照样探：「这台机器上有没有 Ollama」和那个 YAML 坏没坏是两件事
+    const local = await localInferenceStatus({ version: 1, providers: entries });
 
     return {
       providers,
-      builtins,
+      local,
       configError,
       keychain: detectBackend(),
       // 只回 dbPath，而且只给「在访达中显示」用。
@@ -1191,6 +1183,10 @@ export function registerHandlers(): void {
     const e = toEntry(p);
     return listModels(e, readProviderKey(e.id));
   });
+
+  // 本机推理只有这一个写入口：人在「Ollama」那一行亲手挑了一个模型。
+  // 探测（settings:read）从不写配置 —— 探到了也不替人挑
+  on('providers:use-local', (engine, model) => useLocalModel(engine, model));
 
   // ── 专项练习（DESIGN §9.4）──────────────────────────────────────────────
   // 职能族从 rubric 的 target_roles 来：你投后端，就先看后端那几块，

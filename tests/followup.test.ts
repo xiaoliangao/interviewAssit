@@ -38,6 +38,11 @@ function saying(
 
 /** 用户自己配的那个云端接入点。`accepts_private` 打开之后上限就是 private */
 const VIA_API = { interview_chat: { provider: 'api:mine', fallback: [] } };
+/**
+ * 用户选过的本机模型。要显式给路由表：已经没有一个叫 local:ollama 的内置接入点替你垫底了，
+ * 不给的话路由读的是（空的）真实配置，报的是「一个接入点都没配」
+ */
+const VIA_LOCAL = { interview_chat: { provider: 'local:ollama', fallback: [] } };
 
 const GOOD = JSON.stringify({ question: '基线是哪一周的数据？', basis: '他说降到 0 但没说从哪天算起' });
 
@@ -84,7 +89,7 @@ describe('追问会串起来', () => {
   it('追问挂在根问题下，整串按顺序取得回来', async () => {
     const { turnId } = seedTurn();
     const r = await followUp(db, { turnId, answer: '我们对比了上线前后一周的工单数' },
-      { registry: saying(GOOD) });
+      { registry: saying(GOOD), routes: VIA_LOCAL });
 
     expect(r.round).toBe(1);
     expect(r.question).toBe('基线是哪一周的数据？');
@@ -104,7 +109,7 @@ describe('追问会串起来', () => {
     // 而「当前该答哪一题」正是按这个顺序取第一条没答的
     const { sessionId, turnId } = seedTurn();
     const closer = addTurn(db, { sessionId, question: '你有什么想问我的吗？' });
-    const f = await followUp(db, { turnId, answer: '答一' }, { registry: saying(GOOD) });
+    const f = await followUp(db, { turnId, answer: '答一' }, { registry: saying(GOOD), routes: VIA_LOCAL });
 
     const order = sessionTurns(db, sessionId).map((t) => t.id);
     expect(order).toEqual([turnId, f.turnId, closer]);
@@ -114,8 +119,8 @@ describe('追问会串起来', () => {
 
   it('追问指向根问题而不是上一问', async () => {
     const { turnId } = seedTurn();
-    const a = await followUp(db, { turnId, answer: '答一' }, { registry: saying(GOOD) });
-    const b = await followUp(db, { turnId: a.turnId, answer: '答二' }, { registry: saying(GOOD) });
+    const a = await followUp(db, { turnId, answer: '答一' }, { registry: saying(GOOD), routes: VIA_LOCAL });
+    const b = await followUp(db, { turnId: a.turnId, answer: '答二' }, { registry: saying(GOOD), routes: VIA_LOCAL });
     const parents = db
       .prepare('SELECT parent_turn_id p FROM interview_turns WHERE id IN (?,?)')
       .all(a.turnId, b.turnId) as { p: string }[];
@@ -127,10 +132,10 @@ describe('追问会串起来', () => {
     const { turnId } = seedTurn();
     let cur = turnId;
     for (let i = 0; i < 3; i++) {
-      cur = (await followUp(db, { turnId: cur, answer: `答${i}` }, { registry: saying(GOOD) })).turnId;
+      cur = (await followUp(db, { turnId: cur, answer: `答${i}` }, { registry: saying(GOOD), routes: VIA_LOCAL })).turnId;
     }
     const before = turnThread(db, turnId).length;
-    await expect(followUp(db, { turnId: cur, answer: '还想聊' }, { registry: saying(GOOD) }))
+    await expect(followUp(db, { turnId: cur, answer: '还想聊' }, { registry: saying(GOOD), routes: VIA_LOCAL }))
       .rejects.toThrow(FollowUpExhausted);
     // 到上限时那一轮的回答也不该被偷偷存进去 —— 它还等着你自评
     expect(turnThread(db, turnId).length).toBe(before);
@@ -141,7 +146,7 @@ describe('追问会串起来', () => {
 describe('问不出来的时候，这一轮不能变成「已答」', () => {
   it('模型返回没法用的东西时，回答不落库', async () => {
     const { turnId } = seedTurn();
-    await expect(followUp(db, { turnId, answer: '我答了一段' }, { registry: saying('抱歉我不知道') }))
+    await expect(followUp(db, { turnId, answer: '我答了一段' }, { registry: saying('抱歉我不知道'), routes: VIA_LOCAL }))
       .rejects.toThrow(NothingToFollowUp);
     // 这是关键：answer 仍然是空的，所以界面还停在这一题上，
     // 你还能给它一个自评。存了的话这一块会当场从眼前消失
