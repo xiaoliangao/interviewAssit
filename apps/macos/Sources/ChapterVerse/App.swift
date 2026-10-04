@@ -1243,7 +1243,7 @@ struct JobDetailView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("备注（可不填）").font(D.small).foregroundStyle(D.quiet)
-                TextField("具体是什么情况", text: $note).textFieldStyle(.roundedBorder)
+                TextField("具体是什么情况", text: $note).textFieldStyle(.paper)
             }
 
             Prose(text: "原因会进「口径复盘」：高分却被你忽略的，说明打分规则高估了某些维度。规则仍然由你自己改 —— 这里不会替你调。",

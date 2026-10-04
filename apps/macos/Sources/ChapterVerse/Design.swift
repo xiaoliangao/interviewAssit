@@ -409,6 +409,328 @@ extension View {
     }
 }
 
+// MARK: - 表单字段
+//
+// 一张排好的表：标签是小字、在上；值写在一块比卡片浅一档的纸上，四周一道发丝线。
+//
+// 不用系统的 `.roundedBorder`、弹出按钮和勾选框：前者是纯白底加一圈投影，放在暖纸上
+// 像从别的应用里剪下来贴上的；后两者是强调色画的 —— 一页事实库五颗蓝色上下箭头、
+// 一个蓝勾，全是「既不是墨、也不是朱」的颜色。
+//
+// 状态全靠那道线说话：悬停深一点，打字时变成墨线（不是一圈蓝光），错了变成朱 ——
+// 和整套界面「朱 = 还欠一个判断」是同一个意思。文本框、多行框、弹出选择共用同一副外壳，
+// 所以三样东西排在一行里高度一样、边缘对得齐。
+
+extension D {
+    static let fieldHeight: CGFloat = 26
+    static let fieldHeightSmall: CGFloat = 22
+    static let fieldRadius: CGFloat = 5
+    /// 能写字的那块纸。浅色下比卡片浅一档（一张小纸片压在卡上），深色下比卡片深一档（凹下去）——
+    /// 两种外观里都和周围分得开，又都不是一块刺眼的纯白 / 纯黑
+    static let fieldFill = Color(
+        light: Color(red: 0.996, green: 0.993, blue: 0.984),
+        dark: Color(red: 0.094, green: 0.090, blue: 0.084))
+    static let fieldEdge = Color.primary.opacity(0.13)
+    static let fieldEdgeHover = Color.primary.opacity(0.24)
+    /// 正在打字的那一格。墨线够看出「现在在这里」，用不着系统那圈蓝光
+    static let fieldEdgeFocus = Color.primary.opacity(0.60)
+}
+
+private struct FieldInvalidKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// 这一格的值没过校验。外壳的线变朱 —— 文本框、弹出选择都认它
+    var fieldInvalid: Bool {
+        get { self[FieldInvalidKey.self] }
+        set { self[FieldInvalidKey.self] = newValue }
+    }
+}
+
+extension View {
+    func fieldInvalid(_ on: Bool) -> some View { environment(\.fieldInvalid, on) }
+}
+
+/// 字段外壳：纸底 + 发丝线，线的深浅说状态。
+///
+/// `onTap` 给文本框用：内边距那一圈不在 NSTextField 里，点上去本来什么都不发生 ——
+/// 框画得比字大，就得让整块都点得进去
+struct FieldChrome: ViewModifier {
+    var focused = false
+    var onTap: (() -> Void)?
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.fieldInvalid) private var invalid
+    @Environment(\.controlSize) private var size
+    @State private var hover = false
+
+    func body(content: Content) -> some View {
+        let small = size == .small || size == .mini
+        let shape = RoundedRectangle(cornerRadius: D.fieldRadius, style: .continuous)
+        content
+            .padding(.horizontal, small ? 7 : 8)
+            .padding(.vertical, small ? 3 : 4)
+            .frame(minHeight: small ? D.fieldHeightSmall : D.fieldHeight)
+            .background(paper(shape))
+            .overlay(shape.strokeBorder(edge, lineWidth: 1).allowsHitTesting(false))
+            .onHover { hover = $0 }
+    }
+
+    /// 禁用的不留纸底：「印在那儿的字」和「留给你写的空」该一眼分开。
+    /// 点击手势只在给了 `onTap` 时才挂 —— 弹出选择的外壳在按钮里面，挂上就把按钮的点击吃掉了
+    @ViewBuilder private func paper(_ shape: RoundedRectangle) -> some View {
+        let fill = shape.fill(enabled ? D.fieldFill : Color.clear)
+        if let onTap {
+            fill.contentShape(shape).onTapGesture(perform: onTap)
+        } else {
+            fill
+        }
+    }
+
+    private var edge: Color {
+        if !enabled { return D.rule }
+        if invalid { return D.vermilion.opacity(focused ? 1 : 0.8) }
+        if focused { return D.fieldEdgeFocus }
+        return hover ? D.fieldEdgeHover : D.fieldEdge
+    }
+}
+
+/// 文本框。`.textFieldStyle(.paper)`，SecureField 也认
+struct PaperFieldStyle: TextFieldStyle {
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        PaperFieldBody(field: configuration)
+    }
+}
+
+/// 焦点得存在一个 View 里，TextFieldStyle 自己存不住 @FocusState
+private struct PaperFieldBody<Field: View>: View {
+    let field: Field
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        field
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .modifier(FieldChrome(focused: focused, onTap: { focused = true }))
+    }
+}
+
+extension TextFieldStyle where Self == PaperFieldStyle {
+    static var paper: PaperFieldStyle { .init() }
+}
+
+/// 多行框。TextEditor 不吃 textFieldStyle，单独包一层，外壳是同一副
+struct FieldEditor: View {
+    @Binding var text: String
+    var height: CGFloat = 76
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextEditor(text: $text)
+            .scrollContentBackground(.hidden)
+            .focused($focused)
+            // TextEditor 里面自带 5 点的行首空白，再叠外壳的内边距字就比单行框缩进一截
+            .padding(.horizontal, -5)
+            .frame(height: height - 8)
+            .modifier(FieldChrome(focused: focused, onTap: { focused = true }))
+    }
+}
+
+/// 弹出选择。
+///
+/// 合上时的那个框是自己画的；点开的是系统原生菜单 —— 键盘、勾选、VoiceOver 都是现成的。
+/// 不用 `Picker`：macOS 上弹出按钮的样子换不掉，右端那颗箭头永远是强调色。
+///
+/// 菜单从框的下沿落下、左边对齐、至少和框一样宽 —— 落点是确定的，不随选中项上下跳。
+/// 当前值不在选项里（文件里手写了一个界面不认识的值）时照原样显示，
+/// 不像 `Picker` 那样显示成一片空白：宁可露出那个字，也不要让它看起来像「没填」
+struct FieldPicker<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [Value]
+    let title: (Value) -> String
+    /// 哪个值算「还没选」—— 框里显示成占位符那种灰
+    var unset: Value?
+
+    @Environment(\.isEnabled) private var enabled
+    @State private var anchor = MenuAnchorBox()
+
+    var body: some View {
+        let empty = unset.map { $0 == selection } ?? false
+        Button(action: open) {
+            HStack(spacing: 6) {
+                Text(title(selection))
+                    .foregroundStyle(!enabled ? D.faint : empty ? D.faint : D.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(enabled ? D.quiet : D.faint)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(FieldChrome())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(MenuAnchor(box: anchor))
+        .accessibilityValue(title(selection))
+    }
+
+    private func open() {
+        guard let view = anchor.view else { return }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.font = NSFont.systemFont(ofSize: 13)
+        for v in options {
+            let target = MenuTarget { selection = v }
+            let item = NSMenuItem(title: title(v), action: #selector(MenuTarget.fire(_:)), keyEquivalent: "")
+            item.target = target
+            // NSMenuItem 对 target 是弱引用，挂在 representedObject 上才活得到被点的那一刻
+            item.representedObject = target
+            if v == selection { item.state = .on }
+            menu.addItem(item)
+        }
+        menu.minimumWidth = view.bounds.width
+        // 锚点视图不是翻转坐标：y 为负就是框的下沿再往下一点
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -3), in: view)
+    }
+}
+
+extension FieldPicker where Value == String {
+    /// 字符串选项。空串 = 还没选：框里是灰的「未填」，菜单里也留着这一项好让你清空
+    init(_ selection: Binding<String>, options: [String], titles: [String: String] = [:],
+         unsetLabel: String = "未填") {
+        self.init(selection: selection, options: options,
+                  title: { $0.isEmpty ? unsetLabel : (titles[$0] ?? $0) }, unset: "")
+    }
+}
+
+/// 菜单要一个 NSView 当坐标系。SwiftUI 的视图没有，就在背景里垫一个空的
+final class MenuAnchorBox { weak var view: NSView? }
+
+private struct MenuAnchor: NSViewRepresentable {
+    let box: MenuAnchorBox
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        box.view = v
+        return v
+    }
+    func updateNSView(_ v: NSView, context: Context) { box.view = v }
+}
+
+private final class MenuTarget: NSObject {
+    let run: () -> Void
+    init(_ run: @escaping () -> Void) { self.run = run }
+    @objc func fire(_ sender: Any?) { run() }
+}
+
+/// 分段选择：选项少、又要一眼看全的时候用（招聘类型）。
+/// 选中那一段是压在槽里的一张小纸片，没选中的是灰字 —— 不用墨块，墨块是留给主操作的
+struct FieldSegments<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [Value]
+    let title: (Value) -> String
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.self) { v in
+                let on = v == selection
+                Button { selection = v } label: {
+                    Text(title(v))
+                        .font(on ? D.bodyEmph : D.body)
+                        .foregroundStyle(on ? D.ink : D.quiet)
+                        .padding(.horizontal, 12)
+                        .frame(maxHeight: .infinity)
+                        .background(RoundedRectangle(cornerRadius: D.fieldRadius - 1.5, style: .continuous)
+                            .fill(on ? D.segmentOn : Color.clear))
+                        .overlay(RoundedRectangle(cornerRadius: D.fieldRadius - 1.5, style: .continuous)
+                            .strokeBorder(on ? D.fieldEdge : Color.clear, lineWidth: 1))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .frame(height: D.fieldHeight)
+        .background(RoundedRectangle(cornerRadius: D.fieldRadius, style: .continuous)
+            .fill(D.ink.opacity(0.05)))
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+extension D {
+    /// 分段里选中的那一段。深色下要比槽亮 —— 「抬起来」在两种外观里方向相反
+    static let segmentOn = Color(
+        light: Color(red: 0.996, green: 0.993, blue: 0.984),
+        dark: Color(red: 0.235, green: 0.228, blue: 0.216))
+}
+
+/// 勾选框：`.toggleStyle(.paper)`。
+///
+/// 勾上是一个墨色实心小方块，像在印好的表格上把那一格涂黑；没勾是一个空框。
+/// 不用系统的勾选框：它勾上之后是一块强调色（多半是蓝）
+struct PaperCheckboxStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PaperCheckbox(configuration: configuration)
+    }
+}
+
+private struct PaperCheckbox: View {
+    let configuration: ToggleStyleConfiguration
+    @Environment(\.isEnabled) private var enabled
+    @State private var hover = false
+
+    var body: some View {
+        let on = configuration.isOn
+        let box = RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 6) {
+                ZStack {
+                    box.fill(on ? D.inkFill : D.fieldFill)
+                    box.strokeBorder(on ? Color.clear : D.ink.opacity(hover ? 0.5 : 0.32), lineWidth: 1)
+                    if on {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(D.onInk)
+                    }
+                }
+                .frame(width: 14, height: 14)
+                configuration.label
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(enabled ? 1 : 0.5)
+        .onHover { hover = $0 }
+        .accessibilityValue(on ? "已勾选" : "未勾选")
+    }
+}
+
+extension ToggleStyle where Self == PaperCheckboxStyle {
+    static var paper: PaperCheckboxStyle { .init() }
+}
+
+/// 表单里的一格：标签在上、控件在下。
+///
+/// 「必填」只在还空着的时候上朱 —— 填好了它就不欠你什么了，退成灰字留个记号
+struct FormField<Content: View>: View {
+    let label: String
+    var required = false
+    var owed = false
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(label).foregroundStyle(D.quiet)
+                if required {
+                    Text("必填").foregroundStyle(owed ? D.vermilion : D.faint)
+                }
+            }
+            .font(D.tiny)
+            .lineLimit(1)
+            content
+        }
+    }
+}
+
 // MARK: - 词
 
 /// core 里的枚举值是英文的（sent / chat / rejected），界面上念成人话。

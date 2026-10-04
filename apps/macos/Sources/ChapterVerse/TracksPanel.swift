@@ -264,11 +264,11 @@ struct DesignTrackSheet: View {
                 if file != nil {
                     HStack(spacing: D.inline) {
                         TextField("路线 id *（如 redis）", text: $id)
-                            .textFieldStyle(.roundedBorder).frame(width: 150)
+                            .textFieldStyle(.paper).frame(width: 150)
                         TextField("显示名 *（如 Redis）", text: $label)
-                            .textFieldStyle(.roundedBorder).frame(width: 170)
+                            .textFieldStyle(.paper).frame(width: 170)
                         TextField("技术栈词（可留空，如 redis, 缓存）", text: $stack)
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.paper)
                     }
                     Text("技术栈词对上你求职意向里勾的，这条路线就会排到前面去。")
                         .font(D.tiny).foregroundStyle(D.faint)

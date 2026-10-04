@@ -248,7 +248,7 @@ struct PrepSheet: View {
         HStack(spacing: D.inline) {
             // 备注不是冻结物，可改；旧版只读 —— 看旧版是为了看当时怎么想的
             TextField(isLatest ? "备注：这一场重点看什么" : "旧版只读", text: $note)
-                .textFieldStyle(.roundedBorder).frame(maxWidth: 360).disabled(!isLatest)
+                .textFieldStyle(.paper).frame(maxWidth: 360).disabled(!isLatest)
             Button("存备注") { Task { await model.savePrepNote(view.id, note) } }
                 .controlSize(.small).disabled(!isLatest || note == (view.note ?? ""))
             Spacer()

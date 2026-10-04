@@ -91,26 +91,23 @@ struct CollectTargetCard: View {
             Grid(alignment: .leading, horizontalSpacing: D.inline, verticalSpacing: 8) {
                 GridRow {
                     label("招聘类型")
-                    Picker("", selection: $seeking) {
-                        ForEach(SourcesSaveTargetArg0_seeking.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                    FieldSegments(selection: $seeking,
+                                  options: Array(SourcesSaveTargetArg0_seeking.allCases), title: { $0.rawValue })
                 }
                 GridRow {
                     label("城市")
-                    TextField("杭州、上海", text: $cities).textFieldStyle(.roundedBorder)
+                    TextField("杭州、上海", text: $cities).textFieldStyle(.paper)
                 }
                 GridRow {
                     label("关键词")
-                    TextField("agent 开发、后端开发 —— 每个词各搜一遍", text: $keywords).textFieldStyle(.roundedBorder)
+                    TextField("agent 开发、后端开发 —— 每个词各搜一遍", text: $keywords).textFieldStyle(.paper)
                 }
                 GridRow {
                     label("自动采集")
                     HStack(spacing: D.inline) {
-                        Picker("", selection: $hours) {
-                            ForEach(Self.cadence, id: \.0) { Text($0.1).tag($0.0) }
-                        }
-                        .labelsHidden().fixedSize()
+                        FieldPicker(selection: $hours, options: Self.cadence.map(\.0),
+                                    title: { h in Self.cadence.first { $0.0 == h }?.1 ?? "每 \(h) 小时" })
+                            .frame(width: 128)
                         Text(status).font(D.tiny).foregroundStyle(D.faint)
                         Spacer(minLength: 0)
                         Button("存") { Task { await save() } }

@@ -75,7 +75,8 @@ struct SourcesSheet: View {
                 Toggle("", isOn: Binding(
                     get: { s.enabled },
                     set: { on in Task { await model.enableSource(s.id, on) } }))
-                    .labelsHidden()
+                    .labelsHidden().toggleStyle(.paper)
+                    .help(s.enabled ? "开着：「采一遍」和自动采集会带上它" : "关着：不采它")
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(s.id).font(D.bodyEmph)
@@ -104,13 +105,13 @@ struct SourcesSheet: View {
             // 是点下去、等一会儿、再收到一句「找不到 agent-browser-cli」
             if !s.needs.isEmpty {
                 Prose(text: s.needs, font: D.tiny).foregroundStyle(D.vermilion)
-                    .padding(.leading, 26)
+                    .padding(.leading, 28)
             }
             if broken, let e = h.lastError {
                 Prose(text: "连着失败 \(Int(h.consecutiveFailures)) 次：\(e)", font: D.tiny)
-                    .foregroundStyle(D.vermilion).padding(.leading, 26)
+                    .foregroundStyle(D.vermilion).padding(.leading, 28)
                 Text("连续失败 ≥3 通常意味着对方改版了。别硬猜页面结构 —— 去看一眼再改。")
-                    .font(D.tiny).foregroundStyle(D.faint).padding(.leading, 26)
+                    .font(D.tiny).foregroundStyle(D.faint).padding(.leading, 28)
             }
         }
         .padding(.vertical, 4)
@@ -215,14 +216,11 @@ struct SourceEditor: View, Identifiable {
                 GridRow {
                     field("名字", 4) {
                         TextField("给它起个名，比如 tencent", text: $name)
-                            .textFieldStyle(.roundedBorder).disabled(!isNew)
+                            .textFieldStyle(.paper).disabled(!isNew)
                     }
                     field("平台", 8) {
-                        Picker("", selection: $platform) {
-                            ForEach(SourceDraft_platform.allCases, id: \.self) { p in
-                                Text(SourcesSheet.platformName[p.rawValue] ?? p.rawValue).tag(p)
-                            }
-                        }.labelsHidden()
+                        FieldPicker(selection: $platform, options: Array(SourceDraft_platform.allCases),
+                                    title: { SourcesSheet.platformName[$0.rawValue] ?? $0.rawValue })
                     }
                 }
                 perPlatform
@@ -255,56 +253,50 @@ struct SourceEditor: View, Identifiable {
             GridRow {
                 field("board", 12) {
                     TextField("招聘页地址里公司那一段", text: $board)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.paper)
                 }
             }
         case .lever:
             GridRow {
                 field("company", 12) {
                     TextField("jobs.lever.co/<这一段>", text: $company)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.paper)
                 }
             }
         case .api:
             GridRow {
                 field("适配器", 4) {
-                    Picker("", selection: $adapter) {
-                        Text("腾讯").tag("tencent")
-                        Text("字节").tag("bytedance")
-                    }.labelsHidden()
+                    FieldPicker($adapter, options: ["tencent", "bytedance"],
+                                titles: ["tencent": "腾讯", "bytedance": "字节"])
                 }
                 field("翻几页", 3) {
-                    TextField("3", text: $pages).textFieldStyle(.roundedBorder)
+                    TextField("3", text: $pages).textFieldStyle(.paper)
                 }
                 field(" ", 5) {
-                    Toggle(isOn: $browserUa) { Text("用浏览器 UA").font(D.small) }
+                    Toggle(isOn: $browserUa) { Text("用浏览器 UA").font(D.body) }
+                        .toggleStyle(.paper)
+                        .frame(height: D.fieldHeight)
                 }
             }
             keywordRow
         case .cdp:
             GridRow {
                 field("平台", 12) {
-                    Picker("", selection: $site) {
-                        Text("BOSS 直聘").tag("boss")
-                        Text("51job").tag("51job")
-                        Text("猎聘").tag("liepin")
-                        Text("智联").tag("zhaopin")
-                    }.labelsHidden()
+                    FieldPicker($site, options: ["boss", "51job", "liepin", "zhaopin"],
+                                titles: ["boss": "BOSS 直聘", "51job": "51job", "liepin": "猎聘", "zhaopin": "智联"])
                 }
             }
             keywordRow
         case .jsonld:
             GridRow {
                 field("页面地址（一行一个）", 12) {
-                    TextEditor(text: $urls)
-                        .font(D.small).frame(height: 76)
-                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(D.rule))
+                    FieldEditor(text: $urls).font(D.small)
                 }
             }
             GridRow {
                 field("公司名（页面上没写时的兜底）", 12) {
                     TextField("某某科技有限公司", text: $company)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.paper)
                 }
             }
         }
@@ -313,10 +305,10 @@ struct SourceEditor: View, Identifiable {
     @ViewBuilder private var keywordRow: some View {
         GridRow {
             field("关键词（逗号分隔，空 = 取默认排序）", 6) {
-                TextField("后端, Go", text: $keywords).textFieldStyle(.roundedBorder)
+                TextField("后端, Go", text: $keywords).textFieldStyle(.paper)
             }
             field("城市（逗号分隔，空 = 不限）", 6) {
-                TextField("杭州, 上海", text: $cities).textFieldStyle(.roundedBorder)
+                TextField("杭州, 上海", text: $cities).textFieldStyle(.paper)
             }
         }
     }
@@ -337,11 +329,8 @@ struct SourceEditor: View, Identifiable {
     @ViewBuilder private func field<C: View>(
         _ label: String, _ span: Int, @ViewBuilder _ content: () -> C
     ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(D.tiny).foregroundStyle(D.quiet)
-            content()
-        }
-        .gridCellColumns(span)
+        FormField(label: label) { content() }
+            .gridCellColumns(span)
     }
 
     private static func list(_ s: String) -> [String] {
