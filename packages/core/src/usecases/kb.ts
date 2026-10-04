@@ -90,7 +90,7 @@ export function page(db: Db, slug: string, now = new Date()): KbPageView {
   if (!p) throw new Error('这一页还没有。');
   const rows = pageRows(db);
   const row = rows.find((r) => r.slug === slug);
-  const exists = new Set(rows.map((r) => r.slug));
+  const titles = new Map(rows.map((r) => [r.slug, r.title]));
   const raws = new Map(rawRows(db).map((r) => [r.file, r]));
   const iso = now.toISOString();
   const questions = (db.prepare(
@@ -115,7 +115,7 @@ export function page(db: Db, slug: string, now = new Date()): KbPageView {
     summary: p.front.summary,
     visibility: row?.visibility ?? p.front.visibility,
     updated: p.front.updated,
-    blocks: renderBlocks(p.body, (s) => exists.has(s)),
+    blocks: renderBlocks(p.body, (s) => titles.get(s) ?? null),
     sources: sourceFiles.map((f) => ({
       file: f,
       name: raws.get(f)?.name ?? f.replace(/^raw\//, ''),

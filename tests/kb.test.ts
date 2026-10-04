@@ -372,11 +372,12 @@ describe('页面文件', () => {
   });
 
   it('渲染：页面链接和原件链接改写成面板里能跳的地址，外链不动', () => {
-    const b = renderBlocks('## 标题\n\n见 [[tcp|握手]] 和 [原件](../raw/a-b.md)，[外链](https://example.com)。\n\n- 一\n- 二\n\n```\ncode\n```', () => true);
+    const b = renderBlocks('## 标题\n\n见 [[tcp|握手]] 和 [原件](../raw/a-b.md)，[外链](https://example.com)。\n\n- [[tcp]]\n- [[nope]]\n\n```\ncode\n```', (s) => (s === 'tcp' ? 'TCP 三次握手' : null));
     expect(b).toEqual([
       { kind: 'heading', level: 2, text: '标题' },
       { kind: 'para', text: '见 [握手](cvkb://page/tcp) 和 [原件](cvkb://raw/raw%2Fa-b.md)，[外链](https://example.com)。' },
-      { kind: 'list', ordered: false, items: ['一', '二'] },
+      // 没写显示名的读出来是标题，不是 slug；还没有的那页标出来
+      { kind: 'list', ordered: false, items: ['[TCP 三次握手](cvkb://page/tcp)', '[nope（未建）](cvkb://page/nope)'] },
       { kind: 'code', text: 'code' },
     ]);
   });

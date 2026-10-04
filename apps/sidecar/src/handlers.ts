@@ -625,8 +625,14 @@ export function registerHandlers(): void {
 
   // 同一份文件让模型认题。确定性那条（drill:import-md）照旧是默认、不调模型；
   // 这条给「题藏在段落里」的笔记用，每道题必须带一句原文依据
-  on('drill:parse-md-llm', (input: { public?: boolean }) => {
-    if (!pickedMd) throw new Error('先选一份文件');
+  on('drill:parse-md-llm', async (input: { public?: boolean; pick?: boolean }) => {
+    if (input?.pick || !pickedMd) {
+      const file = await host('host:pick-file', [
+        { title: '选一份 Markdown 笔记（让模型认题）', extensions: ['md', 'markdown', 'txt'] },
+      ]);
+      if (!file) return null;
+      pickedMd = file;
+    }
     return parseMarkdownWithModel(getDb(), pickedMd, { visibility: input?.public ? 'public' : 'private' });
   });
   on('drill:import-md-llm', (input: {

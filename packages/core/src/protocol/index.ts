@@ -126,8 +126,12 @@ export interface IpcProtocol {
   'drill:grade': { params: [id: string, grade: number]; result: { dueInDays: number; nextReviewAt: string } };
   'drill:import-md': { params: [input: { lines?: number[]; kind?: string; fromRealInterview?: boolean }]; result: { added: number; skippedDuplicates: number; sourceRef: string } };
   'drill:pick-md': { params: []; result: MdParseResult | null };
-  /** 同一份文件让模型认题（drill:pick-md 选过的那份）。每道题必须带原文依据 */
-  'drill:parse-md-llm': { params: [input: { public?: boolean }]; result: MdLlmResult };
+  /**
+   * 让模型认题。每道题必须带原文依据。`pick` 时先弹选文件 —— 走这条路的往往正是
+   * 确定性解析一条都认不出的那种笔记，drill:pick-md 会在那一步就报「没认出任何题目」。
+   * 选文件时取消返回 null
+   */
+  'drill:parse-md-llm': { params: [input: { public?: boolean; pick?: boolean }]; result: MdLlmResult | null };
   'drill:import-md-llm': { params: [input: { items: { content: string; quote: string; answer?: string | null; topic?: string | null }[]; kind?: string; fromRealInterview?: boolean }]; result: { added: number; skippedDuplicates: number; rejected: number } };
 
   // ── facts ───────────────────────────────────────────────────

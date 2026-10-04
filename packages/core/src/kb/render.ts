@@ -23,19 +23,26 @@ export interface KbBlock {
   ordered?: boolean;
 }
 
-function inline(s: string, exists?: (slug: string) => boolean): string {
+/**
+ * 查一个 slug 对应的页面标题；没有这一页返回 null。
+ * 没写显示名的 `[[tcp-三次握手]]` 读出来是标题而不是 slug —— slug 是给文件名用的
+ */
+export type TitleOf = (slug: string) => string | null;
+
+function inline(s: string, titleOf?: TitleOf): string {
   return s
     .replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_m, slug: string, label?: string) => {
       const sl = slug.trim();
-      const text = (label ?? sl).trim();
+      const title = titleOf ? titleOf(sl) : sl;
+      const text = (label ?? title ?? sl).trim();
       // 还没有的页面照样给链接（点了会说「这页还没有」），只是显示上标出来
-      const mark = exists && !exists(sl) ? '（未建）' : '';
+      const mark = titleOf && title === null ? '（未建）' : '';
       return `[${text}${mark}](cvkb://page/${encodeURIComponent(sl)})`;
     })
     .replace(/\]\((?:\.\.\/)?(raw\/[^)\s]+)\)/g, (_m, rel: string) => `](cvkb://raw/${encodeURIComponent(rel)})`);
 }
 
-export function renderBlocks(md: string, exists?: (slug: string) => boolean): KbBlock[] {
+export function renderBlocks(md: string, titleOf?: TitleOf): KbBlock[] {
   const out: KbBlock[] = [];
   const lines = md.replace(/\r\n/g, '\n').split('\n');
   let para: string[] = [];
@@ -43,9 +50,9 @@ export function renderBlocks(md: string, exists?: (slug: string) => boolean): Kb
   let quote: string[] = [];
 
   const flush = (): void => {
-    if (para.length) { out.push({ kind: 'para', text: inline(para.join(' '), exists) }); para = []; }
-    if (list) { out.push({ kind: 'list', ordered: list.ordered, items: list.items.map((i) => inline(i, exists)) }); list = null; }
-    if (quote.length) { out.push({ kind: 'quote', text: inline(quote.join('\n'), exists) }); quote = []; }
+    if (para.length) { out.push({ kind: 'para', text: inline(para.join(' '), titleOf) }); para = []; }
+    if (list) { out.push({ kind: 'list', ordered: list.ordered, items: list.items.map((i) => inline(i, titleOf)) }); list = null; }
+    if (quote.length) { out.push({ kind: 'quote', text: inline(quote.join('\n'), titleOf) }); quote = []; }
   };
 
   for (let i = 0; i < lines.length; i++) {
@@ -62,7 +69,7 @@ export function renderBlocks(md: string, exists?: (slug: string) => boolean): Kb
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
     if (h) {
       flush();
-      out.push({ kind: 'heading', level: h[1]!.length, text: inline(h[2]!.trim(), exists) });
+      out.push({ kind: 'heading', level: h[1]!.length, text: inline(h[2]!.trim(), titleOf) });
       continue;
     }
     if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) {

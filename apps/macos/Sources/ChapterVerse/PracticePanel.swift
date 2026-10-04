@@ -16,26 +16,26 @@ struct PracticePanel: View {
     @State private var note = ""
     @State private var revealed = false
 
-    /// 截图模式要能指定进哪一栏 —— 四栏长得完全不一样，
+    /// 截图模式要能指定进哪一栏 —— 几栏长得完全不一样，
     /// 只拍第一栏等于没拍
-    init(model: AppModel, tab: Tab = .concept) {
+    init(model: AppModel, tab: Tab = .daily) {
         self.model = model
         _tab = State(initialValue: tab)
     }
 
-    enum Tab: String, Hashable { case concept, algorithm, tracks, due }
+    /// 「今日一组」排第一（2026-10-04）：每天打开要做的是一份定量的清单，
+    /// 挑一块练、按排期复习仍在后面几栏
+    enum Tab: String, Hashable { case daily, concept, algorithm, tracks, due }
 
     enum Sheet: Identifiable {
         case add(topic: String)
         case expand(topic: String)
         case importMd
-        case vault
         var id: String {
             switch self {
             case .add(let t): return "add:\(t)"
             case .expand(let t): return "expand:\(t)"
             case .importMd: return "import"
-            case .vault: return "vault"
             }
         }
     }
@@ -54,8 +54,6 @@ struct PracticePanel: View {
                 ExpandSheet(model: model, topic: topic) { sheet = nil }
             case .importMd:
                 ImportMdSheet(model: model) { sheet = nil }
-            case .vault:
-                VaultSheet(model: model) { sheet = nil }
             }
         }
     }
@@ -87,15 +85,14 @@ struct PracticePanel: View {
                             }
                             Button("导入 Markdown") { sheet = .importMd }
                                 .controlSize(.small)
-                            // 和「导入 Markdown」是两条路：那边一份文件、一行一题；
-                            // 这边一个目录、题目在正文里、答案跟着题走
-                            Button("接知识库") { sheet = .vault }
-                                .controlSize(.small)
+                            // 「接知识库（Obsidian）」去掉了（2026-10-04）：知识库在 App 里维护，
+                            // 侧栏单独一个面板。旧笔记要搬过来，走那边的「从文件夹导入」
                         }
                     }
                 }
                 tabs
                 switch tab {
+                case .daily: DailyView(model: model)
                 case .due: DrillView(model: model)
                 case .tracks: TracksView(model: model)
                 case .concept, .algorithm: coverage
@@ -107,6 +104,9 @@ struct PracticePanel: View {
 
     private var summary: String {
         switch tab {
+        case .daily:
+            guard let d = model.daily else { return "每天一组八股和算法，做完让模型帮你看看哪里薄弱" }
+            return "今天 \(Int(d.conceptTarget)) 道八股 + \(Int(d.algorithmTarget)) 道算法，做完 \(Int(d.done)) / \(d.items.count)"
         case .due:
             guard let b = model.drillBoard else { return "由排期说了算：今天到期哪些就练哪些" }
             return "今天到期 \(Int(b.dueNow)) / 共 \(Int(b.total))　由排期说了算"
@@ -120,6 +120,8 @@ struct PracticePanel: View {
 
     @ViewBuilder private var tabs: some View {
         HStack(spacing: D.inline) {
+            tabButton("今日一组", .daily,
+                      owed: model.daily.map { $0.items.filter { !$0.done }.count } ?? 0)
             tabButton("八股", .concept)
             tabButton("算法", .algorithm)
             tabButton("学习路线", .tracks)
@@ -207,6 +209,10 @@ struct PracticePanel: View {
                                + (t.points.isEmpty ? "" : "，提纲里有 \(t.points.count) 个考点"))
                             .font(D.small)
                             .foregroundStyle(offSyllabus ? D.faint : (owed ? D.vermilion : D.quiet))
+                        if t.kbPages > 0 {
+                            // 知识库的分类就是这份提纲：这块没题但有页面，就能从页面出题
+                            Text("知识库里有 \(Int(t.kbPages)) 页").font(D.small).foregroundStyle(D.quiet)
+                        }
                     } else {
                         // 总数要在这里出现一次：左栏到期时显示的是到期数，
                         // 只看「稳 0 弱 0」会以为这块是空的
@@ -214,6 +220,9 @@ struct PracticePanel: View {
                             .font(D.small).monospacedDigit().foregroundStyle(D.quiet)
                         if t.real > 0 {
                             Text("真题 \(Int(t.real))").font(D.small).foregroundStyle(D.quiet)
+                        }
+                        if t.kbPages > 0 {
+                            Text("知识库 \(Int(t.kbPages)) 页").font(D.small).foregroundStyle(D.quiet)
                         }
                     }
                     Spacer(minLength: D.inline)
@@ -286,7 +295,7 @@ struct PracticePanel: View {
     private var runningSummary: String {
         guard let items = model.practiceItems, !items.isEmpty else { return "" }
         var s = "\(model.practiceIdx + 1) / \(items.count)"
-        if model.practiceKind == .algorithm {
+        if model.currentPracticeKind == .algorithm {
             s += "　用时 \(mmss(model.practiceSeconds))"
         }
         return s
@@ -318,6 +327,10 @@ struct PracticePanel: View {
                 if let u = q.url, !u.isEmpty {
                     Button("打开原题") { model.openLink(u) }.controlSize(.small)
                 }
+                if let p = q.kbPage {
+                    // 出自知识库的题，练完能直接回那一页 —— 答不上来的时候最该看的就是它
+                    Button("看知识库这一页") { Task { await model.showKbPage(p) } }.buttonStyle(.note)
+                }
             }
 
             if !q.due {
@@ -326,7 +339,7 @@ struct PracticePanel: View {
             }
 
             if !revealed {
-                Button(model.practiceKind == .algorithm ? "我写完了，看答案" : "看答案") {
+                Button(model.currentPracticeKind == .algorithm ? "我写完了，看答案" : "看答案") {
                     revealed = true
                 }
                 .buttonStyle(.ink)
@@ -338,7 +351,7 @@ struct PracticePanel: View {
                 Text("这次卡在哪？可留空。写一句，下次重做时你会感谢自己。")
                     .font(D.tiny).foregroundStyle(D.faint)
                 HStack(spacing: D.inline) {
-                    ForEach(Self.grades[model.practiceKind] ?? [], id: \.0) { g, label, hint in
+                    ForEach(Self.grades[model.currentPracticeKind] ?? [], id: \.0) { g, label, hint in
                         Button(label) {
                             let n = note
                             note = ""

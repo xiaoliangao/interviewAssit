@@ -50,7 +50,7 @@ extension AppModel {
             practiceLabel = label
             practiceIdx = 0
             lastAttempt = nil
-            startPracticeTimer()
+            restartPracticeTimer()
         } catch { failure = error.localizedDescription }
     }
 
@@ -59,6 +59,15 @@ extension AppModel {
         practiceTimer = nil
         practiceItems = nil
         await loadPractice()
+        // 每日一组的打勾是从练习记录里读的：练完回来要看见勾
+        await loadDaily()
+    }
+
+    /// 正在练的这一道是哪一类。每日一组里八股和算法混在一起，
+    /// 计时和自评口径得跟着题走，不能跟着「当前在哪一栏」走
+    var currentPracticeKind: PracticeQuery_kind {
+        guard let items = practiceItems, practiceIdx < items.count else { return practiceKind }
+        return PracticeQuery_kind(rawValue: items[practiceIdx].kind) ?? practiceKind
     }
 
     /// 自评。分数由你填，这里只负责把它和用时、卡在哪一起记下去。
@@ -74,21 +83,21 @@ extension AppModel {
                 questionId: items[practiceIdx].id,
                 grade: grade,
                 // 只有算法题带用时。八股题传个秒数进去等于给它定了个「该多快」
-                seconds: practiceKind == .algorithm ? Double(practiceSeconds) : nil,
+                seconds: currentPracticeKind == .algorithm ? Double(practiceSeconds) : nil,
                 note: note.isEmpty ? nil : note))
             if practiceIdx + 1 < items.count {
                 practiceIdx += 1
-                startPracticeTimer()
+                restartPracticeTimer()
             } else {
                 practiceItems = []
             }
         } catch { failure = error.localizedDescription }
     }
 
-    private func startPracticeTimer() {
+    func restartPracticeTimer() {
         practiceTimer?.cancel()
         practiceSeconds = 0
-        guard practiceKind == .algorithm else { return }
+        guard currentPracticeKind == .algorithm else { return }
         practiceTimer = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -187,49 +196,6 @@ extension AppModel {
             failure = error.localizedDescription
             return nil
         }
-    }
-
-    // MARK: 个人知识库
-
-    /// 知识库这一组**只有读**。想往回写的时候先想一遍：那个目录是用户自己
-    /// 维护的，CV 往里塞一行「已导入」就等于替他改了笔记。
-    func vaultConfig() async -> VaultConfigResult? {
-        do { return try await client.vaultConfig() }
-        catch { failure = error.localizedDescription; return nil }
-    }
-
-    func pickVault() async -> VaultConfigResult? {
-        do {
-            guard let c = try await client.vaultPick() else { return nil }
-            return VaultConfigResult(version: c.version, root: c.root, include: c.include, marker: c.marker)
-        } catch { failure = error.localizedDescription; return nil }
-    }
-
-    func saveVault(root: String, include: [String], marker: String) async -> VaultConfigResult? {
-        do {
-            let c = try await client.vaultSave(
-                VaultSaveArg0(root: root, include: include, marker: marker))
-            return VaultConfigResult(version: c.version, root: c.root, include: c.include, marker: c.marker)
-        } catch { failure = error.localizedDescription; return nil }
-    }
-
-    func forgetVault() async {
-        do { _ = try await client.vaultForget() }
-        catch { failure = error.localizedDescription }
-    }
-
-    func scanVault() async -> VaultScan? {
-        do { return try await client.vaultScan() }
-        catch { failure = error.localizedDescription; return nil }
-    }
-
-    func importVault(ids: [String]) async -> VaultImportResult? {
-        do {
-            let r = try await client.vaultImport(VaultImportArg0(ids: ids))
-            await loadPractice()
-            await loadDrill()
-            return r
-        } catch { failure = error.localizedDescription; return nil }
     }
 
     func importMarkdown(lines: [Int], real: Bool) async -> DrillImportMdResult? {

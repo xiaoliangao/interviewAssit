@@ -234,6 +234,19 @@ struct ImportMdSheet: View {
     @State private var picked: Set<Int> = []
     @State private var real = false
     @State private var done: DrillImportMdResult?
+    /// 让模型认题那条路（2026-10-04）。默认仍是不经过模型的那条
+    @State private var byModel: Bool
+
+    /// `byModel` 只给截图用：sheet 离屏拍不到，`--shot <图> practice.import` 直接把它摆出来
+    init(model: AppModel, byModel: Bool = false, onClose: @escaping () -> Void) {
+        self.model = model
+        self.onClose = onClose
+        _byModel = State(initialValue: byModel)
+    }
+    @State private var isPublic = false
+    @State private var llm: MdLlmResult?
+    @State private var llmPicked: Set<String> = []
+    @State private var llmDone: DrillImportMdLlmResult?
 
     var body: some View {
         VStack(alignment: .leading, spacing: D.group) {
@@ -242,10 +255,28 @@ struct ImportMdSheet: View {
                 Spacer()
                 Button("关闭") { onClose() }
             }
-            Prose(text: "认两种写法：列表项，和以问号结尾的整行。二级标题变分类，三级拼成「主题 · 子主题」，代码块整块跳过。导进来的是你写的东西，不经过模型。",
-                  font: D.small).foregroundStyle(D.quiet)
+            if parsed == nil && llm == nil && done == nil && llmDone == nil {
+                Picker("", selection: $byModel) {
+                    Text("按写法认（不经过模型）").tag(false)
+                    Text("让模型认题").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 360)
+            }
+            if byModel {
+                Prose(text: "给题藏在段落里的笔记用。模型每认出一道题，都得指出它依据的是笔记里哪一句 —— 对不上原文的不收；答案也只收笔记里的原话，模型自己写的答案一律扔掉。",
+                      font: D.small).foregroundStyle(D.quiet)
+            } else {
+                Prose(text: "认两种写法：列表项，和以问号结尾的整行。二级标题变分类，三级拼成「主题 · 子主题」，代码块整块跳过。导进来的是你写的东西，不经过模型。",
+                      font: D.small).foregroundStyle(D.quiet)
+            }
 
-            if let d = done {
+            if let d = llmDone {
+                llmFinished(d)
+            } else if let r = llm {
+                llmPicker(r)
+            } else if byModel {
+                llmStart
+            } else if let d = done {
                 finished(d)
             } else if let p = parsed {
                 picker(p)
@@ -267,6 +298,114 @@ struct ImportMdSheet: View {
         }
         .padding(16)
         .frame(width: 680, height: 620)
+    }
+
+    // MARK: 让模型认题
+
+    @ViewBuilder private var llmStart: some View {
+        // 缺什么在点之前说：没有接入点和敏感级不够是两句不同的话
+        let g = model.gate(.md_extract)
+        VStack(alignment: .leading, spacing: D.inline) {
+            Toggle(isOn: $isPublic) {
+                Text("这份笔记是公开资料（公开博客、官方文档）").font(D.small)
+            }
+            Text("不勾就按私有处理：只走你允许处理私有内容的接入点或本机模型。")
+                .font(D.tiny).foregroundStyle(D.faint)
+            if let g, model.blocked(.md_extract, publicPayload: isPublic) {
+                Prose(text: g.message ?? "现在没有能用的模型接入点。", font: D.small)
+                    .foregroundStyle(D.quiet)
+            }
+            Button(model.busy ? "模型在认…" : "选一份笔记让模型认题") {
+                Task {
+                    llm = await model.parseMdWithModel(isPublic: isPublic)
+                    // 题面是模型的措辞，所以默认一道都不勾 —— 你看过才收（和题库扩展同一条规矩）
+                    llmPicked = []
+                }
+            }
+            .buttonStyle(.ink).disabled(model.busy || model.blocked(.md_extract, publicPayload: isPublic))
+            Text(".md / .markdown / .txt 都行。文件不会被改动。")
+                .font(D.tiny).foregroundStyle(D.faint)
+        }
+    }
+
+    @ViewBuilder private func llmPicker(_ r: MdLlmResult) -> some View {
+        let fresh = r.questions.filter { !$0.duplicate }
+        VStack(alignment: .leading, spacing: D.inline) {
+            HStack(alignment: .firstTextBaseline) {
+                Text((r.file as NSString).lastPathComponent).font(D.bodyEmph)
+                Spacer()
+                Text("模型认出 \(r.questions.count) 道，\(fresh.count) 道是新的 · 走 \(r.provider)")
+                    .font(D.small).foregroundStyle(D.quiet)
+            }
+            if !r.dropped.isEmpty {
+                // 丢了多少、为什么丢，要说出来 —— 别让人以为模型只认出这么几道
+                Prose(text: "对不上原文、丢掉了 \(r.dropped.count) 道：" + Array(Set(r.dropped.map(\.reason))).joined(separator: "；"),
+                      font: D.tiny).foregroundStyle(D.faint)
+            }
+            if r.questions.isEmpty {
+                Empty(text: "这次一道都没认出来。可以再试一次，或者换回不经过模型的那条路。")
+                Button("换一份") { llm = nil }.controlSize(.small)
+            } else {
+                HStack(spacing: D.inline) {
+                    Button("全选新的") { llmPicked = Set(fresh.map(\.id)) }.controlSize(.small)
+                    Button("全不选") { llmPicked = [] }.controlSize(.small)
+                    Spacer()
+                    Text("选了 \(llmPicked.count) 道").font(D.small).foregroundStyle(D.quiet)
+                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(r.questions, id: \.id) { q in
+                            HStack(alignment: .top, spacing: D.inline) {
+                                Toggle("", isOn: Binding(
+                                    get: { llmPicked.contains(q.id) },
+                                    set: { on in if on { llmPicked.insert(q.id) } else { llmPicked.remove(q.id) } }))
+                                    .labelsHidden().disabled(q.duplicate)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Prose(text: q.content, font: D.small)
+                                        .foregroundStyle(q.duplicate ? D.faint : D.ink)
+                                    // 依据和题面并排：题面是模型的话，依据是你的原文
+                                    Prose(text: "依据（第 \(Int(q.line)) 行）：「\(q.quote)」", font: D.tiny)
+                                        .foregroundStyle(D.quiet)
+                                    if let a = q.answer {
+                                        Prose(text: "答案（原文）：\(a)", font: D.tiny).foregroundStyle(D.faint).lineLimit(2)
+                                    }
+                                    HStack(spacing: D.inline) {
+                                        if let t = q.topic { Text(t).font(D.tiny).foregroundStyle(D.quiet) }
+                                        if q.duplicate { StateWord(text: "题库里已经有了") }
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 4)
+                            Divider().overlay(D.rule)
+                        }
+                    }
+                }
+                Toggle(isOn: $real) { Text("这份笔记记的是我自己面到的真题").font(D.small) }
+                HStack(spacing: D.inline) {
+                    Button("收进题库（\(llmPicked.count) 道）") {
+                        let chosen = r.questions.filter { llmPicked.contains($0.id) }
+                        Task { llmDone = await model.importMdLlm(chosen, real: real) }
+                    }
+                    .buttonStyle(.ink).disabled(llmPicked.isEmpty)
+                    Text("收进的题标为「未核实」，来源记着文件名、行号和「模型认的题，我已确认」。")
+                        .font(D.tiny).foregroundStyle(D.faint)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func llmFinished(_ d: DrillImportMdLlmResult) -> some View {
+        VStack(alignment: .leading, spacing: D.inline) {
+            SectionHead(text: "导完了")
+            Text("收进 \(Int(d.added)) 道"
+                 + (d.skippedDuplicates > 0 ? "，\(Int(d.skippedDuplicates)) 道已经在库里" : "")
+                 + (d.rejected > 0 ? "，\(Int(d.rejected)) 道再核一遍时对不上原文、没收" : "") + "。")
+                .font(D.body)
+            HStack {
+                Button("再导一份") { llm = nil; llmDone = nil; llmPicked = [] }
+                Button("完成") { onClose() }.buttonStyle(.ink)
+            }
+        }
     }
 
     @ViewBuilder private func finished(_ d: DrillImportMdResult) -> some View {
@@ -355,222 +494,6 @@ struct ImportMdSheet: View {
                     Text("收进的是\(model.practiceKind == .concept ? "八股" : (model.practiceKind == .algorithm ? "算法" : "代码"))题库。")
                         .font(D.tiny).foregroundStyle(D.faint)
                 }
-            }
-        }
-    }
-}
-
-/// 接一个已经建好的个人知识库（Obsidian / 纯 Markdown 目录）当八股素材源。
-///
-/// **和「导入 Markdown」的区别是一句话：那边导的是一份题目清单，这边读的是
-/// 一篇篇概念笔记 —— 题目在正文里，而且答案就写在题目后面。** 所以这条路
-/// 收进来的题是带参考答案的，那是你自己写的，不是模型生成的。
-///
-/// 这一页上没有任何写回去的按钮，也不该有：知识库归你自己维护，
-/// CV 只读它。排期、掌握度、错题都留在 CV 这边 ——
-/// 两套互不知情的复习记录会让「我到底会不会」有两个答案。
-struct VaultSheet: View {
-    @ObservedObject var model: AppModel
-    var onClose: () -> Void
-
-    @State private var cfg: VaultConfigResult?
-    @State private var scan: VaultScan?
-    @State private var picked: Set<String> = []
-    @State private var done: VaultImportResult?
-    @State private var busy = false
-    @State private var marker = "面试"
-    @State private var scanRaw = false
-    @State private var loaded = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: D.group) {
-            HStack {
-                Text("接个人知识库").font(D.sectionTitle)
-                Spacer()
-                Button("关闭") { onClose() }
-            }
-            Prose(text: "从你已经写好的笔记里认出面试题，连你自己写的参考答案一起收进题库。只读 —— 你的知识库不会被改动一个字。",
-                  font: D.small).foregroundStyle(D.quiet)
-
-            if let d = done {
-                finished(d)
-            } else if let s = scan {
-                picker(s)
-            } else {
-                setup
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .frame(width: 720, height: 640)
-        .task {
-            // .task 在重绘时会再跑 —— 没有这个闸门，你改一下标记词就被覆盖回去
-            guard !loaded else { return }
-            loaded = true
-            cfg = await model.vaultConfig()
-            if let c = cfg { marker = c.marker; scanRaw = c.include.isEmpty }
-        }
-    }
-
-    // MARK: 还没接
-
-    @ViewBuilder private var setup: some View {
-        VStack(alignment: .leading, spacing: D.group) {
-            if let c = cfg {
-                VStack(alignment: .leading, spacing: 2) {
-                    SectionHead(text: "已接的目录")
-                    Text((c.root as NSString).lastPathComponent).font(D.bodyEmph)
-                    // 这是唯一该露路径的地方：目录是用户自己挑的，得认得出是哪一个。
-                    // 用 ~ 缩写而不是绝对路径 —— 家目录前缀既没信息量，
-                    // 又是 --ui-check 明确拦的那种「界面里冒出 /Users/」
-                    Text((c.root as NSString).abbreviatingWithTildeInPath)
-                        .font(D.tiny).foregroundStyle(D.faint).lineLimit(1).truncationMode(.head)
-                }
-            }
-            HStack(spacing: D.inline) {
-                let pick = Button(cfg == nil ? "选知识库目录" : "换一个目录") {
-                    Task {
-                        busy = true
-                        if let c = await model.pickVault() { cfg = c; marker = c.marker; scanRaw = c.include.isEmpty }
-                        busy = false
-                    }
-                }
-                // 还没接的时候它是这一页唯一该点的东西；接过之后主按钮是「扫一遍」
-                if cfg == nil { pick.buttonStyle(.ink) } else { pick }
-                if cfg != nil {
-                    Button("不再接") {
-                        Task { await model.forgetVault(); cfg = nil; scan = nil }
-                    }
-                }
-            }
-
-            if cfg != nil {
-                Divider().overlay(D.rule)
-                VStack(alignment: .leading, spacing: D.inline) {
-                    SectionHead(text: "怎么认一道题")
-                    HStack(spacing: D.inline) {
-                        Text("标记词").font(D.small).foregroundStyle(D.quiet)
-                        TextField("面试", text: $marker).frame(width: 120)
-                    }
-                    Text("认的是这样一行：> **\(marker.isEmpty ? "面试" : marker)**：「问题」→ 答案。一行里写几道就认几道，答案按位置配对。")
-                        .font(D.tiny).foregroundStyle(D.faint)
-                        .frame(maxWidth: D.proseWidth, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Toggle(isOn: $scanRaw) {
-                        Text("连原始资料目录一起扫").font(D.small)
-                    }
-                    Text("默认只扫 wiki 子目录。原始摘抄和归档篇幅大、通常没有题目标记，全扫一遍多半只是让你在几百个文件里翻。")
-                        .font(D.tiny).foregroundStyle(D.faint)
-                        .frame(maxWidth: D.proseWidth, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Button("扫一遍看看") {
-                        Task {
-                            busy = true
-                            let m = marker.trimmingCharacters(in: .whitespaces)
-                            if let c = await model.saveVault(
-                                root: cfg?.root ?? "",
-                                include: scanRaw ? [] : ["wiki"],
-                                marker: m.isEmpty ? "面试" : m) { cfg = c }
-                            scan = await model.scanVault()
-                            picked = Set((scan?.questions ?? []).filter { !$0.duplicate }.map(\.id))
-                            busy = false
-                        }
-                    }
-                    .buttonStyle(.ink).disabled(busy)
-                }
-            }
-        }
-    }
-
-    // MARK: 扫出来了，勾选
-
-    @ViewBuilder private func picker(_ s: VaultScan) -> some View {
-        let fresh = s.questions.filter { !$0.duplicate }.count
-        let withAnswer = s.questions.filter { ($0.answer ?? "").isEmpty == false }.count
-        VStack(alignment: .leading, spacing: D.inline) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("认出 \(s.questions.count) 道，其中 \(fresh) 道是新的")
-                    .font(D.bodyEmph)
-                Spacer()
-                Button("重扫") { scan = nil; picked = [] }.controlSize(.small)
-            }
-            // 「一道都没扫到」和「指错了目录」长得一样，所以把看了多少文件说出来
-            Text("看了 \(Int(s.filesSeen)) 个文件，\(Int(s.filesWithQuestions)) 个里面有题；\(withAnswer) 道带着你自己写的参考答案。")
-                .font(D.small).foregroundStyle(D.quiet)
-            if !s.skipped.isEmpty {
-                Text("跳过：" + s.skipped.map { "\($0.reason) \(Int($0.count)) 处" }.joined(separator: "，"))
-                    .font(D.tiny).foregroundStyle(D.faint)
-            }
-
-            if s.questions.isEmpty {
-                Empty(text: "这个知识库里一道题都没认出来。认的是「> **\(s.root.isEmpty ? "面试" : marker)**：」开头的引用块 —— 如果你的笔记用的是别的写法，回上一步改标记词。")
-                Button("回去改") { scan = nil }.controlSize(.small)
-            } else {
-                HStack(spacing: D.inline) {
-                    Button("全选新的") { picked = Set(s.questions.filter { !$0.duplicate }.map(\.id)) }
-                        .controlSize(.small)
-                    Button("全不选") { picked = [] }.controlSize(.small)
-                    Spacer()
-                    Text("选了 \(picked.count) 道").font(D.small).foregroundStyle(D.quiet)
-                }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(s.questions, id: \.id) { q in
-                            row(q)
-                            Divider().overlay(D.rule)
-                        }
-                    }
-                }
-                Text("可信度记的是「未核实」—— 这些是你从课程和归档里整理的，不是有人真的拿它筛过你。真题那一档留给面经吸收。")
-                    .font(D.tiny).foregroundStyle(D.faint)
-                    .frame(maxWidth: D.proseWidth, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("收进八股题库（\(picked.count) 道）") {
-                    Task { done = await model.importVault(ids: picked.sorted()) }
-                }
-                .buttonStyle(.ink).disabled(picked.isEmpty)
-            }
-        }
-    }
-
-    @ViewBuilder private func row(_ q: VaultQuestion) -> some View {
-        HStack(alignment: .top, spacing: D.inline) {
-            Toggle("", isOn: Binding(
-                get: { picked.contains(q.id) },
-                set: { on in if on { picked.insert(q.id) } else { picked.remove(q.id) } }))
-                .labelsHidden().disabled(q.duplicate)
-            VStack(alignment: .leading, spacing: 2) {
-                Prose(text: q.content, font: D.small)
-                    .foregroundStyle(q.duplicate ? D.faint : D.ink)
-                if let a = q.answer, !a.isEmpty {
-                    Prose(text: a, font: D.tiny)
-                        .foregroundStyle(D.quiet).lineLimit(2)
-                }
-                HStack(spacing: D.inline) {
-                    Text(q.topic).font(D.tiny).foregroundStyle(D.quiet)
-                    if q.duplicate { StateWord(text: "题库里已经有了") }
-                    // 没有参考答案不是错，但值得看见 —— 收进来之后你得自己补
-                    if (q.answer ?? "").isEmpty { StateWord(text: "没有现成答案") }
-                }
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    // MARK: 导完了
-
-    @ViewBuilder private func finished(_ d: VaultImportResult) -> some View {
-        VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "导完了")
-            Text("收进 \(Int(d.added)) 道，其中 \(Int(d.withAnswer)) 道带着参考答案"
-                 + (d.skippedDuplicates > 0 ? "；跳过 \(Int(d.skippedDuplicates)) 道重复的" : "") + "。")
-                .font(D.body)
-            Prose(text: "来源记的是笔记文件和行号，三个月后翻到一道题还查得回它出自哪一篇。你的知识库没有被改动。",
-                  font: D.tiny).foregroundStyle(D.faint)
-            HStack {
-                Button("再扫一遍") { scan = nil; done = nil; picked = [] }
-                Button("完成") { onClose() }.buttonStyle(.ink)
             }
         }
     }

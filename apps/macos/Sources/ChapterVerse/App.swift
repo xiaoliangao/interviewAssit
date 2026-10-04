@@ -138,6 +138,20 @@ final class AppModel: ObservableObject {
     @Published var drillClaims: [ClaimDrillStat] = []
     @Published var lastDrill: String?
     @Published var tracks: [TrackView]?
+    // 知识库与每日练习（DESIGN §9.7，2026-10-04）。动作在 KbEditing.swift
+    @Published var kb: KbOverview?
+    /// 知识库面板里正在看的那一样。放在 model 上而不是面板的 @State：
+    /// 练习面板上点「出自知识库『X』」要能把它切过去
+    @Published var kbFocus: KbFocus = .overview
+    @Published var kbPage: KbPageView?
+    @Published var kbRaw: KbRawView?
+    /// 待看的整理提案（sheet）。模型写的东西先给人看，勾了才写
+    @Published var kbProposal: KbProposalView?
+    /// 「这一步现在走不走得通」，按任务记。点之前就要能说缺什么
+    @Published var gates: [String: ModelGate] = [:]
+    @Published var daily: DailySet?
+    @Published var quiz: KbQuizResult?
+    @Published var digest: DailyDigest?
     @Published var guards: [GuardRow] = []
     /// 事实库还没建起来。**这是首次启动的正常状态，不是故障** ——
     /// 打包后的应用没有命令行，所以「缺了就补一份」必须能在界面里发生
@@ -288,6 +302,8 @@ final class AppModel: ObservableObject {
         await loadPractice()
         await loadDrill()
         await loadTracks()
+        await loadKb()
+        await loadDaily()
         await loadGuards()
     }
 
@@ -493,7 +509,7 @@ final class AppModel: ObservableObject {
 }
 
 enum Panel: String, CaseIterable, Identifiable {
-    case today, jobs, browser, apply, claims, facts, resume, repos, practice, mock, review, settings
+    case today, jobs, browser, apply, claims, facts, resume, repos, practice, kb, mock, review, settings
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -508,6 +524,7 @@ enum Panel: String, CaseIterable, Identifiable {
         case .settings: return "设置"
         case .mock: return "模拟面试"
         case .practice: return "练习"
+        case .kb: return "知识库"
         case .review: return "面经"
         }
     }
@@ -524,6 +541,7 @@ enum Panel: String, CaseIterable, Identifiable {
         case .settings: return "gearshape"
         case .mock: return "mic"
         case .practice: return "square.stack.3d.up"
+        case .kb: return "books.vertical"
         case .review: return "text.book.closed"
         }
     }
@@ -570,6 +588,7 @@ struct ContentView: View {
             case .apply: ApplyPanel(model: model)
             case .settings: SettingsPanel(model: model)
             case .practice: PracticePanel(model: model)
+            case .kb: KbPanel(model: model)
             case .mock: MockPanel(model: model)
             case .review: ReviewPanel(model: model)
             }
@@ -690,6 +709,10 @@ struct SidebarView: View {
                 // 而你得先想清楚今天该点哪一个
                 row(.practice, count: model.practiceBoard.map { Int($0.total) },
                     owed: Int(model.drillBoard?.dueNow ?? 0))
+                // 知识库是练习的素材，不是另一种练习：所以排在练习后面、模拟面试前面。
+                // 欠的是「模型提了整理方案、还等你看」—— 那是一个判断
+                row(.kb, count: model.kb.map { $0.pages.count },
+                    owed: model.kb?.pending.count ?? 0)
                 row(.mock, count: model.sessions.count)
                 // 模拟面试是「我决定要做的一件事」，面经是「已经发生过的一场」——
                 // 两者去的地方不同：前者出题，后者记账
@@ -1083,8 +1106,10 @@ struct ShotView: View {
             case .settings:
                 SettingsPanel(model: model).frame(maxWidth: .infinity)
             case .practice:
-                PracticePanel(model: model, tab: PracticePanel.Tab(rawValue: subTab) ?? .concept)
+                PracticePanel(model: model, tab: PracticePanel.Tab(rawValue: subTab) ?? .daily)
                     .frame(maxWidth: .infinity)
+            case .kb:
+                KbPanel(model: model).frame(maxWidth: .infinity)
             case .mock:
                 MockPanel(model: model).frame(maxWidth: .infinity)
             case .review:
@@ -1388,6 +1413,28 @@ func runUICheck() async -> Int32 {
         out.append("学习路线      \(t.count) 条 · \(stages) 段 · 阅读链接 \(reading) 条"
             + " · 对上你技术栈的 \(t.filter(\.mine).count) 条")
     }
+    // 知识库与今日一组（2026-10-04）。「模型闸」一行是点之前就问出来的「缺什么」——
+    // 敏感级不够和压根没有接入点是两句话，这里也分开印
+    if let k = await model.kb {
+        out.append("知识库        " + (k.ready
+            ? "\(k.pages.count) 页 · 原件 \(k.raws.count) 份 · 待看提案 \(k.pending.count) · 断链 \(k.lint.brokenLinks.count)"
+              + " · 页面里没收的题 \(Int(k.embeddedQuestions))"
+            : "还没建（第一次上传时建）") + " · 分类 \(k.categories.count) 个")
+    } else {
+        out.append("知识库        ✗ 没读到")
+        return done(1)
+    }
+    let gates = await model.gates
+    out.append("模型闸        " + ["kb_ingest", "kb_quiz", "practice_digest", "md_extract"].map { t in
+        "\(t) " + (gates[t].map { $0.ok ? "通" : ($0.reason == .privacy ? "敏感级不够" : "没有接入点") } ?? "没问到")
+    }.joined(separator: " · "))
+    if let d = await model.daily {
+        out.append("今日一组      \(d.items.count) 道 · 做完 \(Int(d.done)) · 还差八股 \(Int(d.short.concept)) 算法 \(Int(d.short.algorithm))"
+            + (d.digest != nil ? " · 小结已存" : ""))
+    } else {
+        out.append("今日一组      ✗ 没读到")
+        return done(1)
+    }
 
     await model.loadRecordings()
     out.append("录音存档      \(await model.recordings.count) 份"
@@ -1537,6 +1584,25 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     if panel == .mock, let s = model.sessions.first { await model.openSession(s) }
     // 投递管线：展开第一条，时间线那块（含备战包那一行）才画得出来
     if panel == .apply, let a = model.pipeline.first { await model.openApplication(a.id) }
+    // 导入 Markdown 是 sheet：`practice.import` 把它（让模型认题那一栏）直接摆出来拍
+    if panel == .practice, subTab == "import" {
+        return await shoot(ImportMdSheet(model: model, byModel: true) {}.background(D.paper),
+                           size: shotSize(), to: path, model: model)
+    }
+    // 知识库：`kb.page` 拍第一页、`kb.raw` 拍第一份原件、`kb.proposal` 拍最近一份待看的提案 ——
+    // 提案是 sheet，离屏拍不到，直接把它的内容摆进来（同备战包）
+    if panel == .kb {
+        switch subTab {
+        case "page": if let p = model.kb?.pages.first { await model.openKbPage(p.slug) }
+        case "raw": if let r = model.kb?.raws.first { await model.openKbRaw(r.id) }
+        case "proposal":
+            if let p = model.kb?.pending.first { await model.openProposal(p.id) }
+            if let v = model.kbProposal {
+                return await shoot(KbProposalSheet(model: model, view: v), size: shotSize(), to: path, model: model)
+            }
+        default: break
+        }
+    }
     // 备战包是 sheet，没有面板入口。CV_SHOT_PREP=1 时打开第一条投递最新的一版，没有就生成一版再拍 ——
     // 生成是写操作，默认不做，只对临时数据目录开（同 CV_WRITE_CHECK）
     if ProcessInfo.processInfo.environment["CV_SHOT_PREP"] == "1", let a = model.pipeline.first {

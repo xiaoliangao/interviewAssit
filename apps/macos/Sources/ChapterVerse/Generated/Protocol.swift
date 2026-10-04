@@ -1268,9 +1268,11 @@ public struct DrillImportMdResult: Codable, Sendable {
 
 public struct DrillParseMdLlmArg0: Codable, Sendable {
     public let `public`: Bool?
+    public let pick: Bool?
 
-    public init(`public`: Bool? = nil) {
+    public init(`public`: Bool? = nil, pick: Bool? = nil) {
         self.`public` = `public`
+        self.pick = pick
     }
 }
 
@@ -6038,7 +6040,7 @@ public extension SidecarClient {
     }
 
     /// `drill:parse-md-llm`
-    public func drillParseMdLlm(_ a0: DrillParseMdLlmArg0) async throws -> MdLlmResult {
+    public func drillParseMdLlm(_ a0: DrillParseMdLlmArg0) async throws -> MdLlmResult? {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("drill:parse-md-llm", args)
