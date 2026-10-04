@@ -22,6 +22,12 @@ import { seedClaimFile } from './helpers.js';
 let dir: string;
 let db: Db;
 
+/**
+ * 用户选过的本机模型。路由表要显式给：已经没有内置的 local:ollama 替你垫底了
+ * （本机推理那一刀，2026-10-04）—— 和 followup.test.ts 同一个写法
+ */
+const VIA_LOCAL = { interview_chat: { provider: 'local:ollama', fallback: [] } };
+
 const GOOD = JSON.stringify({ question: '基线是哪一周的数据？', basis: '他说降到 0 但没说从哪天算起' });
 
 /** 返回固定文本的假 provider，并数它被问了几次。这里不连任何真模型 */
@@ -71,7 +77,7 @@ describe('追得出来：和打字模式一样', () => {
     const s = seedMock();
     saveAnswerText(db, s.opener, '我叫小李');
     const { registry } = counting(GOOD);
-    const r = await continueTalk(db, { turnId: s.claim, answer: '对比了上线前后一周的工单数' }, { registry });
+    const r = await continueTalk(db, { turnId: s.claim, answer: '对比了上线前后一周的工单数' }, { registry, routes: VIA_LOCAL });
     expect(r.followUp?.question).toBe('基线是哪一周的数据？');
     expect(r.stopKind).toBeNull();
     expect(pending(s.sessionId)).toBe(r.followUp!.turnId);
@@ -82,11 +88,11 @@ describe('追不出来：这句话照样落库，对话往下走', () => {
   it('模型返回没法用的东西 —— 打字模式不落库，对话模式落库并指向下一道计划题', async () => {
     const s = seedMock();
     // 对照：打字模式在同样的输入下不落库，好让这一块留在眼前等当场自评
-    await expect(followUp(db, { turnId: s.opener, answer: '我叫小李' }, { registry: counting('抱歉').registry }))
+    await expect(followUp(db, { turnId: s.opener, answer: '我叫小李' }, { registry: counting('抱歉').registry, routes: VIA_LOCAL }))
       .rejects.toThrow(NothingToFollowUp);
     expect(pending(s.sessionId)).toBe(s.opener);
 
-    const r = await continueTalk(db, { turnId: s.opener, answer: '我叫小李' }, { registry: counting('抱歉').registry });
+    const r = await continueTalk(db, { turnId: s.opener, answer: '我叫小李' }, { registry: counting('抱歉').registry, routes: VIA_LOCAL });
     expect(r.followUp).toBeNull();
     expect(r.stopKind).toBe('nothing');
     const t = db.prepare('SELECT answer, verdict FROM interview_turns WHERE id = ?')
@@ -123,7 +129,7 @@ describe('追不出来：这句话照样落库，对话往下走', () => {
       spec, isAvailable: () => true,
       async complete() { throw new Error('连接被重置'); },
     }]]);
-    const r = await continueTalk(db, { turnId: s.opener, answer: '我叫小李' }, { registry });
+    const r = await continueTalk(db, { turnId: s.opener, answer: '我叫小李' }, { registry, routes: VIA_LOCAL });
     expect(r.stopKind).toBe('failed');
     expect(r.stopReason).toContain('连接被重置');
     expect(pending(s.sessionId)).toBe(s.claim);
@@ -136,7 +142,7 @@ describe('不该问模型的时候一次都不问', () => {
     saveAnswerText(db, s.opener, '我叫小李');
     saveAnswerText(db, s.claim, '一周');
     const { registry, box } = counting(GOOD);
-    const r = await continueTalk(db, { turnId: s.closer, answer: '团队现在多大？' }, { registry });
+    const r = await continueTalk(db, { turnId: s.closer, answer: '团队现在多大？' }, { registry, routes: VIA_LOCAL });
     expect(r.stopKind).toBe('closer');
     expect(box.calls).toBe(0);
     // 反问答完，这一场就没有还没答的了 —— 外壳据此说「今天就到这儿」
@@ -147,7 +153,7 @@ describe('不该问模型的时候一次都不问', () => {
     const s = seedMock();
     saveAnswerText(db, s.opener, '我叫小李');
     const { registry, box } = counting(GOOD);
-    const r = await continueTalk(db, { turnId: s.claim, answer: '一周', limit: 0 }, { registry });
+    const r = await continueTalk(db, { turnId: s.claim, answer: '一周', limit: 0 }, { registry, routes: VIA_LOCAL });
     expect(r.stopKind).toBe('limit');
     // 说成「这一场设成了不追问」，而不是「追了 0 轮，够了」—— 后者读起来像是出了岔子
     expect(r.stopReason).toContain('只问计划里的题');
@@ -160,11 +166,11 @@ describe('不该问模型的时候一次都不问', () => {
     const { registry, box } = counting(GOOD);
     let cur = s.claim;
     for (let i = 0; i < 3; i++) {
-      const r = await continueTalk(db, { turnId: cur, answer: `答${i}`, limit: 9 }, { registry });
+      const r = await continueTalk(db, { turnId: cur, answer: `答${i}`, limit: 9 }, { registry, routes: VIA_LOCAL });
       expect(r.followUp).not.toBeNull();
       cur = r.followUp!.turnId;
     }
-    const r = await continueTalk(db, { turnId: cur, answer: '还想聊', limit: 9 }, { registry });
+    const r = await continueTalk(db, { turnId: cur, answer: '还想聊', limit: 9 }, { registry, routes: VIA_LOCAL });
     expect(r.stopKind).toBe('limit');
     expect(box.calls).toBe(3);
     // 第四轮的回答也存下了 —— 它过了倒计时，是你确认过的
@@ -173,7 +179,7 @@ describe('不该问模型的时候一次都不问', () => {
 
   it('空回答直接拒绝，什么都不落', async () => {
     const s = seedMock();
-    await expect(continueTalk(db, { turnId: s.opener, answer: '   ' }, { registry: counting(GOOD).registry }))
+    await expect(continueTalk(db, { turnId: s.opener, answer: '   ' }, { registry: counting(GOOD).registry, routes: VIA_LOCAL }))
       .rejects.toThrow(NothingToFollowUp);
     expect(pending(s.sessionId)).toBe(s.opener);
   });
@@ -183,8 +189,8 @@ describe('落库的只有文字，反向边只走收尾那一下', () => {
   it('整块聊下来没有一条准备度事件；收尾给自评才有，而且只有一条', async () => {
     const s = seedMock();
     const { registry } = counting(GOOD);
-    const a = await continueTalk(db, { turnId: s.claim, answer: '对比了上线前后一周' }, { registry });
-    await continueTalk(db, { turnId: a.followUp!.turnId, answer: '上线前那一周', limit: 1 }, { registry });
+    const a = await continueTalk(db, { turnId: s.claim, answer: '对比了上线前后一周' }, { registry, routes: VIA_LOCAL });
+    await continueTalk(db, { turnId: a.followUp!.turnId, answer: '上线前那一周', limit: 1 }, { registry, routes: VIA_LOCAL });
     expect(readinessEvents()).toBe(0);
 
     // 收尾时改一处转写的错字：仍然不碰自评和准备度
