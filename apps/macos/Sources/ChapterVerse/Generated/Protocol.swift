@@ -87,14 +87,18 @@ public struct AgentRunView_budget: Codable, Sendable {
     public let stepsMax: Double
     public let opens: Double
     public let opensMax: Double
+    public let clicks: Double
+    public let clicksMax: Double
     public let collected: Double
     public let collectMax: Double
 
-    public init(steps: Double, stepsMax: Double, opens: Double, opensMax: Double, collected: Double, collectMax: Double) {
+    public init(steps: Double, stepsMax: Double, opens: Double, opensMax: Double, clicks: Double, clicksMax: Double, collected: Double, collectMax: Double) {
         self.steps = steps
         self.stepsMax = stepsMax
         self.opens = opens
         self.opensMax = opensMax
+        self.clicks = clicks
+        self.clicksMax = clicksMax
         self.collected = collected
         self.collectMax = collectMax
     }
@@ -6113,6 +6117,28 @@ public struct WebCheckReport_uploaded: Codable, Sendable {
     }
 }
 
+public struct WebClickCheck: Codable, Sendable {
+    public let listed: [String]
+    public let hidden: [String]
+    public let clicked: String?
+    public let vetoed: String?
+    public let opened: Double
+    public let openedUrls: [String]
+    public let errors: [String]
+    public let pageText: String
+
+    public init(listed: [String], hidden: [String], clicked: String? = nil, vetoed: String? = nil, opened: Double, openedUrls: [String], errors: [String], pageText: String) {
+        self.listed = listed
+        self.hidden = hidden
+        self.clicked = clicked
+        self.vetoed = vetoed
+        self.opened = opened
+        self.openedUrls = openedUrls
+        self.errors = errors
+        self.pageText = pageText
+    }
+}
+
 public struct WebIngestResult: Codable, Sendable {
     public let jobId: String
     public let postingId: String
@@ -7535,6 +7561,14 @@ public extension SidecarClient {
         args.append(try JSONValue(a0))
         args.append(try JSONValue(a1))
         return try await call("web:check", args)
+    }
+
+    /// `web:click-check`
+    public func webClickCheck(_ a0: String, _ a1: String?) async throws -> WebClickCheck {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("web:click-check", args)
     }
 
     /// `web:context`

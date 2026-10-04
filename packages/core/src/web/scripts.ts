@@ -8,7 +8,9 @@
  * 写这些片段的规矩，每一条都是「零注入」的具体形状：
  *   - 只读 DOM、只往表单控件里写值、只加一个 `data-cv-ref` 属性。不改页面自己的脚本，
  *     不包 `fetch` / `XMLHttpRequest`，不发任何请求 —— 那是可被检测的注入
- *   - 不点任何按钮：没有 `.click()`，也没有 submit。投递永远由人在页面里完成
+ *   - 片段里不点任何东西：没有 `.click()`，也没有 submit。助手要点的时候，片段只算出
+ *     「点在哪」（`CLICK_POINT_JS`），由外壳往网页视图上发一次真的鼠标事件 —— 页面收到的是
+ *     `isTrusted` 的点击，和人点的一样；脚本派出来的点击页面一眼就认得出（2026-10-04 起）
  *   - 返回值必须能 JSON 化：外壳把它原样交回 sidecar
  *   - 同步执行，不返回 Promise：WKWebView 的 `evaluateJavaScript` 不等 Promise
  *
@@ -251,3 +253,148 @@ export const SCROLL_JS = `(() => {
   window.scrollTo(0, h);
   return h;
 })()`;
+
+
+/** `@k12`：可点元素的 ref。和表单的 `@e` 分开 —— 表单 ref 只交给填写，这一种只交给点击 */
+export function assertClickRef(ref: string): string {
+  if (!/^@k\d{1,4}$/.test(ref)) throw new Error(`不是页面上列出的可点元素：${ref}`);
+  return ref;
+}
+
+/** 可点元素。`submit` = 点了会提交表单（不给点），`inner` 见 `CLICK_POINT_JS` */
+export interface Clickable {
+  ref: string;
+  tag: string;
+  text: string;
+  /** 去掉里面那些按钮、链接的字之后剩下的（一张卡片里压着「立即投递」时，判卡片本身能不能点看这个） */
+  own?: string;
+  href?: string;
+  role?: string;
+  submit?: boolean;
+}
+
+/**
+ * 页面上能点的东西：岗位卡片、翻页、筛选、标签页、链接。给助手挑「点哪一个」。
+ *
+ * 认法：`a[href]`、`button`、几种 role、`onclick` 属性，加上计算样式是 `cursor: pointer` 的**最外层**元素 ——
+ * 腾讯这类站的岗位卡片是一个挂了点击事件的 `li` / `div`，没有链接，只能这样认（cursor 会继承，
+ * 所以父元素也是 pointer 的不再单算，不然一张卡片拆成十几个）。只收看得见、带字的。
+ *
+ * 提交表单的按钮标成 `submit`，core 不给点；投递、沟通、登录这类按钮由 core 按字筛掉（`clickVeto`）。
+ * 每次列之前先摘掉上一轮的 `@k`：ref 只在最近一次列出来的那一页上有效
+ */
+export function CLICKABLES_JS(limit = 80): string {
+  return `(() => {
+  const LIMIT = ${J(Math.max(1, Math.floor(limit)))};
+  const clean = (s) => String(s == null ? '' : s).replace(/\\s+/g, ' ').trim();
+  const style = (el) => (typeof getComputedStyle === 'function' ? getComputedStyle(el) : null);
+  const pointer = (el) => { const st = el && el.nodeType === 1 ? style(el) : null; return !!st && st.cursor === 'pointer'; };
+  const visible = (el) => {
+    const st = style(el);
+    if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0')) return false;
+    if (!el.getBoundingClientRect) return true;
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  };
+  const ROLES = ['button', 'link', 'tab', 'menuitem', 'option', 'treeitem'];
+  const semantic = (el) => {
+    const t = el.tagName.toLowerCase();
+    return (t === 'a' && el.hasAttribute('href')) || t === 'button' || ROLES.includes(el.getAttribute('role') || '') || el.hasAttribute('onclick');
+  };
+  const isSubmit = (el) => {
+    const t = el.tagName.toLowerCase();
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    if (t === 'input') return ['submit', 'image', 'reset'].includes(type);
+    if (t !== 'button') return false;
+    if (type === 'submit' || type === 'reset') return true;
+    return !type && !!(el.closest && el.closest('form'));
+  };
+  const ownText = (el, text) => {
+    let own = text;
+    for (const c of Array.from(el.querySelectorAll('a[href], button, [role=button], [role=link]'))) {
+      const t = clean(c.innerText || c.textContent);
+      if (t) own = own.replace(t, ' ');
+    }
+    return clean(own);
+  };
+  for (const old of Array.from(document.querySelectorAll('[data-cv-ref^="@k"]'))) old.removeAttribute('data-cv-ref');
+  const out = [];
+  const root = document.body || document;
+  for (const el of Array.from(root.querySelectorAll('*'))) {
+    if (out.length >= LIMIT) break;
+    const tag = el.tagName.toLowerCase();
+    if (['input', 'select', 'textarea', 'option', 'script', 'style', 'html', 'body'].includes(tag)) continue;
+    if (!semantic(el) && !(pointer(el) && !pointer(el.parentElement))) continue;
+    if (!visible(el)) continue;
+    const text = clean(el.getAttribute('aria-label') || el.innerText || el.textContent || el.getAttribute('title')).slice(0, 120);
+    if (!text) continue;
+    const ref = '@k' + (out.length + 1);
+    el.setAttribute('data-cv-ref', ref);
+    const item = { ref, tag, text };
+    const own = ownText(el, text); if (own !== text) item.own = own;
+    const href = el.getAttribute('href'); if (href) item.href = href;
+    const role = el.getAttribute('role'); if (role) item.role = role;
+    if (isSubmit(el)) item.submit = true;
+    out.push(item);
+  }
+  return { url: location.href, title: document.title, items: out };
+})()`;
+}
+
+/**
+ * 算出点一个可点元素时鼠标该落在哪（视口坐标，CSS 像素），**不点**。
+ *
+ * 先滚到元素露出来；落点优先取元素可见部分的中心，若那里压着卡片里面的另一个控件（「立即投递」常常就在卡片右边），
+ * 换到左上那一块再试 —— 都压着就把那个控件的字交回去，由 core 判能不能点。落点处最上面的元素必须是它自己或它里面的东西：
+ * 被弹层盖住的元素，点下去点到的是弹层。落点在中心附近抖几个像素，人点不会每次都正中
+ */
+export function CLICK_POINT_JS(ref: string): string {
+  return `(() => {
+  const ref = ${J(assertClickRef(ref))};
+  const clean = (s) => String(s == null ? '' : s).replace(/\\s+/g, ' ').trim();
+  const el = document.querySelector('[data-cv-ref="' + ref + '"]');
+  if (!el) return { ok: false, error: '页面上找不到 ' + ref + '：页面已变化' };
+  // 滚到视口的上部，不滚到正中：内置浏览器全览时，页面以为的视口可能比屏幕上露出来的那一块高
+  // （2026-10-04 真跑腾讯：视口 1957 高、露出来 1317），滚到正中的卡片落在露出来的那一块下面。上部总是露着的
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const r0 = el.getBoundingClientRect();
+  if (r0.top < vh * 0.12 || r0.bottom > vh * 0.5) {
+    if (el.scrollIntoView) el.scrollIntoView({ block: 'start', inline: 'nearest' });
+    if (window.scrollBy) window.scrollBy(0, -Math.round(vh * 0.2));
+  }
+  const r = el.getBoundingClientRect();
+  const left = Math.max(r.left, 0), right = Math.min(r.right, vw), top = Math.max(r.top, 0), bottom = Math.min(r.bottom, vh);
+  if (right - left < 2 || bottom - top < 2) return { ok: false, error: ref + ' 不在可见区域' };
+  const CONTROL = 'a[href], button, input, select, textarea, [role=button], [role=link], [onclick]';
+  const w = right - left, h = bottom - top;
+  const spots = [[left + w / 2, top + h / 2], [left + Math.min(40, w / 4), top + Math.min(16, h / 3)], [left + w / 4, top + h / 2]];
+  // 字的取法和 CLICKABLES_JS 一样：core 拿它和列出来时的字比，对不上就当页面变了
+  // 交给外壳的坐标相对「看得见的那一块」（visual viewport），连同它有多宽（CSS 像素）：外壳拿网页视图的宽度除以它就是缩放，
+  // 不去问 WebKit 的 magnification —— 2026-10-04 真跑腾讯：它报 1.0，页面实际按 0.67 排，点到了右边一大截以外
+  const vv = window.visualViewport;
+  const at = (x, y) => ({ x: x - (vv ? vv.offsetLeft : 0), y: y - (vv ? vv.offsetTop : 0), vw: vv ? vv.width : vw });
+  const text = clean(el.getAttribute('aria-label') || el.innerText || el.textContent || el.getAttribute('title')).slice(0, 120);
+  let own = text;
+  for (const c of Array.from(el.querySelectorAll('a[href], button, [role=button], [role=link]'))) {
+    const t = clean(c.innerText || c.textContent);
+    if (t) own = own.replace(t, ' ');
+  }
+  const self = { tag: el.tagName.toLowerCase(), text, own: clean(own), href: el.getAttribute('href') || '' };
+  let firstInner = null;
+  for (const [x0, y0] of spots) {
+    const x = Math.round(x0 + (Math.random() - 0.5) * Math.min(8, w / 5));
+    const y = Math.round(y0 + (Math.random() - 0.5) * Math.min(6, h / 5));
+    const hit = document.elementFromPoint ? document.elementFromPoint(x, y) : el;
+    if (!hit || (hit !== el && !el.contains(hit))) continue;
+    const c = hit.closest ? hit.closest(CONTROL) : null;
+    if (c && c !== el && el.contains(c)) {
+      firstInner = firstInner || { x, y, inner: { tag: c.tagName.toLowerCase(), text: clean(c.getAttribute('aria-label') || c.innerText || c.value || c.textContent).slice(0, 60), href: c.getAttribute('href') || '' } };
+      continue;
+    }
+    return Object.assign({ ok: true }, at(x, y), self);
+  }
+  // 每个落点都压着卡片里面的控件：交回第一个落点和那个控件的字，能不能点由 core 判
+  if (firstInner) return Object.assign({ ok: true }, self, at(firstInner.x, firstInner.y), { inner: firstInner.inner });
+  return { ok: false, error: ref + ' 被其它元素遮住' };
+})()`;
+}

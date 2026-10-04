@@ -12,6 +12,8 @@
  * 换桥不该动 `SiteMatcher`，更不该动打分和入库。所以边界画在这里。
  */
 
+import type { Clickable } from '../../web/scripts.js';
+
 export interface BridgeTab {
   tabId: string;
   url: string;
@@ -91,6 +93,13 @@ export interface BrowserBridge {
   /** 上传文件。用 DataTransfer 而不是 CDP setFileInputFiles —— 见 forms/fill.ts */
   uploadFile(tabId: string, ref: string, filePath: string): Promise<void>;
   close(tabId: string): Promise<void>;
+  /**
+   * 列出页面上能点的东西，带 `@k` 引用。可选：只有内置浏览器实现（扩展桥没有点击）。
+   * 投递、沟通、登录这类按钮不在里面 —— 见 `web/click.ts`
+   */
+  clickables?(tabId: string, limit?: number): Promise<{ url: string; title: string; items: Clickable[] }>;
+  /** 点一个 `@k`：真的鼠标事件。点之前按落点处的字再核一遍，不能点的抛 `ClickVetoed` */
+  click?(tabId: string, ref: string, expect?: string): Promise<{ text: string; href: string }>;
 }
 
 export class BridgeUnavailable extends Error {

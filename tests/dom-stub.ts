@@ -5,7 +5,11 @@ import vm from 'node:vm';
  *
  * 不引 jsdom：那是几十 MB 的依赖，而这里要的只是「解析一张自己写的合成页、
  * 按选择器找节点、表单控件有 value / options / files、事件会冒泡」。
- * 桩做不到的事（布局、样式、网络）脚本本来也不该依赖 —— 依赖了就是写错了。
+ * 桩做不到的事（网络、真的排版）脚本本来也不该依赖 —— 依赖了就是写错了。
+ *
+ * 点击要的那一点布局是写在页面里的（2026-10-04）：`data-rect="x,y,宽,高"` 给元素一个视口里的方框，
+ * `style="cursor:pointer"` 给计算样式（cursor 会继承）。`elementFromPoint` 只认写了方框的元素，取最里面那个 ——
+ * 卡片里压一颗按钮，就是给按钮也写一个方框。没写方框的元素当作 100×20、在左上角，看得见但点不到。
  *
  * 跑完的返回值过一遍 JSON：外壳交回 sidecar 的就是 JSON，桩里也只认这个。
  */
@@ -101,6 +105,26 @@ export class StubElement extends StubNode {
   closest(sel: string): StubElement | null {
     for (let e: StubElement | null = this; e; e = e.parentNode) if (e.matches(sel)) return e;
     return null;
+  }
+  /** 写了 data-rect 的元素才有真的方框 */
+  get rect(): { left: number; top: number; width: number; height: number } | null {
+    const r = (this.getAttribute('data-rect') ?? '').split(',').map(Number);
+    return r.length === 4 && r.every((n) => Number.isFinite(n)) ? { left: r[0]!, top: r[1]!, width: r[2]!, height: r[3]! } : null;
+  }
+  getBoundingClientRect(): { left: number; top: number; right: number; bottom: number; width: number; height: number } {
+    const r = this.rect ?? { left: 0, top: 0, width: 100, height: 20 };
+    return { ...r, right: r.left + r.width, bottom: r.top + r.height };
+  }
+  contains(o: StubElement | null): boolean {
+    for (let e = o; e; e = e.parentNode) if (e === this) return true;
+    return false;
+  }
+  scrollIntoView(): void { /* 桩里不滚：方框是写死的 */ }
+  /** 行内 style 里的一项；cursor 会继承 */
+  styleOf(k: string): string {
+    const m = (this.getAttribute('style') ?? '').match(new RegExp(`(?:^|;)\\s*${k}\\s*:\\s*([^;]+)`));
+    if (m) return m[1]!.trim();
+    return k === 'cursor' && this.parentNode ? this.parentNode.styleOf(k) : '';
   }
   get disabled(): boolean { return this.hasAttribute('disabled'); }
   get readOnly(): boolean { return this.hasAttribute('readonly'); }
@@ -302,10 +326,24 @@ export function stubPage(html: string, url = 'https://example.test/'): StubPage 
       return e;
     },
   };
+  Object.defineProperty(doc, 'elementFromPoint', {
+    value: (x: number, y: number) => {
+      let hit: StubElement | null = null;
+      for (const e of doc.descendants()) {
+        const r = e.rect;
+        if (r && x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height) hit = e;
+      }
+      return hit ?? body;
+    },
+  });
   const ctx = vm.createContext({
     document: doc,
     location: { href: url, pathname: new URL(url).pathname },
-    window: { scrollTo: () => { page.scrolls += 1; } },
+    window: { scrollTo: () => { page.scrolls += 1; }, scrollBy: () => undefined, innerWidth: 1200, innerHeight: 800 },
+    getComputedStyle: (e: StubElement) => ({
+      cursor: e.styleOf('cursor') || 'auto', display: e.styleOf('display') || 'block',
+      visibility: e.styleOf('visibility') || 'visible', opacity: e.styleOf('opacity') || '1',
+    }),
     HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement,
     Event: StubEvent, File: StubFile, DataTransfer: StubDataTransfer,
     atob: (s: string) => Buffer.from(s, 'base64').toString('latin1'),

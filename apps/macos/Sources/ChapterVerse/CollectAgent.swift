@@ -185,7 +185,7 @@ struct AgentLog: View {
                 Text(run.steps.last.map { $0.thought.isEmpty ? $0.did : $0.thought } ?? "正在开始…")
                     .font(D.bodyEmph).fixedSize(horizontal: false, vertical: true)
             }
-            Text("第 \(Int(b.steps)) / \(Int(b.stepsMax)) 步 · 已打开 \(Int(b.opens)) / \(Int(b.opensMax)) 页 · 已收录 \(Int(b.collected)) / \(Int(b.collectMax))")
+            Text("第 \(Int(b.steps)) / \(Int(b.stepsMax)) 步 · 已打开 \(Int(b.opens)) / \(Int(b.opensMax)) 页 · 点击 \(Int(b.clicks)) 次 · 已收录 \(Int(b.collected)) / \(Int(b.collectMax))")
                 .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
             // 目标摆在进度底下：看着它干活时要能对照「我让它找的是什么」
             Text(run.brief).font(D.tiny).foregroundStyle(D.quiet).lineSpacing(2).lineLimit(7)
@@ -271,15 +271,15 @@ extension AgentRunView {
             ("看第一条", "打开「AI Agent开发实习生-计算」", "已读取职位描述 693 字", true),
             ("方向和技术栈都对", "收录「字节跳动 · AI Agent开发实习生-计算」", "已加入岗位池 · 83 分", true),
             ("设计岗不要", "跳过「交互设计实习生」", "方向不符", true),
-            ("换腾讯搜后台", "在腾讯搜索「后台开发 实习」", "找到 6 个", true),
-            ("看这条的要求", "打开「后台开发」", "已读取职位描述 512 字", true),
+            ("换腾讯搜后台", "在腾讯搜索「后台开发 实习」", "页面上有 38 个可点元素", true),
+            ("点开第一张卡片", "点击「后台开发 技术 ｜ 实习生 ｜ 工作地点：杭州」", "已打开「后台开发」，职位描述 512 字", true),
         ]
         return AgentRunView(
             id: "shot", goal: goal, brief: "招聘类型：实习\n城市：杭州\n岗位：后端开发、agent 开发", done: false, stopReason: nil,
             steps: steps.enumerated().map { i, s in AgentStepView(n: Double(i + 1), thought: s.0, did: s.1, result: s.2, ok: s.3) },
             collected: [AgentRunView_collectedItem(jobId: "shot1", title: "AI Agent开发实习生-计算", company: "字节跳动", finalScore: 83,
                                                    why: "职位描述写着 Go 与 Kubernetes，杭州，实习")],
-            budget: AgentRunView_budget(steps: 6, stepsMax: 40, opens: 2, opensMax: 15, collected: 1, collectMax: 8),
+            budget: AgentRunView_budget(steps: 6, stepsMax: 40, opens: 2, opensMax: 15, clicks: 1, clicksMax: 25, collected: 1, collectMax: 8),
             provider: "api:mine")
     }
 }

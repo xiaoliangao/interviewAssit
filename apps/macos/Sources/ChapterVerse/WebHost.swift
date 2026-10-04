@@ -10,7 +10,8 @@ import WebKit
 /// 两条不能松的：
 /// - **页面脚本只在隔离世界（`WKContentWorld.defaultClient`）里跑。** 隔离世界和页面共享 DOM、
 ///   不共享 JS 全局 —— 页面看不见我们的变量，我们也不改它的脚本、不包它的 fetch
-/// - **这里没有任何点页面按钮的代码。** 打招呼、投递都由人在页面里点
+/// - **这里不决定点什么。** 助手要点的时候（`host:web-click`），core 算好坐标、核过字（投递、沟通、登录这类不点），
+///   这里只往那个坐标送一次真的鼠标事件。打招呼、投递都由人在页面里点
 ///
 /// 数据存在 `WKWebsiteDataStore.default()`：App 自己的容器，天然和 Safari / Chrome 隔开 ——
 /// 在这里登录 BOSS 是单独登录一次，不借、也不碰你浏览器里的 cookie。
@@ -18,10 +19,10 @@ import WebKit
 final class WebHost: NSObject, ObservableObject {
     static let shared = WebHost()
 
-    /// 外壳实现的六项网页能力。`host:web-capabilities` 把它原样报出去，自检拿它数「能力 6 项」
+    /// 外壳实现的七项网页能力。`host:web-capabilities` 把它原样报出去，自检拿它数「能力 7 项」
     static let channels = [
         "host:web-open", "host:web-close", "host:web-tabs",
-        "host:web-eval", "host:web-upload", "host:web-capabilities",
+        "host:web-eval", "host:web-upload", "host:web-capabilities", "host:web-click",
     ]
 
     struct Tab: Identifiable, Equatable {
@@ -89,6 +90,8 @@ final class WebHost: NSObject, ObservableObject {
     var present: ((_ background: Bool) -> Void)?
 
     private var views: [String: WKWebView] = [:]
+    /// 助手上一次点击的时刻。紧接着页面要开新标签页（腾讯的卡片就是），那一页不抢焦点 —— 是助手点出来的，不是人
+    private var agentClickAt: Date = .distantPast
     private var ids: [ObjectIdentifier: String] = [:]
     private var observers: [String: [NSKeyValueObservation]] = [:]
     private var waiters: [String: [CheckedContinuation<Void, Never>]] = [:]
@@ -213,6 +216,51 @@ final class WebHost: NSObject, ObservableObject {
                 }
             }
         }
+    }
+
+    /// 在页面看得见的那一块里的这个点（CSS 像素）上点一下：移入、按下、抬起，三个真的鼠标事件，页面收到的是 isTrusted 的点击 ——
+    /// 能触发只允许用户手势的事（开新标签页），和人点的一样。点哪、能不能点是 core 定的，这里不知道页面上写着什么。
+    ///
+    /// 事件直接交给网页视图，不经窗口分发：窗口不在前台时，经窗口分发的第一下只会把窗口叫到前面（`--web-check`
+    /// 里工具条那几项就是这么量出来的），而助手跑的时候人多半在用别的应用。
+    ///
+    /// 坐标换算不问 `magnification`：2026-10-04 真跑腾讯校招，它报 1.0，页面却按 0.67 排（devicePixelRatio 0.67、
+    /// 排版宽 2028），点到了右边一大截以外。页面自己报的「看得见的那一块有多宽」才准 —— 那一块铺满网页视图，
+    /// 缩放 = 视图宽 ÷ 那一块的 CSS 宽；视图贴着框的左上角（见 `refit`）
+    func click(_ id: String, x: Double, y: Double, viewportWidth: Double) async throws -> JSONValue {
+        guard let w = views[id] else { throw HostError("内置浏览器里没有这个标签页：\(id)") }
+        if id != currentId {
+            select(id)
+            try? await Task.sleep(nanoseconds: 400_000_000)
+        }
+        guard let box = w.superview, let win = w.window else {
+            throw HostError("内置浏览器没有显示出来，无法点击")
+        }
+        let z = w.frame.width / CGFloat(viewportWidth)
+        let local = NSPoint(
+            x: w.frame.minX + CGFloat(x) * z,
+            y: box.isFlipped ? w.frame.minY + CGFloat(y) * z : w.frame.maxY - CGFloat(y) * z)
+        guard box.bounds.contains(local) else {
+            throw HostError("点击位置不在可见区域内（视口 \(Int(x)),\(Int(y)) · 缩放 \(String(format: "%.2f", z)) · 网页 \(Int(w.frame.width))×\(Int(w.frame.height)) · 框 \(Int(box.bounds.width))×\(Int(box.bounds.height))）")
+        }
+        let p = box.convert(local, to: nil)
+        trace(w, "click css=\(Int(x)),\(Int(y)) z=\(String(format: "%.3f", z)) frame=\(w.frame) box=\(box.bounds) flipped=\(box.isFlipped)/\(w.isFlipped) local=\(local) win=\(p)")
+        func event(_ type: NSEvent.EventType) -> NSEvent? {
+            NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: win.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                               pressure: type == .leftMouseDown ? 1 : 0)
+        }
+        guard let move = event(.mouseMoved), let down = event(.leftMouseDown), let up = event(.leftMouseUp) else {
+            throw HostError("无法生成鼠标事件")
+        }
+        agentClickAt = Date()
+        // 人点之前鼠标先移过去、按下和抬起之间也有几十毫秒
+        w.mouseMoved(with: move)
+        try? await Task.sleep(nanoseconds: UInt64.random(in: 80...180) * 1_000_000)
+        w.mouseDown(with: down)
+        try? await Task.sleep(nanoseconds: UInt64.random(in: 60...130) * 1_000_000)
+        w.mouseUp(with: up)
+        return .object(["ok": .bool(true)])
     }
 
     /// macOS 的 WebKit 没有旁听网络的通道：如实报 false，core 改走读页面模式
@@ -497,7 +545,7 @@ extension WebHost: WKNavigationDelegate, WKUIDelegate {
     func webView(_ w: WKWebView, createWebViewWith cfg: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         let (id, nw) = makeTab(cfg)
-        show(id, background: false)
+        show(id, background: Date().timeIntervalSince(agentClickAt) < 3)
         return nw
     }
 

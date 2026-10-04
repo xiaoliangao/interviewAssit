@@ -9,7 +9,8 @@ import type {
   OpenOptions,
 } from '../collectors/bridge/types.js';
 import type { HostChannel, HostParamsOf, HostResultOf } from '../protocol/index.js';
-import { FILL_JS, SNAPSHOT_JS, UPLOAD_BODY, assertRef } from './scripts.js';
+import { ClickStale, ClickVetoed, clickVeto } from './click.js';
+import { CLICKABLES_JS, CLICK_POINT_JS, FILL_JS, SNAPSHOT_JS, UPLOAD_BODY, assertRef, type Clickable } from './scripts.js';
 import type { WebCapabilities, WebUploadReadBack } from './types.js';
 
 /**
@@ -39,7 +40,7 @@ const MIME: Record<string, string> = {
  * 内置浏览器当桥（DESIGN §4.2 ⑤）。
  *
  * 浏览器嵌在 App 里：macOS 是系统 WebKit，将来 Windows 是 WebView2。这一层把
- * `BrowserBridge` 翻成外壳的六项网页能力（`host:web-*`），别的什么都不知道 ——
+ * `BrowserBridge` 翻成外壳的七项网页能力（`host:web-*`），别的什么都不知道 ——
  * 选择器、风控判定、入库全在 core，外壳只「开页、跑一段字、交回结果」。
  *
  * 和 `AgentBrowserCliBridge` 是同一个接口的两个实现：换桥不动 matcher，也不动打分和入库。
@@ -153,6 +154,37 @@ export class HostBrowserBridge implements BrowserBridge {
 
   async uploadFile(tabId: string, ref: string, filePath: string): Promise<void> {
     await this.upload(tabId, ref, filePath);
+  }
+
+  // ── 点击（2026-10-04）────────────────────────────────────────────────
+  //
+  // 只用来浏览：点开卡片、翻页、筛选。能不能点在这里判（web/click.ts），外壳只管往坐标上点一下
+
+  /** 页面上能点的东西。不能点的（投递、沟通、登录、提交…）不交出去 —— 模型看不见就点不了 */
+  async clickables(tabId: string, limit = 80): Promise<{ url: string; title: string; items: Clickable[] }> {
+    const r = (await this.exec(tabId, CLICKABLES_JS(limit))) as { url?: string; title?: string; items?: Clickable[] } | null;
+    const items = (r?.items ?? []).filter((e) => e && typeof e.ref === 'string' && clickVeto(e) === null);
+    return { url: String(r?.url ?? ''), title: String(r?.title ?? ''), items };
+  }
+
+  /**
+   * `expect`：列出来时这个元素上的字。页面在列完之后重画过（筛选一点，列表晚一拍才换），同一个节点上可能已经是
+   * 另一张卡片了 —— 字对不上就不点，抛 `ClickStale` 让调用方重列
+   */
+  async click(tabId: string, ref: string, expect?: string): Promise<{ text: string; href: string }> {
+    const p = (await this.exec(tabId, CLICK_POINT_JS(ref))) as
+      | { ok: true; x: number; y: number; vw: number; tag: string; text: string; own?: string; href: string; inner?: { tag?: string; text?: string; href?: string } }
+      | { ok: false; error?: string }
+      | null;
+    if (!p?.ok) throw new Error(p?.error ?? `点不了 ${ref}：页面没有回话`);
+    const head = (t: string): string => t.replace(/\s+/g, '').slice(0, 16);
+    if (expect !== undefined && head(p.text) !== head(expect)) throw new ClickStale(ref);
+    // 列出来之后页面可能变了，落点处也可能是卡片里的另一颗按钮：点之前按此刻的字再核一遍
+    const why = clickVeto({ tag: p.tag, text: p.text, own: p.own, href: p.href, inner: p.inner ?? null });
+    if (why) throw new ClickVetoed(why);
+    const r = await this.host('host:web-click', [tabId, { x: p.x, y: p.y, vw: p.vw }]);
+    if (!r?.ok) throw new Error(`没点上 ${ref}：${r?.error ?? '外壳没有回话'}`);
+    return { text: p.text, href: p.href };
   }
 }
 

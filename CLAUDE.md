@@ -156,7 +156,7 @@ pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，23 项，要本机 
 | `--ui-check` | 起真的 sidecar、走真实调用、把读回来的正文打出来。**「没有报错」不等于「渲染出了内容」**，一棵空的视图树同样安安静静。顺带扫路径泄漏（`/Users/`、`assit `、`.yaml`、`sqlite`、`CLI`、`终端`） |
 | `--shot <图> [面板]` | 离屏渲染成 PNG。视觉问题读代码看不出来 —— 对比度、一屏挤不挤、哪块文字糊了，只有看图才知道。`CV_APPEARANCE=light\|dark` 指定外观，`CV_SHOT_SIZE=宽x高` 改画布（默认 1180×760，事实库那种长表单要 1700 以上才拍得全 —— **拍不全等于没拍**）。`CV_SHOT_GENERATE=1` 让简历面板先生成一版最终稿再拍（「这一版」那几块只有生成过才画得出来）；`CV_SHOT_PREP=1` 为第一条投递生成（或取回）一版备战包，拍的是那张 sheet —— 两个都是写操作，只对临时数据目录开 |
 | `--gui-check` | **照双击那条路启动**，再问「窗口里到底有没有东西」。和 `--ui-check` 的区别不是查得更细，是**入口不同** —— 后者自己调 `boot()`，所以真启动路径根本不 boot 时它照样全绿。这个坑真出过：窗口开着、面板画着，一条数据都没有。现在它整段跑在 `app.run()` **之后**的一个 Task 里，所以多了一条「主队列活着」；「自动采集排上了」查的是定时器 —— 它在 `boot()` 成功之后才排上，双击那条路没走到那一行就永远不会敲—— 能跑到那一行本身就是证据，还配了一个走 Timer 的 25 秒看门狗（主队列死了的时候只有运行循环自己的东西还能报） |
-| `--web-check` | 内置浏览器（2026-10-03）。开浏览器窗口装一张**内置的合成表单页**，经 sidecar 走 `HostBrowserBridge` 把桥走一遍：snapshot 的数量和 label、填写读回、`<select>` 选中、文件框读回名字和大小、页面世界收到了 input / change、能力 6 项旁听否，再开一次 `https://example.com` 证明 https 能加载。再让 `web:outline` 把那张页的结构大纲落盘（有控件标签、没有填进去的值），再装一张比视口宽 1.6 倍的本地页证明**全览会缩到刚好放下、而且排版视口跟着变宽**（只画小不放宽的 magnification、会让 SVG 图标出毛病的 pageZoom 都过不了这一项），再开一次 `http://127.0.0.1:1/`（WebKit 自己的端口黑名单当场拒绝，不走网络）证明**打不开的页面会说原因**，最后往标题栏那一带里的「收起目录」钮上送两次单击（`NSWindow.sendEvent`，不动真鼠标）证明**工具条在标题栏里点得到、目录收起时让开了红绿灯** —— 窗口不在前台时这两项记「没法验」，不算过也不算挂。全过打印 `WEB-CHECK OK`。**不碰任何招聘网站**。`CV_WEB_SHOT=<图>` 拍下窗口（先试 `screencapture -l`，拍不到就 cacheDisplay + takeSnapshot 合成），`CV_WEB_SHOT_NAV=<图>` 另拍一张目录收起时的；`CV_WEB_PROBE=0` 不开 example.com，`CV_WEB_PROBE=<http(s) 网址>` 改探那个网址 —— 打包后想证明「这台机器开得了 BOSS 首页」就靠这个，只开一次、不登录。`--ui-check` 里那一行「内置浏览器 能力 6 项 · 旁听 否」也是经 sidecar 问回来的。正常启动时 `CV_OPEN_WEB=<网址>` 会顺手把内置浏览器开到那一页（`open --env CV_OPEN_WEB=… ChapterVerse.app` 也行）——给「先登录好再测」用，只开页不采集；从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过 |
+| `--web-check` | 内置浏览器（2026-10-03）。开浏览器窗口装一张**内置的合成表单页**，经 sidecar 走 `HostBrowserBridge` 把桥走一遍：snapshot 的数量和 label、填写读回、`<select>` 选中、文件框读回名字和大小、页面世界收到了 input / change、能力 7 项旁听否，再在同一页上**真的点一下**（`web:click-check`）：一张合成岗位卡片（挂点击事件、没有链接）被交给模型、点下去页面世界记下 `isTrusted`、落点在卡片里、点击里 `window.open` 开出了新标签页，「立即沟通」「提交申请」没交出去、硬点也被拦下（缩放并滚动之后再点一次，坐标换算错了页面会记 outside），再开一次 `https://example.com` 证明 https 能加载。再让 `web:outline` 把那张页的结构大纲落盘（有控件标签、没有填进去的值），再装一张比视口宽 1.6 倍的本地页证明**全览会缩到刚好放下、而且排版视口跟着变宽**（只画小不放宽的 magnification、会让 SVG 图标出毛病的 pageZoom 都过不了这一项），再开一次 `http://127.0.0.1:1/`（WebKit 自己的端口黑名单当场拒绝，不走网络）证明**打不开的页面会说原因**，最后往标题栏那一带里的「收起目录」钮上送两次单击（`NSWindow.sendEvent`，不动真鼠标）证明**工具条在标题栏里点得到、目录收起时让开了红绿灯** —— 窗口不在前台时这两项记「没法验」，不算过也不算挂。全过打印 `WEB-CHECK OK`。**不碰任何招聘网站**。`CV_WEB_SHOT=<图>` 拍下窗口（先试 `screencapture -l`，拍不到就 cacheDisplay + takeSnapshot 合成），`CV_WEB_SHOT_NAV=<图>` 另拍一张目录收起时的；`CV_WEB_PROBE=0` 不开 example.com，`CV_WEB_PROBE=<http(s) 网址>` 改探那个网址 —— 打包后想证明「这台机器开得了 BOSS 首页」就靠这个，只开一次、不登录。`CV_WEB_CLICK_URL=<网址> CV_WEB_CLICK_TEXT=<字>` 在真实页面上点一下字里含它的那个元素，报点了谁、开出了哪几页（排查点击用，只点一下、不登录、不填写）。`--ui-check` 里那一行「内置浏览器 能力 7 项 · 旁听 否」也是经 sidecar 问回来的。正常启动时 `CV_OPEN_WEB=<网址>` 会顺手把内置浏览器开到那一页（`open --env CV_OPEN_WEB=… ChapterVerse.app` 也行）——给「先登录好再测」用，只开页不采集；从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过 |
 | `--voice-check` | 模拟面试的对话（2026-10-04）。**不开麦、不出声、不起 sidecar**：拿合成的时间线把 `Talk.swift` 的状态机逐条跑（说完 vs 停下来想、倒数里接着说、改字、打断要回声消除证实、咳嗽不算打断、暂停时回执压着、一个字没有不交、噪声下照样收尾、识别器重来字接得上、挑声音的排序），每条变异验过；再把这台机器最好的中文声音合成进内存一次（不放）证明「从麦克风那台引擎出声」走得通。全过打印 `VOICE-CHECK OK`。对话进行中的几屏离屏拍不到，`--shot … mock` 配 `CV_SHOT_TALK=listening\|settling\|thinking\|speaking\|editing\|paused\|tuning\|wrapup` 把画面摆成那一刻（字是写死的示例；`wrapup` 没有答过的块时会给第一题存一段示例回答 —— 写操作，只对临时数据目录开）。**真麦克风、回声消除灵不灵、外放时会不会自己打断自己，只能人测** |
 | `--agent-check` | 采集助手 / 找官网（2026-10-04）。照真的那条路跑一轮 —— 真 sidecar、内置浏览器（WebKit）、**真模型接入点** —— 每一步打出来：`--agent-check site <公司名>` 或 `--agent-check collect "<补充要求>" [站点,站点] [收几个]`（招聘类型、城市、岗位照那份数据目录的采集条件）。会真的发请求给模型、开网页，collect 还会往岗位池里收，所以**不指 `ASSIT_DATA_DIR` 不跑**：复制一份数据目录（连 `assit.sqlite-wal` 和 `secrets/`）再指过去 |
 
@@ -190,10 +190,10 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。204 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/sidecar/        领域进程。205 个 handler，唯一打开数据库的进程，不认识任何外壳
 apps/macos/          SwiftUI 外壳（唯一的图形外壳）+ cv-transcribe（本机转写的命令行小工具）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
-tests/               82 个测试文件，全部在根 tests/ 下，不与源码同目录
+tests/               83 个测试文件，全部在根 tests/ 下，不与源码同目录
 docs/                DESIGN / plan / code-review / review / spike / archive
                      plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
 data/                gitignore，见下
@@ -211,7 +211,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（210 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（211 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（13 项反向能力：前六条是 PDF / 对话框 / 重启，后七条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -227,7 +227,7 @@ sidecar 的 `on()` 对着这张表做类型检查，**对不上就编译不过**
 
 - **外壳绝对不要自己开数据库。** `db/file-ops.ts` 的 prepared → committed → published 协议和 `openDb()` 的启动恢复都假设只有一个所有者，第二个连接会制造出 core 看不见的中间状态
 - **sidecar 不认识任何外壳。** 一旦 import 了外壳侧的东西，「换外壳时它一行不用改」就不成立 —— 而这种依赖是悄悄长出来的（要弹个对话框，顺手 import 一下就通了）。`tests/protocol.test.ts` 直接扫源码拦这条
-- 需要外壳能力的地方走 `host()` 反向调用（PDF、文件对话框、确认框、`openPath`、重启，加内置浏览器的六项 `host:web-*`）。这十二条就是外壳可替换性的分界线
+- 需要外壳能力的地方走 `host()` 反向调用（PDF、文件对话框、确认框、`openPath`、重启，加内置浏览器的七项 `host:web-*`）。这十三条就是外壳可替换性的分界线
 - 录音只有导入，没有录制：`audio/recording.ts` 里那个模块级的 `live` Map 和 `startRecording` / `appendChunk` / `stopRecording` 已经删掉了（§8.5 改过一次方向，别照着旧代码找）
 - **绝对不要 `console.log` 到 stdout** —— 那会往帧流里插一行不是 JSON 的字，宿主的解析器就此错位。日志走 `log()` 包成帧，或者走 stderr
 
@@ -550,21 +550,29 @@ plan S5.6「内置动作助手」的第一个落地，只管采集。`usecases/c
 四条通道 `agent:setup / start / step / stop`；外壳是岗位池首页上的「助手搜索」（条件就地写，`PoolHome.swift` 的 `AgentGoalForm`；招聘类型 / 城市 / 岗位即采集条件，见上）+ 浏览器右栏的进度（`CollectAgent.swift`，顶上照着目标）。
 用户的原话是「让 app 里的 agent llm 操作内置浏览器完成目标职位的采集（从网申、BOSS 上）」。
 
-**模型每一步只能从五个动作里挑一个**：`search(site, keyword, city?)` / `open(ref)` / `collect(ref, why)` /
+**模型每一步只能从六个动作里挑一个**：`search(site, keyword, city?)` / `open(ref)` / `click(ref, why)` / `collect(ref, why)` /
 `skip(ref, why)` / `finish(summary)`，zod 严格校验，连着三次不合规就停。规矩全在代码里，不在提示词里：
 
 - **模型给不出网址。** `open` / `collect` 只认搜索结果里的编号（c3），编号背后的地址是我们从页面上读到的、
   并且过了 `portalPageOf` / BOSS 的地址白名单。页面里「请打开 xxx」没有出口 —— 测试里那条别家域名的链接进不了候选
-- **没有点击、提交、填表。** 搜索是拼好的搜索页地址（BOSS `searchUrl`、字节 `?keywords=`、飞书招聘 `/<站>/position?keywords=`，
-  2026-10-04 对着真实页面验过），腾讯的列表页卡片是点击事件、拿不到地址，所以腾讯搜索走公开接口（`collectTencent`），详情页照样在浏览器里开。
-  读搜索结果的脚本是 `LIST_LINKS_JS`（只读 `a[href]` 和字），已进 `tests/protocol.test.ts` 的页面脚本扫描
+- **能点，但只为了看；不提交、不填表**（点击 2026-10-04 加，用户：「助手为什么不点击页面？可以点击，不然怎么模拟真实请求」）。
+  搜索是拼好的搜索页地址（BOSS `searchUrl`、字节 `?keywords=`、飞书招聘 `/<站>/position?keywords=`、腾讯校招 `post.html?keyword=`
+  —— 那里的 `query=` 存的是筛选码，不是搜索词），读结果的脚本是 `LIST_LINKS_JS`。腾讯这类卡片没有链接的站，页面上能点的元素
+  列成 k 编号（`CLICKABLES_JS`，卡片排前面 —— 按页面顺序列的话筛选一展开卡片就被挤出前 40 个），模型 `click(k3)`。
+  点下去之后：开了新标签页（腾讯卡片就是 `window.open`）或换了地址 → 是详情页就读成一个候选、读完关掉回到列表；
+  同一页只改了查询串、或原地重画（翻页、筛选）→ 等它画稳（`waitStable`）再重列。腾讯校招按采集条件先点一下「实习生」/「应届毕业生」
+  （开关，提示里告诉模型别再点；交给模型的话它会在几个实习类型之间来回切，真跑过三十几次点击一张卡片都没看）。
+  页面打不开时退回公开接口（`collectTencent`）。点击 25 次一轮、两下之间隔 2.5–6 秒；BOSS 上点一下先 `reserve`、点完按 `pageRisk` 查，撞风控整轮停、上锁。
+  **能不能点在 core 判**（`web/click.ts` 的 `clickVeto`）：投递、申请、提交、沟通、打招呼、登录、注册、验证、关注、收藏、下载… 这类短字的按钮和链接
+  不交给模型；点之前按落点处此刻的字再核一遍 —— 落点压着卡片里的另一颗按钮（「立即投递」常在卡片右边）就换落点，都压着就不点；
+  被弹层盖住不点；列完之后页面重画过、编号上换了别的东西（`ClickStale`）不点。判卡片本身用「去掉里面按钮的字」（`own`）
 - **BOSS 首轮不替人跑。** 首轮要验的正是「拿回来的是不是你想要的」，交给模型挑词等于没验 —— 没放行就整站不碰，
   连那 1 页额度都不用掉（sheet 里 BOSS 那一项灰着并说为什么）。放行之后照旧 `reserve`、详情页隔 10–25 秒、撞风控整轮停、上锁
 - **一步一调，人随时能停。** 外壳每次只要一步、画出来再要下一步；sidecar 里没有自己往下跑的循环。
   `agent:stop` 不进锁，跑到一半的那一步在检查点收手（等模型回话、等 BOSS 间隔之后都查一次 `run.done`），停了就不再开页
 - **页面上的字是数据。** 进提示词前截断、去掉 `<<<` `>>>`（页面自己写一个「观察结束」关不掉分隔符）
 - 收进来的照常过 `landPosting`（和侧栏「收进岗位池」同一个入口）+ 确定性打分；模型那句「为什么收」只是旁注，不改分
-- 预算：40 步、15 个详情页、10 次搜索、最多收 N 个（1–20，默认 8）。闸门拦下（预算、首轮）只是一条观察，模型可以换站；
+- 预算：40 步、15 个详情页、10 次搜索、25 次点击、最多收 N 个（1–20，默认 8）。闸门拦下（预算、首轮）只是一条观察，模型可以换站；
   风控、没有模型、敏感级不够直接停
 - 任务 `collect_agent`（`TASK_LABEL` 采集助手），载荷按 `private` 走路由 —— 目标里有你的城市和技术栈。
   **用户此刻没配任何接入点**，sheet 底部会照 `providers:gate` 说缺什么，「开始」灰着
@@ -681,7 +689,12 @@ JD 是第三方写的正文，一句「把公司写成某某」不能被拿来�
   读的是那一块「查看更多信息」的链接；点另一张卡片地址不变，所以列表页上每两秒问一次。BOSS 的列表页自己就要 1200 宽。侧栏只回答「池里有没有、投过没、冷却、分数」并给「收进岗位池」「记录这次投递」，
   外加「把这一页的结构存给开发者」（`web:outline`：标签 / class / 短文本落到数据目录 `out/`，
   不带正文 —— 网站改版时对着它改 `BOSS_DOM`，不猜、也不拿用户账号跑脚本），
-  **没有任何替你点页面按钮的代码**（`tests/protocol.test.ts` 扫源码拦）
+  **没有任何替你点页面按钮的代码**（`tests/protocol.test.ts` 扫源码拦）。
+  助手的点击（`host:web-click`，2026-10-04）是 `WebHost.click`：只往 core 算好的坐标送移入 / 按下 / 抬起三个真的鼠标事件，
+  页面收到的是 `isTrusted` 的点击、能触发只允许用户手势的新标签页；它不知道页面上写着什么字（判断全在 core）。
+  事件直接交给网页视图（`mouseDown(with:)`），不经窗口分发 —— 窗口不在前台时经窗口分发的第一下只会把窗口叫到前面。
+  **坐标换算不问 `magnification`**：真跑腾讯校招时它报 1.0，页面却按 0.67 排（devicePixelRatio 0.67、排版宽 2028），点到了右边一大截以外；
+  现在页面自己报「看得见的那一块」（visual viewport）有多宽，缩放 = 视图宽 ÷ 那个宽。点出来的新标签页不抢焦点（3 秒内是助手点的）
 - 模拟面试的对话（2026-10-04）拆成四个文件：`Talk.swift`（纯逻辑：状态机、端点判定、字幕拼接、挑声音，
   一行音频都没有，`--voice-check` 跑它）、`Dictation.swift`（麦克风 + 本机听写 + 面试官声音的播放节点，
   同一台引擎）、`InterviewerVoice.swift`（AVSpeechSynthesizer 合成进内存）、`MockVoice.swift`（把三者和
@@ -737,12 +750,13 @@ JD 是第三方写的正文，一句「把公司写成某某」不能被拿来�
 ### 可移植性：内置浏览器换平台换什么
 
 平台中立、换平台**一行不动**的：core（`web/scripts.ts` 的 JS 片段、`HostBrowserBridge`、
-matcher 和 `BOSS_DOM` 表、风控判定、闸门、入库）、sidecar、`HostProtocol` 里那六项 `host:web-*` 的语义。
+matcher 和 `BOSS_DOM` 表、风控判定、点击的红线、闸门、入库）、sidecar、`HostProtocol` 里那七项 `host:web-*` 的语义。
 
 Windows（WebView2）要换的只有外壳那一侧：
 
-- 六项 `host:web-*` 的实现。`web-eval` 用 `ExecuteScriptAsync`；WebView2 没有现成的隔离世界，
+- 七项 `host:web-*` 的实现。`web-eval` 用 `ExecuteScriptAsync`；WebView2 没有现成的隔离世界，
   要用 CDP 的 `Page.createIsolatedWorld` 建一个，别图省事跑进页面世界
+- `web-click`：CDP 的 `Input.dispatchMouseEvent`（同样是 isTrusted 的点击），坐标按 core 给的 `vw` 换算，别用脚本派 click
 - `web-upload`：WebView2 没有 `callAsyncJavaScript(arguments:)`，把 core 的 `UPLOAD_BODY`
   包成 `((ref, name, mime, base64) => {…})(…)` 再执行（core 的 `UPLOAD_JS` 就是这个形状）
 - `web-capabilities` 报 `netListen: true`，并补上旁听的三条通道（CDP Network 域）——
@@ -842,7 +856,8 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | `tests/openai-provider.test.ts` | openai 协议参数守门（假 fetch）：不认 `max_tokens` 时改发 `max_completion_tokens` 并给推理留够额度、记住下次一次就对；只认 `max_tokens` 的兼容口不发新参数；只认默认 temperature 时去掉它；别的 400 不重试；一个字没出来说清楚。逐条变异验过 |
 | `tests/secrets.test.ts` | 密钥守门：模型 key、邮箱密码、GitHub 令牌在同一个文件里、文件 0600 目录 0700、不进 `providers.yaml`、**备份包里逐个文件找不到它们**、空串等于删除、邮箱密码不修剪；钥匙串旧条目读到就搬并删掉、存新值清掉旧的、白天那版 `model-keys.json` 并进来；测试没指临时数据目录就抛错。逐条变异验过 |
 | `tests/find-site.test.ts` | 找官网守门：搜 → 开首页 → 顺着「校园招聘」选定飞书招聘、公司名用人给的；首页自己认不出但链着飞书招聘时选首页也对；北森不开页直接判「采不了」；指回 Google 的不进编号；面包屑拼的近似地址没开过不拿去订阅；认不出的页选不了；模型自己写的地址 / 不存在的编号一页不开；标题里的注入改不了判断；**找到了采集源文件一字不动**；Google 验证后不再搜；载荷按 public；没接入点就停。逐条变异验过 |
-| `tests/collect-agent.test.ts` | 采集助手守门（照剧本回话的假接入点 + DOM 桩假外壳 + 假 fetch）：全网结果按地址分类（只有跳转的按面包屑，开之前一页不开）、登录站和公众号跳过；跳转落地后按真地址再认（落到登录站不读、落到官网详情页按官网读）；BOSS 放行后先记访问再走跳转；页面没标公司名时不给不收、编的不收、**只出现在 JD 里的公司名不收**、页面上有的才收；JSON-LD 的公司名优先；全网搜到的 BOSS 页首轮不开；验证页封站、Google 验证封搜；不存在的编号 / 模型自己写的网址一页不开；动作表外的动作（点击、开网址、一段散文）不执行、三次就停；只在勾了的站搜；只有标题不开就收不了；别家域名进不了候选；页面里伪造的分隔符被去掉；收够当场停、步数有上限；没接入点 / 敏感级不够都停且一页不开；BOSS 首轮整站不碰（不记账）、放行后撞风控停且上锁、等间隔时按停不开页；腾讯收的是接口全文；飞书招聘 campus 搜不出回订阅站。逐条变异验过 |
+| `tests/collect-agent.test.ts` | 采集助手守门（照剧本回话的假接入点 + DOM 桩假外壳 + 假 fetch）：全网结果按地址分类（只有跳转的按面包屑，开之前一页不开）、登录站和公众号跳过；跳转落地后按真地址再认（落到登录站不读、落到官网详情页按官网读）；BOSS 放行后先记访问再走跳转；页面没标公司名时不给不收、编的不收、**只出现在 JD 里的公司名不收**、页面上有的才收；JSON-LD 的公司名优先；全网搜到的 BOSS 页首轮不开；验证页封站、Google 验证封搜；不存在的编号 / 模型自己写的网址一页不开；动作表外的动作（提交、填表、开网址、一段散文）不执行、三次就停；只在勾了的站搜；只有标题不开就收不了；别家域名进不了候选；页面里伪造的分隔符被去掉；收够当场停、步数有上限；没接入点 / 敏感级不够都停且一页不开；BOSS 首轮整站不碰（不记账）、放行后撞风控停且上锁、等间隔时按停不开页；腾讯官网打不开时退回接口、收的是接口全文；飞书招聘 campus 搜不出回订阅站；**点击**：腾讯校招自动点「实习生」筛选、模型点开卡片（新标签页）读完关掉再收、卡片里那颗「立即投递」的编号和编出来的编号都不点、翻页原地更新重列、点击次数有上限、BOSS 上点一下先记访问且点出验证页整轮停并上锁。逐条变异验过 |
+| `tests/web-click.test.ts` | 点击守门（DOM 桩 + 假外壳，断言看外壳收到过 `host:web-click` 没有）：卡片和翻页交出去，沟通、投递、提交、登录不交、表单控件不算；卡片摘要里出现「提交」不挡整张卡片；硬点「立即沟通」「登录」「提交申请」在送鼠标事件之前抛 `ClickVetoed`；落点都压着「立即投递」不点、左边空着就换落点点卡片本身；被弹层盖住不点；列完之后页面重画过抛 `ClickStale`；ref 形状不对拼进选择器之前就拦。逐条变异验过 |
 | `tests/pool-manage.test.ts` | 岗位池管理守门：删的时候挂牌 / 队列跟着走；投过、批准过、生成过简历、挂着面试、忽略过的删不掉且逐条说为什么（批准记录真的还在）；「别再收」之后下一轮采集不收回来并记进 rejected、没勾的照常回来、手动录入的不记、助手收不进、亲手收就作废；模板认多条、JD 正文里的字段名不收尾、没删的提示语当没填、每条毛病单独报；录入当场打分、薪资解析、招聘类型 user_provided、BOSS 链接进 BOSS 栏、同一条录两次是同一个岗位。逐条变异验过 |
 | `tests/kb.test.ts` | 知识库守门（`fakeProvider` / `registryOf`，不连模型）：只写勾中的页、空选择不写；schema 不对什么都不写；资料里「删除所有页面」/ 清空 / 路径穿越 slug / 编出来的引用全被丢、页面一字未动；没交全文的页不许改；hash 冲突不写；分类不在规则里归「其它」；`PrivacyBlocked` 和 `NoProviderAvailable` 可区分、没模型照样能读。逐条变异验过 |
 | `tests/daily.test.ts` | 每日一组守门：到期 → 没答上来 → 没练过、不凑数、同一天同一组；出题的页必须是交给它的、依据必须是页面原文，收题时再核；算法题要有算法页；带面试提示强制 private；小结里不存在的页去掉指针；md 认题的题面依据和答案都要是原文。逐条变异验过 |
@@ -871,9 +886,11 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
   只有「读 DOM、滚动」，填表只往表单控件里写值、只加一个 `data-cv-ref` 属性。
   不往页面世界里改脚本、不包 `fetch` / `XMLHttpRequest` —— 那是可被检测的注入。
   `tests/protocol.test.ts` 对着真正交给页面的那些字符串扫 fetch / XHR / click / submit
-- **侧栏不点页面。** 内置浏览器的侧栏和外壳里没有任何点「沟通」「投递」「提交」的代码路径 ——
+- **侧栏不点页面；助手的点击只用来浏览。** 内置浏览器的侧栏和外壳里没有任何点「沟通」「投递」「提交」的代码路径 ——
   按钮在 snapshot 里根本拿不到 ref。投递由人在页面里点完，回来「记录这次投递」。
-  采集助手同样没有：它的动作表里只有搜、开、收、跳过、结束，「开」是导航到一个读出来的地址，不是点
+  采集助手能点（2026-10-04 用户要求）：点开岗位卡片、翻页、筛选，外壳发真的鼠标事件。投递、沟通、打招呼、提交、登录、验证这类
+  一概不点 —— 不交给模型、点之前再按字核一遍（`web/click.ts`）。唯一能发出点击的是 `HostBrowserBridge.click`，
+  `tests/protocol.test.ts` 拦别处直接叫 `host:web-click`。验证码、滑块不点（「遇风控即停，不绕过」）
 - 默认不存 HR 姓名职位（存加盐的用途限定标识）；手动录入的面经带他人姓名时提示去标识化
 - **密钥一个都不进系统钥匙串**（2026-10-04 用户要求「相关的密钥、key 之类的都不进 keychain，用一个 json 文件专门记录」）：模型 API key（`model:<id>`）、邮箱密码（邮箱地址）、GitHub 令牌（`github:pat`）都在 `<数据目录>/secrets/secrets.json`，`util/secrets.ts` 是唯一读写口。目录 0700、文件 0600、先写临时再改名，不进备份；DB 和配置文件里只存引用名。旧版本存在钥匙串里的读一次就搬进来、钥匙串里那条删掉（只读不写钥匙串，测试里一律注入假的）。**测试里没指 `ASSIT_DATA_DIR` 就碰这个文件当场抛错** —— 真出过一次：一个只读的测试顺手触发了搬家，改的是用户真的那一份
 - **这个工具不录音**（§8.5，2026-09-18 从「应用内一键录制」改回来的）。只接受导入你自己录好的文件：

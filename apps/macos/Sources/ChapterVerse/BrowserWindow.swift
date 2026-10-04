@@ -822,7 +822,7 @@ struct PageVerdict: View {
                     }
                 }
             }
-            note("应用不会点击页面上的任何按钮。沟通和投递请在页面中自行完成，然后回到这里记录。")
+            note("助手只点击岗位卡片、翻页和筛选，不点击沟通、投递等按钮。沟通和投递请在页面中自行完成，然后回到这里记录。")
         }
     }
 
@@ -861,8 +861,11 @@ let webCheckHTML = """
   <select id="degree" name="degree"><option value="">请选择</option><option value="bk">本科</option><option value="ss">硕士</option></select>
   <p>自我评价</p><textarea name="intro" placeholder="不超过 500 字"></textarea>
   <div class="row"><span>简历附件</span><input type="file" name="resume" accept=".pdf"></div>
+  <button>提交申请</button>
 </form>
+\(webCheckCardHTML)
 <p>页面自己收到的事件：</p><pre id="log"></pre>
+\(webCheckCardScript)
 <script>
   const log = document.getElementById('log');
   for (const t of ['input', 'change']) {
@@ -874,6 +877,29 @@ let webCheckHTML = """
   }
 </script>
 </body></html>
+"""
+
+/// 点击自检的靶子：一张合成岗位卡片（挂点击事件、没有链接，照腾讯的卡片做）和一颗不该点的「立即沟通」
+private let webCheckCardHTML = """
+<div id="card" style="cursor:pointer;margin:16px 0;padding:14px;width:320px;border:1px solid #c9c4b8">合成岗位卡片 · 后端开发实习生 · 杭州</div>
+<button type="button" id="chat">立即沟通</button>
+"""
+
+/// 页面世界自己的监听器：记下点击是不是 isTrusted、落点在不在卡片里，再试着开一个新标签页 ——
+/// 浏览器只让真的用户点击开新窗口，脚本派出来的点击开不出来
+private let webCheckCardScript = """
+<script>
+  (() => {
+    const out = (t) => { const l = document.getElementById('log'); if (l) l.textContent += t + '\\n'; else document.title += ' ' + t; };
+    document.getElementById('card').addEventListener('click', (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      out('click:card ' + (e.isTrusted ? 'trusted' : 'synthetic') + ' ' + (inside ? 'inside' : 'outside'));
+      out('popup:' + (window.open('about:blank', '_blank') ? 'opened' : 'blocked'));
+    });
+    document.getElementById('chat').addEventListener('click', () => out('click:chat'));
+  })();
+</script>
 """
 
 /// 一份最小的合法 PDF。只拿来交给文件框，内容无所谓
@@ -920,7 +946,7 @@ func runWebCheck() async -> Int32 {
     do {
         let r = try await model.client.webCheck(tab, WebCheckArg1(file: pdf.path, probeUrl: probe))
         let caps = r.capabilities
-        check("能力", caps.channels.count == 6 && !caps.netListen,
+        check("能力", caps.channels.count == 7 && !caps.netListen,
               "\(caps.channels.count) 项 · 旁听 \(caps.netListen ? "能" : "否") · \(caps.engine)")
         check("snapshot", r.elements.count == 6, "\(r.elements.count) 个控件")
         let labels = r.elements.compactMap(\.label)
@@ -947,6 +973,24 @@ func runWebCheck() async -> Int32 {
         check("经 sidecar 走桥", false, error.localizedDescription)
     }
 
+    // 点击：列出来的、藏起来的、点下去页面看到的。页面世界的记录是唯一可信的回执 ——
+    // 「调用没抛」可能是事件根本没送进网页视图
+    func clickCheck(_ label: String, _ tab: String, readTitle: Bool) async {
+        do {
+            let c = try await model.client.webClickCheck(tab, nil)
+            let seen = readTitle ? (WebHost.shared.tabs.first { $0.id == tab }?.title ?? "") : c.pageText
+            check("\(label)列出", c.listed.contains { $0.contains("合成岗位卡片") } && !c.listed.contains { $0.contains("沟通") || $0.contains("提交") },
+                  "交出 \(c.listed.count) 个 · 藏起 \(c.hidden.joined(separator: "、"))")
+            check("\(label)真的点击", seen.contains("click:card trusted inside"),
+                  c.errors.first ?? (seen.contains("click:card") ? (seen.components(separatedBy: "\n").first { $0.contains("click:card") } ?? seen) : "页面没收到点击"))
+            check("\(label)开新标签页", seen.contains("popup:opened") && c.opened >= 1, "页面\(seen.contains("popup:opened") ? "开出了" : "没开出")新标签页 · 多出 \(Int(c.opened)) 个")
+            check("\(label)沟通按钮不点", c.vetoed != nil && !seen.contains("click:chat"), c.vetoed ?? "没被拦下")
+        } catch {
+            check("\(label)点击", false, error.localizedDescription)
+        }
+    }
+    await clickCheck("", tab, readTitle: false)
+
     // 页面结构大纲真的落了盘：这条路是采集器跟着网站改版的正道，坏了就只能回去猜页面结构
     do {
         let o = try await model.client.webOutline(tab)
@@ -963,7 +1007,8 @@ func runWebCheck() async -> Int32 {
     let vw0 = WebHost.shared.visibleWidth > 0 ? WebHost.shared.visibleWidth : 900
     let pw = Double(max(1000, Int(vw0 * 1.6)))
     let wide = await WebHost.shared.openHTML(
-        "<!doctype html><html><head><title>宽页</title></head><body style='margin:0;min-width:\(Int(pw))px'><div style='height:40px'></div></body></html>")
+        "<!doctype html><html><head><title>宽页</title></head><body style='margin:0;min-width:\(Int(pw))px'><div style='height:1600px'></div>"
+        + webCheckCardHTML + "<div style='height:1200px'></div>" + webCheckCardScript + "</body></html>")
     try? await Task.sleep(nanoseconds: 2_600_000_000)
     let vw = WebHost.shared.visibleWidth
     let z = WebHost.shared.zoom
@@ -973,7 +1018,34 @@ func runWebCheck() async -> Int32 {
     let pageZoom = WebHost.shared.current?.pageZoom ?? 0
     check("全览缩放", WebHost.shared.fitToWidth && z < 1 && abs(z - vw / pw) < 0.03 && layout >= pw - 10 && pageZoom == 1,
           "视口 \(Int(vw)) · 页宽 \(Int(pw)) · 缩到 \(Int((z * 100).rounded()))% · 排版视口 \(Int(layout)) · 页面缩放 \(pageZoom)")
+    // 缩着、还得先滚下去才看得见的卡片：坐标要按缩放和滚动换算，点歪了页面会记 outside 或者根本没收到
+    await clickCheck("缩放并滚动后", wide, readTitle: true)
     WebHost.shared.close(wide)
+
+    // 真实页面上点一下（排查用）：CV_WEB_CLICK_URL 开那一页，CV_WEB_CLICK_TEXT 指定点哪个元素（字里包含它）。
+    // 只点一下、只读回「开出了哪几页」，不登录、不填写。不设就不跑
+    let env = ProcessInfo.processInfo.environment
+    if let u = env["CV_WEB_CLICK_URL"], u.hasPrefix("http"), let t = env["CV_WEB_CLICK_TEXT"], !t.isEmpty {
+        let real = WebHost.shared.userOpen(u, newTab: true)
+        // 单页应用画得慢（腾讯校招在这里要十来秒）：等到要点的字出现在页面上，最多 25 秒
+        let probe = "document.body ? document.body.innerText.indexOf(\(String(reflecting: t))) >= 0 : false"
+        for _ in 0..<50 {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if let real, case .bool(true)? = try? await WebHost.shared.eval(real, probe) { break }
+        }
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        if let real {
+            do {
+                let c = try await model.client.webClickCheck(real, t)
+                out.append("  真实页面点击  \(c.clicked.map { "点了「\($0.prefix(40))」" } ?? "没点") · 开出 \(Int(c.opened)) 页 \(c.openedUrls.joined(separator: " ")) \(c.errors.joined(separator: "；"))")
+                let now = WebHost.shared.tabs.first { $0.id == real }?.url ?? ""
+                out.append("  点完原页地址  \(now)")
+            } catch {
+                out.append("  真实页面点击  ✗ \(error.localizedDescription)")
+            }
+            WebHost.shared.close(real)
+        }
+    }
 
     // 打不开的页面要说原因。靶子是本机的 1 号端口：WebKit 自己的端口黑名单当场拒绝，
     // 不走网络、不碰任何真实站点、和代理无关 —— 换台机器结果也一样

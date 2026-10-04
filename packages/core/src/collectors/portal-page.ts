@@ -1,6 +1,6 @@
 import { Posting, type SeekingKind } from '@assit/contract';
 import { parseFeishuUrl } from './cn-portals.js';
-import { knownCities } from './matchers.js';
+import { citiesInText } from './matchers.js';
 
 /**
  * 在内置浏览器里看着的官网岗位详情页 → 收进岗位池（2026-10-04）。
@@ -237,12 +237,7 @@ export function parsePortalDetail(raw: unknown, page: PortalPage, company: strin
 
   const meta = d.meta ?? '';
   // 城市取标题下面那一行里最先出现的那个（「北京 | 正式 | 研发」），那一行没有就不猜
-  let city: string | null = null;
-  let at = Infinity;
-  for (const c of knownCities()) {
-    const i = meta.indexOf(c);
-    if (i >= 0 && i < at) { at = i; city = c; }
-  }
+  const city = citiesInText(meta)[0] ?? null;
   const hire = hireOf(`${meta} ${title}`);
   return Posting.parse({
     platform: page.platform,

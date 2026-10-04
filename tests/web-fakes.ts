@@ -183,6 +183,8 @@ export interface FakeHost {
   pages: Map<string, StubPage & { url: string }>;
   /** 每个 host 通道被叫了几次 */
   calls: string[];
+  /** 真的点下去的那几下：落点处最里面那个元素的字 */
+  clicks: string[];
   /** 读页面模式下滚了几次（所有标签页加起来） */
   scrolls(): number;
 }
@@ -200,7 +202,19 @@ export function fakeWebHost(
   const opened: string[] = [];
   const landed: string[] = [];
   const calls: string[] = [];
+  const clicks: string[] = [];
   let seq = 0;
+  /** 开一页：照 route 找内容、跟着跳转走。点击开新标签页、同一页跳过去也走它 */
+  const load = (first: string): { url: string; html: string } => {
+    let url = first;
+    let html = route(url);
+    for (let hops = 0; html !== null && typeof html === 'object' && hops < 5; hops++) {
+      url = html.redirect;
+      html = route(url);
+    }
+    if (html === null || typeof html === 'object') throw new Error(`打不开 ${url}`);
+    return { url, html };
+  };
   let closedScrolls = 0;
   const tab = (id: string): StubPage => {
     const p = pages.get(id);
@@ -213,17 +227,36 @@ export function fakeWebHost(
       case 'host:web-capabilities':
         return {
           netListen: opts.netListen ?? false, engine: 'DOM 桩',
-          channels: ['host:web-open', 'host:web-close', 'host:web-tabs', 'host:web-eval', 'host:web-upload', 'host:web-capabilities'],
+          channels: ['host:web-open', 'host:web-close', 'host:web-tabs', 'host:web-eval', 'host:web-upload', 'host:web-capabilities', 'host:web-click'],
         };
-      case 'host:web-open': {
-        let url = args[0] as string;
-        opened.push(url);
-        let html = route(url);
-        for (let hops = 0; html !== null && typeof html === 'object' && hops < 5; hops++) {
-          url = html.redirect;
-          html = route(url);
+      // 点一下：落点处往上找页面自己的「点击行为」—— data-open 开新标签页（腾讯的卡片），data-go 同一页跳过去，
+      // data-swap 原地换成另一页的内容（翻页、筛选，地址不变）。和真的页面一样，点到空白处什么都不发生
+      case 'host:web-click': {
+        const [id, pt] = args as [string, { x: number; y: number; vw: number }];
+        const p = pages.get(id);
+        if (!p) throw new Error(`没有这个标签页：${id}`);
+        const hit = (p.document as unknown as { elementFromPoint(x: number, y: number): import('./dom-stub.js').StubElement }).elementFromPoint(pt.x, pt.y);
+        clicks.push(hit.innerText.slice(0, 40));
+        const act = hit.closest('[data-open], [data-go], [data-swap]');
+        if (!act) return { ok: true };
+        const base = new URL(p.url);
+        const to = (k: string): string => new URL(act.getAttribute(k)!, base).href;
+        if (act.getAttribute('data-open') !== null) {
+          const { url, html } = load(to('data-open'));
+          const nid = `t${++seq}`;
+          pages.set(nid, Object.assign(stubPage(html, url), { url }));
+        } else if (act.getAttribute('data-go') !== null) {
+          const { url, html } = load(to('data-go'));
+          pages.set(id, Object.assign(stubPage(html, url), { url }));
+        } else {
+          const { html } = load(to('data-swap'));
+          pages.set(id, Object.assign(stubPage(html, p.url), { url: p.url }));
         }
-        if (html === null || typeof html === 'object') throw new Error(`打不开 ${url}`);
+        return { ok: true };
+      }
+      case 'host:web-open': {
+        opened.push(args[0] as string);
+        const { url, html } = load(args[0] as string);
         landed.push(url);
         const id = `t${++seq}`;
         pages.set(id, Object.assign(stubPage(html, url), { url }));
@@ -254,6 +287,7 @@ export function fakeWebHost(
     landed,
     pages,
     calls,
+    clicks,
     scrolls: () => closedScrolls + [...pages.values()].reduce((n, p) => n + p.scrolls, 0),
   };
 }

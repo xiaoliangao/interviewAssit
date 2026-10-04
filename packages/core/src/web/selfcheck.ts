@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import type { ElementRef } from '../collectors/bridge/types.js';
 import type { HostBrowserBridge } from './host-bridge.js';
-import { READ_TEXT_JS } from './scripts.js';
+import { CLICKABLES_JS, READ_TEXT_JS, type Clickable } from './scripts.js';
+import { ClickVetoed } from './click.js';
 import type { WebCapabilities } from './types.js';
 
 /**
@@ -115,4 +116,70 @@ export async function webSelfCheck(
   }
 
   return { capabilities, elements, filled, selected, uploaded, pageText: page?.text ?? '', probe, errors };
+}
+
+/** 点击自检的结果（外壳的 `--web-check` 用）：断言在外壳那边，这里只报做了什么、读回什么 */
+export interface WebClickCheck {
+  /** 交给模型看的可点元素的字 */
+  listed: string[];
+  /** 页面上能点、但不交出去的（投递、沟通、提交…） */
+  hidden: string[];
+  /** 点了哪一个；没点成是 null */
+  clicked: string | null;
+  /** 硬点一颗不该点的按钮时被拦下的原因；没拦下是 null */
+  vetoed: string | null;
+  /** 点完之后多出来的标签页数（页面在点击里 window.open —— 只有真的点击才开得出来）。数完就关掉 */
+  opened: number;
+  /** 多出来的那几页落到了哪 */
+  openedUrls: string[];
+  errors: string[];
+  /** 点完之后页面的正文：合成页把页面世界收到的点击记在正文里 */
+  pageText: string;
+}
+
+/**
+ * 点击自检：列出可点元素 → 点那张「合成岗位卡片」→ 再硬点「立即沟通」看它被拦下。
+ * 页面世界自己的监听器记下点击是不是 `isTrusted`、落点在不在卡片里 —— 那是页面的视角，比「调用没抛」可信
+ */
+export async function webClickCheck(bridge: HostBrowserBridge, tabId: string, target = '合成岗位卡片'): Promise<WebClickCheck> {
+  const errors: string[] = [];
+  const raw = ((await bridge.exec(tabId, CLICKABLES_JS(80))) as { items?: Clickable[] } | null)?.items ?? [];
+  const page = await bridge.clickables(tabId);
+  const listed = page.items.map((i) => i.text);
+  const hidden = raw.filter((r) => !page.items.some((i) => i.ref === r.ref)).map((r) => r.text);
+  const before = await bridge.tabs();
+  let clicked: string | null = null;
+  const card = page.items.find((i) => i.text.includes(target));
+  if (!card) errors.push(`可点元素里没有「${target}」`);
+  else {
+    try {
+      clicked = (await bridge.click(tabId, card.ref)).text;
+    } catch (e) {
+      errors.push(`点「${target}」：${(e as Error).message}`);
+    }
+  }
+  // 新标签页要等它开始加载才有地址：最多等 5 秒
+  let fresh: { tabId: string; url: string }[] = [];
+  for (let i = 0; i < 25; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    fresh = (await bridge.tabs()).filter((t) => !before.some((b) => b.tabId === t.tabId));
+    if (fresh.length && fresh.every((t) => t.url)) break;
+  }
+  const openedUrls = fresh.map((t) => t.url);
+  for (const t of fresh) await bridge.close(t.tabId).catch(() => undefined);
+
+  // 硬点一颗不该点的：ref 是页面上真有的（列出来时被藏起来了），点之前那一道核对要拦住它
+  let vetoed: string | null = null;
+  const chat = ((await bridge.exec(tabId, CLICKABLES_JS(80))) as { items?: Clickable[] } | null)?.items?.find((i) => i.text.includes('沟通'));
+  if (chat) {
+    try {
+      await bridge.click(tabId, chat.ref);
+      errors.push('「立即沟通」没被拦下');
+    } catch (e) {
+      if (e instanceof ClickVetoed) vetoed = e.reason;
+      else errors.push(`点「立即沟通」：${(e as Error).message}`);
+    }
+  }
+  const text = ((await bridge.exec(tabId, READ_TEXT_JS)) as { text?: string } | null)?.text ?? '';
+  return { listed, hidden, clicked, vetoed, opened: fresh.length, openedUrls, errors, pageText: text };
 }

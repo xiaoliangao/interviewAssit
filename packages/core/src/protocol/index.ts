@@ -20,8 +20,8 @@ import type {
   RepoSession, SettingsView, TrackStageView,
 } from './types.js';
 import type { BridgeTab } from '../collectors/bridge/types.js';
-import type { WebCapabilities, WebUploadFile, WebUploadReadBack } from '../web/types.js';
-import type { WebCheckReport } from '../web/selfcheck.js';
+import type { WebCapabilities, WebClickPoint, WebClickResult, WebUploadFile, WebUploadReadBack } from '../web/types.js';
+import type { WebCheckReport, WebClickCheck } from '../web/selfcheck.js';
 import type { WebIngestResult, WebOutlineResult, WebPageContext } from '../usecases/web.js';
 import type { AutoTickResult, CollectTargetView } from '../usecases/ingest.js';
 import type { DetectResult } from '../collectors/detect.js';
@@ -440,11 +440,13 @@ export interface IpcProtocol {
 
   // ── web ─────────────────────────────────────────────────────
   // 内置浏览器（DESIGN §4.2 ⑤）。sidecar 经 `host:web-*` 反过来用外壳的浏览器 ——
-  // 这里没有任何一条会去点页面上的按钮：收录读的是你眼前这一页，投递仍由你在页面里点
+  // 这里没有任何一条会去点页面上的按钮：收录读的是你眼前这一页，投递仍由你在页面里点（助手的点击走 agent:*，只用来浏览）
   /** 外壳的内置浏览器能做什么。经 sidecar 问一圈，证明反向调用这条路是通的 */
   'web:capabilities': { params: []; result: WebCapabilities };
   /** 自检用：在给定标签页上走一遍 snapshot / 填写读回 / 下拉选中 / 文件读回 */
   'web:check': { params: [tabId: string, opts: { file: string; probeUrl?: string | null }]; result: WebCheckReport };
+  /** 自检用：在给定标签页上列可点元素、点一张合成卡片（或 target 指定的那个）、硬点一颗「立即沟通」看它被拦下 */
+  'web:click-check': { params: [tabId: string, target: string | null]; result: WebClickCheck };
   /** 这一页是不是认得的岗位页；是的话池里有没有、投过没、冷却、当前分 */
   'web:context': { params: [url: string]; result: WebPageContext };
   /** 同上，但按标签页问：列表页右边嵌着详情时，地址里没有岗位 id，得读那一块自己的链接 */
@@ -502,7 +504,7 @@ export interface HostProtocol {
 
   // ── 内置浏览器（DESIGN §4.2 ⑤）──────────────────────────────
   //
-  // 六条，平台中立：macOS 用 WKWebView，将来 Windows 用 WebView2。外壳只开页、
+  // 七条，平台中立：macOS 用 WKWebView，将来 Windows 用 WebView2。外壳只开页、
   // 跑 core 给的那段字、把结果交回来 —— 选择器、风控、入库全在 core。
   // 旁听网络不在这六条里：WebKit 没有那条通道，`web-capabilities` 如实报 netListen: false。
 
@@ -521,6 +523,12 @@ export interface HostProtocol {
    */
   'host:web-upload': { params: [tabId: string, ref: string, file: WebUploadFile, script: string]; result: WebUploadReadBack };
   'host:web-capabilities': { params: []; result: WebCapabilities };
+  /**
+   * 在视口的这个点上点一下：往网页视图发真的鼠标事件（移入、按下、抬起），页面收到的是 `isTrusted` 的点击。
+   * 点哪、能不能点全由 core 定（`web/click.ts`）—— 外壳不知道哪些字不能点，也不该知道。
+   * 标签页必须正摆在窗口里：没摆出来的网页视图收不到鼠标事件
+   */
+  'host:web-click': { params: [tabId: string, point: WebClickPoint]; result: WebClickResult };
 }
 
 export type HostChannel = keyof HostProtocol;
@@ -540,6 +548,7 @@ export const HOST_CHANNELS = [
   'host:web-eval',
   'host:web-upload',
   'host:web-capabilities',
+  'host:web-click',
 ] as const satisfies readonly HostChannel[];
 
 /**
@@ -779,6 +788,7 @@ export const CHANNELS = [
   'tts:voices',
   'web:capabilities',
   'web:check',
+  'web:click-check',
   'web:context',
   'web:context-tab',
   'web:ingest-current',

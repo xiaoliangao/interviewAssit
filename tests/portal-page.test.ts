@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   HostBrowserBridge,
   PORTAL_DETAIL_JS,
+  citiesInText,
   PortalPageUnreadable,
   ingestPosting,
   openDb,
@@ -185,5 +186,14 @@ describe('收进岗位池（web:context / web:ingest-current）', () => {
     const { bridge, tabId } = await on(html, FS_KNOWN_URL);
     const r = await ucWeb.ingestCurrent(db, bridge, tabId);
     expect(r.company).toBe('智谱');
+  });
+});
+
+describe('认城市：两个字的城市名不从词中间认', () => {
+  it('「稳定安全」里没有「定安」；「深圳总部」「杭州余杭」「位于上海」照认，按出现先后', () => {
+    expect(citiesInText('负责稳定安全的服务端开发')).toEqual([]);
+    expect(citiesInText('工作地点：深圳总部、北京、上海')).toEqual(['深圳', '北京', '上海']);
+    expect(citiesInText('位于杭州余杭区')).toEqual(['杭州']);
+    expect(citiesInText('杭州·西湖区 | 稳定安全')).toEqual(['杭州']);
   });
 });

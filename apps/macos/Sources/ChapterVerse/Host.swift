@@ -5,7 +5,7 @@ import WebKit
 /// 外壳提供给 sidecar 的能力（见 core 的 `HostProtocol`）。
 ///
 /// 这张表就是「外壳可替换」的分界线：前六条当年 Electron 用 dialog + Chromium 的 printToPDF
-/// 实现过，这里用 NSOpenPanel + WKWebView；后六条是内置浏览器（`host:web-*`，见 WebHost.swift），
+/// 实现过，这里用 NSOpenPanel + WKWebView；后七条是内置浏览器（`host:web-*`，见 WebHost.swift），
 /// 将来 Windows 用 WebView2 实现同样这些。sidecar 里的 handler 一行都不知道自己在谁下面跑。
 public protocol HostCapabilities: Sendable {
     func perform(channel: String, args: [JSONValue]) async throws -> JSONValue
@@ -50,7 +50,7 @@ public struct MacHost: HostCapabilities {
             await MainActor.run { Relaunch.now() }
             return .null
 
-        // 内置浏览器（DESIGN §4.2 ⑤）。六条都只是转给 WebHost：开页、跑 core 给的那段字、交回结果
+        // 内置浏览器（DESIGN §4.2 ⑤）。七条都只是转给 WebHost：开页、跑 core 给的那段字、点 core 算好的坐标、交回结果
         case "host:web-open":
             guard case .string(let url)? = args.first else { throw HostError("host:web-open 参数不对") }
             let o = args.count > 1 ? args[1] : .null
@@ -85,6 +85,13 @@ public struct MacHost: HostCapabilities {
 
         case "host:web-capabilities":
             return await MainActor.run { WebHost.shared.capabilities() }
+
+        case "host:web-click":
+            guard args.count > 1, case .string(let id) = args[0], case .object(let pt) = args[1],
+                  case .number(let x)? = pt["x"], case .number(let y)? = pt["y"], case .number(let vw)? = pt["vw"], vw > 0
+            else { throw HostError("host:web-click 参数不对") }
+            let web = await MainActor.run { WebHost.shared }
+            return try await web.click(id, x: x, y: y, viewportWidth: vw)
 
         default:
             throw HostError("外壳没有实现 \(channel)")

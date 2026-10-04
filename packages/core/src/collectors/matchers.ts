@@ -103,6 +103,37 @@ export function knownCities(): string[] {
   return Object.keys(loadCityCodes()).filter((c) => c !== '全国');
 }
 
+const CJK = /[\u4e00-\u9fff]/;
+
+/**
+ * 一段字里出现的已知城市，按出现先后、不重复。
+ *
+ * 两个字的城市名前面不能紧挨着别的汉字（「位于、在」除外）：「稳定安全」里有「定安」、「用大理石」里有「大理」——
+ * 2026-10-04 真跑：一个上海的岗位因为职位描述里一句「稳定安全」被认成「定安」，模型两次按城市不符跳过了它。
+ * 后面挨着汉字照收（深圳南山、杭州余杭、北京总部）。三个字以上的城市名不会这样撞，照旧按出现就算
+ */
+export function citiesInText(text: string): string[] {
+  const hits: { c: string; at: number }[] = [];
+  for (const c of knownCities()) {
+    let from = 0;
+    for (;;) {
+      const i = text.indexOf(c, from);
+      if (i < 0) break;
+      from = i + 1;
+      if (c.length <= 2) {
+        const before = text[i - 1] ?? '';
+        if (CJK.test(before) && !/[于在]/.test(before)) continue;
+      }
+      hits.push({ c, at: i });
+      break;
+    }
+  }
+  return hits
+    .sort((a, b) => a.at - b.at)
+    .map((h) => h.c)
+    .filter((c, i, all) => !all.some((o, j) => j < i && o.includes(c)));
+}
+
 export function bossCityCode(city: string | undefined): string | undefined {
   if (!city) return undefined;
   if (/^\d{6,}$/.test(city)) return city; // 已经是码就原样用

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CHANNELS, FILL_JS, HOST_CHANNELS, READ_LOCATION_JS, READ_TEXT_JS, OUTLINE_JS, SCROLL_JS, SHELL_ONLY, SNAPSHOT_JS,
   UPLOAD_BODY, UPLOAD_JS, bossDom, PORTAL_DETAIL_JS, ucAgent,
-  GOOGLE_RESULTS_JS, PAGE_LD_JS, PAGE_LINKS_JS, PAGE_TEXT_JS,
+  GOOGLE_RESULTS_JS, PAGE_LD_JS, PAGE_LINKS_JS, PAGE_TEXT_JS, CLICKABLES_JS, CLICK_POINT_JS,
 } from '@assit/core';
 
 /**
@@ -176,16 +176,28 @@ describe('外壳调用契约', () => {
  * 「一键打招呼」，顺手写一句 `.click()` 就通了。所以对着**真正交给页面的那些字符串**
  * 和外壳里浏览器那两个文件扫一遍。
  */
-describe('内置浏览器：零注入、隔离世界、不点页面', () => {
+describe('内置浏览器：零注入、隔离世界、页面脚本不点击', () => {
   const BROWSER_SWIFT = [
     'apps/macos/Sources/ChapterVerse/WebHost.swift',
     'apps/macos/Sources/ChapterVerse/BrowserWindow.swift',
   ];
 
-  it('六项网页能力都在反向契约里（外壳实现了没有，由上面那条「反向能力在外壳里都有实现」管）', () => {
+  it('七项网页能力都在反向契约里（外壳实现了没有，由上面那条「反向能力在外壳里都有实现」管）', () => {
     expect(HOST_CHANNELS.filter((c) => c.startsWith('host:web-')).sort()).toEqual([
-      'host:web-capabilities', 'host:web-close', 'host:web-eval', 'host:web-open', 'host:web-tabs', 'host:web-upload',
+      'host:web-capabilities', 'host:web-click', 'host:web-close', 'host:web-eval', 'host:web-open', 'host:web-tabs', 'host:web-upload',
     ]);
+  });
+
+  it('点击只有一个出口：HostBrowserBridge.click，它在送鼠标事件之前按字核一遍（投递、沟通、登录、提交不点）', () => {
+    // 别处直接叫 host:web-click 就绕过了 web/click.ts 那道核对 —— 侧栏加个「一键打招呼」最省事的写法正是这样
+    const files = (dir: string): string[] => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((d) =>
+      d.isDirectory() ? files(path.join(dir, d.name)) : d.name.endsWith('.ts') ? [path.join(dir, d.name)] : []);
+    const callers = [...files('packages/core/src'), ...files('apps/sidecar/src'), ...files('apps/cli/src')]
+      .filter((f) => read(f).includes("'host:web-click'"));
+    expect(callers.sort()).toEqual(['packages/core/src/protocol/index.ts', 'packages/core/src/web/host-bridge.ts']);
+    const bridge = read('packages/core/src/web/host-bridge.ts');
+    const at = bridge.indexOf("this.host('host:web-click'");
+    expect(bridge.slice(Math.max(0, at - 400), at)).toMatch(/if \(why\) throw new ClickVetoed\(why\)/);
   });
 
   it('交给页面的 JS 不发请求、不点按钮、不往页面里塞脚本', () => {
@@ -196,6 +208,8 @@ describe('内置浏览器：零注入、隔离世界、不点页面', () => {
       'BOSS 列表就绪': bossDom.listReadyJs, 'BOSS 详情就绪': bossDom.detailReadyJs, 'BOSS 当前页': bossDom.currentJs,
       '官网详情页': PORTAL_DETAIL_JS, '采集助手读搜索结果': ucAgent.LIST_LINKS_JS,
       'Google 结果': GOOGLE_RESULTS_JS, '页面结构化数据': PAGE_LD_JS, '页面上的招聘链接': PAGE_LINKS_JS, '页面文字': PAGE_TEXT_JS,
+      // 点击的两段只读：列出能点的、算出点在哪。真的点下去是外壳送的鼠标事件，不在页面脚本里
+      '可点元素': CLICKABLES_JS(), '点在哪': CLICK_POINT_JS('@k1'),
     };
     const banned = /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\.click\s*\(|\.submit\s*\(|requestSubmit|createElement\s*\(|appendChild|insertAdjacent|innerHTML\s*=|\beval\s*\(|new\s+Function/;
     const hits = Object.entries(scripts).filter(([, js]) => banned.test(js)).map(([k, js]) => `${k}: ${js.match(banned)![0]}`);

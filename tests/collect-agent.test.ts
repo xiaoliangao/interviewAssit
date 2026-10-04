@@ -63,8 +63,9 @@ const detailHtml = `<html><head><title>AI Agent开发实习生-计算 - 字节�
 const bdRoute = (url: string): string | null =>
   BD_SEARCH.test(url) ? searchHtml : url === BD1 ? detailHtml : url === BD2 ? detailHtml.replace(/AI Agent开发实习生-计算/g, '交互设计实习生') : null;
 
-/** 照剧本一句一句回；剧本念完了就说「结束」 */
-function scripted(lines: (string | object)[], max: Visibility = 'private') {
+/** 照剧本一句一句回；剧本念完了就说「结束」。一句可以是函数：看着这一轮的提示词回（编号要从页面上读的时候） */
+type Line = string | object | ((prompt: string) => object);
+function scripted(lines: Line[], max: Visibility = 'private') {
   const prompts: string[] = [];
   let i = 0;
   const provider: Provider = {
@@ -72,7 +73,8 @@ function scripted(lines: (string | object)[], max: Visibility = 'private') {
     isAvailable: () => true,
     async complete(req) {
       prompts.push(req.prompt);
-      const l = lines[i++] ?? { action: 'finish', summary: '剧本完了' };
+      const l0 = lines[i++] ?? { action: 'finish', summary: '剧本完了' };
+      const l = typeof l0 === 'function' ? l0(req.prompt) : l0;
       return { text: typeof l === 'string' ? l : JSON.stringify(l) };
     },
   };
@@ -97,12 +99,12 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function harness(route: (url: string) => string | { redirect: string } | null, lines: (string | object)[], extra: Partial<ucAgent.AgentDeps> = {}) {
+function harness(route: (url: string) => string | { redirect: string } | null, lines: Line[], extra: Partial<ucAgent.AgentDeps> = {}) {
   const f = fakeWebHost(route);
   const s = scripted(lines);
   const deps: ucAgent.AgentDeps = {
     bridge: new HostBrowserBridge(f.host), ...s.opts,
-    sleep: async () => undefined, readyTimeoutMs: 0, bossPaceMs: [0, 0], intervalMs: 0, ...extra,
+    sleep: async () => undefined, readyTimeoutMs: 0, bossPaceMs: [0, 0], intervalMs: 0, clickPaceMs: [0, 0], clickSettleMs: 800, ...extra,
   };
   return { f, deps, prompts: s.prompts };
 }
@@ -176,9 +178,9 @@ describe('模型说什么都越不过去的线', () => {
     expect(db.prepare('SELECT COUNT(*) n FROM postings').get()).toEqual({ n: 0 });
   });
 
-  it('动作表外的动作（点击、提交、填表、开网址）不执行；连着三次就停', async () => {
+  it('动作表外的动作（提交、填表、开网址）不执行；连着三次就停', async () => {
     const { f, deps } = harness(bdRoute, [
-      { action: 'click', ref: 'c1' },
+      { action: 'submit', ref: 'c1' },
       { action: 'navigate', url: EVIL },
       '好的，我来帮你点「投递」',
     ]);
@@ -305,7 +307,7 @@ describe('模型的话写长了', () => {
     expect(v.steps[0]).toMatchObject({ ok: true, did: '结束' });
     expect(run.stopReason!.length).toBeLessThan(420);
 
-    const bad = harness(bdRoute, [{ action: 'click', ref: 'c1' }, '随便说点什么', { action: 'search', site: 'bytedance' }]);
+    const bad = harness(bdRoute, [{ action: 'fill', ref: 'c1' }, '随便说点什么', { action: 'search', site: 'bytedance' }]);
     const run2 = ucAgent.startAgentRun(goal(['bytedance']));
     const v2 = await runAll(run2, bad.deps);
     expect(v2.steps.map((s) => s.result)).toEqual([
@@ -398,8 +400,8 @@ describe('你删过、说过不再收的', () => {
   });
 });
 
-describe('腾讯：搜索走公开接口，收的是接口给的全文', () => {
-  it('不开页也能收；身份字段取接口那份', async () => {
+describe('腾讯：官网页面打不开时退回公开接口，收的是接口给的全文', () => {
+  it('只开过那一张搜索页；不开详情页也能收；身份字段取接口那份', async () => {
     const fetchImpl = (async (input: string | URL) => {
       const url = String(input);
       if (url.includes('/Query?')) {
@@ -418,7 +420,8 @@ describe('腾讯：搜索走公开接口，收的是接口给的全文', () => {
     ], { fetchImpl });
     const run = ucAgent.startAgentRun(goal(['tencent']));
     const v = await runAll(run, deps);
-    expect(f.opened).toEqual([]);
+    // 模板默认社招：先试社招站的搜索页，打不开才走接口
+    expect(f.opened).toEqual(['https://careers.tencent.com/search.html?keyword=%E5%90%8E%E5%8F%B0']);
     expect(run.candidates.map((c) => c.title + c.meta)).toEqual(['后台开发工程师杭州']);
     expect(v.collected).toHaveLength(1);
     expect(v.collected[0]).toMatchObject({ title: '后台开发工程师', company: '腾讯' });
@@ -747,5 +750,121 @@ describe('全网：在 Google 上搜，按地址（只有跳转的按面包屑�
     expect(v.steps[0]!.result).toContain('人机验证');
     expect(v.steps[1]!.result).toContain('不再使用 Google 搜索');
     expect(f2.opened.filter((u) => u.includes('google.com'))).toHaveLength(1);
+  });
+});
+
+describe('点击：卡片没有链接的站（腾讯），点开看详情', () => {
+  const LIST = /^https:\/\/join\.qq\.com\/post\.html\?keyword=/;
+  const FILTERED = 'https://join.qq.com/post.html?filtered=1';
+  /** 照腾讯校招拼：卡片是挂点击事件的 li、点了开新标签页；「实习生」是筛选开关；卡片里压着一颗「立即投递」 */
+  const card = (id: string, y: number, text: string, extra = ''): string =>
+    `<li class="post_box" style="cursor:pointer" data-rect="300,${y},700,120" data-open="post_detail.html?postid=${id}"><div>${text}</div>${extra}</li>`;
+  const filters = (y: number): string => `<div class="filter">
+      <label class="el-checkbox" style="cursor:pointer" data-rect="40,${y},120,30" data-swap="/post.html?filtered=1">实习生</label>
+      <a href="/passport/login" data-rect="40,${y + 40},80,20">登录</a></div>`;
+  const unfiltered = `<html><head><title>岗位投递 | 腾讯校招</title></head><body>${filters(100)}<ul>
+      ${card('900', 100, '后台开发 技术 ｜ 应届毕业生 ｜ 工作地点：深圳总部 北京')}</ul></body></html>`;
+  const filtered = `<html><head><title>岗位投递 | 腾讯校招</title></head><body><ul>
+      ${card('111', 100, '后台开发 技术 ｜ 日常实习 ｜ 工作地点：杭州 上海')}
+      ${card('222', 240, 'AI 应用开发 技术 ｜ 日常实习 ｜ 工作地点：上海', '<button type="button" data-rect="880,240,120,120">立即投递</button>')}
+    </ul>${filters(400)}<a href="/post.html?page=2" data-rect="300,600,80,20" data-swap="/post.html?filtered=1">下一页</a></body></html>`;
+  const detail = (title: string): string => `<html><head><title>${title} | 腾讯校招</title></head><body>
+    <div class="main"><h2>${title}</h2><div class="meta"><span>杭州</span> | <span>日常实习</span></div>
+    <div class="block"><div class="block-title">职位描述</div><div class="block-content">负责微信支付后台服务的设计与开发，保障高并发下的稳定安全。</div></div>
+    <div class="block"><div class="block-title">职位要求</div><div class="block-content">熟悉 Go 或 C++；了解分布式存储。</div></div></div></body></html>`;
+  const route = (u: string): string | null =>
+    LIST.test(u) ? unfiltered : u.startsWith(FILTERED) ? filtered
+      : u.startsWith('https://join.qq.com/post_detail.html?postid=111') ? detail('后台开发')
+        : u.startsWith('https://join.qq.com/post_detail.html?postid=222') ? detail('AI 应用开发') : null;
+  const seekIntern = (): void => {
+    const rubric = path.join(dir, 'facts', 'rubric', 'v1.yaml');
+    fs.writeFileSync(rubric, fs.readFileSync(rubric, 'utf8').replace(/seeking: 社招/, 'seeking: 实习'));
+  };
+  const refOf = (prompt: string, text: string): string => prompt.match(new RegExp(`(k\\d+) \\| ${text}`))?.[1] ?? 'k0';
+
+  it('搜 → 自动点「实习生」筛选 → 模型点开卡片（新标签页）→ 读详情 → 收；详情页读完就关掉', async () => {
+    seekIntern();
+    const { f, deps, prompts } = harness(route, [
+      { action: 'search', thought: '搜腾讯', site: 'tencent', keyword: '后台' },
+      (p) => ({ action: 'click', thought: '点开第一张', ref: refOf(p, '后台开发'), why: '看职位描述' }),
+      { action: 'collect', ref: 'c1', why: '后台开发，写着 Go' },
+      { action: 'finish', summary: '收了一个' },
+    ]);
+    const run = ucAgent.startAgentRun(goal(['tencent']));
+    const v = await runAll(run, deps);
+    expect(f.opened).toHaveLength(1);
+    expect(f.opened[0]).toMatch(LIST);
+    // 两下点击：程序照采集条件点的筛选，模型挑的卡片
+    expect(f.clicks).toHaveLength(2);
+    expect(f.clicks[0]).toBe('实习生');
+    expect(f.clicks[1]).toMatch(/^后台开发 技术/);
+    expect(v.steps[0]!.result).toContain('已按招聘类型选中筛选「实习生」');
+    expect(v.steps[1]).toMatchObject({ ok: true });
+    expect(v.steps[1]!.result).toContain('已打开');
+    expect(v.collected).toHaveLength(1);
+    expect(v.collected[0]).toMatchObject({ title: '后台开发', company: '腾讯' });
+    const row = db.prepare(`SELECT platform_job_id id, city FROM postings p JOIN jobs j ON j.id = p.job_id WHERE platform = 'tencent'`).get() as { id: string; city: string };
+    expect(row.id).toBe('111');
+    // 职位描述里的「稳定安全」没被认成城市「定安」
+    expect(run.candidates[0]!.cities).toEqual(['杭州']);
+    // 详情那一页读完关掉了，留下的只有列表页
+    expect([...f.pages.values()].map((p) => p.url)).toEqual([expect.stringMatching(LIST)]);
+    expect(v.budget.clicks).toBe(2);
+    // 交给模型看的可点元素里没有投递、登录
+    const shown = prompts[1]!.split('<<<可点开始>>>')[1]!.split('<<<可点结束>>>')[0]!;
+    expect(shown).toContain('后台开发');
+    expect(shown).not.toMatch(/立即投递|登录/);
+  });
+
+  it('点页面上真有、但没列出来的编号（卡片里那颗「立即投递」）、或者编出来的编号：不点', async () => {
+    seekIntern();
+    const { f, deps } = harness(route, [
+      { action: 'search', site: 'tencent', keyword: '后台' },
+      // 页面上「立即投递」那颗按钮的 ref：卡片 k1、k2，按钮紧跟在第二张卡片里面
+      { action: 'click', ref: 'k3' },
+      { action: 'click', ref: 'k99' },
+      { action: 'finish' },
+    ]);
+    const run = ucAgent.startAgentRun(goal(['tencent']));
+    const v = await runAll(run, deps);
+    expect(f.pages.get([...f.pages.keys()][0]!)!.run<string | null>(`(() => { const b = document.querySelector('button'); return b ? b.getAttribute('data-cv-ref') : null; })()`)).toBe('@k3');
+    expect(v.steps[1]).toMatchObject({ ok: false, result: '编号不存在或页面已变化' });
+    expect(v.steps[2]).toMatchObject({ ok: false, result: '编号不存在或页面已变化' });
+    expect(f.clicks).toEqual(['实习生']);
+  });
+
+  it('翻页这种原地更新：重新列出可点元素；点击次数有上限', async () => {
+    seekIntern();
+    const next = (p: string) => ({ action: 'click', ref: refOf(p, '下一页'), why: '下一页' });
+    const { f, deps } = harness(route, [{ action: 'search', site: 'tencent', keyword: '后台' }, ...Array.from({ length: 26 }, () => next)]);
+    const run = ucAgent.startAgentRun(goal(['tencent']));
+    const v = await runAll(run, deps);
+    expect(v.steps[1]!.result).toMatch(/^页面已更新，可点元素 \d+ 个/);
+    const over = v.steps.find((s) => s.result === '点击次数已用完');
+    expect(over).toBeDefined();
+    // 自动点的筛选也算一次：一共 25 下
+    expect(f.clicks).toHaveLength(ucAgent.AGENT_LIMITS.clicks);
+  });
+
+  it('BOSS 上点一下先记一次访问；点出验证页 → 整轮停、上锁', async () => {
+    reserve(db, 'boss', { stage: 'list' });
+    blessFirstRun(db, 'boss', '测试');
+    const list = bossListHtml([BOSS_CARDS.normal], '<div class="pager" style="cursor:pointer" data-rect="300,700,80,20" data-swap="/web/geek/verify">下一页</div>');
+    const route2 = (u: string): string | null =>
+      u.startsWith('https://www.zhipin.com/web/geek/jobs?') ? list : u.startsWith('https://www.zhipin.com/web/geek/verify') ? BOSS_RISK_HTML : null;
+    const { f, deps } = harness(route2, [
+      { action: 'search', site: 'boss', keyword: '后端' },
+      (p) => ({ action: 'click', ref: refOf(p, '下一页'), why: '下一页' }),
+      { action: 'finish' },
+    ]);
+    const clickVisits = (): number => (db.prepare(`SELECT COUNT(*) n FROM platform_access_events WHERE platform = 'boss' AND action = 'click'`).get() as { n: number }).n;
+    const run = ucAgent.startAgentRun(goal(['boss']));
+    const v = await runAll(run, deps);
+    expect(f.clicks).toEqual(['下一页']);
+    expect(v.done).toBe(true);
+    expect(v.stopReason).toContain('风控');
+    expect(lockState(db, 'boss').locked).toBe(true);
+    // 点之前记了一笔访问（和开页一样走 reserve：首轮、每日预算、风控锁都在里面）
+    expect(clickVisits()).toBe(1);
   });
 });
