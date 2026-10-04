@@ -1691,11 +1691,14 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     if panel == .resume {
         await model.makeBossCopy()
         await model.loadTemplatePreviews()
-        // 模板的两张 sheet 没有面板入口，离屏也拍不到 sheet —— 单独摆出来拍。
-        // `resume.template` 拍点开的大图（CV_SHOT_TEMPLATE=<模板 id>，默认经典），`resume.import` 拍导入
+        // `resume.template` 单独拍右边那一栏（CV_SHOT_TEMPLATE=<模板 id>，默认经典），宽度和版心里一样；
+        // `resume.import` 拍导入 —— 离屏拍不到 sheet，单独摆出来拍
         let tid = ProcessInfo.processInfo.environment["CV_SHOT_TEMPLATE"] ?? "classic"
         if subTab == "template", let t = model.templates.first(where: { $0.id == tid }) {
-            return await shoot(TemplatePreviewSheet(model: model, template: t), size: shotSize(), to: path, model: model)
+            let pane = TemplatePreviewPane(model: model, template: t)
+                .frame(width: D.column - TemplateCard.width * 2 - D.group * 2)
+                .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(D.paper)
+            return await shoot(pane, size: shotSize(), to: path, model: model)
         }
         if subTab == "import" {
             return await shoot(TemplateImportSheet(model: model, open: .constant(true)), size: shotSize(), to: path, model: model)
