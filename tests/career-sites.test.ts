@@ -186,6 +186,16 @@ describe('认官网：域名就是证据，不发请求', () => {
     }
   });
 
+  it('HotJob：认得出、说「还没接」，不说成加密；不给草稿、指去 BOSS', async () => {
+    for (const u of ['https://horizon-campus.hotjob.cn/', 'https://wecruit.hotjob.cn/school/position/1']) {
+      const r = await d(u);
+      expect(r).toMatchObject({ verdict: 'unsupported', system: 'HotJob', draft: null });
+      expect(r.explain).toContain('还没接');
+      expect(r.explain).not.toMatch(/加密|签名|逆向/);
+      expect(r.explain).toContain('BOSS');
+    }
+  });
+
   it('以上一个请求都没发', () => expect(noNet.calls).toHaveLength(0));
 });
 

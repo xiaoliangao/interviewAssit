@@ -100,6 +100,16 @@ describe('读页面：按小标题取正文', () => {
     expect(p.attrs['hire_type']).toMatchObject({ value: '实习' });
   });
 
+  it('页面标题还没换过来（单页应用后补标题）：职位名退到站标「校招」时报错，不收一条叫「校招」的岗位', () => {
+    // 2026-10-04 真出过：字节详情页正文先画出来、页面标题还是通用的，读成了 h1 里的站标，收进池子打了 25 分
+    const early = bytedanceHtml.replace('<title>XR系统应用开发工程师 - 移动 OS - 字节跳动</title>', '<title>字节跳动校园招聘</title>')
+      .replace('<h2 class="job-title">XR系统应用开发工程师 – 移动OS</h2>', '');
+    const raw = stubPage(early, BD_URL).run(PORTAL_DETAIL_JS) as { h1: string; titleBy: string };
+    expect(raw).toMatchObject({ h1: '校招', titleBy: 'h1' });
+    expect(() => parsePortalDetail(raw, portalPageOf(BD_URL)!, '字节跳动')).toThrow(/职位名/);
+    expect(stubPage(bytedanceHtml, BD_URL).run(PORTAL_DETAIL_JS)).toMatchObject({ titleBy: 'page-title' });
+  });
+
   it('认不出小标题：报错，不拿整页正文凑', () => {
     const raw = stubPage('<html><body><h1>后端</h1><div>一大段没有小标题的正文，还有相关职位和热门岗位。</div></body></html>', BD_URL)
       .run(PORTAL_DETAIL_JS);

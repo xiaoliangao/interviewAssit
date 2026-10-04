@@ -145,6 +145,19 @@ describe('给公司名找招聘官网', () => {
     expect(view.result!.draft).toMatchObject({ platform: 'feishu', url: expect.stringMatching(/^https:\/\/someco\.jobs\.feishu\.cn\/campus/) });
   });
 
+  it('话写长了只截断、不算不合规矩；真不合规矩的说出哪里不对，模型下一步看得见', async () => {
+    const { view, run, prompts } = await runAll('某某科技', [
+      { action: 'search', query: '某某科技 招聘 官网 '.repeat(5) },
+      { action: 'give_up', thought: '想'.repeat(500), summary: '找了很多页'.repeat(200) },
+    ]);
+    expect(view.steps[0]).toMatchObject({ ok: false, did: '给了一个不合规矩的动作' });
+    expect(view.steps[0]!.result).toContain('query 太长');
+    expect(prompts[1]).toContain('query 太长');
+    expect(view.steps[1]).toMatchObject({ ok: true, did: '放弃' });
+    expect(view.steps[1]!.thought).toHaveLength(200);
+    expect(run.stopReason).toContain('没找到');
+  });
+
   it('Google 要人机验证：这一轮不再搜', async () => {
     const SORRY = 'https://www.google.com/sorry/index?continue=x';
     const walled = (u: string): string | { redirect: string } | null => (GOOGLE_SEARCH.test(u) ? { redirect: SORRY } : u === SORRY ? GOOGLE_SORRY_HTML : null);

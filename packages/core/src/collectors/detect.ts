@@ -13,7 +13,8 @@ import type { SourceDraft } from './sources-edit.js';
  *
  *   ready        公开接口，诚实 UA 就能采
  *   needs_ua     公开接口，但对非浏览器 UA 返回 405 —— 订阅这一下就是你的显式选择
- *   unsupported  加密或要登录（Moka、北森、百度那一类）。**不逆向**，说清楚然后指去 BOSS
+ *   unsupported  加密或要登录（Moka、北森、百度那一类）。**不逆向**，说清楚然后指去 BOSS。
+ *                还没接的系统（HotJob）也落这里，但话说成「还没接」—— 没核过的不说成加密
  *   unknown      认不出来。不猜：说出看到了什么，让人贴一个更具体的网址
  *
  * 判断先看域名（域名本身就是证据，不用发请求），再看注册表，最后才去打一次那张页面
@@ -173,6 +174,9 @@ function fromHost(url: URL, registry: EmployerEntry[]): DetectResult | null {
 
   if (host.endsWith('mokahr.com')) return closed('Moka', url.href, 'Moka 的列表接口是加密的');
   if (host.endsWith('zhiye.com')) return closed('北森', url.href, '北森的列表接口要签名');
+  // 2026-10-04 找地平线时撞上的（horizon-campus.hotjob.cn / wecruit.hotjob.cn）。认不出的话模型会一页页开下去、
+  // 每页都是「认不出」，最后连人都不知道卡在哪 —— 认得出它、说清楚还没接，比「认不出」诚实
+  if (host === 'hotjob.cn' || host.endsWith('.hotjob.cn')) return notYet('HotJob', url.href);
   return null;
 }
 
@@ -271,6 +275,14 @@ function closed(system: string, homepage: string, why: string, company?: string)
   return {
     verdict: 'unsupported', system, company: company ?? null, homepage, draft: null,
     explain: `${why}，我们不逆向。这家的岗位去 BOSS 那一栏找，投递时再回它的官网填。`,
+  };
+}
+
+/** 认得出、但工作台还没接这家系统的采集。没核过它的接口，所以不说它加密 */
+function notYet(system: string, homepage: string): DetectResult {
+  return {
+    verdict: 'unsupported', system, company: null, homepage, draft: null,
+    explain: `这家用的是 ${system} 招聘系统，工作台还没接它的采集。这家的岗位先去 BOSS 那一栏找，投递时再回它的官网填。`,
   };
 }
 

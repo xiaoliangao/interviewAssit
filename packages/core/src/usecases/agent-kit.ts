@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { BrowserBridge } from '../collectors/bridge/types.js';
 import { parseLdTexts, type JobPostingLd } from '../collectors/_shared/jsonld.js';
 import { PORTAL_DETAIL_JS, type PortalDom } from '../collectors/portal-page.js';
@@ -35,6 +36,28 @@ export const realSleep = (ms: number): Promise<void> => new Promise((r) => setTi
 /** 页面上的字进提示词之前：截断、去掉分隔符本身，免得一段 JD 把分隔符「关」掉 */
 export function fence(s: string, max: number): string {
   return s.replace(/<<<|>>>/g, '').slice(0, max);
+}
+
+/**
+ * 给人看、给模型看的那几句话（thought / why / summary）：太长就截断，不因此判整步不合规矩。
+ * 2026-10-04 真模型实测：放弃时写了一段超长的总结，被当成「不合规矩」连着拒了三次，整轮停在那儿、谁也不知道为什么
+ */
+export const said = (max: number) => z.string().default('').transform((x) => x.slice(0, max));
+
+/** 解析模型这一步的动作；不合规矩时说出哪里不对（给模型改、也给人看） */
+export function parseStep<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, text: string): { ok: true; value: T } | { ok: false; why: string } {
+  const j = firstJson(text);
+  if (j === null) return { ok: false, why: '回话里没有 JSON 对象' };
+  const r = schema.safeParse(j);
+  if (r.success) return { ok: true, value: r.data };
+  const issue = r.error.issues[0];
+  if (!issue) return { ok: false, why: '格式不对' };
+  const at = issue.path.join('.') || 'action';
+  if (issue.code === 'invalid_union_discriminator') return { ok: false, why: `action 只能是 ${issue.options.map(String).join(' / ')}` };
+  if (issue.code === 'too_big') return { ok: false, why: `${at} 太长（最多 ${String(issue.maximum)} 字）` };
+  if (issue.code === 'too_small') return { ok: false, why: `${at} 不能为空` };
+  if (issue.code === 'invalid_type' && issue.received === 'undefined') return { ok: false, why: `少了 ${at}` };
+  return { ok: false, why: `${at}：${issue.message}` };
 }
 
 /** 模型回话里的第一个 JSON 对象（有的模型爱在前后加几句话） */
@@ -128,8 +151,14 @@ export async function readPage(holder: TabHolder, bridge: BrowserBridge, url: st
 
 /** 读已经开着的那一页（搜索结果跳转落地之后，不再开第二遍） */
 export async function readTab(bridge: BrowserBridge, tabId: string, url: string, opts: PageOpts): Promise<ReadPage> {
-  const portal = (await waitFor(bridge, tabId, PORTAL_DETAIL_JS,
+  let portal = (await waitFor(bridge, tabId, PORTAL_DETAIL_JS,
     (v) => ((v as PortalDom | null)?.sections?.length ?? 0) > 0, { ...opts, readyTimeoutMs: opts.readyTimeoutMs ?? 8_000 })) as PortalDom | null;
+  // 正文画出来了、职位名却是从退路认的：多半是单页应用还没把页面标题换过来（字节真这样，读成了站标「校招」）。
+  // 再等一小会儿；等不到就用手里这份 —— 腾讯校招的页面标题本来就是通用的，只能靠字号
+  if ((portal?.sections?.length ?? 0) > 0 && portal?.titleBy !== 'page-title') {
+    portal = (await waitFor(bridge, tabId, PORTAL_DETAIL_JS, (v) => (v as PortalDom | null)?.titleBy === 'page-title',
+      { ...opts, readyTimeoutMs: Math.min(opts.readyTimeoutMs ?? 3_000, 3_000) })) as PortalDom | null ?? portal;
+  }
   const ld = (await bridge.exec(tabId, PAGE_LD_JS)) as { blocks?: string[] } | null;
   const txt = (await bridge.exec(tabId, PAGE_TEXT_JS)) as { url?: string; title?: string; text?: string } | null;
   return {

@@ -255,6 +255,67 @@ describe('模型路由：没有就停，不降级', () => {
   });
 });
 
+describe('读过的、读不出的', () => {
+  it('读不出的那一条再开不重开、不花额度；读到的页城市和招聘类型单独一行，没写就明说', async () => {
+    const empty = '<html><head><title>AI Agent开发实习生-计算 - 字节跳动</title></head><body><h2>AI Agent开发实习生-计算</h2><div>页面没画完</div></body></html>';
+    const route = (url: string): string | null => (BD_SEARCH.test(url) ? searchHtml : url === BD1 ? empty : url === BD2 ? detailHtml.replace(/AI Agent开发实习生-计算/g, '交互设计实习生') : null);
+    const { f, deps, prompts } = harness(route, [
+      { action: 'search', site: 'bytedance', keyword: 'agent' },
+      { action: 'open', ref: 'c1' },
+      { action: 'open', ref: 'c1' },
+      { action: 'open', ref: 'c2' },
+      { action: 'finish' },
+    ]);
+    const run = ucAgent.startAgentRun(goal(['bytedance']));
+    const v = await runAll(run, deps);
+    expect(v.steps[1]).toMatchObject({ ok: false });
+    expect(v.steps[2]).toMatchObject({ ok: false });
+    expect(v.steps[2]!.result).toContain('上次就没读出来');
+    expect(f.opened.filter((u) => u === BD1)).toHaveLength(1);
+    expect(v.budget.opens).toBe(2);
+    expect(prompts[3]).toContain('开过·读不出');
+    expect(prompts[4]).toContain('城市：杭州 · 招聘类型：实习');
+  });
+});
+
+describe('一个岗位挂着几个城市', () => {
+  it('给模型看的城市给全（挂牌只记第一个）：深圳、北京、杭州 —— 不让它把也在杭州的岗位当成城市不符', async () => {
+    const multi = detailHtml.replace('<span>杭州</span>', '<span>深圳、北京、杭州</span>');
+    const route = (url: string): string | null => (BD_SEARCH.test(url) ? searchHtml : url === BD1 ? multi : null);
+    const { deps, prompts } = harness(route, [
+      { action: 'search', site: 'bytedance', keyword: 'agent' },
+      { action: 'open', ref: 'c1' },
+      { action: 'finish' },
+    ]);
+    const run = ucAgent.startAgentRun(goal(['bytedance']));
+    await runAll(run, deps);
+    expect(prompts[2]).toContain('城市：深圳、北京、杭州');
+  });
+});
+
+describe('模型的话写长了', () => {
+  it('理由、总结太长只截断；三次不合规矩停下时说出最后一次哪里不对', async () => {
+    const { deps } = harness(bdRoute, [
+      { action: 'finish', summary: '这一轮'.repeat(300) },
+    ]);
+    const run = ucAgent.startAgentRun(goal(['bytedance']));
+    const v = await runAll(run, deps);
+    expect(v.steps[0]).toMatchObject({ ok: true, did: '结束' });
+    expect(run.stopReason!.length).toBeLessThan(420);
+
+    const bad = harness(bdRoute, [{ action: 'click', ref: 'c1' }, '随便说点什么', { action: 'search', site: 'bytedance' }]);
+    const run2 = ucAgent.startAgentRun(goal(['bytedance']));
+    const v2 = await runAll(run2, bad.deps);
+    expect(v2.steps.map((s) => s.result)).toEqual([
+      expect.stringContaining('action 只能是'),
+      '没执行：回话里没有 JSON 对象',
+      '没执行：少了 keyword',
+    ]);
+    expect(run2.stopReason).toContain('少了 keyword');
+    expect(bad.prompts[1]).toContain('action 只能是');
+  });
+});
+
 describe('BOSS：闸门照旧', () => {
   const bossRoute = (detail: string) => (url: string): string | null =>
     url.startsWith('https://www.zhipin.com/web/geek/jobs?') ? bossListHtml([BOSS_CARDS.normal, BOSS_CARDS.intern]) : url.includes('/job_detail/') ? detail : null;

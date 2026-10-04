@@ -119,10 +119,13 @@ export const PORTAL_DETAIL_JS = `(() => {
   // 职位名：<h1> 靠不住（字节的 h1 是站标「校招」）。拿页面标题去掉末尾的「- 字节跳动」「| 腾讯校招」，
   // 在页面上找字一样的那个元素（横线、空格不计）；「岗位详情」这类通用标题不算，找不到才退回 h1
   const norm = (s) => String(s || '').replace(/[–—－-]/g, '-').replace(/\\s+/g, '');
-  const GENERIC = /^(岗位详情|职位详情|职位|岗位|首页|社会招聘|校园招聘|加入.*|.*招聘)$/;
+  // 「校招」是字节详情页 h1 里的站标：页面标题还没换过来时（SPA 后补标题）按字号找会撞上它
+  const GENERIC = /^(岗位详情|职位详情|职位|岗位|首页|校招|社招|实习|社会招聘|校园招聘|加入.*|.*招聘)$/;
   // 「_」也是分隔：牛客这类站的标题是「职位_公司实习_牛客网」
   const segs = String(document.title || '').split(/\\s[-–—|｜]\\s|_/).map((x) => x.trim()).filter(Boolean);
   let titleEl = null;
+  // 职位名是怎么认出来的：page-title 最可靠；font / h1 是退路 —— 读的一方据此决定要不要再等一会儿
+  let titleBy = '';
   for (let k = segs.length; k >= 1 && !titleEl; k--) {
     const cand = norm(segs.slice(0, k).join(' - '));
     if (cand.length < 2 || GENERIC.test(cand)) continue;
@@ -136,6 +139,7 @@ export const PORTAL_DETAIL_JS = `(() => {
       return null;
     };
     titleEl = find(document.body || document);
+    if (titleEl) titleBy = 'page-title';
   }
   // 页面标题是通用的（腾讯校招是「岗位详情 | 腾讯校招」）：取第一个小标题之前、看得见的字里字号最大的那个。
   // 这一步只在真浏览器里有（要量字号），测试的 DOM 桩没有 getComputedStyle 就跳过
@@ -152,14 +156,14 @@ export const PORTAL_DETAIL_JS = `(() => {
           const st = getComputedStyle(c);
           const r = c.getBoundingClientRect();
           const fs = parseFloat(st.fontSize) || 0;
-          if (r.width > 0 && r.height > 0 && r.right > 0 && st.visibility !== 'hidden' && fs > size) { size = fs; titleEl = c; }
+          if (r.width > 0 && r.height > 0 && r.right > 0 && st.visibility !== 'hidden' && fs > size) { size = fs; titleEl = c; titleBy = 'font'; }
         }
         scan(c);
       }
     };
     scan(document.body || document);
   }
-  if (!titleEl) titleEl = document.querySelector('h1');
+  if (!titleEl) { titleEl = document.querySelector('h1'); titleBy = titleEl ? 'h1' : ''; }
   // 职位名下面那一行（「北京 | 正式 | 研发 - 客户端 | 2027届校园招聘」）：城市和招聘类型从这里认
   let meta = '';
   if (titleEl) {
@@ -186,13 +190,15 @@ export const PORTAL_DETAIL_JS = `(() => {
       && text(box.parentElement).length <= 500) box = box.parentElement;
     if (box !== top) head += text(box).replace(text(titleEl), '');
   }
-  return { url: location.href, title: document.title, h1: text(titleEl), meta, head: head.slice(0, 400), sections };
+  return { url: location.href, title: document.title, h1: text(titleEl), titleBy, meta, head: head.slice(0, 400), sections };
 })()`;
 
 export interface PortalDom {
   url?: string;
   title?: string;
   h1?: string;
+  /** 职位名怎么认出来的：page-title（页面标题在页面上找得到）/ font（字号最大）/ h1（退路） */
+  titleBy?: 'page-title' | 'font' | 'h1' | '';
   meta?: string;
   head?: string;
   sections?: { heading: string; text: string }[];
@@ -213,10 +219,18 @@ export function hireOf(s: string): SeekingKind | null {
   return null;
 }
 
+/**
+ * 站标、栏目名，不是职位名。2026-10-04 真出过：字节详情页还没换好页面标题就被读了，职位名退到 h1，
+ * 一条叫「校招」的岗位收进了池子、打了 25 分
+ */
+export function isSiteWord(title: string): boolean {
+  return /^(岗位详情|职位详情|职位|岗位|首页|校招|社招|实习|社会招聘|校园招聘|加入.*|.*招聘)$/.test(title.replace(/\s+/g, ''));
+}
+
 export function parsePortalDetail(raw: unknown, page: PortalPage, company: string): Posting {
   const d = (raw ?? {}) as PortalDom;
   const title = (d.h1 || (d.title ?? '').split(/\s[-–|｜_]\s/)[0] || '').trim();
-  if (!title) throw new PortalPageUnreadable(page.label, '职位名');
+  if (!title || isSiteWord(title)) throw new PortalPageUnreadable(page.label, '职位名');
   const sections = (d.sections ?? []).filter((s) => s.text?.trim());
   const jd = sections.map((s) => `${s.heading}\n${s.text.trim()}`).join('\n\n');
   if (jd.length < 30) throw new PortalPageUnreadable(page.label, '职位描述');
