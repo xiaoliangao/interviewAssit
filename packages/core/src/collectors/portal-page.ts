@@ -1,0 +1,228 @@
+import { Posting, type SeekingKind } from '@assit/contract';
+import { parseFeishuUrl } from './cn-portals.js';
+import { knownCities } from './matchers.js';
+
+/**
+ * 在内置浏览器里看着的官网岗位详情页 → 收进岗位池（2026-10-04）。
+ *
+ * 用户在内置浏览器里逛到字节的一个岗位，侧栏却说「池里没有」——因为那家没订阅、或者订阅关着。
+ * 这一页就在眼前，所以收它不必再发任何请求：和 BOSS 的读页面模式一样，只读页面上已经显示出来的字。
+ *
+ * 认哪一页按地址（域名 + 路径里的岗位 id），**不按页面长得像不像**：认错一页会把别家的 JD
+ * 记到这家名下。id 和这几家接口采集用的一致（字节、腾讯是站上的 id，飞书招聘带租户前缀），
+ * 所以手收的和订阅采到的是同一条挂牌，不会在池里成两条。
+ *
+ * 正文按小标题认（职位描述 / 岗位职责 / 任职要求 …），取标题后面那几块的字。小标题的写法是
+ * 对着字节、腾讯校招、飞书招聘的详情页列的；认不出就报错，不拿整页正文凑一份 JD ——
+ * 那样「相关职位」「热门岗位」全会混进来，打分就打在别的岗位上。
+ */
+
+export interface PortalPage {
+  platform: 'bytedance' | 'tencent' | 'feishu';
+  platformJobId: string;
+  /** 存进挂牌的地址：和接口采集写的同一种写法 */
+  url: string;
+  /** 站名里就带着公司的（字节、腾讯）直接给；飞书招聘要另查（注册表、订阅） */
+  company: string | null;
+  label: string;
+  tenant?: string;
+}
+
+export function portalPageOf(url: string): PortalPage | null {
+  let u: URL;
+  try { u = new URL(url); } catch { return null; }
+  const host = u.hostname.toLowerCase();
+
+  if (host === 'jobs.bytedance.com') {
+    const m = u.pathname.match(/^\/([a-z-]+)\/position\/(\d+)\/detail\/?$/i);
+    if (!m) return null;
+    return {
+      platform: 'bytedance', platformJobId: m[2]!, company: '字节跳动', label: '字节跳动招聘',
+      url: `https://jobs.bytedance.com/${m[1]}/position/${m[2]}/detail`,
+    };
+  }
+  if (host === 'join.qq.com' && /^\/post_detail\.html$/i.test(u.pathname)) {
+    const id = u.searchParams.get('postid') ?? u.searchParams.get('postId');
+    if (!id) return null;
+    return { platform: 'tencent', platformJobId: id, company: '腾讯', label: '腾讯校招', url: `https://join.qq.com/post_detail.html?postid=${id}` };
+  }
+  if (host === 'careers.tencent.com' && /^\/jobdesc\.html$/i.test(u.pathname)) {
+    const id = u.searchParams.get('postId') ?? u.searchParams.get('postid');
+    if (!id) return null;
+    return { platform: 'tencent', platformJobId: id, company: '腾讯', label: '腾讯招聘', url: `https://careers.tencent.com/jobdesc.html?postId=${id}` };
+  }
+  const f = parseFeishuUrl(url);
+  if (f) {
+    const m = u.pathname.match(/^\/[^/]+\/position\/([\w-]+)\/detail\/?$/i);
+    if (!m) return null;
+    return {
+      platform: 'feishu', platformJobId: `${f.tenant}:${m[1]}`, company: null, label: '飞书招聘', tenant: f.tenant,
+      url: `${f.origin}/${f.sitePath}/position/${m[1]}/detail`,
+    };
+  }
+  return null;
+}
+
+/** 认得的小标题。只认整块字就是这几个词的元素，「职位描述如下」这种正文句子不算 */
+const HEADINGS = [
+  '职位描述', '岗位描述', '职位详情', '岗位职责', '工作职责', '职位职责', '工作内容', '课题描述', '课题背景',
+  '职位要求', '岗位要求', '任职要求', '任职资格', '课题要求', '加分项', '加分项或注意事项',
+];
+
+/**
+ * 页面里跑的那一段：只读 DOM，不点、不滚、不发请求。
+ * 只用 children / childNodes / parentElement 往下找 —— 内置浏览器和测试的 DOM 桩都有这几样
+ */
+export const PORTAL_DETAIL_JS = `(() => {
+  const HEAD = new RegExp('^(' + ${JSON.stringify(HEADINGS.join('|'))} + ')$');
+  const clean = (s) => String(s || '').replace(/\\u00a0/g, ' ').replace(/[ \\t]+/g, ' ')
+    .replace(/ *\\n */g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim();
+  const text = (el) => clean(el ? (el.innerText != null ? el.innerText : el.textContent) : '');
+  const own = (el) => {
+    let s = '';
+    for (const n of el.childNodes) if (n.nodeType === 3) s += n.nodeValue;
+    return s.replace(/\\s+/g, '').replace(/[:：]$/, '');
+  };
+  const skip = (el) => el.localName === 'script' || el.localName === 'style' || el.localName === 'noscript';
+  const heads = [];
+  const walk = (el) => { for (const c of el.children) { if (skip(c)) continue; if (HEAD.test(own(c))) heads.push(c); walk(c); } };
+  walk(document.body || document);
+  const nextSib = (el) => {
+    const p = el.parentElement;
+    if (!p) return null;
+    const k = Array.from(p.children);
+    return k[k.indexOf(el) + 1] || null;
+  };
+  const within = (a, b) => { for (let e = b; e; e = e.parentElement) if (e === a) return true; return false; };
+  // 标题常被包了几层（<div class="title"><span>岗位描述</span></div>）：往上提到有兄弟的那一层，
+  // 但只提「只装着标题」的那几层 —— 提过头就把正文也当成标题了
+  const lift = (el) => {
+    const n = own(el).length;
+    let cur = el;
+    while (!nextSib(cur) && cur.parentElement && text(cur.parentElement).replace(/\\s+/g, '').length <= n + 2) cur = cur.parentElement;
+    return cur;
+  };
+  const sections = [];
+  const seen = new Set();
+  for (const h of heads) {
+    const name = own(h);
+    if (seen.has(name)) continue;
+    let body = '';
+    let n = nextSib(lift(h));
+    while (n && !heads.some((x) => within(n, x))) { body += text(n) + '\\n'; n = nextSib(n); }
+    // 正文后面常紧跟着页面上的按钮（「投递」「分享」）：末尾这种短行去掉
+    body = clean(body).replace(/(\\n(立即)?(投递|申请)(简历|职位)?|\\n分享|\\n收藏)+$/, '');
+    if (!body) continue;
+    seen.add(name);
+    sections.push({ heading: name, text: body.slice(0, 8000) });
+  }
+  // 职位名：<h1> 靠不住（字节的 h1 是站标「校招」）。拿页面标题去掉末尾的「- 字节跳动」「| 腾讯校招」，
+  // 在页面上找字一样的那个元素（横线、空格不计）；「岗位详情」这类通用标题不算，找不到才退回 h1
+  const norm = (s) => String(s || '').replace(/[–—－-]/g, '-').replace(/\\s+/g, '');
+  const GENERIC = /^(岗位详情|职位详情|职位|岗位|首页|社会招聘|校园招聘|加入.*|.*招聘)$/;
+  const segs = String(document.title || '').split(/\\s[-–—|｜]\\s/).map((x) => x.trim()).filter(Boolean);
+  let titleEl = null;
+  for (let k = segs.length; k >= 1 && !titleEl; k--) {
+    const cand = norm(segs.slice(0, k).join(' - '));
+    if (cand.length < 2 || GENERIC.test(cand)) continue;
+    const find = (el) => {
+      for (const c of el.children) {
+        if (skip(c)) continue;
+        if (norm(own(c)) === cand || (c.children.length <= 3 && norm(text(c)) === cand)) return c;
+        const hit = find(c);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    titleEl = find(document.body || document);
+  }
+  // 页面标题是通用的（腾讯校招是「岗位详情 | 腾讯校招」）：取第一个小标题之前、看得见的字里字号最大的那个。
+  // 这一步只在真浏览器里有（要量字号），测试的 DOM 桩没有 getComputedStyle 就跳过
+  if (!titleEl && typeof getComputedStyle === 'function') {
+    let size = 0;
+    let stop = false;
+    const scan = (el) => {
+      for (const c of el.children) {
+        if (stop) return;
+        if (skip(c)) continue;
+        if (heads.includes(c)) { stop = true; return; }
+        const t = own(c);
+        if (t.length >= 2 && t.length <= 60 && !GENERIC.test(t)) {
+          const st = getComputedStyle(c);
+          const r = c.getBoundingClientRect();
+          const fs = parseFloat(st.fontSize) || 0;
+          if (r.width > 0 && r.height > 0 && r.right > 0 && st.visibility !== 'hidden' && fs > size) { size = fs; titleEl = c; }
+        }
+        scan(c);
+      }
+    };
+    scan(document.body || document);
+  }
+  if (!titleEl) titleEl = document.querySelector('h1');
+  // 职位名下面那一行（「北京 | 正式 | 研发 - 客户端 | 2027届校园招聘」）：城市和招聘类型从这里认
+  let meta = '';
+  if (titleEl) {
+    const top = lift(titleEl);
+    for (let n = nextSib(top), i = 0; n && i < 3; n = nextSib(n), i++) {
+      const t = text(n);
+      if (t) { meta = t.slice(0, 300); break; }
+    }
+  }
+  return { url: location.href, title: document.title, h1: text(titleEl), meta, sections };
+})()`;
+
+interface PortalDom {
+  url?: string;
+  title?: string;
+  h1?: string;
+  meta?: string;
+  sections?: { heading: string; text: string }[];
+}
+
+export class PortalPageUnreadable extends Error {
+  constructor(label: string, what: string) {
+    super(`${label}这一页上没读到${what}。网站可能改版了 —— 点下面「把这一页的结构存给开发者」，对着它改，不猜。`);
+    this.name = 'PortalPageUnreadable';
+  }
+}
+
+/** 页面上写的招聘类型。实习 > 校招 > 社招：「2027届校园招聘 · 实习」是实习 */
+function hireOf(s: string): SeekingKind | null {
+  if (/实习/.test(s)) return '实习';
+  if (/校园招聘|校招|应届/.test(s)) return '校招';
+  if (/社会招聘|社招/.test(s)) return '社招';
+  return null;
+}
+
+export function parsePortalDetail(raw: unknown, page: PortalPage, company: string): Posting {
+  const d = (raw ?? {}) as PortalDom;
+  const title = (d.h1 || (d.title ?? '').split(/\s[-–|｜_]\s/)[0] || '').trim();
+  if (!title) throw new PortalPageUnreadable(page.label, '职位名');
+  const sections = (d.sections ?? []).filter((s) => s.text?.trim());
+  const jd = sections.map((s) => `${s.heading}\n${s.text.trim()}`).join('\n\n');
+  if (jd.length < 30) throw new PortalPageUnreadable(page.label, '职位描述');
+
+  const meta = d.meta ?? '';
+  // 城市取标题下面那一行里最先出现的那个（「北京 | 正式 | 研发」），那一行没有就不猜
+  let city: string | null = null;
+  let at = Infinity;
+  for (const c of knownCities()) {
+    const i = meta.indexOf(c);
+    if (i >= 0 && i < at) { at = i; city = c; }
+  }
+  const hire = hireOf(`${meta} ${title}`);
+  return Posting.parse({
+    platform: page.platform,
+    platform_job_id: page.platformJobId,
+    url: page.url,
+    company_name: company,
+    title,
+    city,
+    salary_raw: null, salary_min_yuan: null, salary_max_yuan: null, salary_months: null,
+    jd_text: jd,
+    apply_channel: 'form',
+    attrs: hire ? { hire_type: { value: hire, confidence: 'explicit_jd' } } : {},
+    collected_by: 'portal-page@1',
+    collected_at: new Date().toISOString(),
+  });
+}

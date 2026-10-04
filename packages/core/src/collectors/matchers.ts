@@ -86,9 +86,7 @@ export const BOSS_RISK_CODES = [31, 37] as const;
  * 而且这张表会随平台变，vendor 一份带出处的比散落在代码里的字面量强。
  */
 let cityCodes: Record<string, string> | null = null;
-export function bossCityCode(city: string | undefined): string | undefined {
-  if (!city) return undefined;
-  if (/^\d{6,}$/.test(city)) return city; // 已经是码就原样用
+function loadCityCodes(): Record<string, string> {
   if (!cityCodes) {
     const file = path.join(paths.registry, '..', 'boss-city-codes', 'city_codes.json');
     try {
@@ -97,6 +95,18 @@ export function bossCityCode(city: string | undefined): string | undefined {
       cityCodes = {};
     }
   }
+  return cityCodes;
+}
+
+/** 城市名单（BOSS 那张城市码表的键，去掉「全国」）。从官网详情页那一行字里认城市用 */
+export function knownCities(): string[] {
+  return Object.keys(loadCityCodes()).filter((c) => c !== '全国');
+}
+
+export function bossCityCode(city: string | undefined): string | undefined {
+  if (!city) return undefined;
+  if (/^\d{6,}$/.test(city)) return city; // 已经是码就原样用
+  cityCodes = loadCityCodes();
   // 「杭州市」也要能查到
   return cityCodes[city] ?? cityCodes[city.replace(/[市省]$/, '')];
 }

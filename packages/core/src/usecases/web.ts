@@ -1,9 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Posting } from '@assit/contract';
 import { preflight } from '../apply/index.js';
 import { artifactPath } from '../artifacts.js';
 import type { BrowserBridge } from '../collectors/bridge/types.js';
 import { RiskTripped, SITE_MATCHERS } from '../collectors/cdp-run.js';
+import { parseFeishuUrl } from '../collectors/cn-portals.js';
+import { PORTAL_DETAIL_JS, parsePortalDetail, portalPageOf, type PortalPage } from '../collectors/portal-page.js';
+import { loadRegistry } from '../collectors/registry.js';
+import { loadSources } from '../collectors/run.js';
 import type { SiteMatcher } from '../collectors/cdp.js';
 import type { Db } from '../db/index.js';
 import { trip } from '../guard/index.js';
@@ -143,7 +148,17 @@ export function context(db: Db, url: string, pageJobId: string | null = null): W
     job: null, applied: null, cooldown: null, resume: null,
   };
   if (!m) {
-    // 官网页没有读页面模式，按挂牌的地址认：网申那一栏点「在官网上打开」开的就是这个地址。
+    // 认得的官网详情页（字节 / 腾讯 / 飞书招聘）：按地址里的岗位 id 认，池里没有也说得出「这是哪个岗位」，
+    // 侧栏好给「收进岗位池」
+    const portal = portalPageOf(url);
+    if (portal) {
+      const base2 = { ...base, site: portal.platform, siteLabel: portal.label, platformJobId: portal.platformJobId };
+      const hit = db
+        .prepare('SELECT id, job_id jobId FROM postings WHERE platform = ? AND platform_job_id = ?')
+        .get(portal.platform, portal.platformJobId) as { id: string; jobId: string } | undefined;
+      return hit ? withJob(db, base2, hit, true) : { ...base2, resume: uploadDefault(db, null) };
+    }
+    // 别的官网页按挂牌的地址认：网申那一栏点「在官网上打开」开的就是这个地址。
     // 认出来照样给池里那条、投过没、冷却和「记录这次投递」—— 官网的投递也在这里点完回来记
     const p = postingByUrl(db, url);
     if (!p) return { ...base, resume: uploadDefault(db, null) };
@@ -203,8 +218,18 @@ function withJob(db: Db, base: WebPageContext, posting: { id: string; jobId: str
  * 只认岗位详情页：列表页上的卡片只有摘要，收进来会让人以为 JD 就这么三行。
  */
 export async function ingestCurrent(db: Db, bridge: BrowserBridge, tabId: string): Promise<WebIngestResult> {
-  const { m, jobId } = await currentOf(bridge, tabId);
-  if (!m?.dom) throw new Error('这一页不是认得的招聘站。现在能收录的只有 BOSS 的岗位详情页。');
+  const { url, m, jobId } = await currentOf(bridge, tabId);
+  if (!m?.dom) {
+    const portal = portalPageOf(url);
+    if (!portal) {
+      throw new Error('这一页认不出是哪家的岗位详情。能从页面直接收的：BOSS 直聘、字节、腾讯，和飞书招聘建的官网。');
+    }
+    const company = portalCompany(portal);
+    if (!company) {
+      throw new Error('还不知道这家飞书招聘官网是哪家公司。先在岗位池「网申」那一栏订阅它（订阅时填公司名），再回来收。');
+    }
+    return land(db, parsePortalDetail(await bridge.exec(tabId, PORTAL_DETAIL_JS), portal, company));
+  }
   // 独立详情页、或者列表页右边已经展开了一个岗位，都算；光有列表没展开不算
   if (!jobId) {
     throw new Error(`这一页上没有展开的 ${m.label} 岗位。在列表里点一个岗位、右边出现职位描述之后再收。`);
@@ -217,14 +242,33 @@ export async function ingestCurrent(db: Db, bridge: BrowserBridge, tabId: string
     trip(db, m.site, risk.lock ?? 'rate_limited', risk.reason ?? '未知');
     throw new RiskTripped(m.label, risk.reason ?? '未知');
   }
-  const p = m.dom.parseDetailDom(raw);
+  return land(db, m.dom.parseDetailDom(raw));
+}
 
-  // 详情页只写城市、不写区，列表页写到区。池里已经有这条挂牌时沿用它那个岗位的城市 ——
-  // 否则身份键对不上，入库会另建一个岗位、再把挂牌挪过去，同一个岗位在池里成了两条
+/** 飞书招聘的页面不报公司名：注册表认得这个租户就用它的，否则看订阅里有没有这一家 */
+function portalCompany(page: PortalPage): string | null {
+  if (page.company) return page.company;
+  if (!page.tenant) return null;
+  try {
+    const e = loadRegistry().find((x) => x.ats?.kind === 'feishu' && x.ats.token?.toLowerCase() === page.tenant);
+    if (e) return e.name;
+  } catch { /* 注册表坏了不挡这一步，往下看订阅 */ }
+  try {
+    for (const s of loadSources()) {
+      if (s.platform === 'feishu' && parseFeishuUrl(s.url)?.tenant === page.tenant) return s.company;
+    }
+  } catch { /* 没有 sources.yaml 也是常态 */ }
+  return null;
+}
+
+/** 入库、打这一条的分 —— BOSS 和官网页共用 */
+function land(db: Db, p: Posting): WebIngestResult {
+  // 详情页只写城市、不写区，列表页写到区（BOSS）；官网详情页的城市也可能认不出。池里已经有这条挂牌时
+  // 沿用它那个岗位的城市 —— 否则身份键对不上，入库会另建一个岗位、再把挂牌挪过去，同一个岗位在池里成了两条
   const prev = db
     .prepare(
-      `SELECT j.city FROM postings p JOIN jobs j ON j.id = p.job_id
-        WHERE p.platform = ? AND p.platform_job_id = ?`,
+      `SELECT j.city FROM postings x JOIN jobs j ON j.id = x.job_id
+        WHERE x.platform = ? AND x.platform_job_id = ?`,
     )
     .get(p.platform, p.platform_job_id) as { city: string | null } | undefined;
   if (prev?.city && (!p.city || prev.city.startsWith(p.city))) p.city = prev.city;

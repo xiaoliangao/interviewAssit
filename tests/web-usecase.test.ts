@@ -65,21 +65,21 @@ describe('web:context', () => {
     expect(ucWeb.context(db, 'https://example.com/')).toMatchObject({ site: null, platformJobId: null, job: null });
   });
 
-  it('官网页按挂牌地址认：结尾斜杠、#片段不影响；别的地址、BOSS 挂牌的地址不冒认', () => {
-    const url = 'https://careers.tencent.com/jobdesc.html?postId=123';
+  it('别的官网页按挂牌地址认：结尾斜杠、#片段不影响；别的地址不冒认', () => {
+    const url = 'https://careers.acme.cn/jobs/123';
     const r = ingestPosting(db, Posting.parse({
-      platform: 'tencent', platform_job_id: '123', url, company_name: '腾讯', title: '后台开发', city: '深圳',
+      platform: 'jsonld', platform_job_id: '123', url, company_name: '某某科技', title: '后台开发', city: '深圳',
       jd_text: '岗位职责\n写服务\n任职要求\n熟悉 Go', apply_channel: 'form', collected_by: 'tencent@1',
       collected_at: new Date().toISOString(),
     }));
     for (const u of [url, `${url}#apply`, `${url}/`]) {
       expect(ucWeb.context(db, u)).toMatchObject({
-        site: 'tencent', siteLabel: '官网', platformJobId: '123',
-        job: { jobId: r.jobId, postingId: r.postingId, company: '腾讯', hasFullJd: true },
+        site: 'jsonld', siteLabel: '官网', platformJobId: '123',
+        job: { jobId: r.jobId, postingId: r.postingId, company: '某某科技', hasFullJd: true },
         applied: null,
       });
     }
-    expect(ucWeb.context(db, 'https://careers.tencent.com/jobdesc.html?postId=124').job).toBeNull();
+    expect(ucWeb.context(db, 'https://careers.acme.cn/jobs/124').job).toBeNull();
 
     recordApp(db, { postingId: r.postingId, channel: 'form', resumePdf: Buffer.from('%PDF'), confirmedByUser: true });
     expect(ucWeb.context(db, url).applied).not.toBeNull();
@@ -152,7 +152,7 @@ describe('web:ingest-current', () => {
     const list = await browserOn(bossListHtml([BOSS_CARDS.normal]), bossMatcher.searchUrl('后端'));
     await expect(ucWeb.ingestCurrent(db, list.bridge, list.tabId)).rejects.toThrow(/没有展开的 BOSS 直聘 岗位/);
     const other = await browserOn('<html><body>hi</body></html>', 'https://example.com/');
-    await expect(ucWeb.ingestCurrent(db, other.bridge, other.tabId)).rejects.toThrow(/不是认得的招聘站/);
+    await expect(ucWeb.ingestCurrent(db, other.bridge, other.tabId)).rejects.toThrow(/认不出是哪家的岗位详情/);
     expect((db.prepare('SELECT COUNT(*) n FROM jobs').get() as { n: number }).n).toBe(0);
   });
 });

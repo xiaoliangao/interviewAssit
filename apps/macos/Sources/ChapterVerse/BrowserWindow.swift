@@ -525,7 +525,9 @@ struct BrowserSidebar: View {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard !Task.isCancelled, !working, url.hasPrefix("http"), let id = web.currentId,
                       let fresh = try? await model.client.webContextTab(id) else { continue }
-                if fresh.platformJobId != ctx?.platformJobId || fresh.site != ctx?.site {
+                // 岗位池里这一条有没有也算：页面开着的时候，自动采集或别处把它收进来了，侧栏要跟上
+                if fresh.platformJobId != ctx?.platformJobId || fresh.site != ctx?.site
+                    || fresh.job?.postingId != ctx?.job?.postingId {
                     ctx = fresh
                     result = nil
                     problem = nil
@@ -666,7 +668,7 @@ struct PageVerdict: View {
     @ViewBuilder private var verdict: some View {
         if let c = ctx {
             if c.site == nil {
-                state("池里没有这一页", note: "从这里收录只认 BOSS 直聘的岗位详情页。官网上的岗位靠岗位池「网申」那一栏的订阅进来，从那里点「在官网上打开」，这里就认得。")
+                state("认不出这一页是哪个岗位", note: "能在这里直接收的是岗位详情页：BOSS 直聘、字节、腾讯，和飞书招聘建的官网（蔚来、小鹏这一类）。别家官网靠岗位池「网申」那一栏的订阅进来。")
             } else if c.platformJobId == nil {
                 state("\(c.siteLabel ?? "") · 不是岗位详情页", note: "点进一个岗位、看到完整的职位描述之后，这里才能收录。")
             } else if let j = c.job {
