@@ -18,10 +18,10 @@ struct SourcesSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PanelHeader(title: "采集源", summary: summary) {
+            PanelHeader(title: "岗位来源", summary: summary) {
                 HStack(spacing: D.inline) {
-                    Button("加一个") { editing = Editing(row: nil) }.controlSize(.small)
-                    Button("关掉") { open = false }.controlSize(.small)
+                    Button("添加…") { editing = Editing(row: nil) }.controlSize(.small)
+                    Button("完成") { open = false }.controlSize(.small)
                 }
             }
             ScrollView {
@@ -29,7 +29,7 @@ struct SourcesSheet: View {
                     CollectTargetCard(model: model)
                     Divider().overlay(D.rule)
                     if model.sources.isEmpty {
-                        Empty(text: "还没有配采集源。加一个之后「采一遍」才有东西可采 —— 在那之前，粘贴岗位这条路一直是通的，后面的处理完全一样。")
+                        Empty(text: "暂无岗位来源。也可以在「找岗位」中手动录入岗位。")
                             .padding(.top, D.group)
                     }
                     ForEach(model.sources, id: \.id) { s in
@@ -58,8 +58,8 @@ struct SourcesSheet: View {
     private var summary: String {
         let on = model.sources.filter(\.enabled).count
         let bad = model.sources.filter { $0.health.consecutiveFailures >= 3 }.count
-        var parts = ["\(model.sources.count) 个源，开着 \(on) 个"]
-        if bad > 0 { parts.append("\(bad) 个连着失败") }
+        var parts = ["\(model.sources.count) 个来源，已启用 \(on) 个"]
+        if bad > 0 { parts.append("\(bad) 个连续失败") }
         return parts.joined(separator: "　")
     }
 
@@ -76,10 +76,10 @@ struct SourcesSheet: View {
                     get: { s.enabled },
                     set: { on in Task { await model.enableSource(s.id, on) } }))
                     .labelsHidden().toggleStyle(.paper)
-                    .help(s.enabled ? "开着：「采一遍」和自动采集会带上它" : "关着：不采它")
+                    .help(s.enabled ? "已启用" : "已停用")
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
-                        Text(s.id).font(D.bodyEmph)
+                        Text(sourceName(s)).font(D.bodyEmph)
                         Text(Self.platformName[s.platform.rawValue] ?? s.platform.rawValue)
                             .font(D.tiny).foregroundStyle(D.quiet)
                     }
@@ -87,15 +87,15 @@ struct SourcesSheet: View {
                 }
                 Spacer(minLength: D.inline)
                 VStack(alignment: .trailing, spacing: 1) {
-                    Text("带进来 \(Int(h.totalJobs)) 个")
+                    Text("已收录 \(Int(h.totalJobs)) 个")
                         .font(D.small).monospacedDigit().foregroundStyle(D.quiet)
-                    Text(h.lastOkAt.map { "上次成功 " + Words.clock($0) } ?? "从没成功过")
+                    Text(h.lastOkAt.map { "上次成功 " + Words.clock($0) } ?? "尚未成功")
                         .font(D.tiny)
                         .foregroundStyle(broken ? D.vermilion : D.faint)
                 }
-                Button("采这个") { Task { await model.collect(source: s.id) } }
+                Button("采集") { Task { await model.collect(source: s.id) } }
                     .controlSize(.small).disabled(model.busy || !s.enabled)
-                Button("改") { editing = Editing(row: s) }.controlSize(.small)
+                Button("编辑…") { editing = Editing(row: s) }.controlSize(.small)
                 Button(role: .destructive) {
                     Task { await model.removeSource(s.id) }
                 } label: { Image(systemName: "trash") }
@@ -108,9 +108,9 @@ struct SourcesSheet: View {
                     .padding(.leading, 28)
             }
             if broken, let e = h.lastError {
-                Prose(text: "连着失败 \(Int(h.consecutiveFailures)) 次：\(e)", font: D.tiny)
+                Prose(text: "连续失败 \(Int(h.consecutiveFailures)) 次：\(e)", font: D.tiny)
                     .foregroundStyle(D.vermilion).padding(.leading, 28)
-                Text("连续失败 ≥3 通常意味着对方改版了。别硬猜页面结构 —— 去看一眼再改。")
+                Text("连续失败通常是网站改版所致，请检查后再编辑。")
                     .font(D.tiny).foregroundStyle(D.faint).padding(.leading, 28)
             }
         }
@@ -119,12 +119,11 @@ struct SourcesSheet: View {
 
     private func detail(_ s: SourceRow) -> String {
         var bits: [String] = []
-        if let b = s.board, !b.isEmpty { bits.append(b) }
-        if let c = s.company, !c.isEmpty { bits.append(c) }
-        if let a = s.adapter, !a.isEmpty { bits.append(a) }
-        if let site = s.site, !site.isEmpty { bits.append(site) }
+        let name = sourceName(s)
+        if let b = s.board, !b.isEmpty, b != name { bits.append(b) }
+        if let c = s.company, !c.isEmpty, c != name { bits.append(c) }
         if let k = s.keywords, !k.isEmpty { bits.append(k.joined(separator: "、")) }
-        else if s.platform == .api || s.platform == .cdp || s.platform == .feishu { bits.append("关键词和城市跟随采集目标") }
+        else if s.platform == .api || s.platform == .cdp || s.platform == .feishu { bits.append("关键词和城市使用采集条件") }
         if let u = s.urls, !u.isEmpty { bits.append("\(u.count) 个页面") }
         if s.browserUa == true { bits.append("浏览器 UA") }
         return bits.joined(separator: "　")
@@ -132,7 +131,7 @@ struct SourcesSheet: View {
 
     static let platformName: [String: String] = [
         "greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby",
-        "api": "自建招聘站", "cdp": "要登录的平台", "jsonld": "标准 JobPosting 页面", "feishu": "飞书招聘",
+        "api": "公司招聘站", "cdp": "需登录的平台", "jsonld": "标准岗位页面", "feishu": "飞书招聘",
     ]
 
     // MARK: 内置浏览器
@@ -145,11 +144,11 @@ struct SourcesSheet: View {
                 SectionHead(text: "内置浏览器")
                 if let b = browser {
                     HStack(spacing: 6) {
-                        StateWord(text: b.netListen ? "旁听页面响应" : "读页面上显示出来的岗位")
+                        StateWord(text: b.netListen ? "读取网络响应" : "读取页面内容")
                         Text(b.engine).font(D.tiny).foregroundStyle(D.faint)
                     }
                 }
-                Prose(text: "要登录的平台在 App 自带的浏览器里采：先在岗位池「找岗位」那一页、BOSS 那一块点「打开 BOSS」、在那里登录一次（和你的 Safari、Chrome 是分开的）。「采一遍」会打开搜索页、让页面自己往下翻，这里只读页面上已经显示出来的岗位，不替你发任何请求、不点任何按钮。即便如此它仍有平台风险：串行、限频、遇验证码即停，不绕过。",
+                Prose(text: "需要登录的平台在内置浏览器中采集，请先在「找岗位」中打开 BOSS 并登录。采集只读取页面上显示的岗位，不点击任何按钮；遇到验证会立即停止。",
                       font: D.tiny).foregroundStyle(D.faint)
                 Button("打开 BOSS") { open = false; model.openBrowser() }
                     .controlSize(.small)
@@ -210,14 +209,14 @@ struct SourceEditor: View, Identifiable {
     var body: some View {
         VStack(alignment: .leading, spacing: D.group) {
             HStack {
-                Text(isNew ? "加一个采集源" : "改「\(id)」").font(D.sectionTitle)
+                Text(isNew ? "添加岗位来源" : "编辑「\(id)」").font(D.sectionTitle)
                 Spacer()
                 Button("取消") { onClose() }
             }
             FormGrid {
                 GridRow {
-                    field("名字", 4) {
-                        TextField("给它起个名，比如 tencent", text: $name)
+                    field("名称", 4) {
+                        TextField("例：tencent", text: $name)
                             .textFieldStyle(.paper).disabled(!isNew)
                     }
                     field("平台", 8) {
@@ -238,7 +237,7 @@ struct SourceEditor: View, Identifiable {
                 .buttonStyle(.ink)
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 if !isNew {
-                    Text("名字不能改 —— 它是这条源跑过多少次的账本键")
+                    Text("名称创建后不能修改")
                         .font(D.tiny).foregroundStyle(D.faint)
                 }
             }
@@ -254,14 +253,14 @@ struct SourceEditor: View, Identifiable {
         case .greenhouse, .ashby:
             GridRow {
                 field("board", 12) {
-                    TextField("招聘页地址里公司那一段", text: $board)
+                    TextField("招聘页网址中的公司标识", text: $board)
                         .textFieldStyle(.paper)
                 }
             }
         case .lever:
             GridRow {
                 field("company", 12) {
-                    TextField("jobs.lever.co/<这一段>", text: $company)
+                    TextField("jobs.lever.co/<公司标识>", text: $company)
                         .textFieldStyle(.paper)
                 }
             }
@@ -269,13 +268,13 @@ struct SourceEditor: View, Identifiable {
             GridRow {
                 field("适配器", 4) {
                     FieldPicker($adapter, options: ["tencent", "bytedance"],
-                                titles: ["tencent": "腾讯", "bytedance": "字节"])
+                                titles: ["tencent": "腾讯", "bytedance": "字节跳动"])
                 }
-                field("翻几页", 3) {
+                field("页数", 3) {
                     TextField("3", text: $pages).textFieldStyle(.paper)
                 }
                 field(" ", 5) {
-                    Toggle(isOn: $browserUa) { Text("用浏览器 UA").font(D.body) }
+                    Toggle(isOn: $browserUa) { Text("使用浏览器 UA").font(D.body) }
                         .toggleStyle(.paper)
                         .frame(height: D.fieldHeight)
                 }
@@ -297,13 +296,13 @@ struct SourceEditor: View, Identifiable {
             }
             GridRow {
                 field("公司名", 4) {
-                    TextField("接口不报公司名", text: $company).textFieldStyle(.paper)
+                    TextField("例：某某科技", text: $company).textFieldStyle(.paper)
                 }
-                field("翻几页", 3) {
+                field("页数", 3) {
                     TextField("3", text: $pages).textFieldStyle(.paper)
                 }
                 field(" ", 5) {
-                    Toggle(isOn: $browserUa) { Text("用浏览器 UA").font(D.body) }
+                    Toggle(isOn: $browserUa) { Text("使用浏览器 UA").font(D.body) }
                         .toggleStyle(.paper)
                         .frame(height: D.fieldHeight)
                 }
@@ -311,13 +310,13 @@ struct SourceEditor: View, Identifiable {
             keywordRow
         case .jsonld:
             GridRow {
-                field("页面地址（一行一个）", 12) {
+                field("页面网址（每行一个）", 12) {
                     FieldEditor(text: $urls).font(D.small)
                 }
             }
             GridRow {
-                field("公司名（页面上没写时的兜底）", 12) {
-                    TextField("某某科技有限公司", text: $company)
+                field("公司名（页面未注明时使用）", 12) {
+                    TextField("例：某某科技有限公司", text: $company)
                         .textFieldStyle(.paper)
                 }
             }
@@ -326,11 +325,11 @@ struct SourceEditor: View, Identifiable {
 
     @ViewBuilder private var keywordRow: some View {
         GridRow {
-            field("关键词（逗号分隔，空 = 取默认排序）", 6) {
-                TextField("后端, Go", text: $keywords).textFieldStyle(.paper)
+            field("关键词", 6) {
+                TextField("逗号分隔，留空使用采集条件", text: $keywords).textFieldStyle(.paper)
             }
-            field("城市（逗号分隔，空 = 不限）", 6) {
-                TextField("杭州, 上海", text: $cities).textFieldStyle(.paper)
+            field("城市", 6) {
+                TextField("逗号分隔，留空不限", text: $cities).textFieldStyle(.paper)
             }
         }
     }
@@ -338,15 +337,15 @@ struct SourceEditor: View, Identifiable {
     private var hint: String {
         switch platform {
         case .feishu:
-            return "飞书招聘建的官网（蔚来、小鹏这一类）共用一套公开接口，但它对非浏览器 UA 返回 405 —— 不打开上面那个开关就采不到。社招和校招常是两个站，地址里的 /index 和 /campus。更省事的是在岗位池「网申」那一栏点「订阅一家」，贴网址让它自己认。"
+            return "飞书招聘站点需要使用浏览器 UA。社招和校招通常是两个站点（/index 和 /campus）。也可以在「找岗位」中订阅官网，自动识别。"
         case .api where adapter == "bytedance":
-            return "字节的接口对非浏览器 UA 直接返回 405 —— 不打开上面那个开关就采不到。默认不打开是因为「UA 如实声明自己是个本地求职工具」是这个项目的一条原则，改它该是你的一次明确决定。"
+            return "字节跳动的接口需要使用浏览器 UA。默认关闭，开启前请确认。"
         case .cdp:
-            return "这条路要接管你自己已经登录的浏览器，旁听页面自己发的请求 —— 工具不替你发任何请求。即便如此它仍有平台风险，所以默认是关的，串行、限频、遇验证码即停。"
+            return "使用你已登录的浏览器会话采集，不主动发送请求。存在平台风险，默认关闭；采集限频，遇到验证立即停止。"
         case .jsonld:
-            return "任何输出 schema.org JobPosting 的页面都能抓 —— Moka、北森、以及大量大厂自建招聘站都会输出（因为要被搜索引擎收录）。"
+            return "适用于提供 schema.org JobPosting 结构化数据的岗位页面。"
         default:
-            return "公开接口，不用登录，零风险。"
+            return "公开接口，无需登录。"
         }
     }
 

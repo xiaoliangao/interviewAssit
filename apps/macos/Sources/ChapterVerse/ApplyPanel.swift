@@ -22,7 +22,7 @@ struct ApplyPanel: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: D.between) {
-                PanelHeader(title: "投递管线", summary: summary)
+                PanelHeader(title: "投递进度", summary: summary)
                 upcoming
                 queue
                 pipeline
@@ -33,10 +33,10 @@ struct ApplyPanel: View {
     }
 
     private var summary: String {
-        var parts = ["在途 \(model.pipeline.count)"]
+        var parts = ["进行中 \(model.pipeline.count)"]
         if !model.queue.isEmpty { parts.append("待投 \(model.queue.count)") }
         let unconfirmed = model.pipeline.reduce(0) { $0 + Int($1.unconfirmedEvents) }
-        if unconfirmed > 0 { parts.append("\(unconfirmed) 条事件待确认") }
+        if unconfirmed > 0 { parts.append("\(unconfirmed) 条进展待确认") }
         if !model.upcoming.isEmpty { parts.append("近期面试 \(model.upcoming.count)") }
         return parts.joined(separator: "　")
     }
@@ -74,7 +74,7 @@ struct ApplyPanel: View {
     @ViewBuilder private var queue: some View {
         if !model.queue.isEmpty {
             VStack(alignment: .leading, spacing: D.inline) {
-                SectionHead(text: "待投队列", count: model.queue.count)
+                SectionHead(text: "待投递", count: model.queue.count)
                 ForEach(model.queue, id: \.jobId) { q in
                     LedgerRow(dense: true, leadWidth: 40) {
                         Text(q.score.map { String(Int($0)) } ?? "—")
@@ -94,7 +94,7 @@ struct ApplyPanel: View {
                                 Button("记录投递") { Task { await model.startRecord(q.jobId) } }
                                     .controlSize(.small)
                             }
-                            Button("移出") { Task { await model.dequeue(q.jobId) } }
+                            Button("移除") { Task { await model.dequeue(q.jobId) } }
                                 .controlSize(.small)
                         }
                     }
@@ -108,9 +108,9 @@ struct ApplyPanel: View {
 
     @ViewBuilder private var pipeline: some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "在途", count: model.pipeline.count)
+            SectionHead(text: "进行中", count: model.pipeline.count)
             if model.pipeline.isEmpty {
-                Empty(text: "还没有记录过投递。在招聘网站投完之后，回这里记一笔——记的是实际发出去的那一份。")
+                Empty(text: "暂无投递记录。在招聘网站完成投递后，回到这里记录。")
             }
             ForEach(model.pipeline, id: \.id) { r in
                 let isOpen = openApp == r.id
@@ -142,7 +142,7 @@ struct ApplyPanel: View {
                             }
                             // 超过两周没动静，值得你主动跟进
                             if Int(r.daysSince) > 14 && r.lastEvent == nil {
-                                StateWord(text: "两周没回应", owed: true)
+                                StateWord(text: "两周无进展", owed: true)
                             }
                         }
                         if isOpen { timeline(r.id) }
@@ -157,12 +157,12 @@ struct ApplyPanel: View {
         VStack(alignment: .leading, spacing: D.inline) {
             if let snap = model.snapshot {
                 HStack(spacing: D.group) {
-                    Text(snap.hasResume ? "简历原件 \(Self.size(snap.resumeBytes))" : "没有简历原件")
+                    Text(snap.hasResume ? "投递简历 \(Self.size(snap.resumeBytes))" : "无投递简历")
                         .font(D.tiny)
                         .foregroundStyle(snap.hasResume ? D.faint : D.vermilion)
-                    if snap.jd != nil { Text("当时的 JD 已冻结").font(D.tiny).foregroundStyle(D.faint) }
+                    if snap.jd != nil { Text("已保存投递时的职位描述").font(D.tiny).foregroundStyle(D.faint) }
                     if !snap.forms.isEmpty {
-                        Text("表单快照 \(snap.forms.count)").font(D.tiny).foregroundStyle(D.faint)
+                        Text("表单记录 \(snap.forms.count)").font(D.tiny).foregroundStyle(D.faint)
                     }
                 }
             }
@@ -178,7 +178,7 @@ struct ApplyPanel: View {
                     HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                         Text(Words.event(e.type)).font(D.small)
                         // 「我说的」和「平台给的回执」不能混成一个状态
-                        Text(e.externalEvidence ? "平台回执" : "我报告的")
+                        Text(e.externalEvidence ? "来自平台" : "手动记录")
                             .font(D.tiny).foregroundStyle(D.faint)
                         if let d = e.detail, !d.isEmpty {
                             Text(d).font(D.tiny).foregroundStyle(D.quiet).lineLimit(1)
@@ -188,7 +188,7 @@ struct ApplyPanel: View {
                             StateWord(text: "待确认", owed: true)
                             Button("确认") { Task { await model.confirmEvent(e.id, appId: id) } }
                                 .controlSize(.small)
-                            Button("驳回") { Task { await model.rejectEvent(e.id, appId: id) } }
+                            Button("忽略") { Task { await model.rejectEvent(e.id, appId: id) } }
                                 .controlSize(.small)
                         }
                     }
@@ -199,7 +199,7 @@ struct ApplyPanel: View {
                 Picker("", selection: $model.newEventType) {
                     ForEach(model.eventTypes, id: \.self) { Text(Words.event($0)).tag($0) }
                 }.labelsHidden().frame(width: 130)
-                Button("记一条事件") { Task { await model.addEvent(id) } }
+                Button("添加进展") { Task { await model.addEvent(id) } }
                     .controlSize(.small).disabled(model.newEventType.isEmpty)
             }
         }
@@ -217,16 +217,16 @@ struct ApplyPanel: View {
     @ViewBuilder private func prepLine(_ id: String) -> some View {
         HStack(spacing: D.inline) {
             if let p = model.applyPrep, p.applicationId == id {
-                Text("备战包 · 第 \(Int(p.revision)) 版 · 生成于 \(String(p.createdAt.prefix(10)))")
+                Text("备面资料 · 第 \(Int(p.revision)) 版 · \(String(p.createdAt.prefix(10)))")
                     .font(D.tiny).foregroundStyle(D.quiet)
                 if !p.current.staleReasons.isEmpty {
-                    StateWord(text: "材料变了", owed: true)
+                    StateWord(text: "资料有更新", owed: true)
                         .help(p.current.staleReasons.joined(separator: "\n"))
                 }
                 Button("打开") { Task { await model.openPrep(p.id) } }.controlSize(.small)
             } else {
-                Text("还没有备战包").font(D.tiny).foregroundStyle(D.faint)
-                Button("生成备战包") { Task { await model.createPrep(id) } }
+                Text("暂无备面资料").font(D.tiny).foregroundStyle(D.faint)
+                Button("生成备面资料") { Task { await model.createPrep(id) } }
                     .controlSize(.small).disabled(model.busy)
             }
         }

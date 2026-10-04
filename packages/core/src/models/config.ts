@@ -184,7 +184,7 @@ export function readProviderConfig(file = providersFile()): ProviderConfig {
   return parsed.data;
 }
 
-const HEADER = `# 模型接入点。key 不在这里 —— 在这台机器的 App 数据里（secrets/，不进备份）。
+const HEADER = `# 模型服务。Key 不保存在这里，而是在本机的应用数据中（secrets/，不进入备份）。
 #
 # 能处理的最高敏感级由两件事决定，不是一个偏好：
 #   - nda    只走本机：回环地址 + 声明了 local_engine。这一档没有开关
@@ -199,7 +199,7 @@ const HEADER = `# 模型接入点。key 不在这里 —— 在这台机器的 A
 export function saveProviderConfig(cfg: ProviderConfig, file = providersFile()): void {
   const next = ProviderConfig.parse(cfg);
   const dup = next.providers.map((p) => p.id).filter((id, i, a) => a.indexOf(id) !== i);
-  if (dup.length) throw new Error(`接入点 id 重复：${[...new Set(dup)].join('、')}`);
+  if (dup.length) throw new Error(`模型服务 ID 重复：${[...new Set(dup)].join('、')}`);
   ensureDir(path.dirname(file));
   fs.writeFileSync(file, HEADER + YAML.stringify(next, { lineWidth: 0 }), 'utf8');
 }

@@ -206,7 +206,7 @@ export interface PortalDom {
 
 export class PortalPageUnreadable extends Error {
   constructor(label: string, what: string) {
-    super(`${label}这一页上没读到${what}。网站可能改版了 —— 点下面「把这一页的结构存给开发者」，对着它改，不猜。`);
+    super(`${label}页面上未读取到${what}，网站可能已改版。可点「导出页面结构」反馈。`);
     this.name = 'PortalPageUnreadable';
   }
 }

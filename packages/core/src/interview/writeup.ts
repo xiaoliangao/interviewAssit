@@ -154,11 +154,13 @@ export function parseAnalysis(text: string): TurnAnalysis {
   };
 }
 
+const VIS_WORD: Record<string, string> = { public: '公开', private: '私有', nda: '保密' };
+
 export class NotAnswered extends Error {
   constructor(turnId: string) {
     super(
-      `这一轮（${turnId}）还没填作答，分析不了。\n` +
-        '  逐答分析是对着你实际说过的话做的 —— 没有原话就只能泛泛而谈，那种东西网上有的是。',
+      `该轮（${turnId}）尚未填写回答，无法分析。\n` +
+        '  逐题分析需要基于你的实际回答。',
     );
     this.name = 'NotAnswered';
   }
@@ -349,28 +351,28 @@ export function buildWriteup(db: Db, sessionId: string, opts: WriteupOptions = {
 
   if (opts.publicOnly) {
     L.push(
-      `> 这是**可公开版本**：只保留你逐轮审阅并同意公开的内容，挡下 ${all.length - kept.length} 轮。` +
-        '发出去之前仍然自己再看一遍 —— 哪些算敏感，最终只有你知道。',
+      `> 这是**可公开版本**：仅保留你逐轮审阅并同意公开的内容，已隐藏 ${all.length - kept.length} 轮。` +
+        '发布前请再检查一遍。',
     );
   } else if (maxVis !== 'public') {
     L.push(
-      `> ⚠️ 这份稿子里有 **${maxVis}** 级内容，**不要直接发到牛客/脉脉**。` +
-        '要发的话生成可公开版本 —— 它会把非 public 的部分整轮挡掉。',
+      `> ⚠️ 本稿包含**${VIS_WORD[maxVis] ?? maxVis}**内容，**请勿直接发布到牛客、脉脉等平台**。` +
+        '如需发布，请生成可公开版本，非公开内容会整轮隐藏。',
     );
   }
   L.push('');
 
   if (kept.length === 0) {
-    L.push('（这一场没有可写进来的内容。）');
+    L.push('（本场没有可写入的内容。）');
   }
 
   for (const t of kept) {
     L.push(`## ${t.seq}. ${t.question}`);
     L.push('');
     const tags = [
-      t.verdict ? VERDICT_LABEL[t.verdict] : '还没填判定',
-      t.claimFact ? `关联主张：${t.claimFact}` : '八股题',
-      t.visibility !== 'public' ? `敏感级 ${t.visibility}` : '',
+      t.verdict ? VERDICT_LABEL[t.verdict] : '未评价',
+      t.claimFact ? `关联经历：${t.claimFact}` : '基础知识题',
+      t.visibility !== 'public' ? `可见范围：${VIS_WORD[t.visibility] ?? t.visibility}` : '',
     ].filter(Boolean);
     L.push(`*${tags.join('　·　')}*`);
     L.push('');
@@ -380,13 +382,13 @@ export function buildWriteup(db: Db, sessionId: string, opts: WriteupOptions = {
     }
     L.push('**我当时的回答**');
     L.push('');
-    L.push(t.answer?.trim() || '（没记下来）');
+    L.push(t.answer?.trim() || '（未记录）');
     L.push('');
 
     const a = parseFeedback(t.modelFeedback);
     if (a && (a.missed.length || a.better || a.followups.length)) {
       // 单独成块，明着标 —— 模型的建议不是你说过的话，两周后你必须还分得清。
-      L.push('**模型建议**（不是我说过的话）');
+      L.push('**AI 建议**（非本人回答）');
       L.push('');
       if (a.missed.length) {
         L.push('漏掉的点：');
@@ -398,7 +400,7 @@ export function buildWriteup(db: Db, sessionId: string, opts: WriteupOptions = {
         L.push('');
       }
       if (a.followups.length) {
-        L.push('接下来大概率会追：');
+        L.push('可能的追问：');
         for (const f of a.followups) L.push(`- ${f}`);
         L.push('');
       }
@@ -407,11 +409,11 @@ export function buildWriteup(db: Db, sessionId: string, opts: WriteupOptions = {
 
   // 公开版不带这一段：它列的是你账本里的主张原文，那是私有的，而且没有逐条审阅过
   if (s.affectedClaims.length > 0 && !opts.publicOnly) {
-    L.push('## 这场讲不清的主张');
+    L.push('## 本场未讲清的经历');
     L.push('');
     L.push(
-      '答不上来会把对应主张记成「准备不足」：下一场模拟先问它，生成简历时会标出来。' +
-        '**账本不会因此改动** —— 讲不清不等于没做过。真实面试答砸的会进复核清单，由你决定要不要改。',
+      '未答出的经历要点会记为「未掌握」，下一场模拟面试会优先提问，生成简历时也会标出。' +
+        '经历要点本身不会修改；真实面试中未答出的会进入核对清单，由你决定是否修改。',
     );
     L.push('');
     for (const e of readinessMarks(db, sessionId)) {
@@ -469,9 +471,8 @@ export function saveWriteup(db: Db, sessionId: string, opts: WriteupOptions = {}
 export class NotPubliclyShareable extends Error {
   constructor(turnId: string, vis: Visibility) {
     super(
-      `这一轮挂着一条 ${vis} 级的主张，不能标成可公开（${turnId}）。\n` +
-        '  先改主张的敏感级，或者把这一轮改挂到别处 —— ' +
-        '公开副本是审阅出来的，不是把级别调低调出来的。',
+      `该轮关联的经历要点为${VIS_WORD[vis] ?? vis}内容，不能标记为可公开（${turnId}）。\n` +
+        '  请先修改经历要点的可见范围，或将该轮关联到其他经历。',
     );
     this.name = 'NotPubliclyShareable';
   }

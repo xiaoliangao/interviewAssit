@@ -59,10 +59,9 @@ export type ClaimEventSource =
 export class ClaimFileUnwritable extends Error {
   constructor(claimId: string, file: string, cause: string) {
     super(
-      `主张 ${claimId} 的状态没有改成 —— 写不进真源文件。\n` +
+      `经历要点 ${claimId} 未能保存：无法写入文件。\n` +
         `  文件：${file}\n  原因：${cause}\n` +
-        '  **数据库那一侧已经回滚。** 文件是真源，写不进真源就不算发生 ——\n' +
-        '  否则下一次 sync 会把这次改动抹掉，而你不会知道。',
+        '  数据库中的修改已撤销。',
     );
     this.name = 'ClaimFileUnwritable';
   }
@@ -210,7 +209,7 @@ export class NestedTransactionNotAllowed extends Error {
 
 export class ClaimNotFound extends Error {
   constructor(id: string) {
-    super(`找不到主张 ${id}。先跑一次同步让它进库。`);
+    super(`找不到经历要点 ${id}。`);
     this.name = 'ClaimNotFound';
   }
 }
@@ -236,7 +235,7 @@ export function setClaimField(
 
   const file = row.source_path;
   if (!file || !fs.existsSync(file)) {
-    throw new ClaimFileUnwritable(claimId, file ?? '(未记录)', '主张没有对应的真源文件');
+    throw new ClaimFileUnwritable(claimId, file ?? '(未记录)', '该经历要点没有对应的文件');
   }
 
   const from = row.cur ?? '';

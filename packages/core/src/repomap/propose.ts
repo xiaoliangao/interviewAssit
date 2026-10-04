@@ -217,11 +217,11 @@ function renderWorksheet(
       `求交：${scan.modules.filter((m) => m.touchedByMe).length} 个模块算「你碰过」。`,
   );
   L.push('');
-  L.push('> 生成的候选主张状态都是**待确认**，进不了最终 PDF。');
-  L.push('> 这份清单是待办，不是成品 —— 逐条做完下面三件事，它们才算数：');
-  L.push('> 1. 改 `boundary`：把算出来的数字改写成一句你能在面试里说出口的话');
-  L.push('> 2. 填 `interview_details`：决策 / 难点 / 怎么验证的 / 结果 —— 模型猜不出这四项');
-  L.push('> 3. 确认 `responsibility_level`，然后把 `verification_status` 改成「已确认」并填 `last_verified`');
+  L.push('> 生成的经历要点均为**待确认**，不能用于正式版简历。');
+  L.push('> 这是待办清单，逐条完成以下三项后才能使用：');
+  L.push('> 1. 修改「个人贡献」：把统计数字改写成面试中能讲清楚的一句话');
+  L.push('> 2. 填写追问素材：决策 / 难点 / 验证方式 / 结果（AI 无法推断这四项）');
+  L.push('> 3. 确认参与程度，然后将核实状态改为「已确认」并填写核实日期');
   L.push('');
 
   if (scan.diagnostics.length > 0) {
@@ -243,7 +243,7 @@ function renderWorksheet(
         (mod.firstTouch ? ` · ${mod.firstTouch.slice(0, 7)} ~ ${mod.lastTouch?.slice(0, 7)}` : ''),
     );
     L.push('');
-    L.push(`**职责**：${ex.role ?? `_${'未识别'}_ —— 模型没能从代码里推出来，别编`}`);
+    L.push(`**职责**：${ex.role ?? `_${'未识别'}_（无法从代码推断，请如实填写）`}`);
     if (ex.dataFlow) L.push(`**主链路**：${ex.dataFlow}`);
     if (mod.dependsOn.length) L.push(`**依赖**：${mod.dependsOn.join('、')}`);
     if (mod.dependedBy.length) L.push(`**被依赖**：${mod.dependedBy.join('、')}`);
@@ -272,7 +272,7 @@ function renderWorksheet(
     if (ex.questions.length) {
       L.push('### 等你回答的追问题');
       L.push('');
-      L.push('答不上来的，就不要把对应的主张写进简历 —— 那正是这套东西存在的意义。');
+      L.push('答不上来的内容，请不要写进简历。');
       L.push('');
       for (const q of ex.questions) {
         L.push(`**Q：${q.question}**`);
@@ -296,7 +296,7 @@ function renderWorksheet(
 
   L.push('---');
   L.push('');
-  L.push(`生成了 ${claimFiles.length} 条候选主张：`);
+  L.push(`生成了 ${claimFiles.length} 条经历要点：`);
   L.push('');
   claimFiles.forEach((f) => L.push(`- \`${path.basename(f)}\``));
   L.push('');

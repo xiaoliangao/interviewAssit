@@ -36,15 +36,15 @@ extension AppModel {
             if !r.ran.isEmpty {
                 let n = r.ran.reduce(0) { $0 + Int($1.newJobs) }
                 let failed = r.ran.filter { !$0.ok }.map(\.sourceId)
-                autoNote = "\(Words.clock(ISO8601DateFormatter().string(from: Date()))) 自动采了一轮：新增 \(n) 个"
-                    + (failed.isEmpty ? "" : "，出错的源：" + failed.joined(separator: "、"))
+                autoNote = "\(Words.clock(ISO8601DateFormatter().string(from: Date()))) 自动采集完成，新增 \(n) 个"
+                    + (failed.isEmpty ? "" : "，失败的来源：" + failed.joined(separator: "、"))
                 try await reload()
                 await loadSources()
             }
             collectTarget = try await client.sourcesTarget()
         } catch {
             // 自动跑的失败不弹窗打断你，但要留在看得见的地方
-            autoNote = "自动采集没跑成：\(error.localizedDescription)"
+            autoNote = "自动采集失败：\(error.localizedDescription)"
         }
     }
 
@@ -64,7 +64,7 @@ extension AppModel {
                 _ = try await client.scoreRun(nil)
                 try await reload()
             }
-            toast = "采集目标存好了"
+            toast = "已保存采集条件"
             return true
         } catch {
             failure = error.localizedDescription
@@ -83,11 +83,11 @@ struct CollectTargetCard: View {
     @State private var hours = 0
     @State private var filled = false
 
-    private static let cadence: [(Int, String)] = [(0, "不自动"), (6, "每 6 小时"), (12, "每 12 小时"), (24, "每天")]
+    private static let cadence: [(Int, String)] = [(0, "关闭"), (6, "每 6 小时"), (12, "每 12 小时"), (24, "每天")]
 
     var body: some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "采集目标")
+            SectionHead(text: "采集条件")
             Grid(alignment: .leading, horizontalSpacing: D.inline, verticalSpacing: 8) {
                 GridRow {
                     label("招聘类型")
@@ -96,11 +96,11 @@ struct CollectTargetCard: View {
                 }
                 GridRow {
                     label("城市")
-                    TextField("杭州、上海", text: $cities).textFieldStyle(.paper)
+                    TextField("例：杭州、上海", text: $cities).textFieldStyle(.paper)
                 }
                 GridRow {
                     label("关键词")
-                    TextField("agent 开发、后端开发 —— 每个词各搜一遍", text: $keywords).textFieldStyle(.paper)
+                    TextField("例：agent 开发、后端开发", text: $keywords).textFieldStyle(.paper)
                 }
                 GridRow {
                     label("自动采集")
@@ -110,14 +110,14 @@ struct CollectTargetCard: View {
                             .frame(width: 128)
                         Text(status).font(D.tiny).foregroundStyle(D.faint)
                         Spacer(minLength: 0)
-                        Button("存") { Task { await save() } }
+                        Button("保存") { Task { await save() } }
                             .buttonStyle(.ink).disabled(!changed || model.busy)
                     }
                 }
             }
-            Prose(text: "招聘类型和城市也是打分的口径，改了会按新口径重新打分。实习和校招在腾讯、字节是另一个招聘站，会自动换过去。", font: D.tiny)
+            Prose(text: "招聘类型和城市同时用于评分，修改后会重新评分。每个关键词分别搜索。", font: D.tiny)
                 .foregroundStyle(D.faint)
-            Prose(text: "要登录的平台（BOSS）首轮要你自己点一次「采这个」、在「今日」放行之后才会自动跑；你正在用应用的时候它会等你停下来，再把内置浏览器翻出来采。", font: D.tiny)
+            Prose(text: "BOSS 等需要登录的平台，首次采集需手动进行并在「今日」确认。使用应用期间不会自动采集。", font: D.tiny)
                 .foregroundStyle(D.faint)
             if let note = model.autoNote {
                 Text(note).font(D.tiny).foregroundStyle(D.quiet)
@@ -132,10 +132,10 @@ struct CollectTargetCard: View {
     }
 
     private var status: String {
-        guard let t = model.collectTarget, t.everyHours > 0 else { return "只在你点「采一遍」时采" }
+        guard let t = model.collectTarget, t.everyHours > 0 else { return "仅手动采集" }
         var bits: [String] = []
         if let l = t.lastAutoAt { bits.append("上次 " + Words.clock(l)) }
-        if let n = t.nextAutoAt { bits.append("下次 " + Words.clock(n)) } else { bits.append("暂时没有能自动跑的源") }
+        if let n = t.nextAutoAt { bits.append("下次 " + Words.clock(n)) } else { bits.append("暂无可自动采集的来源") }
         return bits.joined(separator: " · ")
     }
 

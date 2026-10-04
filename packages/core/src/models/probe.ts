@@ -24,24 +24,24 @@ export interface ConnectionTest {
 /** 把 HTTP / 网络故障翻译成「该去改哪一栏」。状态码本身没人想看。 */
 function explain(status: number, body: string, entry: ProviderEntry): string {
   const snip = body.replace(/\s+/g, ' ').slice(0, 160);
-  if (status === 401 || status === 403) return `API key 不对或没有权限（${status}）。${snip}`;
+  if (status === 401 || status === 403) return `Key 无效或没有权限（${status}）。${snip}`;
   if (status === 404) {
-    return `地址或模型名不对（404）。检查 base_url 是不是少写/多写了 /v1，以及「${entry.model}」这个模型名在这家是不是这么写。${snip}`;
+    return `地址或模型名不正确（404）。请检查地址是否多写或少写了 /v1，以及模型名「${entry.model}」是否正确。${snip}`;
   }
-  if (status === 429) return `被限流了（429），不是配置问题，过一会儿再试。${snip}`;
-  if (status === 400) return `请求被拒（400），多半是模型名不对：${snip}`;
-  if (status >= 500) return `对方服务出错（${status}），不是你这边的配置问题。${snip}`;
+  if (status === 429) return `请求过于频繁（429），请稍后再试。${snip}`;
+  if (status === 400) return `请求被拒绝（400），可能是模型名不正确：${snip}`;
+  if (status >= 500) return `服务端出错（${status}），请稍后再试。${snip}`;
   return `HTTP ${status}：${snip}`;
 }
 
 function explainThrown(e: unknown, base: string): string {
   const m = (e as Error)?.message ?? String(e);
-  if (/abort|timeout/i.test(m)) return `连不上（超时）。检查 ${base} 能不能访问，以及是否需要代理。`;
-  if (/ENOTFOUND|getaddrinfo/i.test(m)) return `域名解析不了。base_url 的域名写错了？（${base}）`;
+  if (/abort|timeout/i.test(m)) return `连接超时。请检查 ${base} 是否可以访问，以及是否需要代理。`;
+  if (/ENOTFOUND|getaddrinfo/i.test(m)) return `无法解析域名，请检查地址（${base}）。`;
   if (/ECONNREFUSED/i.test(m)) {
-    return `连接被拒。如果这是本机服务（LM Studio / Ollama / vLLM），先确认它开着、端口对得上。（${base}）`;
+    return `连接被拒绝。如果是本地服务（LM Studio / Ollama / vLLM），请确认已启动且端口正确。（${base}）`;
   }
-  if (/certificate|SELF_SIGNED|TLS/i.test(m)) return `TLS 证书校验失败：${m}`;
+  if (/certificate|SELF_SIGNED|TLS/i.test(m)) return `证书校验失败：${m}`;
   return m;
 }
 
@@ -84,7 +84,7 @@ export async function listModels(
     .sort();
   return {
     models,
-    note: models.length === 0 ? '这家没有返回模型列表，手填模型名就行 —— 这不影响使用。' : '',
+    note: models.length === 0 ? '该服务未返回模型列表，请手动填写模型名。' : '',
   };
 }
 
@@ -97,7 +97,7 @@ export async function probeProvider(
   const base = normalizeBaseUrl(entry.base_url);
   const started = Date.now();
   if (!entry.model.trim()) {
-    return { ok: false, latencyMs: 0, detail: '还没填模型名。点「探测模型」挑一个，或者手填。' };
+    return { ok: false, latencyMs: 0, detail: '请填写模型名。' };
   }
   const isAnthropic = entry.protocol === 'anthropic';
   try {
@@ -137,17 +137,17 @@ export async function probeProvider(
     const note =
       addr.kind !== 'local'
         ? (spec.max === 'private'
-          ? '这是云端接入点，你允许了它处理私有内容（简历、面试回答）；标了保密的永远到不了它。'
-          : '这是云端接入点，只会拿到 public 级内容。')
+          ? '云端服务，可处理私有内容（简历、面试回答），保密内容不会发送。'
+          : '云端服务，仅处理公开内容。')
         : spec.kind === 'local'
-          ? `回环地址，且你声明了跑的是 ${entry.local_engine} —— 按本机算，可以处理私有代码和 NDA 内容。这条声明系统证实不了。`
-          : `回环地址，但没说明跑的是哪个本机推理服务，所以仍然按云端对待（最多到 ${spec.max}，到不了 NDA）—— ` +
-            '这个地址上也可能是一条转发到云端的中转。去设置里补上引擎身份。';
+          ? `本机地址，服务类型为 ${entry.local_engine}，可处理私有和保密内容。服务类型由你指定，系统无法验证。`
+          : `本机地址，但未指定服务类型，按云端处理（${spec.max === 'private' ? '最高处理私有内容' : '仅处理公开内容'}）。` +
+            '该地址也可能是转发到云端的代理。请在设置中指定服务类型。';
     return {
       ok: true,
       latencyMs,
       model: entry.model,
-      detail: `通了，${latencyMs}ms，模型回了「${text.replace(/\s+/g, '').slice(0, 12) || '（空）'}」。${note}`,
+      detail: `连接成功，${latencyMs} ms，模型返回「${text.replace(/\s+/g, '').slice(0, 12) || '（空）'}」。${note}`,
     };
   } catch (e) {
     return { ok: false, latencyMs: Date.now() - started, detail: explainThrown(e, base) };

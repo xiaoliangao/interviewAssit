@@ -67,23 +67,23 @@ struct PracticePanel: View {
                     if tab == .concept || tab == .algorithm {
                         HStack(spacing: D.inline) {
                             if let b = model.practiceBoard, b.total > 0 {
-                                Button("练全部") {
+                                Button("全部练习") {
                                     Task {
                                         await model.startPractice(
                                             topic: nil,
-                                            label: tab == .concept ? "全部八股题" : "全部算法题")
+                                            label: tab == .concept ? "全部基础知识" : "全部算法题")
                                     }
                                 }
                                 .controlSize(.small)
-                                Button("只练错过的") {
+                                Button("错题练习") {
                                     Task {
                                         await model.startPractice(
-                                            topic: nil, label: "只练错过的", weakOnly: true)
+                                            topic: nil, label: "错题练习", weakOnly: true)
                                     }
                                 }
                                 .controlSize(.small)
                             }
-                            Button("导入 Markdown") { sheet = .importMd }
+                            Button("导入 Markdown…") { sheet = .importMd }
                                 .controlSize(.small)
                             // 「接知识库（Obsidian）」去掉了（2026-10-04）：知识库在 App 里维护，
                             // 侧栏单独一个面板。旧笔记要搬过来，走那边的「从文件夹导入」
@@ -105,29 +105,29 @@ struct PracticePanel: View {
     private var summary: String {
         switch tab {
         case .daily:
-            guard let d = model.daily else { return "每天一组八股和算法，做完让模型帮你看看哪里薄弱" }
-            return "今天 \(Int(d.conceptTarget)) 道八股 + \(Int(d.algorithmTarget)) 道算法，做完 \(Int(d.done)) / \(d.items.count)"
+            guard let d = model.daily else { return "每日基础知识与算法练习" }
+            return "今日 \(Int(d.conceptTarget)) 道基础知识 + \(Int(d.algorithmTarget)) 道算法 · 已完成 \(Int(d.done)) / \(d.items.count)"
         case .due:
-            guard let b = model.drillBoard else { return "由排期说了算：今天到期哪些就练哪些" }
-            return "今天到期 \(Int(b.dueNow)) / 共 \(Int(b.total))　由排期说了算"
+            guard let b = model.drillBoard else { return "按复习计划到期的题目" }
+            return "今日到期 \(Int(b.dueNow)) · 共 \(Int(b.total)) 题"
         case .tracks:
-            return "一条一条学下去。要点可以点进题库，阅读链接是第三方站点"
+            return "按路线逐步学习，阅读链接指向第三方网站"
         case .concept, .algorithm:
-            guard let b = model.practiceBoard else { return "你自己挑一块练，不管到不到期" }
-            return "\(Int(b.total)) 题，今天到期 \(Int(b.due))　你自己挑一块练，不管到不到期"
+            guard let b = model.practiceBoard else { return "按主题自由练习" }
+            return "共 \(Int(b.total)) 题 · 今日到期 \(Int(b.due))"
         }
     }
 
     @ViewBuilder private var tabs: some View {
         HStack(spacing: D.inline) {
-            tabButton("今日一组", .daily,
+            tabButton("今日练习", .daily,
                       owed: model.daily.map { $0.items.filter { !$0.done }.count } ?? 0)
-            tabButton("八股", .concept)
+            tabButton("基础知识", .concept)
             tabButton("算法", .algorithm)
             tabButton("学习路线", .tracks)
             // 「今天该复习」和前面三栏的区别只有一个：谁决定练什么。
             // 它曾经是侧栏上一个独立入口，于是同一批题在两个地方露面
-            tabButton("今天该复习", .due, owed: Int(model.drillBoard?.dueNow ?? 0))
+            tabButton("待复习", .due, owed: Int(model.drillBoard?.dueNow ?? 0))
             Spacer()
         }
     }
@@ -160,11 +160,11 @@ struct PracticePanel: View {
                 if b.total == 0 {
                     // 下面列的是提纲，不是题目 —— 这句必须说清楚，
                     // 否则人会以为题库里已经有这些题了
-                    Prose(text: "\(tab == .concept ? "八股" : "算法")题库还是空的。下面是提纲，不是题目。挑一块点「加题」，把你面到的、看到的录进来 —— 真实面试碰到的优先，它们复习得更密。",
+                    Prose(text: "\(tab == .concept ? "基础知识" : "算法")题库为空。以下为大纲，可在各主题中添加题目，真实面试中遇到的题目会更频繁地复习。",
                           font: D.small)
                         .foregroundStyle(D.vermilion)
                 }
-                SectionHead(text: "提纲对照", count: b.topics.count)
+                SectionHead(text: "大纲", count: b.topics.count)
                 ForEach(b.topics, id: \.topic) { t in
                     // 库整个是空的时候，每一块「一道题都没有」都上朱等于整屏全红，
                     // 朱就不再是信号了。那种情况上面那句话已经说过一遍
@@ -172,9 +172,9 @@ struct PracticePanel: View {
                     Divider().overlay(D.rule)
                 }
                 if !b.offSyllabus.isEmpty {
-                    SectionHead(text: "提纲之外", count: b.offSyllabus.count)
+                    SectionHead(text: "大纲外", count: b.offSyllabus.count)
                         .padding(.top, D.group)
-                    Text("你自己录的分类，不并进「其它」。这里常常是你简历上的主线。")
+                    Text("你自行添加的分类。")
                         .font(D.small).foregroundStyle(D.quiet)
                     ForEach(b.offSyllabus, id: \.topic) { t in
                         topicRow(t, offSyllabus: true)
@@ -183,7 +183,7 @@ struct PracticePanel: View {
                 }
             }
         } else {
-            Empty(text: "读取中…")
+            Empty(text: "正在读取…")
         }
     }
 
@@ -205,18 +205,18 @@ struct PracticePanel: View {
                         // 「一道题都没有」才是这一页真正要告诉你的事
                         Text(offSyllabus
                              ? "0 题"
-                             : "这块一道题都没有"
-                               + (t.points.isEmpty ? "" : "，提纲里有 \(t.points.count) 个考点"))
+                             : "暂无题目"
+                               + (t.points.isEmpty ? "" : "，大纲含 \(t.points.count) 个考点"))
                             .font(D.small)
                             .foregroundStyle(offSyllabus ? D.faint : (owed ? D.vermilion : D.quiet))
                         if t.kbPages > 0 {
                             // 知识库的分类就是这份提纲：这块没题但有页面，就能从页面出题
-                            Text("知识库里有 \(Int(t.kbPages)) 页").font(D.small).foregroundStyle(D.quiet)
+                            Text("知识库 \(Int(t.kbPages)) 页").font(D.small).foregroundStyle(D.quiet)
                         }
                     } else {
                         // 总数要在这里出现一次：左栏到期时显示的是到期数，
                         // 只看「稳 0 弱 0」会以为这块是空的
-                        Text("\(Int(t.total)) 题　稳 \(Int(t.solid))　弱 \(Int(t.weak))")
+                        Text("\(Int(t.total)) 题 · 已掌握 \(Int(t.solid)) · 待加强 \(Int(t.weak))")
                             .font(D.small).monospacedDigit().foregroundStyle(D.quiet)
                         if t.real > 0 {
                             Text("真题 \(Int(t.real))").font(D.small).foregroundStyle(D.quiet)
@@ -227,12 +227,12 @@ struct PracticePanel: View {
                     }
                     Spacer(minLength: D.inline)
                     if t.total > 0 {
-                        Button("练这块") {
+                        Button("练习") {
                             Task { await model.startPractice(topic: t.topic, label: "\(t.topic) 专项") }
                         }
                         .controlSize(.small)
                     }
-                    Button("加题") { sheet = .add(topic: t.topic) }.controlSize(.small)
+                    Button("添加题目…") { sheet = .add(topic: t.topic) }.controlSize(.small)
                     if t.total > 0 {
                         Button("扩展…") { sheet = .expand(topic: t.topic) }.controlSize(.small)
                     }
@@ -270,14 +270,14 @@ struct PracticePanel: View {
                     // counted 要说出来 —— 不到期的题答对了不改下次时间，
                     // 不说的话人会以为白练了
                     Prose(text: (a.counted ? "✓ " : "· ") + a.reason
-                          + (a.dueInDays.map { "　下次 \(Int($0)) 天后。" } ?? ""),
+                          + (a.dueInDays.map { "，\(Int($0)) 天后复习。" } ?? ""),
                           font: D.small)
                         .foregroundStyle(a.counted ? D.quiet : D.faint)
                 }
                 if let cur = current { question(cur) }
                 else {
-                    Empty(text: "这一组过完了。")
-                    Button("回到大纲") {
+                    Empty(text: "本组练习已完成。")
+                    Button("返回") {
                         Task { await model.quitPractice() }
                     }
                     .buttonStyle(.ink)
@@ -296,7 +296,7 @@ struct PracticePanel: View {
         guard let items = model.practiceItems, !items.isEmpty else { return "" }
         var s = "\(model.practiceIdx + 1) / \(items.count)"
         if model.currentPracticeKind == .algorithm {
-            s += "　用时 \(mmss(model.practiceSeconds))"
+            s += " · 用时 \(mmss(model.practiceSeconds))"
         }
         return s
     }
@@ -312,9 +312,9 @@ struct PracticePanel: View {
                 }
                 if q.origin == "real_interview" {
                     // 真实面试考过的题和不知哪抄来的题不是一回事
-                    StateWord(text: "真实面试考过", owed: true)
+                    StateWord(text: "真实面试题", owed: true)
                 }
-                if !q.due { StateWord(text: "还没到复习日") }
+                if !q.due { StateWord(text: "未到复习日") }
                 Spacer(minLength: D.inline)
                 Text("练过 \(Int(q.attempts)) 次")
                     .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
@@ -329,17 +329,17 @@ struct PracticePanel: View {
                 }
                 if let p = q.kbPage {
                     // 出自知识库的题，练完能直接回那一页 —— 答不上来的时候最该看的就是它
-                    Button("看知识库这一页") { Task { await model.showKbPage(p) } }.buttonStyle(.note)
+                    Button("查看知识库页面") { Task { await model.showKbPage(p) } }.buttonStyle(.note)
                 }
             }
 
             if !q.due {
-                Text("今天不到期：答对了不改下次时间，答不上来算数。")
+                Text("未到复习日：答对不影响复习计划，答错会计入。")
                     .font(D.tiny).foregroundStyle(D.faint)
             }
 
             if !revealed {
-                Button(model.currentPracticeKind == .algorithm ? "我写完了，看答案" : "看答案") {
+                Button("显示答案") {
                     revealed = true
                 }
                 .buttonStyle(.ink)
@@ -348,7 +348,7 @@ struct PracticePanel: View {
                 TextEditor(text: $note)
                     .font(D.body).frame(maxWidth: D.proseWidth, minHeight: 56)
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(D.rule))
-                Text("这次卡在哪？可留空。写一句，下次重做时你会感谢自己。")
+                Text("笔记（选填）：记录卡住的地方")
                     .font(D.tiny).foregroundStyle(D.faint)
                 HStack(spacing: D.inline) {
                     ForEach(Self.grades[model.currentPracticeKind] ?? [], id: \.0) { g, label, hint in
@@ -370,14 +370,14 @@ struct PracticePanel: View {
         VStack(alignment: .leading, spacing: D.group) {
             VStack(alignment: .leading, spacing: 4) {
                 SectionHead(text: "标准答案")
-                Prose(text: q.answerStandard ?? "（还没写）", font: D.small)
+                Prose(text: q.answerStandard ?? "（未填写）", font: D.small)
                     .foregroundStyle(q.answerStandard == nil ? D.faint : D.ink)
             }
             VStack(alignment: .leading, spacing: 4) {
                 SectionHead(text: "我的答法")
                 // 「我的答法」空着不是小事：面试时讲的应该是你做过的事，
                 // 不是背下来的标准答案
-                Prose(text: q.answerMine ?? "（还没写。接上自己的主张，面试时讲的才是你做过的事）",
+                Prose(text: q.answerMine ?? "（未填写。结合自己的经历作答效果更好）",
                       font: D.small)
                     .foregroundStyle(q.answerMine == nil ? D.faint : D.ink)
             }
@@ -396,25 +396,25 @@ struct PracticePanel: View {
     /// 是写完之后追问答不答得上
     static let grades: [PracticeQuery_kind: [(Double, String, String)]] = [
         .concept: [
-            (5, "讲得清楚", "能讲出取舍，不只是背下来"),
+            (5, "讲得清楚", "能讲出取舍和原因"),
             (4, "答上来了", ""),
             (3, "磕磕绊绊", ""),
-            (2, "没答上来", "重复次数归零，明天还来"),
-            (0, "完全不会", "重复次数归零，且难度画像下调"),
+            (2, "没答上来", "明天再次复习"),
+            (0, "完全不会", "重新开始复习"),
         ],
         .algorithm: [
-            (5, "一次写对", "思路和边界都没卡"),
-            (4, "写出来了，改了几次", ""),
-            (3, "想到了但写得很挣扎", ""),
-            (2, "看了提示才写出来", "重复次数归零"),
-            (0, "直接看题解", "重复次数归零，且难度画像下调"),
+            (5, "一次写对", "思路和边界都正确"),
+            (4, "改了几次后写出", ""),
+            (3, "有思路但写得吃力", ""),
+            (2, "看提示后写出", "重新开始复习"),
+            (0, "看了题解", "重新开始复习"),
         ],
         .coding: [
-            (5, "写出来了，追问也答得上", "这才算这一段过了"),
-            (4, "写出来了，追问磕磕绊绊", ""),
-            (3, "写出来了，但查了不少资料", ""),
-            (2, "照着资料才写出来", "重复次数归零"),
-            (0, "没写出来", "重复次数归零"),
+            (5, "完成，追问也答得上", ""),
+            (4, "完成，追问答得一般", ""),
+            (3, "完成，但查阅了较多资料", ""),
+            (2, "参照资料完成", "重新开始复习"),
+            (0, "未完成", "重新开始复习"),
         ],
     ]
 }

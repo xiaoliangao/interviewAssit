@@ -118,7 +118,7 @@ function assertOutside(dest: string, data: string): void {
   const d = path.resolve(dest);
   const root = path.resolve(data);
   if (d === root || d.startsWith(root + path.sep)) {
-    throw new BadBackup(`备份目录不能放在数据目录里面：${d}\n  它会把自己也拷进去。换一个外面的位置。`);
+    throw new BadBackup(`备份位置不能在数据目录内：${d}\n  请选择数据目录以外的位置。`);
   }
 }
 
@@ -126,7 +126,7 @@ export async function createBackup(dest: string, opts: BackupOptions = {}): Prom
   const data = paths.data;
   assertOutside(dest, data);
   if (fs.existsSync(dest) && fs.readdirSync(dest).length > 0) {
-    throw new BadBackup(`${dest} 不是空目录。备份不覆盖已有内容，换一个路径。`);
+    throw new BadBackup(`${dest} 不是空目录，请选择其他位置。`);
   }
   ensureDir(dest);
 
@@ -179,9 +179,9 @@ export async function createBackup(dest: string, opts: BackupOptions = {}): Prom
   record('assit.sqlite', dbDest);
 
   const excluded: BackupManifest['excluded'] = [
-    { what: 'repos/', why: '克隆的仓库，从远端能再拉一份' },
-    { what: 'out/', why: '生成的 PDF 与地图，能重新生成' },
-    { what: '密钥（API key、邮箱密码、GitHub 令牌）', why: '密钥文件不跟着备份走。恢复之后要重新填一次' },
+    { what: 'repos/', why: '克隆的代码仓库，可从远端重新获取' },
+    { what: 'out/', why: '生成的 PDF 等文件，可重新生成' },
+    { what: '密钥（API key、邮箱密码、GitHub 令牌）', why: '备份不包含密钥，恢复后需要重新填写' },
   ];
   if (!opts.withAudio) {
     excluded.push({
@@ -230,7 +230,7 @@ export interface VerifyResult {
 export function verifyBackup(src: string): VerifyResult {
   const mf = path.join(src, 'manifest.json');
   if (!fs.existsSync(mf)) {
-    throw new BadBackup(`${src} 里没有 manifest.json，它不是一份备份（或者没拷完）`);
+    throw new BadBackup(`${src} 不是有效的备份（缺少 manifest.json，可能未复制完整）`);
   }
   const manifest = parseManifest(fs.readFileSync(mf, 'utf8'));
 
@@ -285,9 +285,9 @@ export function restoreBackup(src: string, dest: string, opts: RestoreOptions = 
   const v = verifyBackup(src);
   if (!v.ok) {
     const lines = [
-      '这份备份核对不过，没有动目标目录：',
-      v.missing.length ? `  少了 ${v.missing.length} 个文件：${v.missing.slice(0, 3).join('、')}` : '',
-      v.corrupt.length ? `  对不上 ${v.corrupt.length} 个文件：${v.corrupt.slice(0, 3).join('、')}` : '',
+      '备份校验失败，未做任何修改：',
+      v.missing.length ? `  缺少 ${v.missing.length} 个文件：${v.missing.slice(0, 3).join('、')}` : '',
+      v.corrupt.length ? `  ${v.corrupt.length} 个文件内容不一致：${v.corrupt.slice(0, 3).join('、')}` : '',
     ].filter(Boolean);
     throw new BadBackup(lines.join('\n'));
   }
@@ -327,7 +327,7 @@ export function restoreBackup(src: string, dest: string, opts: RestoreOptions = 
   const db = openDb(path.join(target, 'assit.sqlite'));
   const stuck = db.prepare("SELECT COUNT(*) c FROM file_ops WHERE status <> 'completed'").get() as { c: number };
   db.close();
-  if (stuck.c > 0) invalidated.push(`${stuck.c} 个文件写入没能收敛，界面上会标出来等你确认`);
+  if (stuck.c > 0) invalidated.push(`${stuck.c} 个文件写入未完成，需要手动确认`);
 
   return {
     dest: target,
@@ -356,17 +356,17 @@ function invalidateAuthorizations(dbFile: string, sourceRoot: string, targetRoot
     // 模型接入点：key 在密钥文件里，没跟过来。不清掉 is_available 的话，
     // 路由会挑中一个其实没有 key 的接入点，然后在最需要它的时候报 401
     const p = db.prepare('UPDATE model_providers SET is_available = 0 WHERE is_available = 1').run();
-    if (p.changes > 0) out.push(`${p.changes} 个模型接入点标为不可用（API key 没跟着备份走）`);
+    if (p.changes > 0) out.push(`${p.changes} 个模型服务需要重新填写 Key（备份中不包含 Key）`);
 
     // 平台首轮放行：换了机器就该重来一次，revokeFirstRun 的注释里写的就是这个场景
     const f = db
       .prepare('UPDATE platform_safety_state SET first_run_cleared_at = NULL, first_run_cleared_note = NULL WHERE first_run_cleared_at IS NOT NULL')
       .run();
-    if (f.changes > 0) out.push(`${f.changes} 个平台退回首轮闸门（放行是给那台机器的，不是给这份数据的）`);
+    if (f.changes > 0) out.push(`${f.changes} 个平台需要重新确认首次采集`);
 
     // 风控锁只加不减：备份里没锁不代表这台机器没被盯上
     const locked = db.prepare("SELECT COUNT(*) c FROM platform_safety_state WHERE locked = 1").get() as { c: number };
-    if (locked.c > 0) out.push(`${locked.c} 个平台的风控锁原样保留（恢复不解锁）`);
+    if (locked.c > 0) out.push(`${locked.c} 个平台保持采集暂停`);
 
     // 未收敛的文件操作：把源机器的绝对路径改写到恢复后的位置。
     // 暂存文件就在 facts/ 里，跟着备份过来了，只是路径前缀不对。
@@ -394,15 +394,15 @@ function invalidateAuthorizations(dbFile: string, sourceRoot: string, targetRoot
       db.prepare('UPDATE file_ops SET staged_path=?, file=? WHERE op_id=?').run(staged, file, r.op_id);
       moved += 1;
     }
-    if (moved > 0) out.push(`${moved} 个未完成的文件写入已改指到新位置，开库时会补完`);
-    if (orphan > 0) out.push(`${orphan} 个未完成的文件写入指向数据目录之外，标为待人工确认`);
+    if (moved > 0) out.push(`${moved} 个未完成的文件写入已更新到新位置，打开时会自动完成`);
+    if (orphan > 0) out.push(`${orphan} 个未完成的文件写入位于数据目录之外，需要手动确认`);
 
     // claims 的 source_path 同理：它存的是绝对路径，不改的话
     // setClaimField 会往源机器的位置写，而那里可能根本不存在
     const claims = db
       .prepare("UPDATE claims SET source_path = ? || substr(source_path, ?) WHERE source_path LIKE ? || '%'")
       .run(targetRoot, sourceRoot.length + 1, sourceRoot + path.sep);
-    if (claims.changes > 0) out.push(`${claims.changes} 条主张的真源文件路径改指到新位置`);
+    if (claims.changes > 0) out.push(`${claims.changes} 条经历要点的文件路径已更新`);
   } finally {
     db.close();
   }

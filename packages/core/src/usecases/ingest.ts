@@ -102,7 +102,7 @@ async function runAll(db: Db, sources: JobSource[], opts: CollectOptions): Promi
 export async function collect(db: Db, opts: CollectOptions = {}): Promise<SourceRunResult[]> {
   const all = loadSourcesFile().sources.filter((s) => s.enabled && (!opts.sourceId || s.id === opts.sourceId));
   if (all.length === 0) {
-    throw new Error('没有启用的采集源。先在事实库的采集源里配置（或 data/facts/sources.yaml）。');
+    throw new Error('没有启用的岗位来源。请在「找岗位」→「岗位来源」中添加。');
   }
   return runAll(db, all, opts);
 }
@@ -183,8 +183,8 @@ export function saveCollectTarget(
  */
 function autoBlocker(db: Db, s: JobSource): string | null {
   if (s.platform !== 'cdp') return null;
-  if (firstRunState(db, s.site).pending) return '首轮要你自己点一次采集、看过之后在「今日」放行';
-  if (lockState(db, s.site).locked) return '命中过风控，锁着';
+  if (firstRunState(db, s.site).pending) return '需先手动完成首次采集，并在「今日」确认';
+  if (lockState(db, s.site).locked) return '遇到风控验证，采集已暂停';
   return null;
 }
 

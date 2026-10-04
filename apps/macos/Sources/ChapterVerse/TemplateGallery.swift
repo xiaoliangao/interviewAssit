@@ -34,12 +34,12 @@ struct TemplateGallery: View {
                     Text("我的内容").tag(TemplatesPreviewArg1.mine)
                 }
                 .pickerStyle(.segmented).labelsHidden().frame(width: 168)
-                .help("示例内容是编的；我的内容用你的档案和最近一版的正文")
+                .help("示例内容为虚构；我的内容使用你的资料和最近一版简历")
                 Button("导入模板…") { importing = true }.controlSize(.small)
             }
             Prose(text: model.previewSource == .sample
-                  ? "示例内容是编出来的，只为看版式。在左边挑一套，右边就是它的整页。"
-                  : "用你的档案和最近一版简历的正文排。只在这台机器上排，不存档，退出就删。",
+                  ? "示例内容为虚构，仅用于预览版式。"
+                  : "使用你的资料和最近一版简历排版，预览仅保存在本机，退出后删除。",
                   font: D.small)
                 .foregroundStyle(D.quiet)
             if let p = model.previewProblem {
@@ -105,7 +105,7 @@ struct TemplateCard: View {
                         Text(template.name).font(D.bodyEmph).foregroundStyle(D.ink).lineLimit(1)
                         Spacer(minLength: 4)
                         if chosen {
-                            Text("生成用它").font(D.tiny).foregroundStyle(D.ink)
+                            Text("当前模板").font(D.tiny).foregroundStyle(D.ink)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                 .overlay(RoundedRectangle(cornerRadius: 3).stroke(D.ink.opacity(0.5)))
                         }
@@ -131,7 +131,7 @@ struct TemplateCard: View {
 
     private var engineLine: String {
         var parts = [template.engine == .latex ? "LaTeX" : "网页"]
-        if template.custom == true { parts.append("自己导入的") }
+        if template.custom == true { parts.append("已导入") }
         else if let c = template.credit { parts.append(c.source) }
         return parts.joined(separator: " · ")
     }
@@ -154,13 +154,13 @@ struct TemplatePage: View {
             if let p = preview, p.ok, let path = p.pdfPath {
                 PdfThumbView(path: path, width: width)
             } else if let p = preview, p.needs == "tex" {
-                note(compact ? "要 TeX" : "需要先装 TeX\n才能预览这一个", color: Self.onPaper)
+                note(compact ? "需要 TeX" : "需要安装 TeX\n才能预览", color: Self.onPaper)
             } else if let p = preview {
                 // 自己导入的排不出来是你要修的；内置的排不出来是我们的问题，不上朱
-                note(compact ? "排不出" : "排不出来", color: template.custom == true ? D.vermilion : Self.onPaper)
+                note(compact ? "排版失败" : "排版失败", color: template.custom == true ? D.vermilion : Self.onPaper)
                     .help(p.error ?? "")
             } else {
-                note(compact ? "排版中" : (template.engine == .latex ? "排版中…\nLaTeX 要十几秒" : "排版中…"),
+                note(compact ? "正在排版" : (template.engine == .latex ? "正在排版…\n约需十几秒" : "正在排版…"),
                      color: Self.onPaper)
             }
         }
@@ -228,9 +228,9 @@ struct TemplatePreviewPane: View {
                 HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                     Text(template.name).font(D.sectionTitle)
                     Text(template.engine == .latex ? "LaTeX" : "网页").font(D.tiny).foregroundStyle(D.faint)
-                    if template.custom == true { Text("自己导入的").font(D.tiny).foregroundStyle(D.faint) }
+                    if template.custom == true { Text("已导入").font(D.tiny).foregroundStyle(D.faint) }
                     Spacer(minLength: D.inline)
-                    Button(chosen ? "生成时已经用它" : "生成时用这一套") {
+                    Button(chosen ? "当前模板" : "使用此模板") {
                         model.resumeTemplate = template.id == "classic" ? "" : template.id
                     }
                     .buttonStyle(.ink).controlSize(.small)
@@ -241,16 +241,16 @@ struct TemplatePreviewPane: View {
                 HStack(spacing: D.group) {
                     if let c = template.credit {
                         // 借来的东西要记一笔来源和许可。自己导入的那份是你填的 —— 记下的是声明，不是证明
-                        Text((template.custom == true ? "你填的来源：" : "版式参考：") + "\(c.source)　许可：\(c.license)")
+                        Text((template.custom == true ? "来源：" : "版式参考：") + "\(c.source) · 许可：\(c.license)")
                             .font(D.tiny).foregroundStyle(D.faint).textSelection(.enabled).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     if let p, p.ok, let path = p.pdfPath {
-                        Button("在「预览」里打开") { model.openFile(path) }.buttonStyle(.note)
-                            .help("要放大、选字或者打印的话")
+                        Button("在「预览」中打开") { model.openFile(path) }.buttonStyle(.note)
+                            .help("用于放大、选择文字或打印")
                     }
                     if template.custom == true {
-                        Button("删掉这一套") { confirmDelete = true }.buttonStyle(.note)
+                        Button("删除模板") { confirmDelete = true }.buttonStyle(.note)
                     }
                 }
                 if model.previewSource == .mine, let n = p?.note {
@@ -266,12 +266,11 @@ struct TemplatePreviewPane: View {
                     if let p, p.ok, let path = p.pdfPath {
                         PdfPagesView(path: path)
                     } else if let p, p.needs == "tex" {
-                        reason("需要先装 TeX 才能预览这一个。推荐装 tectonic：只有一个程序，宏包用到时自己下载；"
-                               + "不想装的话，网页那几套不需要任何额外安装。", owed: false)
+                        reason("预览此模板需要安装 TeX（推荐 tectonic）。网页模板无需额外安装。", owed: false)
                     } else if let p {
-                        reason(p.error ?? "排不出来", owed: template.custom == true)
+                        reason(p.error ?? "排版失败", owed: template.custom == true)
                     } else {
-                        reason(template.engine == .latex ? "正在排版。LaTeX 第一次排一张要十几秒。" : "正在排版。", owed: false)
+                        reason(template.engine == .latex ? "正在排版，首次约需十几秒。" : "正在排版。", owed: false)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -280,13 +279,13 @@ struct TemplatePreviewPane: View {
             .id(template.id)
             .background(D.sunken)
         }
-        .confirmationDialog("删掉「\(template.name)」？", isPresented: $confirmDelete) {
-            Button("删掉", role: .destructive) {
+        .confirmationDialog("删除「\(template.name)」？", isPresented: $confirmDelete) {
+            Button("删除", role: .destructive) {
                 let t = template
                 Task { await model.removeTemplate(t) }
             }
         } message: {
-            Text("删的只是导入的这份模板。已经用它生成过的简历都还在，不受影响。")
+            Text("已用此模板生成的简历不受影响。")
         }
     }
 
@@ -362,8 +361,8 @@ struct TemplateImportSheet: View {
         VStack(alignment: .leading, spacing: D.group) {
             Text("导入模板").font(D.sectionTitle)
             Picker("", selection: $engine) {
-                Text("网页模板：一段 CSS").tag(TemplatesImportFileArg0.html)
-                Text("LaTeX 模板：一份完整的 .tex").tag(TemplatesImportFileArg0.latex)
+                Text("网页模板（CSS）").tag(TemplatesImportFileArg0.html)
+                Text("LaTeX 模板（.tex）").tag(TemplatesImportFileArg0.latex)
             }
             .pickerStyle(.radioGroup).labelsHidden()
 
@@ -376,14 +375,13 @@ struct TemplateImportSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: D.inline) {
-                field("名字", "不填就用文件名", $name)
-                field("来源", "网址，或者从哪儿拿到的", $source)
-                field("许可", "比如 MIT；不知道就空着", $license)
+                field("名称", "留空使用文件名", $name)
+                field("来源", "网址或出处", $source)
+                field("许可", "例：MIT", $license)
             }
 
             // 这一句是给你的，不是免责声明：没写许可的东西默认保留所有权利
-            Prose(text: "来源和许可由你自己负责。没写许可的模板默认保留所有权利 —— 自己用一般没事，"
-                  + "拿去分发或商用之前先问清楚作者。", font: D.small)
+            Prose(text: "请确认模板的来源和许可。未注明许可的模板默认保留所有权利，分发或商用前请联系作者。", font: D.small)
                 .foregroundStyle(D.ink)
 
             if let problem {
@@ -397,12 +395,12 @@ struct TemplateImportSheet: View {
 
             HStack {
                 if working {
-                    Text(engine == .latex ? "正在用示例内容试排，LaTeX 要十几秒…" : "正在用示例内容试排…")
+                    Text(engine == .latex ? "正在试排版，约需十几秒…" : "正在试排版…")
                         .font(D.small).foregroundStyle(D.quiet)
                 }
                 Spacer()
                 Button("取消") { open = false }.disabled(working)
-                Button("选文件并导入") {
+                Button("选择文件…") {
                     working = true
                     problem = nil
                     Task {
@@ -432,19 +430,16 @@ struct TemplateImportSheet: View {
     }
 
     static let htmlHelp =
-        "只换外观，不换内容，认的是简历骨架上的类名（下面这些）。不能用 content 往纸上加字，"
-        + "也不能改待补占位符的样子 —— 模板只管排版，加上去的字不经过任何一道核实。"
-        + "导入前会用示例内容试排一遍，排不出来就不导入。"
+        "网页模板只修改样式，使用下列类名。不能通过 content 添加文字，也不能修改占位符的样式。"
+        + "导入前会用示例内容试排版，失败则不导入。"
 
     static let htmlNames =
         ".resume .r-head .r-name .r-role .r-contacts .r-contact .r-section .r-section-title "
         + ".r-entry .r-entry-head .r-what .r-when .r-sub .r-bullets .r-bullet"
 
     static let latexHelp =
-        "一份完整的 .tex，用下面这几个占位符：正文放在 {{body}}，抬头可以用另外几个。"
-        + "要用 ctexart 或 xeCJK —— 小节标题是中文的。模板自己写的字会印进每一份简历，"
-        + "所以里面不能留「主导」「负责」这类词（下载来的模板常带着原作者的示例内容）。"
-        + "本机装了 TeX 的话，导入前会用示例内容试排一遍。"
+        "完整的 .tex 文件，正文使用 {{body}} 占位符，抬头可使用下列占位符。需使用 ctexart 或 xeCJK 以支持中文。"
+        + "模板中不能包含「主导」「负责」等词语。已安装 TeX 时，导入前会试排版。"
 
     static let latexNames = "{{body}} {{name}} {{role}} {{contacts}} {{summary}}"
 }

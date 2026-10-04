@@ -93,11 +93,11 @@ describe('删岗位', () => {
     const r = deleteJobs(db, [applied, approvedOnly, resumed, interviewed, ignored, plain].map((x) => x.jobId), { forget: true });
     expect(r.deleted.map((x) => x.jobId)).toEqual([plain.jobId]);
     expect(Object.fromEntries(r.kept.map((k) => [k.jobId, k.why]))).toEqual({
-      [applied.jobId]: '投过，投递记录要留着',
-      [approvedOnly.jobId]: '批准过投递',
-      [resumed.jobId]: '生成过定制简历',
-      [interviewed.jobId]: '挂着面试练习',
-      [ignored.jobId]: '已经点过「不投这个」，池子里本来就不显示',
+      [applied.jobId]: '已投递',
+      [approvedOnly.jobId]: '已批准投递',
+      [resumed.jobId]: '已生成定制简历',
+      [interviewed.jobId]: '有模拟面试记录',
+      [ignored.jobId]: '已忽略',
     });
     for (const k of r.kept) expect(exists(k.jobId)).toBe(true);
     // 批准记录还在（外键是 CASCADE，不拦的话删岗位会顺手把它删掉）
@@ -137,7 +137,7 @@ describe('删的时候说了「以后别再收」', () => {
     const again = await runSource(db, tencent, { fetchImpl, intervalMs: 0 } as never);
     expect(tencentJob('1888')).toBeUndefined();
     expect(tencentJob('1999')).toBeDefined();
-    expect(again.rejected).toEqual([{ reason: '你删过、说过不再收', sample: '后台开发工程师' }]);
+    expect(again.rejected).toEqual([{ reason: '已设为不再收录', sample: '后台开发工程师' }]);
   });
 
   it('手动录入的不记「别再收」—— 它本来就不会被采回来，下次再录就是想要它', () => {
@@ -153,7 +153,7 @@ describe('删的时候说了「以后别再收」', () => {
     });
     const first = ucWeb.landPosting(db, { ...p });
     deleteJobs(db, [first.jobId], { forget: true });
-    expect(() => ucWeb.landPosting(db, { ...p })).toThrow(/你删过/);
+    expect(() => ucWeb.landPosting(db, { ...p })).toThrow(/不再收录/);
     const back = ucWeb.landPosting(db, { ...p }, { revive: true });
     expect(exists(back.jobId)).toBe(true);
     expect(isDropped(db, 'bytedance', '7000000000000000001')).toBe(false);
@@ -169,7 +169,7 @@ describe('手动录入的模板', () => {
     expect(r.jobs[0]).toMatchObject({ title: '后端开发实习生', company: '某某科技', city: '杭州', salary: '200-300元/天', hire: '实习', url: 'https://example.com/jobs/123' });
     expect(r.jobs[0]!.jd).toContain('任职要求');
     // 空模板贴回来：每个字段都是空的，报缺什么，不进库
-    expect(parseManualJobs(MANUAL_TEMPLATE)).toMatchObject({ jobs: [], problems: ['第 1 条：缺职位名称'] });
+    expect(parseManualJobs(MANUAL_TEMPLATE)).toMatchObject({ jobs: [], problems: ['第 1 条：未填写职位'] });
   });
 
   it('几条用 --- 隔开；JD 放最后，正文里的「岗位职责：」「工作地点：」照样算正文；没删的提示语当没填', () => {
@@ -211,11 +211,11 @@ describe('手动录入的模板', () => {
     expect(r.jobs.map((j) => j.title)).toEqual(['戊岗位']);
     expect(r.jobs[0]!.hire).toBeUndefined();
     expect(r.problems).toEqual([
-      '第 1 条：缺职位名称',
-      expect.stringMatching(/^乙岗位：缺公司/),
-      expect.stringMatching(/^丙岗位：JD 太短/),
-      '丁岗位：链接要以 http:// 或 https:// 开头',
-      '戊岗位：招聘类型只认 实习 / 校招 / 社招，「兼职」没记',
+      '第 1 条：未填写职位',
+      '乙岗位：未填写公司',
+      expect.stringMatching(/^丙岗位：JD 过短/),
+      '丁岗位：链接须以 http:// 或 https:// 开头',
+      '戊岗位：招聘类型「兼职」无效，应为实习、校招或社招',
     ]);
   });
 });
@@ -240,7 +240,7 @@ describe('手动录入', () => {
   it('坏的那条不连累别的；同一条录两次是同一个岗位', () => {
     const job = { title: '后端开发实习生', company: '某某科技', jd: '负责后端服务开发，熟悉 Go 或 Python，了解 MySQL。' };
     const r = ucJobs.addManualJobs(db, [job, { title: '', company: 'x', jd: 'y' }, job]);
-    expect(r.failed).toEqual([{ title: '（没有职位名）', why: '缺职位名称' }]);
+    expect(r.failed).toEqual([{ title: '（没有职位名）', why: '未填写职位' }]);
     expect(r.added).toHaveLength(2);
     expect(r.added[0]!.jobId).toBe(r.added[1]!.jobId);
     expect(count('jobs', '1 = 1')).toBe(1);

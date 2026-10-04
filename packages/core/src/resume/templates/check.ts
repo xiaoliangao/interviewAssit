@@ -96,27 +96,27 @@ export function checkCss(raw: string): string[] {
     problems.push(
       /<\s*script/i.test(plain)
         ? 'HTML 模板导入的是 CSS，不是 HTML 文件。检测到 <script>，拒绝导入。'
-        : 'CSS 里出现了「<」。这多半是一个 HTML 文件 —— 这里要的只是它的样式部分。',
+        : 'CSS 中出现了「<」，可能选择了 HTML 文件。请只导入样式部分。',
     );
   }
-  if (/@import\b/i.test(plain)) problems.push('不能用 @import：排简历的时候不该去网上或别处取东西。');
-  if (/@counter-style\b/i.test(plain)) problems.push('不能用 @counter-style：它能把任意文字当成编号印到每一条前面。');
+  if (/@import\b/i.test(plain)) problems.push('不支持 @import：排版时不读取外部资源。');
+  if (/@counter-style\b/i.test(plain)) problems.push('不支持 @counter-style：它可以在每一条前插入任意文字。');
   for (const m of plain.matchAll(/url\(\s*(['"]?)([^'")]*)/gi)) {
     if (!/^data:/i.test(m[2]!.trim())) {
-      problems.push(`url(${m[2]!.slice(0, 40)}…) 指向外面的文件。只认内嵌的 data: —— 排版时不出机器，也不读别处的文件。`);
+      problems.push(`url(${m[2]!.slice(0, 40)}…) 引用了外部文件。仅支持内嵌的 data: 地址。`);
       break;
     }
   }
   if (/expression\s*\(|javascript:|-moz-binding|\bbehavior\s*:/i.test(plain)) {
-    problems.push('里面有能执行脚本的写法，拒绝导入。');
+    problems.push('包含可执行脚本，已拒绝导入。');
   }
   // 占位符的样子是闸门的一部分：它是「这份还不能发」的信号。
   // `:has()` 能按「里面有没有占位符」挑出整条要点藏起来，所以一起挡
   if (/r-todo/.test(plain)) {
-    problems.push('不能给 .r-todo 写样式：待补占位符必须显眼，它的样子不归模板管。');
+    problems.push('不能为 .r-todo 设置样式：待补充占位符的样式由系统控制。');
   }
   if (/:has\s*\(/i.test(plain)) {
-    problems.push('不能用 :has()：它能按「里面有没有待补占位符」挑出整条要点藏起来。');
+    problems.push('不支持 :has()：它可以隐藏含待补充占位符的条目。');
   }
 
   let added = false;
@@ -131,8 +131,8 @@ export function checkCss(raw: string): string[] {
       const bad = seg.strings.find((s) => !SEPARATOR_ONLY.test(s));
       if (bad !== undefined) {
         problems.push(
-          `${prop} 里写着「${bad.slice(0, 20)}」。模板只管排版，不能往简历上加字 —— ` +
-            '加上去的字对每一条经历都生效，却不经过任何一道闸门。分隔用的标点（· | —）可以。',
+          `${prop} 中包含文字「${bad.slice(0, 20)}」。模板只负责排版，不能向简历添加文字。` +
+            '分隔用的标点（· | —）可以使用。',
         );
         added = true;
       }
@@ -140,14 +140,14 @@ export function checkCss(raw: string): string[] {
     if (!counted && prop === 'content' && /\b(counters?|attr)\s*\(/.test(value)) {
       // 计数器印的是数字：`counter-reset:x 30` 加上 `content:counter(x)"%"`
       // 就是一个凭空出现的「30%」
-      problems.push('content 里不能用 counter() / attr()：它们会往纸上印出简历内容里没有的数字或文字。');
+      problems.push('content 中不能使用 counter() / attr()：它们会在简历上印出原文没有的数字或文字。');
       counted = true;
     }
   }
 
   if (!/\.(resume|r-[a-z-]+)\b/.test(plain)) {
     problems.push(
-      '这段 CSS 一个简历的类名都没用到，导进来和默认的样子没有区别。认的类名有：' +
+      '这段 CSS 没有用到任何简历类名，导入后与默认样式没有区别。支持的类名：' +
         '.resume .r-head .r-name .r-role .r-contacts .r-contact .r-summary .r-section ' +
         '.r-section-title .r-entry .r-entry-head .r-what .r-when .r-sub .r-bullets .r-bullet',
     );
@@ -185,38 +185,38 @@ export function checkLatex(src: string): string[] {
     .map((l) => l.replace(/(^|[^\\])%.*$/, '$1'))
     .join('\n');
 
-  if (!/\\documentclass/.test(code)) problems.push('LaTeX 模板要是一份完整文档（缺 \\documentclass）。');
+  if (!/\\documentclass/.test(code)) problems.push('LaTeX 模板须为完整文档（缺少 \\documentclass）。');
   const begin = code.indexOf('\\begin{document}');
   const end = code.lastIndexOf('\\end{document}');
-  if (begin === -1 || end === -1) problems.push('缺 \\begin{document} 或 \\end{document}。');
+  if (begin === -1 || end === -1) problems.push('缺少 \\begin{document} 或 \\end{document}。');
 
   const all = LATEX_PLACEHOLDERS.map((p) => `{{${p}}}`).join(' ');
   const bodies = [...code.matchAll(/\{\{body\}\}/g)].map((m) => m.index!);
   if (bodies.length === 0) {
-    problems.push(`模板里没有 {{body}} —— 正文会插在这个位置。可用的占位符：${all}`);
+    problems.push(`模板中缺少 {{body}}（正文插入位置）。可用的占位符：${all}`);
   } else if (bodies.length > 1) {
-    problems.push('{{body}} 出现了不止一次。正文只该印一遍 —— 重复出现会让 HR 以为你在凑字数。');
+    problems.push('{{body}} 只能出现一次。');
   } else if (begin !== -1 && end !== -1 && (bodies[0]! < begin || bodies[0]! > end)) {
-    problems.push('{{body}} 要放在 \\begin{document} 和 \\end{document} 之间。');
+    problems.push('{{body}} 须位于 \\begin{document} 和 \\end{document} 之间。');
   }
   const unknown = [...new Set([...code.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/g)].map((m) => m[1]!))].filter(
     (n) => !(LATEX_PLACEHOLDERS as readonly string[]).includes(n),
   );
   if (unknown.length > 0) {
     // 认不得的占位符会原样印出来 —— 一个拼错的 {{nmae}} 就是简历抬头上的一行怪字
-    problems.push(`认不得的占位符：${unknown.map((n) => `{{${n}}}`).join(' ')}。可用的只有：${all}`);
+    problems.push(`无法识别的占位符：${unknown.map((n) => `{{${n}}}`).join(' ')}。可用的占位符：${all}`);
   }
 
   // 小节标题（工作经历、教育经历…）是中文的。不加中文支持，
   // XeTeX 照样编得出 PDF，只是那些字变成空白 —— 编译器只给一行警告
   if (!/\\documentclass(\[[^\]]*\])?\{ctex|\\usepackage(\[[^\]]*\])?\{[^}]*\b(ctex|xeCJK)\b/.test(code)) {
     problems.push(
-      '模板没有加载中文支持。小节标题是中文的，不加的话会印成空白：' +
-        '把文档类换成 ctexart，或者加 \\usepackage{xeCJK}。',
+      '模板未加载中文支持，中文小节标题将显示为空白。' +
+        '请将文档类改为 ctexart，或添加 \\usepackage{xeCJK}。',
     );
   }
   if (/\\write18|\\immediate\s*\\write|\\openout|\\ShellEscape/.test(code)) {
-    problems.push('模板里有执行命令或写文件的写法（\\write18 一类），拒绝导入。');
+    problems.push('包含执行命令或写文件的写法（如 \\write18），已拒绝导入。');
   }
 
   const text = latexText(src);
@@ -229,8 +229,8 @@ export function checkLatex(src: string): string[] {
   if (hit) {
     // 下载来的模板多半还留着原作者的示例内容。那几行会原样印进你的每一份简历
     problems.push(
-      `模板里自带「${hit}」。模板里的字会印进每一份简历，不管那条经历在账本里是什么责任等级。` +
-        '多半是原作者留下的示例内容 —— 删掉再导入。',
+      `模板中包含文字「${hit}」。模板中的文字会出现在每一份简历上，与经历要点的参与程度无关。` +
+        '请删除后再导入。',
     );
   }
   return problems;

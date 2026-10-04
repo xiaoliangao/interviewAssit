@@ -182,14 +182,14 @@ describe('缺了什么要看得见', () => {
     ).run(jobId);
     const v = createPrepPack(db, { applicationId: appId });
     expect(v.frozen.score).toBeNull();
-    expect(v.frozen.missing.join('\n')).toContain('没打分');
+    expect(v.frozen.missing.join('\n')).toContain('投递时未评分');
   });
 
   it('那版简历没挂主张：missing 说出来', () => {
     const { appId } = applied({ claims: [] });
     const v = createPrepPack(db, { applicationId: appId });
     expect(v.frozen.claims).toEqual([]);
-    expect(v.frozen.missing.join('\n')).toContain('没挂主张');
+    expect(v.frozen.missing.join('\n')).toContain('没有关联经历要点');
   });
 
   it('冻结物被删了：直接报错说「冻结物丢了」，不拼一个出来', () => {
@@ -198,7 +198,7 @@ describe('缺了什么要看得见', () => {
     const v = createPrepPack(db, { applicationId: appId });
     const sha = (db.prepare('SELECT artifact_sha256 s FROM prep_packs WHERE id = ?').get(v.id) as { s: string }).s;
     fs.rmSync(artifactPath(sha, 'prep_pack.json'));
-    expect(() => prepPackView(db, v.id)).toThrow(/冻结物/);
+    expect(() => prepPackView(db, v.id)).toThrow(/存档已丢失/);
   });
 });
 
@@ -240,7 +240,7 @@ describe('每道题都说得出为什么在包里', () => {
     }
     const v = createPrepPack(db, { applicationId: appId });
     expect(v.frozen.questions).toHaveLength(PREP_MAX_QUESTIONS);
-    expect(v.frozen.missing.join('\n')).toContain('截掉 5 道');
+    expect(v.frozen.missing.join('\n')).toContain('省略 5 道');
   });
 });
 

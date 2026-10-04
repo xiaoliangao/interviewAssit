@@ -56,7 +56,7 @@ extension AppModel {
     func uploadKb() async {
         do {
             guard let r = try await client.kbUpload() else { return }
-            toast = r.deduped ? "这份资料之前收过了，没有多存一份" : "收进知识库的原件了。下一步：让模型整理"
+            toast = r.deduped ? "该资料已存在" : "已上传，可使用 AI 整理"
             await loadKb()
             await openKbRaw(r.raw.id)
         } catch { failure = error.localizedDescription }
@@ -67,8 +67,8 @@ extension AppModel {
         defer { busy = false }
         do {
             guard let r = try await client.kbImportFolder() else { return }
-            toast = "收进 \(Int(r.added)) 份原件"
-                + (r.deduped > 0 ? "，\(Int(r.deduped)) 份之前收过" : "")
+            toast = "已导入 \(Int(r.added)) 份资料"
+                + (r.deduped > 0 ? "，\(Int(r.deduped)) 份已存在" : "")
                 + (r.skipped.isEmpty ? "" : "，跳过 \(r.skipped.count) 个")
             await loadKb()
         } catch { failure = error.localizedDescription }
@@ -105,7 +105,7 @@ extension AppModel {
         defer { busy = false }
         do {
             let r = try await client.kbApply(id, slugs)
-            toast = "写进知识库 \(r.written.count) 页：" + r.written.map(\.title).joined(separator: "、")
+            toast = "已写入 \(r.written.count) 页：" + r.written.map(\.title).joined(separator: "、")
             kbProposal = nil
             await loadKb()
             if let first = r.written.first { await openKbPage(first.slug) }
@@ -120,7 +120,7 @@ extension AppModel {
         do {
             _ = try await client.kbDiscard(id)
             kbProposal = nil
-            toast = "这份提案放弃了，知识库没动"
+            toast = "已放弃整理建议"
             await loadKb()
         } catch { failure = error.localizedDescription }
     }
@@ -129,8 +129,8 @@ extension AppModel {
     func importPageQuestions(_ slug: String?) async {
         do {
             let r = try await client.kbImportPageQuestions(KbImportPageQuestionsArg0(slug: slug))
-            toast = "收进题库 \(Int(r.added)) 道，其中 \(Int(r.withAnswer)) 道带着页面里的答案"
-                + (r.skippedDuplicates > 0 ? "；\(Int(r.skippedDuplicates)) 道已经在库里" : "")
+            toast = "已加入题库 \(Int(r.added)) 道，其中 \(Int(r.withAnswer)) 道含答案"
+                + (r.skippedDuplicates > 0 ? "，\(Int(r.skippedDuplicates)) 道已存在" : "")
             await loadKb()
             if let slug { await openKbPage(slug) }
             await loadPractice()
@@ -154,7 +154,7 @@ extension AppModel {
         guard !ids.isEmpty else { return }
         do {
             practiceItems = try await client.practiceQueue(PracticeQuery(kind: practiceKind, ids: ids))
-            practiceLabel = "今天这一组"
+            practiceLabel = "今日练习"
             practiceIdx = 0
             lastAttempt = nil
             restartPracticeTimer()
@@ -182,8 +182,8 @@ extension AppModel {
                                    difficulty: $0.difficulty.flatMap { AcceptQuizItem_difficulty(rawValue: $0.rawValue) })
                 },
                 toToday: toToday))
-            toast = "收进题库 \(Int(r.added)) 道" + (toToday ? "，放进了今天这一组" : "")
-                + (r.rejected > 0 ? "；\(Int(r.rejected)) 道核不上页面原文，没收" : "")
+            toast = "已加入题库 \(Int(r.added)) 道" + (toToday ? "，并加入今日练习" : "")
+                + (r.rejected > 0 ? "，\(Int(r.rejected)) 道与原文不符" : "")
             quiz = nil
             await loadDaily()
             await loadPractice()
@@ -205,7 +205,7 @@ extension AppModel {
         do {
             _ = try await client.dailySaveDigest(d)
             digest = nil
-            toast = "今天的小结存下了，知识库日志里也记了一条"
+            toast = "已保存今日小结"
             await loadDaily()
             await loadKb()
         } catch { failure = error.localizedDescription }
@@ -245,23 +245,23 @@ extension AppModel {
 /// 一页的复习状态，念成人话。状态来自同一张复习表 —— 知识库里不另记一份「我会不会」
 enum KbWords {
     static func review(due: Bool, repetitions: Double, lastGrade: Double?) -> (String, Bool) {
-        if let g = lastGrade, g < 3 { return ("上次没答上", true) }
+        if let g = lastGrade, g < 3 { return ("上次未答出", true) }
         if due && repetitions > 0 { return ("到期", true) }
-        if repetitions == 0 && lastGrade == nil { return ("还没练过", false) }
-        if repetitions >= 2 { return ("稳", false) }
-        return ("练过", false)
+        if repetitions == 0 && lastGrade == nil { return ("未练习", false) }
+        if repetitions >= 2 { return ("已掌握", false) }
+        return ("已练习", false)
     }
 
     static func visibility(_ raw: String) -> String {
-        ["public": "可公开", "private": "私有", "nda": "保密"][raw] ?? raw
+        ["public": "公开", "private": "私有", "nda": "保密"][raw] ?? raw
     }
 
     static func reason(_ r: DailyItem_reason) -> (String, Bool) {
         switch r {
         case .due: return ("到期", true)
-        case .weak: return ("上次没答上", true)
-        case .fresh: return ("没练过", false)
-        case .kb_new: return ("今天新出的", false)
+        case .weak: return ("上次未答出", true)
+        case .fresh: return ("未练习", false)
+        case .kb_new: return ("今日新题", false)
         }
     }
 }

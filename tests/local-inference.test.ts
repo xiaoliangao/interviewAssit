@@ -216,7 +216,7 @@ describe('选模型：写进接入点配置，带上引擎声明', () => {
     await expect(useLocalModel('ollama', 'nomic-embed-text:latest', { fetchImpl: machine({ ollama: true }).fetchImpl }))
       .rejects.toThrow(/没有/);
     expect(fs.existsSync(providersFile())).toBe(false);
-    await expect(useLocalModel('vllm' as never, 'x', { fetchImpl: machine().fetchImpl })).rejects.toThrow(/不认得/);
+    await expect(useLocalModel('vllm' as never, 'x', { fetchImpl: machine().fetchImpl })).rejects.toThrow(/不支持的本地模型服务/);
   });
 
   it('选了之后设置页认得出来；模型被删了要说出来', async () => {
@@ -279,14 +279,14 @@ describe('路由：选了就能处理保密级；没有时报错指向本机推�
   it('什么都没配：保密级报 NoProviderAvailable，话说的是去「本机推理」装一个，不是去配 key', async () => {
     const err = await route('code_analysis', 'nda', { registry: new Map(), routes: {} }).catch((e) => e);
     expect(err).toBeInstanceOf(NoProviderAvailable);
-    expect(err.message).toContain('本机推理');
+    expect(err.message).toContain('本地模型');
     expect(err.message).toContain('Ollama');
-    expect(err.message).toContain('正确行为');
+    expect(err.message).toContain('只能由本地模型处理');
     // 公开级的同一种错误说的是另一条出路
     const pub = await route('jd_extract', 'public', { registry: new Map(), routes: {} }).catch((e) => e);
     expect(pub).toBeInstanceOf(NoProviderAvailable);
     expect(pub.message).not.toContain('保密');
-    expect(pub.message).toContain('配一个');
+    expect(pub.message).toContain('添加模型服务');
   });
 
   it('只有云端：保密级报 PrivacyBlocked，并指向本机推理；界面文案里没有命令', async () => {
@@ -295,8 +295,8 @@ describe('路由：选了就能处理保密级；没有时报错指向本机推�
       registry: buildRegistry(conf, deps(machine().fetchImpl)), routes: routesWithConfig(conf),
     }).catch((e) => e);
     expect(err).toBeInstanceOf(PrivacyBlocked);
-    expect(err.message).toContain('没有开关');
-    expect(err.message).toContain('「本机推理」');
+    expect(err.message).toContain('不能发送到云端');
+    expect(err.message).toContain('「设置 → 本地模型」');
     expect(err.message).not.toMatch(/brew|ollama pull|assit /);
   });
 
@@ -311,7 +311,7 @@ describe('路由：选了就能处理保密级；没有时报错指向本机推�
     const nda = await route('code_analysis', 'nda', { registry, routes, availability }).catch((e) => e);
     expect(nda).toBeInstanceOf(PrivacyBlocked);
     expect(nda.localDown).toEqual(['local:ollama']);
-    expect(nda.message).toContain('连不上');
+    expect(nda.message).toContain('无法连接');
     expect(nda.message).not.toContain('装 Ollama 或 LM Studio');
     // 没有生成请求被发出去：只问过「端口上有没有东西」
     expect(m.seen.every((u) => !u.endsWith('/chat/completions'))).toBe(true);
@@ -327,7 +327,7 @@ describe('路由：选了就能处理保密级；没有时报错指向本机推�
       registry: buildRegistry(only, deps(m.fetchImpl)), routes: routesWithConfig(only),
     }).catch((e) => e);
     expect(e2).toBeInstanceOf(NoProviderAvailable);
-    expect(e2.message).toContain('连不上');
+    expect(e2.message).toContain('无法连接');
   });
 
   it('没声明引擎的回环地址按 api 算：保密级不交给它', async () => {

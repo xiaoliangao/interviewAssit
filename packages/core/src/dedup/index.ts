@@ -95,7 +95,7 @@ export function checkCooldown(
     return {
       blocked: true,
       daysAgo: days,
-      reason: `${days} 天前投过同公司同类岗位（冷却窗口 ${cooldownDays} 天）`,
+      reason: `${days} 天前投递过该公司的同类岗位（建议间隔 ${cooldownDays} 天）`,
     };
   }
   return { blocked: false, reason: '', daysAgo: days };

@@ -28,8 +28,7 @@ export function ignore(
   const parsed = IgnoreReason.safeParse(input.reason?.trim());
   if (!parsed.success) {
     throw new Error(
-      `忽略原因要从这几个里选：${IgnoreReason.options.join(' / ')}。` +
-        '具体情况写在备注里 —— 原因要能归类，归不了类的统计等于没有。',
+      `忽略原因须为以下之一：${IgnoreReason.options.join(' / ')}。具体情况请写在备注中。`,
     );
   }
   const score =

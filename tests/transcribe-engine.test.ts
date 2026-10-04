@@ -109,7 +109,7 @@ describe('引擎选择：用户自己装的 whisper 优先，没有就用系统�
   it('系统识别的显示名、占用空间；长音频模型可下载时只说「可以下」，不说「更准」', () => {
     const st = engineStatus({}, () => null, () => probe());
     expect(st.label).toBe('系统语音识别 · 听写模型');
-    expect(st.space).toBe('由系统管理，不占应用空间');
+    expect(st.space).toBe('由系统管理，不占用应用空间');
     expect(st.canInstallSystemModel).toBe(true);
     expect(st.hint).toMatch(/可以下载/);
     expect(st.hint).not.toMatch(/更准/);

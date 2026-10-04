@@ -106,7 +106,7 @@ function readMd(file: string): string {
   if (!fs.existsSync(file)) throw new BadMarkdown(`找不到文件：${path.basename(file)}`);
   const st = fs.statSync(file);
   if (st.size > MAX_BYTES) {
-    throw new BadMarkdown(`${(st.size / 1024 / 1024).toFixed(1)}MB，超过 2MB 上限。确认一下选对了文件。`);
+    throw new BadMarkdown(`文件 ${(st.size / 1024 / 1024).toFixed(1)} MB，超过 2 MB 上限，请确认选择的文件。`);
   }
   return fs.readFileSync(file, 'utf8');
 }
@@ -143,7 +143,7 @@ export function validateMdExtract(db: Db, text: string, output: string): Pick<Md
     if (content.length < 4 || content.length > 300) { dropped.push({ reason: '不像一道题', text: content.slice(0, 60) }); continue; }
     const at = key(quote).length >= 4 ? flat.indexOf(key(quote)) : -1;
     if (at < 0) {
-      dropped.push({ reason: '依据对不上原文 —— 笔记里没讲过的题不收', text: content.slice(0, 60) });
+      dropped.push({ reason: '依据与原文不符，未收录', text: content.slice(0, 60) });
       continue;
     }
     const n = normalizeContent(content);

@@ -212,7 +212,7 @@ describe('.ics 是导出物，不把私密内容带到日历云上', () => {
 
     expect(ics).not.toContain('claim-inventory-oversell-fix');
     expect(ics).not.toContain('claim-secret-project');
-    expect(ics).toContain('2 条主张');
+    expect(ics).toContain('2 条经历要点');
   });
 
   it('UID 和 SEQUENCE 从库里来，改期之后导出的是同一场', () => {

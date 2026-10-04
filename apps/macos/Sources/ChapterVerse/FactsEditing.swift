@@ -97,7 +97,7 @@ extension AppModel {
             needsSetup = false
             try await reload()
             startAutoCollect()
-            toast = "生成了 \(Int(r.created)) 份模板"
+            toast = "已创建个人资料"
         } catch {
             failure = error.localizedDescription
             // 没建成就别放人进去 —— 里面每个面板都会当场抛
@@ -245,8 +245,8 @@ extension AppModel {
             factsDirty = false
             // 保存失败不是靠异常报的：contract 校验不过时会带着 issues 回来
             toast = issues.isEmpty
-                ? "已写回文件。打分要等「同步到库」之后才变"
-                : "写回了，但有 \(issues.count) 条校验问题：\(issues.prefix(2).map(\.message).joined(separator: "；"))"
+                ? "已保存。点「重新载入」后用于评分"
+                : "已保存，但有 \(issues.count) 处需要修正：\(issues.prefix(2).map(\.message).joined(separator: "；"))"
         } catch {
             failure = error.localizedDescription
         }
@@ -256,9 +256,9 @@ extension AppModel {
         do {
             let r = try await client.factsSync()
             try await reload()
-            toast = "已同步：主张新增 \(Int(r.claimsInserted))、更新 \(Int(r.claimsUpdated))、未变 \(Int(r.claimsUnchanged))"
+            toast = "已重新载入：经历要点新增 \(Int(r.claimsInserted))，更新 \(Int(r.claimsUpdated))"
                 // staleFiles 是 A 阶段发现的那个「preload 手抄本漏掉、界面一直看不见」的字段
-                + (r.staleFiles.isEmpty ? "" : "；\(r.staleFiles.count) 个文件比库里旧")
+                + (r.staleFiles.isEmpty ? "" : "，\(r.staleFiles.count) 个文件未更新")
         } catch {
             failure = error.localizedDescription
         }

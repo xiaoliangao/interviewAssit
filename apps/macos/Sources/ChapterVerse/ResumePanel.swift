@@ -29,8 +29,8 @@ struct ResumePanel: View {
 
     private var summary: String {
         var parts: [String] = []
-        if let d = model.detail { parts.append("目标：\(d.company)　\(d.title)") }
-        else { parts.append("没有选中岗位") }
+        if let d = model.detail { parts.append("目标岗位：\(d.company) · \(d.title)") }
+        else { parts.append("未选择岗位") }
         if !model.versions.isEmpty { parts.append("\(model.versions.count) 个版本") }
         return parts.joined(separator: "　")
     }
@@ -42,7 +42,7 @@ struct ResumePanel: View {
             SectionHead(text: "生成")
 
             if model.detail == nil {
-                Text("先在岗位池选一个岗位，或者直接贴一段 JD。")
+                Text("在岗位池中选择岗位，或在下方粘贴职位描述。")
                     .font(D.small).foregroundStyle(D.quiet)
                 TextEditor(text: $jdText)
                     .font(D.small).frame(maxWidth: D.proseWidth, minHeight: 80)
@@ -51,8 +51,8 @@ struct ResumePanel: View {
 
             HStack(spacing: D.group) {
                 Picker("", selection: $mode) {
-                    Text("草稿").tag("draft")
-                    Text("最终稿").tag("final")
+                    Text("预览版").tag("draft")
+                    Text("正式版").tag("final")
                 }.labelsHidden().frame(width: 130)
 
                 Picker("", selection: $model.resumeTemplate) {
@@ -62,7 +62,7 @@ struct ResumePanel: View {
                     }
                 }.labelsHidden().frame(width: 180)
 
-                Toggle("让模型改写措辞", isOn: $rewrite)
+                Toggle("AI 润色", isOn: $rewrite)
                 Spacer()
                 Button("生成") {
                     Task {
@@ -77,13 +77,13 @@ struct ResumePanel: View {
             }
 
             Prose(text: mode == "final"
-                  ? "最终稿会走全部闸门：待确认或已过期的主张会让生成失败，标着「待补」的指标渲染成占位符，永远不由模型填数字。"
-                  : "草稿允许待确认的主张进来，用来看排版和取舍。它不该发出去。",
+                  ? "正式版仅使用已确认的经历要点；待补充的数据显示为占位符，AI 不会填写数字。"
+                  : "预览版包含待确认的经历要点，仅用于预览，不建议投递。",
                   font: D.small)
                 .foregroundStyle(mode == "final" ? D.ink : D.quiet)
 
             if let probe = model.latexProbe, probe.engine == nil {
-                Prose(text: "本机没有 LaTeX 引擎，选 LaTeX 模板会退回 HTML 排版。", font: D.small)
+                Prose(text: "未安装 LaTeX，LaTeX 模板将使用网页排版。", font: D.small)
                     .foregroundStyle(D.quiet)
             }
         }
@@ -94,7 +94,7 @@ struct ResumePanel: View {
     @ViewBuilder private func result(_ r: GenerateForJobResult) -> some View {
         VStack(alignment: .leading, spacing: D.group) {
             HStack(alignment: .firstTextBaseline) {
-                SectionHead(text: "这一版")
+                SectionHead(text: "本次生成")
                 Text(r.templateUsed).font(D.small).foregroundStyle(D.faint)
                 Spacer()
                 if let p = r.pdfPath { Button("打开 PDF") { model.openFile(p) }.controlSize(.small) }
@@ -103,9 +103,9 @@ struct ResumePanel: View {
 
             // HTML 出来了不代表 PDF 出来了。这条必须显眼
             if let e = r.pdfError {
-                Prose(text: "PDF 没出来：\(e)", font: D.small).foregroundStyle(D.vermilion)
+                Prose(text: "PDF 生成失败：\(e)", font: D.small).foregroundStyle(D.vermilion)
             } else if r.pdfPath == nil {
-                Prose(text: "只生成了网页版，没有 PDF。投递前要确认拿到的是 PDF。", font: D.small)
+                Prose(text: "仅生成了网页版。投递前请确认已生成 PDF。", font: D.small)
                     .foregroundStyle(D.vermilion)
             }
             if let note = r.templateNote {
@@ -113,7 +113,7 @@ struct ResumePanel: View {
             }
 
             if !r.violations.isEmpty {
-                block("闸门拦下的", owed: true) {
+                block("未通过检查", owed: true) {
                     ForEach(r.violations.indices, id: \.self) { i in
                         let v = r.violations[i]
                         Prose(text: v.message + (v.claimId.map { "（\($0)）" } ?? ""), font: D.small)
@@ -126,7 +126,7 @@ struct ResumePanel: View {
             // 改成待确认之后重新生成，简历就只是悄悄少一段经历 ——
             // 而「这条没匹配上」和「这条被你自己降级了」是两回事
             if !r.excludedClaims.isEmpty {
-                block("没进这一版的主张", owed: true) {
+                block("未使用的经历要点", owed: true) {
                     ForEach(r.excludedClaims.indices, id: \.self) { i in
                         let e = r.excludedClaims[i]
                         LedgerRow(dense: true, leadWidth: 64) {
@@ -135,7 +135,7 @@ struct ResumePanel: View {
                             Prose(text: e.sourceFact, font: D.small)
                         }
                     }
-                    Prose(text: "它们匹配这个岗位，但最终稿只收已确认的。要用就先去主张账本核一遍。",
+                    Prose(text: "这些要点与岗位相关但尚未确认，确认后可用于正式版。",
                           font: D.tiny).foregroundStyle(D.faint)
                 }
             }
@@ -143,35 +143,35 @@ struct ResumePanel: View {
             // 和上面那块是两种状态：那块是「进不来」，这块是「进来了但你上次没讲清」。
             // 不拦最终稿 —— 事实没变、闸门也过了，要不要带着它去面试是人的决定
             if !r.readinessRisks.isEmpty {
-                block("进了但你上次没讲清", owed: true) {
+                block("掌握程度待加强", owed: true) {
                     ForEach(r.readinessRisks.indices, id: \.self) { i in
                         let k = r.readinessRisks[i]
                         LedgerRow(dense: true, leadWidth: 64) {
-                            StateWord(text: k.state == .failed ? "没讲清" : "不踏实", owed: true)
+                            StateWord(text: k.state == .failed ? "未掌握" : "一般", owed: true)
                         } content: {
                             Prose(text: k.sourceFact + (k.lastTestedAt.map { "（\(String($0.prefix(10)))）" } ?? ""),
                                   font: D.small)
                         }
                     }
-                    Prose(text: "事实没变，闸门也过了。要不要带着它去面试是你的决定。",
+                    Prose(text: "这些要点已写入简历，建议面试前复习。",
                           font: D.tiny).foregroundStyle(D.faint)
                 }
             }
 
             if !r.droppedMetrics.isEmpty {
-                block("略过的指标", owed: true) {
+                block("未填写的数据", owed: true) {
                     ForEach(r.droppedMetrics.indices, id: \.self) { i in
                         let d = r.droppedMetrics[i]
                         Prose(text: "\(d.claimId)：\(d.names.joined(separator: "、"))", font: D.small)
                             .foregroundStyle(D.vermilion)
                     }
-                    Prose(text: "这些数字不会由模型填——要么你核实后写进事实库，要么它不出现在简历上。",
+                    Prose(text: "AI 不会填写数字。核实后在经历要点中补充，否则不会出现在简历中。",
                           font: D.tiny).foregroundStyle(D.faint)
                 }
             }
 
             if !r.rewriteSkipped.isEmpty {
-                block("改写跳过的", owed: false) {
+                block("未润色", owed: false) {
                     ForEach(r.rewriteSkipped.indices, id: \.self) { i in
                         let s = r.rewriteSkipped[i]
                         Prose(text: "\(s.claimId)：\(s.reason)", font: D.small).foregroundStyle(D.quiet)
@@ -179,7 +179,7 @@ struct ResumePanel: View {
                 }
             }
 
-            block("正文 \(r.bullets.count) 条", owed: false) {
+            block("内容 \(r.bullets.count) 条", owed: false) {
                 ForEach(r.bullets.indices, id: \.self) { i in
                     let b = r.bullets[i]
                     LedgerRow(dense: true) {
@@ -188,7 +188,7 @@ struct ResumePanel: View {
                         HStack(alignment: .top, spacing: D.inline) {
                             Prose(text: b.text, font: D.small)
                             if b.rewritten {
-                                Text("已改写").font(D.tiny).foregroundStyle(D.faint)
+                                Text("已润色").font(D.tiny).foregroundStyle(D.faint)
                             }
                         }
                     }
@@ -210,10 +210,10 @@ struct ResumePanel: View {
             HStack(alignment: .firstTextBaseline) {
                 SectionHead(text: "BOSS 在线简历")
                 Spacer()
-                Button("出文案") { Task { await model.makeBossCopy() } }
+                Button("生成") { Task { await model.makeBossCopy() } }
                     .controlSize(.small).disabled(model.busy)
             }
-            Prose(text: "这份不按岗位出，是给所有 HR 看的那一版。按当前选中的岗位给关键词排序。",
+            Prose(text: "BOSS 直聘个人主页上的简历，面向所有招聘方。关键词按当前选中的岗位排序。",
                   font: D.small).foregroundStyle(D.quiet)
             if let b = model.bossCopy { bossResult(b) }
         }
@@ -224,7 +224,7 @@ struct ResumePanel: View {
             Prose(text: note, font: D.small).foregroundStyle(D.quiet)
         }
         if b.fields.isEmpty {
-            Prose(text: "一条能用的主张都没有。先去主张账本把它们核一遍 —— 文案只从已确认的主张里出。",
+            Prose(text: "暂无已确认的经历要点。请先在「经历要点」中确认。",
                   font: D.small).foregroundStyle(D.vermilion)
         }
         ForEach(b.fields.indices, id: \.self) { i in
@@ -232,7 +232,7 @@ struct ResumePanel: View {
             Divider().overlay(D.rule)
         }
         if !b.excluded.isEmpty {
-            block("没进文案的主张", owed: true) {
+            block("未使用的经历要点", owed: true) {
                 ForEach(b.excluded.indices, id: \.self) { i in
                     let e = b.excluded[i]
                     LedgerRow(dense: true, leadWidth: 120) {
@@ -244,10 +244,10 @@ struct ResumePanel: View {
             }
         }
         if !b.keywords.skip.isEmpty {
-            Prose(text: "JD 提到但你没有证据的词，没写进去：\(b.keywords.skip.joined(separator: "、"))",
+            Prose(text: "JD 中的以下关键词没有经历支撑，未写入：\(b.keywords.skip.joined(separator: "、"))",
                   font: D.small).foregroundStyle(D.ink)
         }
-        Prose(text: "经历描述等主张能挂到具体雇主之后再出：现在分不出哪条经历属于哪家公司，页面上的字数上限也还没确认。",
+        Prose(text: "经历要点关联到公司后，才会生成工作经历描述。",
               font: D.small).foregroundStyle(D.ink)
     }
 
@@ -269,11 +269,11 @@ struct ResumePanel: View {
                 .frame(maxWidth: D.proseWidth, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             if f.short, let min = f.min {
-                Text("不到 \(Int(min)) 字：太短的「个人优势」等于没写，再核实一两条主张").font(D.tiny)
+                Text("不足 \(Int(min)) 字，建议再确认几条经历要点").font(D.tiny)
                     .foregroundStyle(D.vermilion)
             }
             if !f.dropped.isEmpty {
-                Text("塞不下，略过了 \(f.dropped.count) 条：\(f.dropped.joined(separator: "、"))").font(D.tiny)
+                Text("超出字数，已省略 \(f.dropped.count) 条：\(f.dropped.joined(separator: "、"))").font(D.tiny)
                     .foregroundStyle(D.vermilion)
             }
         }
@@ -282,7 +282,7 @@ struct ResumePanel: View {
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        model.toast = "已复制，去 BOSS 编辑页粘贴"
+        model.toast = "已复制"
     }
 
     // MARK: 版本与模板
@@ -310,11 +310,11 @@ struct ResumePanel: View {
                             }
                             Spacer(minLength: D.inline)
                             if v.adoptedAt != nil {
-                                Text("采用中").font(D.tiny).foregroundStyle(D.quiet)
-                                Button("取消采用") { Task { await model.unadopt(v.id) } }
+                                Text("当前版本").font(D.tiny).foregroundStyle(D.quiet)
+                                Button("取消") { Task { await model.unadopt(v.id) } }
                                     .controlSize(.small)
                             } else {
-                                Button("采用") { Task { await model.adopt(v.id) } }
+                                Button("设为当前") { Task { await model.adopt(v.id) } }
                                     .controlSize(.small)
                             }
                         }

@@ -113,14 +113,14 @@ final class WebHost: NSObject, ObservableObject {
     /// core 会自己等「卡片出来了没有」，这里卡住只会让一次超时变成一次失败
     func open(_ url: String, background: Bool, timeoutMs: Int?) async throws -> JSONValue {
         guard let u = URL(string: url), let scheme = u.scheme?.lowercased(), ["http", "https"].contains(scheme) else {
-            throw HostError("内置浏览器只开 http / https 的地址：\(url)")
+            throw HostError("只能打开 http 或 https 网址：\(url)")
         }
         let (id, w) = makeTab(configuration)
         show(id, background: background)
         w.load(URLRequest(url: u))
         await waitLoad(id, timeoutMs: timeoutMs ?? 30_000)
         // 开失败了就说失败：交一张空白页回去，core 只会报「认不出岗位结构」，离真因差着一层
-        if let e = errors[id] { throw HostError("打不开 \(e.host)：\(e.what)") }
+        if let e = errors[id] { throw HostError("无法打开 \(e.host)：\(e.what)") }
         return tabJSON(id)
     }
 
@@ -279,7 +279,7 @@ final class WebHost: NSObject, ObservableObject {
         // 开失败后 WebKit 把 url 清回 nil；这时标签和地址栏留着没打开的那个网址，人才知道失败的是哪一个
         let err = w.url == nil ? errors[id] : nil
         let url = w.url?.absoluteString ?? err?.url ?? ""
-        let title = err.map { "打不开 · \($0.host)" }
+        let title = err.map { "无法打开 · \($0.host)" }
             ?? ((w.title ?? "").isEmpty ? (w.url?.host ?? "新标签页") : w.title!)
         if tabs[i].title != title || tabs[i].url != url { tabs[i] = Tab(id: id, title: title, url: url) }
         if id == currentId { syncChrome() }
@@ -474,20 +474,20 @@ extension WebHost: WKNavigationDelegate, WKUIDelegate {
     /// 这台机器上最常见的一种：代理软件只给了一个本地端口、没开系统代理，
     /// 而内置浏览器和 Safari 一样只认系统设置，不认别处配的代理变量
     static func describe(_ ns: NSError) -> (String, String?) {
-        let net = "内置浏览器走的是系统设置里的网络和代理，和 Safari 一样。开着代理软件的话，看看它的系统代理（或 TUN 模式）是不是打开了；关掉代理也试一次。"
+        let net = "内置浏览器使用系统的网络和代理设置。如果使用了代理软件，请确认已开启系统代理或 TUN 模式，或关闭代理后重试。"
         guard ns.domain == NSURLErrorDomain else { return (ns.localizedDescription, nil) }
         switch ns.code {
         case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed:
-            return ("找不到这个域名", "网址可能打错了。BOSS 直聘是 www.zhipin.com。")
+            return ("找不到该域名", "请检查网址是否正确。")
         case NSURLErrorNotConnectedToInternet: return ("没有网络连接", nil)
         case NSURLErrorTimedOut: return ("连接超时", net)
-        case NSURLErrorCannotConnectToHost: return ("连不上服务器", net)
-        case NSURLErrorNetworkConnectionLost: return ("连接中断了", net)
+        case NSURLErrorCannotConnectToHost: return ("无法连接服务器", net)
+        case NSURLErrorNetworkConnectionLost: return ("连接已中断", net)
         case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted,
              NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
              NSURLErrorServerCertificateNotYetValid:
-            return ("建立不了安全连接", "证书不被信任 —— 中间可能有代理在拆 https。" + net)
-        case NSURLErrorBadURL, NSURLErrorUnsupportedURL: return ("这不是一个能打开的网址", nil)
+            return ("无法建立安全连接", "证书不受信任，可能有代理在拦截 HTTPS。" + net)
+        case NSURLErrorBadURL, NSURLErrorUnsupportedURL: return ("网址无效", nil)
         default: return (ns.localizedDescription, nil)
         }
     }
@@ -514,8 +514,8 @@ extension WebHost: WKNavigationDelegate, WKUIDelegate {
         p.canChooseDirectories = parameters.allowsDirectories
         p.allowsMultipleSelection = parameters.allowsMultipleSelection
         p.message = uploadDefault == nil
-            ? "选一份要交给这个网页的文件"
-            : "默认停在采用中的那一版简历上。传哪一份，由你决定。"
+            ? "选择要上传的文件"
+            : "默认选中当前版本的简历。"
         // 给的是文件地址时，选文件框会停在它所在的目录、并把它选中
         if let u = uploadDefault { p.directoryURL = u }
         if let win = w.window {

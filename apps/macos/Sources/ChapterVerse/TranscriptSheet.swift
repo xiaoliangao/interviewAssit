@@ -37,7 +37,7 @@ struct TranscriptSheet: View {
                 Text("提取问答").font(D.sectionTitle)
                 Text(recording.label).font(D.small).foregroundStyle(D.quiet)
                 Spacer()
-                Text(turns == nil ? "第 1 步 · 看一遍脱敏稿" : "第 2 步 · 看一遍问答")
+                Text(turns == nil ? "第 1 步 · 检查脱敏文本" : "第 2 步 · 检查问答")
                     .font(D.tiny).foregroundStyle(D.faint)
             }
             if let p = problem {
@@ -76,17 +76,17 @@ struct TranscriptSheet: View {
                 .font(D.small)
                 .frame(minHeight: 300)
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(D.rule))
-            Text("这份文字会按「私有」级走模型路由；没有可用接入点时会告诉你去设置里开。")
+            Text("文本按私有内容处理，仅发送给允许私有内容的模型服务。")
                 .font(D.tiny).foregroundStyle(D.ink)
             HStack {
                 Button("取消") { dismiss() }
                 Spacer()
-                Button(working ? "切分中…" : "切成问答") { Task { await extract() } }
+                Button(working ? "正在提取…" : "提取问答") { Task { await extract() } }
                     .buttonStyle(.ink)
                     .disabled(working || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         } else if problem == nil {
-            Text("正在准备脱敏稿…").font(D.small).foregroundStyle(D.quiet)
+            Text("正在准备脱敏文本…").font(D.small).foregroundStyle(D.quiet)
         }
     }
 
@@ -98,7 +98,7 @@ struct TranscriptSheet: View {
             let r = try await model.extractTurns(recording.id, text: text)
             turns = r.turns.map { Turn(question: $0.question, answer: $0.answer) }
             if r.turns.isEmpty {
-                problem = "模型没给出可用的切分，你可以手动加。"
+                problem = "未能提取问答，可手动添加。"
             }
         } catch { problem = error.localizedDescription }
     }
@@ -116,29 +116,29 @@ struct TranscriptSheet: View {
                             Button(role: .destructive) { turns?.remove(at: i) } label: {
                                 Image(systemName: "trash")
                             }
-                            .buttonStyle(.icon).help("删掉这一问")
+                            .buttonStyle(.icon).help("删除")
                         }
-                        TextField("面试官问的", text: binding(i, \.question), axis: .vertical)
+                        TextField("问题", text: binding(i, \.question), axis: .vertical)
                             .textFieldStyle(.paper).font(D.small)
-                        TextField("你答的（没答上就空着）", text: binding(i, \.answer), axis: .vertical)
+                        TextField("回答（可留空）", text: binding(i, \.answer), axis: .vertical)
                             .textFieldStyle(.paper).font(D.small)
                             .lineLimit(2...8)
                     }
                     Divider().overlay(D.rule)
                 }
-                Button("加一条") { turns?.append(Turn(question: "", answer: "")) }.controlSize(.small)
+                Button("添加") { turns?.append(Turn(question: "", answer: "")) }.controlSize(.small)
             }
         }
         HStack(spacing: D.inline) {
-            Text("这场叫").font(D.small).foregroundStyle(D.quiet)
-            TextField("一面", text: $label).textFieldStyle(.paper).frame(width: 220)
+            Text("名称").font(D.small).foregroundStyle(D.quiet)
+            TextField("例：一面", text: $label).textFieldStyle(.paper).frame(width: 220)
             Spacer()
-            Button("回到脱敏稿") { turns = nil; problem = nil }
-            Button(working ? "存着…" : "存成一场面经") { Task { await save() } }
+            Button("返回上一步") { turns = nil; problem = nil }
+            Button(working ? "正在保存…" : "保存为面试记录") { Task { await save() } }
                 .buttonStyle(.ink)
                 .disabled(working || label.isEmpty || !list.contains { !$0.question.isEmpty })
         }
-        Text("存的时候不带自评。答得怎么样，之后在逐题复盘里自己判 —— 自评会改到账本里，誊写不该有这个后果。")
+        Text("保存时不含自评，可稍后在逐题复盘中填写。")
             .font(D.tiny).foregroundStyle(D.faint)
     }
 

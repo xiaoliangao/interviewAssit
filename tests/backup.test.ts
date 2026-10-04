@@ -279,7 +279,7 @@ describe('拷坏的备份在动目标目录之前就被拦下', () => {
     const v = verifyBackup(dest);
     expect(v.ok).toBe(false);
     expect(v.corrupt).toContain('facts/profile.yaml');
-    expect(() => restoreBackup(dest, path.join(out, 'restored'))).toThrow(/对不上/);
+    expect(() => restoreBackup(dest, path.join(out, 'restored'))).toThrow(/内容不一致/);
   });
 
   it('多出清单里没有的文件：报出来，但照样能恢复', async () => {
@@ -330,7 +330,7 @@ describe('恢复带得走数据，带不走授权', () => {
     expect(p.is_available).toBe(0);
     // 配置本身留着：重新填一次 key 就能用，不用从头配一遍
     expect(p.credential_ref).toBe('assit/api:deepseek');
-    expect(r.invalidated.join(' ')).toMatch(/接入点/);
+    expect(r.invalidated.join(' ')).toMatch(/模型服务需要重新填写 Key/);
   });
 
   it('平台首轮放行退回未放行', async () => {
@@ -347,7 +347,7 @@ describe('恢复带得走数据，带不走授权', () => {
       .get() as { first_run_cleared_at: string | null };
     d.close();
     expect(boss.first_run_cleared_at).toBeNull();
-    expect(r.invalidated.join(' ')).toMatch(/首轮/);
+    expect(r.invalidated.join(' ')).toMatch(/重新确认首次采集/);
   });
 
   it('风控锁原样保留 —— 恢复不是解锁的办法', async () => {

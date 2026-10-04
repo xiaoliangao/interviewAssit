@@ -43,7 +43,7 @@ extension AppModel {
                 failed.append(id)
             }
         }
-        toast = "查完了：新增 \(added) 个" + (failed.isEmpty ? "" : "，出错的：" + failed.joined(separator: "、"))
+        toast = "检查完成，新增 \(added) 个" + (failed.isEmpty ? "" : "，失败：" + failed.joined(separator: "、"))
         do { try await reload() } catch { failure = error.localizedDescription }
     }
 
@@ -58,7 +58,7 @@ extension AppModel {
     /// 还没有 BOSS 这个源时补一个。关键词和城市不写 —— 跟着采集目标走
     func addBossSource() async {
         if await saveSource(SourceDraft(id: "boss", platform: .cdp, enabled: true, site: "boss")) {
-            toast = "加上了 BOSS。先在右边的浏览器里登录一次"
+            toast = "已添加 BOSS，请在内置浏览器中登录"
             poolBrowser = true
             openBossHome()
         }
@@ -80,10 +80,15 @@ extension SourceDraft {
 }
 
 /// 一个源在人眼里叫什么：公司名优先，其次备注，最后才是 id
+/// 来源的 id 是文件里的键（tencent / boss），上屏用人认得的名字
 func sourceName(_ s: SourceRow) -> String {
     if let c = s.company, !c.isEmpty { return c }
-    if let n = s.note, !n.isEmpty { return n }
-    if s.platform == .api { return ["tencent": "腾讯", "bytedance": "字节跳动"][s.adapter ?? ""] ?? s.id }
+    let known = ["tencent": "腾讯", "bytedance": "字节跳动", "boss": "BOSS 直聘",
+                 "51job": "前程无忧", "liepin": "猎聘", "zhaopin": "智联招聘"]
+    if let k = known[s.adapter ?? s.site ?? ""] { return k }
+    // 备注是手写的自由文本，常常是一整句说明，只有短的才拿来当名字
+    if let n = s.note?.trimmingCharacters(in: .whitespaces), !n.isEmpty, n.count <= 20 { return n }
+    if let b = s.board, !b.isEmpty { return b }
     return s.id
 }
 
@@ -104,8 +109,8 @@ struct PortalSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PanelHeader(title: "官网订阅", summary: "官网没有统一的订阅入口。这里认出它用的招聘系统，存成一个采集源，跟着自动采集一起查。") {
-                Button("关掉") { open = false }
+            PanelHeader(title: "订阅官网", summary: "识别官网使用的招聘系统，订阅后定期检查新岗位。") {
+                Button("完成") { open = false }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: D.group) {
@@ -134,21 +139,21 @@ struct PortalSheet: View {
     private var ask: some View {
         VStack(alignment: .leading, spacing: D.inline) {
             HStack(spacing: D.inline) {
-                TextField("公司名，或者它招聘页的网址", text: $query)
+                TextField("公司名或招聘页网址", text: $query)
                     .textFieldStyle(.paper)
                     .onSubmit { Task { await detect() } }
-                Button(detecting ? "在认…" : "认一下") { Task { await detect() } }
+                Button(detecting ? "正在识别…" : "识别") { Task { await detect() } }
                     .buttonStyle(.ink)
                     .disabled(detecting || query.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button(model.findingSite ? "在找…" : "让助手找") { Task { await find() } }
+                Button(model.findingSite ? "正在查找…" : "助手查找") { Task { await find() } }
                     .disabled(model.findingSite || finderGate?.ok != true || query.trimmingCharacters(in: .whitespaces).isEmpty)
                     .help(finderGate.flatMap { $0.ok ? nil : $0.message }
-                          ?? "只知道公司名时用：助手在内置浏览器里用 Google 搜它的招聘官网，认出用的是哪家招聘系统。找到了等你点订阅")
+                          ?? "根据公司名在网上查找招聘官网")
             }
-            Text("认得出的：腾讯、字节的招聘站，飞书招聘建的官网（*.jobs.feishu.cn），Greenhouse / Lever / Ashby，自带结构化岗位数据的页面。Moka、北森这类加密的采不了。只知道公司名、认不出来时点「让助手找」。")
+            Text("支持腾讯、字节跳动、飞书招聘、Greenhouse、Lever、Ashby，以及提供结构化岗位数据的页面。Moka、北森等加密站点不支持。")
                 .font(D.tiny).foregroundStyle(D.faint).fixedSize(horizontal: false, vertical: true)
             if let g = finderGate, !g.ok {
-                Text(g.message ?? "「让助手找」要一个模型接入点。").font(D.tiny).foregroundStyle(D.quiet)
+                Text(g.message ?? "「助手查找」需要先配置模型服务。").font(D.tiny).foregroundStyle(D.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -157,33 +162,33 @@ struct PortalSheet: View {
     @ViewBuilder private func verdict(_ r: DetectResult) -> some View {
         VStack(alignment: .leading, spacing: D.inline) {
             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
-                Text(r.system ?? "认不出").font(D.bodyEmph)
+                Text(r.system ?? "无法识别").font(D.bodyEmph)
                 StateWord(text: Self.word[r.verdict] ?? "", owed: r.verdict == .unsupported)
             }
             Prose(text: r.explain, font: D.small).foregroundStyle(D.quiet)
             if let d = r.draft {
                 HStack(spacing: D.inline) {
                     Text("公司名").font(D.small).foregroundStyle(D.quiet)
-                    TextField("这家公司叫什么", text: $company).textFieldStyle(.paper).frame(width: 220)
+                    TextField("例：某某科技", text: $company).textFieldStyle(.paper).frame(width: 220)
                     if d.platform == .feishu && company.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Text("飞书招聘的接口不报公司名，要你填").font(D.tiny).foregroundStyle(D.vermilion)
+                        Text("飞书招聘站点需填写公司名").font(D.tiny).foregroundStyle(D.vermilion)
                     }
                 }
                 HStack(spacing: D.inline) {
                     let exists = model.sources.contains { $0.id == d.id }
-                    Button(exists ? "更新这个订阅" : (d.browserUa == true ? "订阅（用浏览器 UA）" : "订阅")) {
+                    Button(exists ? "更新订阅" : (d.browserUa == true ? "订阅（使用浏览器 UA）" : "订阅")) {
                         Task { await subscribe(d) }
                     }
                     .buttonStyle(.ink)
                     .disabled(model.busy || (d.platform == .feishu && company.trimmingCharacters(in: .whitespaces).isEmpty))
                     if let id = justAdded, id == d.id {
-                        Button(model.busy ? "在查…" : "现在查一次") { Task { await model.collect(source: id) } }
+                        Button(model.busy ? "正在检查…" : "立即检查") { Task { await model.collect(source: id) } }
                             .disabled(model.busy)
                     }
-                    if let h = r.homepage { Button("去官网看看") { visit(h) } }
+                    if let h = r.homepage { Button("打开官网") { visit(h) } }
                 }
             } else if let h = r.homepage {
-                Button("去官网看看") { visit(h) }
+                Button("打开官网") { visit(h) }
             }
             if let f = model.failure {
                 Prose(text: f, font: D.tiny).foregroundStyle(D.vermilion)
@@ -194,7 +199,7 @@ struct PortalSheet: View {
     }
 
     private static let word: [DetectResult_verdict: String] = [
-        .ready: "能订阅", .needs_ua: "能订阅，要用浏览器 UA", .unsupported: "采不了", .unknown: "还认不出",
+        .ready: "可订阅", .needs_ua: "可订阅（需使用浏览器 UA）", .unsupported: "不支持", .unknown: "无法识别",
     ]
 
     @ViewBuilder private var subscriptions: some View {
@@ -202,13 +207,13 @@ struct PortalSheet: View {
         VStack(alignment: .leading, spacing: D.inline) {
             SectionHead(text: subs.isEmpty ? "已订阅" : "已订阅 \(subs.count) 家")
             if subs.isEmpty {
-                Empty(text: "一家都还没订阅。订阅之后它跟着自动采集一起查，岗位落进岗位池的「网申」那一栏。")
+                Empty(text: "暂无订阅。订阅后，新岗位会加入网申栏。")
             }
             ForEach(subs, id: \.id) { s in
                 row(s)
                 Divider().overlay(D.rule)
             }
-            Text("查什么词、哪个城市、实习还是社招，跟着采集目标走 —— 在岗位池的「采集源」里改。")
+            Text("关键词、城市和招聘类型在「岗位来源」中设置。")
                 .font(D.tiny).foregroundStyle(D.faint)
         }
     }
@@ -220,24 +225,24 @@ struct PortalSheet: View {
             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                 Toggle("", isOn: Binding(get: { s.enabled }, set: { on in Task { await model.enableSource(s.id, on) } }))
                     .labelsHidden().toggleStyle(.paper)
-                    .help(s.enabled ? "开着：「查一遍」和自动采集会带上它" : "停着：不查它")
+                    .help(s.enabled ? "已启用" : "已停用")
                 Text(sourceName(s)).font(D.bodyEmph)
                 Text(SourcesSheet.platformName[s.platform.rawValue] ?? s.platform.rawValue)
                     .font(D.tiny).foregroundStyle(D.quiet)
                 Spacer(minLength: D.inline)
-                Text(h.lastOkAt.map { "带进来 \(Int(h.totalJobs)) 个 · 上次 " + Words.clock($0) } ?? "还没查过")
+                Text(h.lastOkAt.map { "已收录 \(Int(h.totalJobs)) 个 · 上次检查 " + Words.clock($0) } ?? "尚未检查")
                     .font(D.tiny).monospacedDigit().foregroundStyle(broken ? D.vermilion : D.faint)
-                Button("查这个") { Task { await model.collect(source: s.id) } }
+                Button("检查") { Task { await model.collect(source: s.id) } }
                     .controlSize(.small).disabled(model.busy || !s.enabled)
-                Button("退订") { Task { await model.removeSource(s.id) } }
+                Button("取消订阅") { Task { await model.removeSource(s.id) } }
                     .controlSize(.small)
-                    .help("从订阅里拿掉。已经进了岗位池的岗位留着")
+                    .help("已加入岗位池的岗位会保留")
             }
             if !s.needs.isEmpty {
                 Text(s.needs).font(D.tiny).foregroundStyle(D.vermilion).padding(.leading, 28)
             }
             if broken, let e = h.lastError {
-                Text("连着失败 \(Int(h.consecutiveFailures)) 次：\(e)").font(D.tiny).foregroundStyle(D.vermilion)
+                Text("连续失败 \(Int(h.consecutiveFailures)) 次：\(e)").font(D.tiny).foregroundStyle(D.vermilion)
                     .lineLimit(2).padding(.leading, 28)
             }
         }
@@ -265,7 +270,7 @@ struct PortalSheet: View {
         let draft = d.with(company: c.isEmpty ? d.company : c, note: d.note ?? (c.isEmpty ? nil : c))
         if await model.saveSource(draft) {
             justAdded = draft.id
-            model.toast = "订阅了\(c.isEmpty ? draft.id : c)，之后跟着自动采集一起查"
+            model.toast = "已订阅 \(c.isEmpty ? draft.id : c)"
         }
     }
 

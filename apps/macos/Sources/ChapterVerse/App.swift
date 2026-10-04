@@ -373,8 +373,8 @@ final class AppModel: ObservableObject {
             versions = try await client.resumeVersions(nil)
             // HTML 出来了不代表 PDF 出来了，回执要分开说
             toast = r.pdfPath != nil
-                ? "已生成，PDF 在 \(r.templateUsed) 模板下出好了"
-                : "只生成了 HTML：\(r.pdfError ?? "没有 PDF")"
+                ? "已生成 PDF（\(r.templateUsed)）"
+                : "PDF 生成失败，已生成网页版：\(r.pdfError ?? "原因未知")"
         } catch {
             failure = error.localizedDescription
         }
@@ -396,7 +396,7 @@ final class AppModel: ObservableObject {
         do {
             _ = try await client.resumeAdopt(id)
             versions = try await client.resumeVersions(nil)
-            toast = "已采用这一版"
+            toast = "已设为当前版本"
         } catch { failure = error.localizedDescription }
     }
 
@@ -404,7 +404,7 @@ final class AppModel: ObservableObject {
         do {
             _ = try await client.resumeUnadopt(id)
             versions = try await client.resumeVersions(nil)
-            toast = "已取消采用"
+            toast = "已取消当前版本"
         } catch { failure = error.localizedDescription }
     }
 
@@ -424,7 +424,7 @@ final class AppModel: ObservableObject {
         do {
             let r = try await client.jobsPaste(.init(jdText: jdText))
             try await reload()
-            toast = "已入库（\(r.outcome)）"
+            toast = "已加入岗位池（\(r.outcome)）"
         } catch {
             failure = error.localizedDescription
         }
@@ -440,7 +440,7 @@ final class AppModel: ObservableObject {
         do {
             _ = try await client.jobsIgnore(jobId, reason, nil, note.isEmpty ? nil : note)
             try await reload()
-            toast = "已忽略。它会进下次口径复盘"
+            toast = "已忽略"
         } catch { failure = error.localizedDescription }
     }
 
@@ -513,7 +513,7 @@ final class AppModel: ObservableObject {
 
     /// 人对准备度的补偿事件。只动准备度，账本一个字不动；理由必填（core 也会挡）
     func reviseReadiness(_ id: String, _ readiness: ClaimsReviseReadinessArg1, _ note: String) async {
-        await write(readiness == .solid ? "记下了：讲得清了（账本没动）" : "记下了：维持账本，只是没讲好") {
+        await write(readiness == .solid ? "已标记为掌握" : "已标记为待加强") {
             _ = try await client.claimsReviseReadiness(id, readiness, note)
         }
     }
@@ -522,15 +522,15 @@ final class AppModel: ObservableObject {
     /// 再记一条准备度的人工事件把「待复核」清掉 —— 改账本和改准备度是两件事，
     /// set-level 只管前者。准备度仍记为没讲清：改了账本不等于讲得清了
     func resolveReviewByLevel(_ id: String, _ level: ClaimsSetLevelArg1, _ note: String) async {
-        await write("责任等级改为「\(level.rawValue)」，理由记进了账本") {
+        await write("参与程度已改为「\(level.rawValue)」") {
             _ = try await client.claimsSetLevel(id, level, note)
-            _ = try await client.claimsReviseReadiness(id, .failed, "复核后改了责任等级：\(note)")
+            _ = try await client.claimsReviseReadiness(id, .failed, "核对后修改了参与程度：\(note)")
         }
     }
 
     /// 复核清单里的「转待确认」：同上，改的是核实状态
     func resolveReviewByStatus(_ id: String, _ note: String) async {
-        await write("已转「待确认」，理由记进了账本") {
+        await write("已改为待确认") {
             _ = try await client.claimsSetStatus(id, "待确认", note)
             _ = try await client.claimsReviseReadiness(id, .failed, "复核后转待确认：\(note)")
         }
@@ -538,17 +538,17 @@ final class AppModel: ObservableObject {
 
     /// 复核一条训练当年自动改过的记录。撤销 = 追加补偿事件，不删旧的
     func reviewAutoEdit(_ eventId: Double, _ decision: ClaimsReviewAutoEditArg1, _ note: String) async {
-        await write(decision == .reverted ? "已撤销那次自动改动（新增了一条补偿事件）" : "已记下：维持那次改动") {
+        await write(decision == .reverted ? "已撤销该修改" : "已保留该修改") {
             _ = try await client.claimsReviewAutoEdit(eventId, decision, note)
         }
     }
 
     func setWording(_ id: String, _ wording: String) async {
-        await write("措辞已写回文件") { _ = try await client.claimsSetWording(id, wording) }
+        await write("措辞已保存") { _ = try await client.claimsSetWording(id, wording) }
     }
 
     func undo(_ eventId: Double) async {
-        await write("已撤销（新增了一条反向事件）") { _ = try await client.claimsUndo(eventId, nil) }
+        await write("已撤销") { _ = try await client.claimsUndo(eventId, nil) }
     }
 
     func open(_ jobId: String) async {
@@ -563,16 +563,16 @@ enum Panel: String, CaseIterable, Identifiable {
         switch self {
         case .today: return "今日"
         case .jobs: return "岗位池"
-        case .claims: return "主张账本"
-        case .facts: return "事实库"
+        case .claims: return "经历要点"
+        case .facts: return "个人资料"
         case .resume: return "简历"
         case .repos: return "代码仓库"
-        case .apply: return "投递管线"
+        case .apply: return "投递进度"
         case .settings: return "设置"
         case .mock: return "模拟面试"
         case .practice: return "练习"
         case .kb: return "知识库"
-        case .review: return "面经"
+        case .review: return "面试复盘"
         }
     }
     var icon: String {
@@ -673,20 +673,20 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: D.between) {
             VStack(alignment: .leading, spacing: D.group) {
                 Wordmark()
-                PanelHeader(title: "先把事实库建起来", summary: "这是第一次打开，还没有可用的事实库。")
+                PanelHeader(title: "开始使用", summary: "先创建个人资料。")
             }
 
-            Prose(text: "会在你的数据目录里生成一份模板：基本档案、一条示例主张、仓库清单、采集源、一份打分规则，外加一份说明。已经存在的文件一个都不会被覆盖。")
+            Prose(text: "将创建一套初始资料：基本信息、一条示例经历、岗位来源和评分规则。已有的文件不会被覆盖。")
 
             // 为什么是事实库排在最前面：这个工具的差异化在证据，不在让模型改简历
-            Prose(text: "之后你要做的是把示例主张换成你自己的经历 —— 简历里的每一句都要能指回这里的一条事实，这是整个工具成立的前提。",
+            Prose(text: "创建后，把示例经历换成你自己的。简历里的每一句都来自这些经历。",
                   font: D.small).foregroundStyle(D.quiet)
 
             if let f = model.failure {
                 Prose(text: f, font: D.small).foregroundStyle(D.vermilion)
             }
 
-            Button(model.busy ? "正在生成…" : "生成事实库模板") {
+            Button(model.busy ? "正在创建…" : "创建个人资料") {
                 Task { await model.scaffoldFacts() }
             }
             .buttonStyle(.ink).disabled(model.busy)
@@ -727,9 +727,9 @@ struct SidebarView: View {
                     // 侧栏是目录，目录里不该有全屏最大的字
                     HStack(alignment: .firstTextBaseline, spacing: D.group) {
                         digest(Int(t.newToday), "新增")
-                        digest(Int(t.unscored), "待打分", owed: true)
+                        digest(Int(t.unscored), "待评分", owed: true)
                         if !t.brokenSources.isEmpty {
-                            digest(t.brokenSources.count, "源异常", owed: true)
+                            digest(t.brokenSources.count, "来源异常", owed: true)
                         }
                     }
                     .padding(.leading, 28).padding(.bottom, 2)
@@ -913,7 +913,7 @@ struct JobsColumn: View {
                 }
                 .controlSize(.small)
                 // 不挂 esc：按键等价先于网页拿到按键，网页里按 esc 关个弹层就会把人踢出浏览器
-                .help(selected == nil ? "回到岗位池首页，目录也放出来" : "回到岗位详情，目录也放出来")
+                .help(selected == nil ? "返回找岗位" : "返回岗位详情")
                 Spacer(minLength: D.inline)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text("岗位池").font(D.bodyEmph)
@@ -927,10 +927,10 @@ struct JobsColumn: View {
             }
             if let a = model.agent, !a.done {
                 HStack(spacing: D.inline) {
-                    Button("助手 · 第 \(Int(a.budget.steps)) 步 · 收了 \(Int(a.budget.collected)) 个") { model.agentPane = true }
-                        .help("看助手每一步干了什么")
+                    Button("助手 · 第 \(Int(a.budget.steps)) 步 · 已收录 \(Int(a.budget.collected))") { model.agentPane = true }
+                        .help("查看助手进度")
                     Spacer(minLength: 4)
-                    Button("停") { Task { await model.stopAgent() } }
+                    Button("停止") { Task { await model.stopAgent() } }
                 }
                 .buttonStyle(.note)
             }
@@ -941,13 +941,13 @@ struct JobsColumn: View {
     @ViewBuilder private var collectButton: some View {
         switch model.poolSource {
         case .portal:
-            Button(model.busy ? "采集中…" : "查一遍") { Task { await model.collectPortals() } }
+            Button(model.busy ? "正在检查…" : "立即检查") { Task { await model.collectPortals() } }
                 .disabled(model.busy || model.agentRunning || model.portalSources.isEmpty)
-                .help(model.portalSources.isEmpty ? "还没订阅官网" : "把订阅的官网都查一遍")
+                .help(model.portalSources.isEmpty ? "尚未订阅官网" : "检查已订阅官网的新岗位")
         case .boss:
-            Button(model.busy ? "采集中…" : "采 BOSS") { Task { await model.collectBoss() } }
+            Button(model.busy ? "正在采集…" : "采集 BOSS") { Task { await model.collectBoss() } }
                 .disabled(model.busy || model.agentRunning || model.bossSource?.enabled != true)
-                .help("在内置浏览器里打开 BOSS 的搜索页，读页面上显示出来的岗位")
+                .help("在内置浏览器中采集 BOSS 直聘的岗位")
         }
     }
 
@@ -970,18 +970,18 @@ struct JobsColumn: View {
                 }
                 Spacer(minLength: D.inline)
                 if let a = model.agent, !a.done {
-                    Button("助手在找 · 收了 \(Int(a.budget.collected)) 个") {
+                    Button("助手搜索中 · 已收录 \(Int(a.budget.collected))") {
                         model.poolBrowser = true
                         model.agentPane = true
                     }
                     .buttonStyle(.note)
-                    .help("看助手每一步干了什么")
+                    .help("查看助手进度")
                 } else {
                     Button("找岗位") { goHome() }
                         .controlSize(.small)
                         .fixedSize()
                         .disabled(selected == nil && model.detail == nil)
-                        .help("回岗位池首页：让助手找、订阅官网、采 BOSS、自己录")
+                        .help("助手搜索、订阅官网、采集 BOSS、手动录入")
                 }
             }
             HStack(alignment: .firstTextBaseline, spacing: D.group) {
@@ -989,7 +989,7 @@ struct JobsColumn: View {
                 Spacer(minLength: D.inline)
                 Button(model.poolManaging ? "完成" : "管理") { model.poolManaging.toggle() }
                     .buttonStyle(.note)
-                    .help("勾选岗位、批量删除")
+                    .help("选择岗位并批量删除")
             }
         }
         .padding(.horizontal, D.group).padding(.top, D.group).padding(.bottom, D.inline + 2)
@@ -1008,8 +1008,8 @@ struct GroupedJobList: View {
         if model.jobGroups.isEmpty {
             // 空的那一栏要说岗位从哪来，不然看着像坏了
             Text(model.poolSource == .boss
-                 ? "BOSS 这一栏还没有岗位。在「找岗位」那一页点「打开 BOSS」登录，再「采 BOSS」；或者在 BOSS 上看到一个，收进来。"
-                 : "网申这一栏还没有岗位。在「找岗位」那一页让助手找、订阅几家官网，或者自己录一条。")
+                 ? "暂无 BOSS 岗位。可在「找岗位」中登录并采集 BOSS 直聘。"
+                 : "暂无网申岗位。可在「找岗位」中使用助手搜索、订阅官网或手动录入。")
                 .font(D.small).foregroundStyle(D.quiet)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(D.group)
@@ -1063,7 +1063,7 @@ struct GroupedJobList: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(g.label).font(D.bodyEmph).foregroundStyle(D.ink).lineLimit(1)
                         // 以前是「投过 1　3　100」三个裸数字并排，谁是谁全靠猜
-                        Text("\(Int(g.count)) 个" + (g.applied > 0 ? " · 投过 \(Int(g.applied))" : ""))
+                        Text("\(Int(g.count)) 个" + (g.applied > 0 ? " · 已投 \(Int(g.applied))" : ""))
                             .font(D.tiny).monospacedDigit().foregroundStyle(D.quiet).lineLimit(1)
                     }
                     if !g.hint.isEmpty {
@@ -1075,7 +1075,7 @@ struct GroupedJobList: View {
                 Text(g.topScore.map { String(Int($0)) } ?? "—")
                     .font(D.small).monospacedDigit()
                     .foregroundStyle(g.topScore == nil ? D.faint : D.quiet)
-                    .help("这一堆里的最高分")
+                    .help("该公司岗位的最高分")
             }
             .contentShape(Rectangle())
         }
@@ -1098,32 +1098,32 @@ struct ReviewSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PanelHeader(title: "口径复盘", summary: summary) {
-                Button("关掉") { open = false }.controlSize(.small)
+            PanelHeader(title: "评分校准", summary: summary) {
+                Button("完成") { open = false }.controlSize(.small)
             }
             if let r = model.review {
                 ScrollView {
                     VStack(alignment: .leading, spacing: D.between) {
-                        block("高分却被你忽略", r.highScoreIgnored,
-                              hint: "规则高估了什么？这几个分给高了，但你自己不想投。")
-                        block("低分却投了", r.lowScoreApplied,
-                              hint: "规则低估了什么？这几个分给低了，你还是投了。")
+                        block("高分但已忽略", r.highScoreIgnored,
+                              hint: "评分可能偏高的岗位。")
+                        block("低分但已投递", r.lowScoreApplied,
+                              hint: "评分可能偏低的岗位。")
                         clusters(r.reasonClusters)
-                        Prose(text: "这里不会替你改打分规则 —— 偏好会变，自动调参会把「这周心情不好多忽略了几个」固化成规则。",
+                        Prose(text: "评分规则不会自动调整，需要时在「个人资料」的求职偏好中修改。",
                               font: D.tiny).foregroundStyle(D.faint)
                     }
                     .padding(.top, D.between)
                 }
             } else {
-                Empty(text: "读取中…").padding(.top, D.between)
+                Empty(text: "正在读取…").padding(.top, D.between)
             }
         }
         .padding(D.page).frame(width: 620, height: 520)
     }
 
     private var summary: String {
-        guard let r = model.review else { return "读取中" }
-        return "高分忽略 \(r.highScoreIgnored.count)　低分投递 \(r.lowScoreApplied.count)"
+        guard let r = model.review else { return "正在读取…" }
+        return "高分忽略 \(r.highScoreIgnored.count) · 低分投递 \(r.lowScoreApplied.count)"
     }
 
     @ViewBuilder private func block(_ title: String, _ rows: [ReviewRow], hint: String) -> some View {
@@ -1132,7 +1132,7 @@ struct ReviewSheet: View {
             Prose(text: hint, font: D.small).foregroundStyle(D.quiet)
                 .padding(.top, 2).padding(.bottom, D.inline)
             if rows.isEmpty {
-                Empty(text: "还没有。这一栏空着说明规则和你的判断暂时没打架。")
+                Empty(text: "暂无。")
             }
             ForEach(rows, id: \.jobId) { row in
                 LedgerRow(dense: true, leadWidth: 40) {
@@ -1164,7 +1164,7 @@ struct ReviewSheet: View {
             SectionHead(text: "忽略原因分布", count: cs.count)
                 .padding(.bottom, D.inline)
             if cs.isEmpty {
-                Empty(text: "还没有忽略过任何岗位。")
+                Empty(text: "暂无忽略记录。")
             }
             ForEach(cs, id: \.reason) { c in
                 LedgerRow(dense: true, leadWidth: 40) {
@@ -1295,7 +1295,7 @@ struct JobRowView: View {
                     // 「没披露」和「评了低分」是两回事，不能长一样。但它不是你欠的判断 ——
                     // 以前每行都上朱，一列下来满屏红点，真正等你放行、解锁的那几处反倒不显眼
                     if !job.unknownDims.isEmpty {
-                        StateWord(text: "未披露 \(job.unknownDims.count)", owed: false)
+                        StateWord(text: "\(job.unknownDims.count) 项未注明", owed: false)
                     }
                 }
                 .lineLimit(1)
@@ -1318,8 +1318,8 @@ struct JobDetailView: View {
     @State private var note = ""
 
     private var summary: String {
-        [detail.company, detail.city ?? "", detail.salaryRaw ?? "薪资未披露"]
-            .filter { !$0.isEmpty }.joined(separator: "　")
+        [detail.company, detail.city ?? "", detail.salaryRaw ?? "薪资未注明"]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     var body: some View {
@@ -1336,13 +1336,13 @@ struct JobDetailView: View {
                         HStack(spacing: D.inline) {
                             // 投递在网站上由你亲手完成，都在内置浏览器里：BOSS 的打招呼，官网的填表
                             if let u = model.pageURL(detail) {
-                                Button(u.contains("zhipin.com") ? "在 BOSS 上打开" : "在官网上打开") { model.openInBrowser(u) }
+                                Button(u.contains("zhipin.com") ? "在 BOSS 打开" : "在官网打开") { model.openInBrowser(u) }
                                     .controlSize(.small)
                             }
-                            Button("不投这个") { ignoring = true }.controlSize(.small)
+                            Button("忽略") { ignoring = true }.controlSize(.small)
                             Button("删除", role: .destructive) { deleting = true }
                                 .controlSize(.small)
-                                .help("从岗位池里删掉（投过、生成过简历、挂着面试的删不掉）")
+                                .help("从岗位池删除。已投递或已生成简历的岗位不能删除")
                         }
                     }
                 }
@@ -1365,8 +1365,8 @@ struct JobDetailView: View {
     /// 个案细节进备注。
     private var ignoreSheet: some View {
         VStack(alignment: .leading, spacing: D.group) {
-            Text("不投这个").font(D.sectionTitle)
-            Prose(text: "\(detail.company)　\(detail.title)", font: D.small).foregroundStyle(D.quiet)
+            Text("忽略岗位").font(D.sectionTitle)
+            Prose(text: "\(detail.company) · \(detail.title)", font: D.small).foregroundStyle(D.quiet)
 
             Picker("", selection: $reason) {
                 ForEach(JobsIgnoreArg1.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -1374,12 +1374,11 @@ struct JobDetailView: View {
             .labelsHidden().pickerStyle(.radioGroup)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("备注（可不填）").font(D.small).foregroundStyle(D.quiet)
-                TextField("具体是什么情况", text: $note).textFieldStyle(.paper)
+                Text("备注（选填）").font(D.small).foregroundStyle(D.quiet)
+                TextField("补充说明", text: $note).textFieldStyle(.paper)
             }
 
-            Prose(text: "原因会进「口径复盘」：高分却被你忽略的，说明打分规则高估了某些维度。规则仍然由你自己改 —— 这里不会替你调。",
-                  font: D.tiny).foregroundStyle(D.faint)
+            Prose(text: "忽略原因会用于「评分校准」。", font: D.tiny).foregroundStyle(D.faint)
 
             HStack {
                 Spacer()
@@ -1409,7 +1408,7 @@ struct JobDetailSections: View {
         VStack(alignment: .leading, spacing: D.between) {
             if let t = detail.trace {
                 VStack(alignment: .leading, spacing: D.group) {
-                    SectionHead(text: "逐项证据", count: t.components.count)
+                    SectionHead(text: "评分明细", count: t.components.count)
                     // 分数说的是「这个岗位对你合不合适」，不是「这个岗位好不好」
                     ForEach(t.components.keys.sorted(), id: \.self) { k in
                         if let c = t.components[k] {
@@ -1430,11 +1429,11 @@ struct JobDetailSections: View {
                     // 不适用是灰的（已经有结论的事，不欠你判断）；
                     // 评了 0 分则老老实实待在上面的逐项证据里
                     if !t.unknown_dims.isEmpty {
-                        Text("没披露，不计入分母：\(t.unknown_dims.map { Self.dim($0.rawValue) }.joined(separator: "、"))")
+                        Text("JD 未注明，不参与评分：\(t.unknown_dims.map { Self.dim($0.rawValue) }.joined(separator: "、"))")
                             .font(D.small).foregroundStyle(D.vermilion)
                     }
                     if let na = t.na_dims, !na.isEmpty {
-                        Text("对你不成立，分母里也去掉：\(na.map { Self.dim($0.rawValue) }.joined(separator: "、"))")
+                        Text("不适用，不参与评分：\(na.map { Self.dim($0.rawValue) }.joined(separator: "、"))")
                             .font(D.small).foregroundStyle(D.quiet)
                     }
 
@@ -1446,26 +1445,26 @@ struct JobDetailSections: View {
                     // 不是「你还欠一个判断」。真正欠判断的是上面那行未披露
                     if let by = t.capped_by, !by.isEmpty {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("封顶规则「\(by)」把分数从 \(Int(t.raw_score)) 压到 \(Int(t.final_score))")
+                            Text("触发上限「\(by)」：\(Int(t.raw_score)) 分降为 \(Int(t.final_score)) 分")
                                 .font(D.small).foregroundStyle(D.ink)
                             if t.caps.count > 1 {
                                 // 触发 ≠ 真的封住了：分数本来就更低时不会生效
-                                Text("同时触发但没生效：\(t.caps.filter { $0 != by }.joined(separator: "、"))")
+                                Text("另触发（未生效）：\(t.caps.filter { $0 != by }.joined(separator: "、"))")
                                     .font(D.tiny).foregroundStyle(D.faint)
                             }
                         }
                     } else if !t.caps.isEmpty {
-                        Text("触发了封顶规则但没压到分：\(t.caps.joined(separator: "、"))")
+                        Text("触发上限（未生效）：\(t.caps.joined(separator: "、"))")
                             .font(D.tiny).foregroundStyle(D.faint)
                     }
                 }
             } else {
-                Empty(text: "这个岗位还没有当前规则下的分数。回岗位池点「打分」。")
+                Empty(text: "尚未按当前规则评分。")
             }
 
             if let jd = detail.jdText, !jd.isEmpty {
                 VStack(alignment: .leading, spacing: D.group) {
-                    SectionHead(text: "当时的 JD")
+                    SectionHead(text: "职位描述")
                     Prose(text: jd, font: D.small)
                         .textSelection(.enabled)
                 }

@@ -47,16 +47,16 @@ export const said = (max: number) => z.string().default('').transform((x) => x.s
 /** 解析模型这一步的动作；不合规矩时说出哪里不对（给模型改、也给人看） */
 export function parseStep<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, text: string): { ok: true; value: T } | { ok: false; why: string } {
   const j = firstJson(text);
-  if (j === null) return { ok: false, why: '回话里没有 JSON 对象' };
+  if (j === null) return { ok: false, why: '返回内容中没有 JSON 对象' };
   const r = schema.safeParse(j);
   if (r.success) return { ok: true, value: r.data };
   const issue = r.error.issues[0];
-  if (!issue) return { ok: false, why: '格式不对' };
+  if (!issue) return { ok: false, why: '格式错误' };
   const at = issue.path.join('.') || 'action';
   if (issue.code === 'invalid_union_discriminator') return { ok: false, why: `action 只能是 ${issue.options.map(String).join(' / ')}` };
   if (issue.code === 'too_big') return { ok: false, why: `${at} 太长（最多 ${String(issue.maximum)} 字）` };
   if (issue.code === 'too_small') return { ok: false, why: `${at} 不能为空` };
-  if (issue.code === 'invalid_type' && issue.received === 'undefined') return { ok: false, why: `少了 ${at}` };
+  if (issue.code === 'invalid_type' && issue.received === 'undefined') return { ok: false, why: `缺少 ${at}` };
   return { ok: false, why: `${at}：${issue.message}` };
 }
 
@@ -110,7 +110,7 @@ export async function searchGoogle(holder: TabHolder, bridge: BrowserBridge, que
 
 /** 落地之后还停在 Google 上：人机验证页 / 跳转提示页。前者整轮不再搜，后者只是这一条没走通 */
 export class SearchWalled extends Error {
-  constructor() { super('Google 要人机验证，这一轮不再用它搜（不绕过）'); this.name = 'SearchWalled'; }
+  constructor() { super('Google 要求人机验证，本次不再使用 Google 搜索'); this.name = 'SearchWalled'; }
 }
 
 /**
@@ -124,7 +124,7 @@ export async function follow(holder: TabHolder, bridge: BrowserBridge, via: stri
   const url = String(r?.url ?? '');
   if (!url || onGoogle(url)) {
     if (/\/sorry\//.test(url)) throw new SearchWalled();
-    throw new Error('跳转没走完，还停在 Google 上');
+    throw new Error('跳转未完成，仍停留在 Google');
   }
   return { tabId, url };
 }

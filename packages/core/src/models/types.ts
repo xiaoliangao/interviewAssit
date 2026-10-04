@@ -47,13 +47,13 @@ export const TASK_LABEL: Record<Task, string> = {
   interview_chat: '模拟面试',
   question_answer: '题库扩展与学习路线',
   email_classify: '邮件分类',
-  transcript_extract: '录音切问答',
-  kb_ingest: '整理资料进知识库',
-  kb_quiz: '按知识库出题',
+  transcript_extract: '录音提取问答',
+  kb_ingest: '知识库整理',
+  kb_quiz: '知识库出题',
   practice_digest: '练习小结',
-  md_extract: '让模型认题',
-  collect_agent: '采集助手',
-  site_finder: '找招聘官网',
+  md_extract: 'AI 识别题目',
+  collect_agent: '助手搜索',
+  site_finder: '查找招聘官网',
 };
 
 export const ALL_TASKS: Task[] = [
@@ -126,8 +126,8 @@ export interface Provider {
  */
 function localRemedy(localDown: string[]): string {
   return localDown.length > 0
-    ? `你选的本机推理服务现在连不上（${localDown.join('、')}）：把 Ollama / LM Studio 打开，再试一次。`
-    : '这台机器上还没有可用的本机推理服务：去设置里「本机推理」那一栏 —— 装 Ollama 或 LM Studio、在里面下载一个模型，回来选上它。';
+    ? `无法连接本地模型（${localDown.join('、')}），请打开 Ollama 或 LM Studio 后重试。`
+    : '请在「设置 → 本地模型」中安装 Ollama 或 LM Studio，并选择一个模型。';
 }
 
 /**
@@ -148,17 +148,17 @@ export class PrivacyBlocked extends Error {
     // 两种情况的出路完全不同，混成一句的后果是按着错的那条去弄：
     //   private  → 你自己的东西，给某个接入点打开开关就行
     //   nda      → 你对别人的承诺，云端接入点永远不行，没有开关
-    const label: Record<string, string> = { public: '可公开', private: '私有', nda: '保密' };
+    const label: Record<string, string> = { public: '公开', private: '私有', nda: '保密' };
     const out =
       visibility === 'nda'
-        ? '保密级内容只走本机推理服务，这一条没有开关 —— 那是你对别人的承诺，不是你一个人能免除的。\n' +
-          `${localRemedy(localDown)}或者改掉这条内容的可披露范围。`
+        ? '保密内容只能由本地模型处理，不能发送到云端。\n' +
+          `${localRemedy(localDown)}也可以修改该内容的可见范围。`
         : localDown.length > 0
-          ? localRemedy(localDown) + '或者去设置里给你想用的那个接入点打开「允许处理私有内容」。'
-          : '去设置里给你想用的那个接入点打开「允许处理私有内容」，或者用一个本机推理服务（设置里「本机推理」那一栏）。';
+          ? localRemedy(localDown) + '也可以在设置中为模型服务开启「允许处理私有内容」。'
+          : '请在设置中为模型服务开启「允许处理私有内容」，或使用本地模型。';
     super(
-      `「${TASK_LABEL[task] ?? task}」这一步的内容是${label[visibility] ?? visibility}的，现在配着的接入点都处理不了：\n` +
-        rejected.map((r) => `  - ${r.id} 最高只能处理${label[r.max] ?? r.max}的内容`).join('\n') +
+      `「${TASK_LABEL[task] ?? task}」涉及${label[visibility] ?? visibility}内容，当前的模型服务均不能处理：\n` +
+        rejected.map((r) => `  - ${r.id}：仅可处理${label[r.max] ?? r.max}内容`).join('\n') +
         `\n${out}`,
     );
     this.name = 'PrivacyBlocked';
@@ -183,10 +183,10 @@ export class NoProviderAvailable extends Error {
     // 「界面文案说人话」那条规矩管的不只是静态文案，也管抛出来的错误
     super(
       visibility === 'nda'
-        ? `「${TASK_LABEL[task] ?? task}」这一步的内容是保密的，只能交给这台机器上的推理服务。${localRemedy(localDown)}没有它时这一步会被拦下 —— 这是正确行为，不是故障。`
+        ? `「${TASK_LABEL[task] ?? task}」涉及保密内容，只能由本地模型处理。${localRemedy(localDown)}`
         : localDown.length > 0
-          ? `「${TASK_LABEL[task] ?? task}」这一步没有可用的模型接入点。${localRemedy(localDown)}或者去设置里配一个接入点。`
-          : `「${TASK_LABEL[task] ?? task}」这一步没有可用的模型接入点。去设置里配一个，或者在「本机推理」那一栏选一个本机模型。`,
+          ? `「${TASK_LABEL[task] ?? task}」没有可用的模型服务。${localRemedy(localDown)}也可以在设置中添加模型服务。`
+          : `「${TASK_LABEL[task] ?? task}」没有可用的模型服务。请在设置中添加模型服务，或选择本地模型。`,
     );
     this.name = 'NoProviderAvailable';
   }

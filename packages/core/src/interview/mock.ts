@@ -169,12 +169,12 @@ function claimProbes(c: ClaimRow, notReady = false): MockQuestion[] {
   const short = what.length > 40 ? `${what.slice(0, 40)}…` : what;
   const out: MockQuestion[] = [];
   // 上次没讲清的主张先问，并且说出来为什么先问它 —— 不是随机，是你欠着的那一道
-  const again = notReady ? '你上次没讲清这条。' : '';
+  const again = notReady ? '上次未讲清。' : '';
 
   out.push({
     source: 'claim',
     content: `简历上写着「${short}」。这件事你具体做了哪一部分？`,
-    why: `${again}这条主张在账本里记的责任是「${c.responsibility_level}」，面试官会先确认边界`,
+    why: `${again}参与程度为「${c.responsibility_level}」，面试官通常会先确认你的具体分工`,
     claimId: c.id,
     questionId: null,
     difficulty: 'medium',
@@ -186,7 +186,7 @@ function claimProbes(c: ClaimRow, notReady = false): MockQuestion[] {
       source: 'claim',
       // 数字是简历上最容易被追的东西 —— 说不清怎么测的，整条主张都会被打折
       content: `你提到「${metric}」，这个数是怎么测出来的？基线是什么？`,
-      why: '带数字的主张一定会被追问口径，这是简历上最容易塌的一处',
+      why: '带数字的经历一定会被追问测量方法',
       claimId: c.id,
       questionId: null,
       difficulty: 'hard',
@@ -197,7 +197,7 @@ function claimProbes(c: ClaimRow, notReady = false): MockQuestion[] {
     out.push({
       source: 'claim',
       content: `这个项目里，哪些部分不是你做的？当时是谁在负责？`,
-      why: `账本里写的边界是「${c.boundary.trim().slice(0, 40)}」，答得含糊会被当成夸大`,
+      why: `个人贡献写的是「${c.boundary.trim().slice(0, 40)}」，回答含糊容易被视为夸大`,
       claimId: c.id,
       questionId: null,
       difficulty: 'medium',
@@ -245,7 +245,7 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
     title = pack.application.title;
     attrs = pack.attrs ?? undefined;
     hardGaps = pack.score?.hardGaps ?? [];
-    if (!pack.score) shortfall.push('投的时候没打分，所以「JD 要求但你没写」那一类题出不来。');
+    if (!pack.score) shortfall.push('投递时未评分，无法生成「JD 要求但简历未体现」类题目。');
     // 会话要挂回岗位，从挂牌上取 —— postings 不会变，和 jobs 当前的属性无关
     jobId = (db
       .prepare('SELECT p.job_id FROM applications a JOIN postings p ON p.id = a.posting_id WHERE a.id = ?')
@@ -271,7 +271,7 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
         `SELECT trace_json trace FROM job_scores WHERE job_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
       )
       .get(input.jobId) as { trace: string } | undefined;
-    if (!sc) shortfall.push('这个岗位还没打分，所以「JD 要求但你没写」那一类题出不来。去岗位池点一下「打分」。');
+    if (!sc) shortfall.push('该岗位尚未评分，无法生成「JD 要求但简历未体现」类题目。');
     else {
       try {
         hardGaps = (JSON.parse(sc.trace) as { hard_gaps?: string[] }).hard_gaps ?? [];
@@ -302,7 +302,7 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
     content: title
       ? `我们这次招的是「${title}」。先花两分钟做个自我介绍吧。`
       : '先花两分钟做个自我介绍吧。',
-    why: '几乎每一场都以它开头，而它是唯一一道你能完全准备好的题',
+    why: '几乎每场面试都以此开场，可以提前充分准备',
     claimId: null,
     questionId: null,
     difficulty: null,
@@ -323,7 +323,7 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
               ORDER BY b.sort_order`,
           )
           .all(versionId) as ClaimRow[]);
-    if (claims.length === 0) shortfall.push('这一版简历上没有挂主张，简历深挖那一类题出不来。');
+    if (claims.length === 0) shortfall.push('该版简历没有关联经历要点，无法生成简历追问题。');
     // 准备度 failed / shaky 的排前面，其余保持简历上的顺序（sort 是稳定的）。
     // 按备战包出题时也用**当前**准备度：材料是当时的，「你现在哪条讲不清」是现在的
     const ready = allReadiness(db);
@@ -336,8 +336,8 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
   } else {
     shortfall.push(
       input.jobId
-        ? '这个岗位还没采用任何一版简历，所以不会问你简历上的东西。去岗位抽屉里生成并采用一版。'
-        : '没指定简历版本，所以不会问你简历上的东西。',
+        ? '该岗位尚未采用简历，不会提问简历内容。可在「简历」中生成并采用一版。'
+        : '未指定简历版本，不会提问简历内容。',
     );
   }
 
@@ -360,7 +360,7 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
     for (const r of rows) {
       if (used.has(r.id)) continue;
       used.add(r.id);
-      questions.push(libQuestion(r, 'stack', `JD 里要求「${t}」`));
+      questions.push(libQuestion(r, 'stack', `JD 要求「${t}」`));
     }
   }
 
@@ -370,7 +370,7 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
     questions.push({
       source: 'gap',
       content: `这个岗位要求「${g}」，你简历上没有体现。这块你接触过吗？`,
-      why: '打分时它是一条硬缺口。面试官看同一份 JD，也会看到同一个缺口',
+      why: '这是评分中的明显不足，面试官也会注意到',
       claimId: null,
       questionId: null,
       difficulty: 'medium',
@@ -394,7 +394,7 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
   for (const r of weak) {
     if (used.has(r.id)) continue;
     used.add(r.id);
-    questions.push(libQuestion(r, 'weak', '你在这道题上栽过，模拟里再栽一次比在真面试里强'));
+    questions.push(libQuestion(r, 'weak', '这道题之前答得不好'));
   }
 
   // ⑥ 不够就拿题库补。真实面试考过的排前面
@@ -422,15 +422,15 @@ export function planMock(db: Db, input: PlanMockInput = {}): MockPlan {
 
   if (out.length < rounds) {
     shortfall.push(
-      `只凑出 ${out.length} 道，目标是 ${rounds} 道。题库里${seeking}这一档的题不够 —— ` +
-        '去练习页加题，或者从 Markdown 笔记导一批。',
+      `只生成了 ${out.length} 道题（目标 ${rounds} 道），题库中${seeking}类题目不足。` +
+        '可在「练习」中添加或导入题目。',
     );
   }
 
   out.push({
     source: 'closer',
     content: '你有什么想问我的吗？',
-    why: '这一题答成「没有」会直接减分，而它是少数几道能提前准备好的题',
+    why: '回答「没有」会减分，可以提前准备',
     claimId: null,
     questionId: null,
     difficulty: null,

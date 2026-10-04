@@ -75,13 +75,13 @@ export const TRANSCRIBE_TERMS = [
  * large-v3 最准（Apple Silicon 上 1 小时录音约 10–15 分钟）；量化过的 turbo 小到五分之一、中文略逊。
  */
 const WHISPER_HINT =
-  '也可以自己装 whisper（要另下模型）：\n' +
-  '· whisper.cpp：brew install whisper-cpp，再下一个模型放到 ~/.cache/whisper/ —— ' +
-  'ggml-large-v3.bin 最准（3.1GB）；ggml-large-v3-turbo-q5_0.bin 约 550MB、中文略逊；ggml-medium.bin 再次之\n' +
-  '· faster-whisper：pipx install whisper-ctranslate2，首次运行会自动下 large-v3（约 3GB）';
+  '也可以安装 whisper（需另行下载模型）：\n' +
+  '· whisper.cpp：brew install whisper-cpp，并将模型放到 ~/.cache/whisper/。' +
+  'ggml-large-v3.bin 最准确（3.1 GB）；ggml-large-v3-turbo-q5_0.bin 约 550 MB，中文略逊；ggml-medium.bin 再次之\n' +
+  '· faster-whisper：pipx install whisper-ctranslate2，首次运行会自动下载 large-v3（约 3 GB）';
 
 const SYSTEM_SETTINGS_HINT =
-  '去「系统设置 → 键盘 → 听写」把中文打开，等语言包下完 —— 用的是系统自带的本机识别，不用另装东西，也不占应用空间。';
+  '请在「系统设置 → 键盘 → 听写」中开启中文，并等待语言包下载完成。使用系统自带的本机识别，无需另外安装。';
 
 export class NoLocalEngine extends Error {
   /** `hint` 不传就是 whisper 的安装指引 —— 这里没有「云端」这一项，那不是本机的替代品 */
@@ -243,10 +243,10 @@ function noEngineHint(a: AppleProbe | null): string {
   if (!a) return WHISPER_HINT;
   const s = (id: AppleBackendId) => a.backends.find((b) => b.id === id)?.state;
   let first = SYSTEM_SETTINGS_HINT;
-  if (s('speech') === 'downloading') first = '系统正在下载中文转写模型，下完就能转写。';
-  else if (s('legacy') === 'denied') first = '没有语音识别权限。去「系统设置 → 隐私与安全性 → 语音识别」把本应用打开。';
+  if (s('speech') === 'downloading') first = '系统正在下载中文转写模型，完成后即可转写。';
+  else if (s('legacy') === 'denied') first = '没有语音识别权限。请在「系统设置 → 隐私与安全性 → 语音识别」中允许本应用。';
   else if (s('speech') === 'downloadable') {
-    first = '点「下载系统转写模型」，让系统把中文模型下下来（由系统下载和管理，不占应用空间）；或者' + SYSTEM_SETTINGS_HINT;
+    first = '可点「下载系统转写模型」（由系统下载和管理，不占用应用空间），或在「系统设置 → 键盘 → 听写」中开启中文。';
   }
   return `${first}\n\n${WHISPER_HINT}`;
 }
@@ -276,13 +276,13 @@ export function engineStatus(
     return {
       engine: e,
       label: `系统语音识别 · ${APPLE_MODEL_NAME[e.model] ?? e.model}`,
-      space: '由系统管理，不占应用空间',
+      space: '由系统管理，不占用应用空间',
       canInstallSystemModel,
       // 不说「换了会更准」：中文上两者孰优没有在这台机器上对比过，只说它是做什么的
       hint: canInstallSystemModel
-        ? '系统另有一个为长录音（会议、访谈）做的识别模型，可以下载来用。'
+        ? '系统另有一个适合长录音（会议、访谈）的识别模型，可以下载使用。'
         : probe?.backends.some((b) => b.id === 'speech' && b.state === 'downloading')
-          ? '系统正在下载那个为长录音做的识别模型，下完之后转写会自动换用它。'
+          ? '系统正在下载长录音识别模型，完成后将自动使用。'
           : '',
     };
   }
@@ -297,7 +297,7 @@ export function engineStatus(
     space,
     // 你自己装的 whisper 排在系统识别前面，这时候下系统模型也用不上，不摆这个按钮
     canInstallSystemModel: false,
-    hint: /^large-v3$/.test(name) ? '' : `换成 large-v3 会更准（现在是 ${name}）。`,
+    hint: /^large-v3$/.test(name) ? '' : `使用 large-v3 会更准确（当前为 ${name}）。`,
   };
 }
 
@@ -309,13 +309,13 @@ export async function installSystemModel(
   opts: { bin?: string | null; runner?: TranscribeOptions['runner'] } = {},
 ): Promise<void> {
   const bin = opts.bin === undefined ? findAppleTool() : opts.bin;
-  if (!bin) throw new Error('这台机器上没有系统语音识别的工具（只在 macOS 上有）。');
+  if (!bin) throw new Error('本机不支持系统语音识别（仅 macOS 可用）。');
   const runner = opts.runner ??
     (async (b: string, a: string[]) => run(b, a, { timeout: 60 * 60_000, maxBuffer: 1024 * 1024 }));
   try {
     await runner(bin, ['install', '--locale', 'zh-CN']);
   } catch (err) {
-    throw new Error(appleError(err) ?? `系统没能下载转写模型：${(err as Error).message}`);
+    throw new Error(appleError(err) ?? `无法下载系统转写模型：${(err as Error).message}`);
   }
 }
 
@@ -424,7 +424,7 @@ export async function withEngineWav<T>(
   const tmp = path.join(dir, 'engine.wav');
   try {
     (opts.toWav ?? ((s: string, d: string) => toEngineWav(s, d, opts)))(file, tmp);
-    if (!fs.existsSync(tmp)) throw new Error('转换没有产出文件，没法转写');
+    if (!fs.existsSync(tmp)) throw new Error('音频转换失败，无法转写');
     return await fn(tmp);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -466,7 +466,7 @@ export async function transcribeFile(
       }
       const segments = parseAppleOutput(stdout);
       const text = segments.map((s) => s.text).join('\n');
-      if (!text) throw new Error('转写产出为空。检查音频是不是静音，或者录音的语言是不是中文。');
+      if (!text) throw new Error('转写结果为空。请检查音频是否静音，或录音语言是否为中文。');
       return { text, segments, engine: engine.engine };
     }
 
@@ -483,7 +483,7 @@ export async function transcribeFile(
     // 认不出时间戳就退回整段文本 —— 有文字总比因为格式不认识而失败好，
     // 但这时候要把「没有分段」如实表达出来（segments 为空），不要伪造一段。
     const text = segments.length > 0 ? segments.map((s) => s.text).join('\n') : stdout.trim();
-    if (!text) throw new Error('转写产出为空。检查音频是不是静音，或者模型/语言参数对不对。');
+    if (!text) throw new Error('转写结果为空。请检查音频是否静音，或模型和语言设置是否正确。');
     return { text, segments, engine: engine.engine };
   });
 }
@@ -567,8 +567,8 @@ export async function transcribeFileCloud(
     const has = (opts.which ?? whichBin)('ffmpeg');
     if (!has && !opts.split) {
       throw new Error(
-        `录音 ${(whole.length / 1048576).toFixed(0)}MB，超过云端单次 25MB 的上限。` +
-          '装上 ffmpeg 会自动按 10 分钟切段再转；或者改用本机转写。',
+        `录音 ${(whole.length / 1048576).toFixed(0)} MB，超过云端单次 25 MB 的上限。` +
+          '安装 ffmpeg 后会自动按 10 分钟分段转写，也可以改用本机转写。',
       );
     }
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), `${newId('cut_')}-`));
@@ -577,7 +577,7 @@ export async function transcribeFileCloud(
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-    if (parts.length === 0) throw new Error('切段没有产出任何文件，没法转写');
+    if (parts.length === 0) throw new Error('音频分段失败，无法转写');
   }
 
   const texts: string[] = [];
@@ -594,7 +594,7 @@ export async function transcribeFileCloud(
   }
   // 没有 segments 就只留整段文本，如实表达「没有分段」，不伪造时间戳
   const text = segments.length > 0 ? segments.map((x) => x.text).join('\n') : texts.join('\n');
-  if (!text) throw new Error('云端转写产出为空。检查音频是不是静音，或者转写模型名对不对。');
+  if (!text) throw new Error('云端转写结果为空。请检查音频是否静音，或转写模型名是否正确。');
   return { text, segments, engine: 'cloud' };
 }
 
@@ -669,7 +669,7 @@ export async function transcribeRecording(
     .get(recordingId) as { file: string | null; status: string } | undefined;
   if (!r) throw new Error(`找不到录音 ${recordingId}`);
   if (!r.file || !fs.existsSync(r.file)) {
-    throw new Error(`录音 ${recordingId} 的音频文件已不在（status=${r.status}）。过期清理会删音频但保留记录行。`);
+    throw new Error(`录音 ${recordingId} 的音频文件已删除（过期的录音会自动删除音频，保留记录）。`);
   }
 
   const via = opts.via ?? 'local';
@@ -680,14 +680,14 @@ export async function transcribeRecording(
     viaTag = t.engine;
   } else {
     const entry = readProviderConfig().providers.find((p) => p.id === via.cloud);
-    if (!entry) throw new Error(`找不到接入点「${via.cloud}」。去设置里看一眼它还在不在。`);
+    if (!entry) throw new Error(`找不到模型服务「${via.cloud}」，请在设置中检查。`);
     const name = entry.label || entry.id;
     if (entry.protocol !== 'openai') {
-      throw new Error(`「${name}」用的是 Anthropic 协议，没有转写接口。选一个 OpenAI 协议的接入点，或者改用本机转写。`);
+      throw new Error(`「${name}」使用 Anthropic 协议，不支持转写。请选择 OpenAI 兼容的模型服务，或使用本机转写。`);
     }
     if (!entry.accepts_recordings || !entry.audio_model) {
       throw new Error(
-        `「${name}」没有声明可以处理面试录音。去设置里给它勾上「允许把面试录音发给它」，并填上转写用的模型名。`,
+        `「${name}」未开启录音转写。请在设置中为它开启「允许转写面试录音」，并填写转写模型名。`,
       );
     }
     // 存档里可能是 m4a 原件；切段和时间戳偏移都按 WAV 算，所以同样先临时转一份

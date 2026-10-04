@@ -37,8 +37,7 @@ export interface EngineProbe {
 
 const NOT_FOUND: Omit<EngineProbe, 'engine'> = {
   reason:
-    '本机没有 LaTeX 引擎。LaTeX 模板排版更讲究，但它是可选的 —— ' +
-    'HTML 那几套模板不需要任何额外安装，现在就能用。',
+    '未检测到 LaTeX 引擎。LaTeX 模板为可选项，HTML 模板无需额外安装。',
   install: [
     'brew install tectonic          # 推荐：单个二进制，宏包按需下载',
     'brew install --cask mactex     # 或者完整 TeXLive（约 4GB）',

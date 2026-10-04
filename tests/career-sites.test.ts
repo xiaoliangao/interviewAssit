@@ -181,7 +181,7 @@ describe('认官网：域名就是证据，不发请求', () => {
       const r = await d(u);
       expect(r.verdict).toBe('unsupported');
       expect(r.draft).toBeNull();
-      expect(r.explain).toContain('不逆向');
+      expect(r.explain).toContain('无法订阅');
       expect(r.explain).toContain('BOSS');
     }
   });
@@ -190,7 +190,7 @@ describe('认官网：域名就是证据，不发请求', () => {
     for (const u of ['https://horizon-campus.hotjob.cn/', 'https://wecruit.hotjob.cn/school/position/1']) {
       const r = await d(u);
       expect(r).toMatchObject({ verdict: 'unsupported', system: 'HotJob', draft: null });
-      expect(r.explain).toContain('还没接');
+      expect(r.explain).toContain('暂不支持订阅');
       expect(r.explain).not.toMatch(/加密|签名|逆向/);
       expect(r.explain).toContain('BOSS');
     }
@@ -221,7 +221,7 @@ describe('认官网：按公司名查内置的公司表', () => {
     const r = await d('一家不存在的公司');
     expect(r.verdict).toBe('unknown');
     expect(r.draft).toBeNull();
-    expect(r.explain).toContain('网址');
+    expect(r.explain).toContain('招聘官网地址');
   });
 });
 
@@ -249,7 +249,7 @@ describe('认官网：别的域名打一次页面（诚实 UA）', () => {
 
   it('打不开、认不出 → unknown，说看到了什么', async () => {
     const down = fake(() => ({ status: 404, body: 'nope' }));
-    expect((await detectCareerSite('https://x.cn/jobs', { registry: [], fetchImpl: down.impl })).explain).toContain('打不开');
+    expect((await detectCareerSite('https://x.cn/jobs', { registry: [], fetchImpl: down.impl })).explain).toContain('无法打开');
     const plain = fake(() => ({ body: '<div id="app"></div>' }));
     const r = await detectCareerSite('https://y.cn/jobs', { registry: [], fetchImpl: plain.impl });
     expect(r.verdict).toBe('unknown');

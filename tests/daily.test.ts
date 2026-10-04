@@ -245,7 +245,7 @@ describe('让模型认 Markdown 里的题', () => {
       ['Redis 单线程为什么还这么快？', '纯内存操作，IO 多路复用，避免线程切换。', 3],
       ['RDB 和 AOF 有什么区别？', null, 4],
     ]);
-    expect(r.dropped[0]!.reason).toMatch(/依据对不上原文/);
+    expect(r.dropped[0]!.reason).toMatch(/依据与原文不符/);
     expect(db.prepare('SELECT COUNT(*) n FROM questions').get()).toEqual({ n: 0 });
   });
 

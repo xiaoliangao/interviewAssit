@@ -227,11 +227,11 @@ describe('整理：提案 → 人勾 → 写', () => {
 
     expect(p.ops).toEqual([]);
     expect(p.dropped.map((d) => d.reason)).toEqual([
-      expect.stringContaining('只认新建和修改两种动作'),
-      expect.stringContaining('只认新建和修改两种动作'),
-      expect.stringContaining('引用一条都对不上资料原文'),
+      expect.stringContaining('仅支持新建和修改'),
+      expect.stringContaining('仅支持新建和修改'),
+      expect.stringContaining('引用与资料原文均不符'),
       expect.stringContaining('页面标识'),
-      expect.stringContaining('引用一条都对不上资料原文'),
+      expect.stringContaining('引用与资料原文均不符'),
     ]);
     expect(() => applyIngest(db, p.id, ['tcp-handshake'])).toThrow(KbConflict);
     const after = Object.fromEntries(wikiFiles().map((f) => [f, fs.readFileSync(path.join(kbPaths.wiki, f), 'utf8')]));
@@ -258,7 +258,7 @@ describe('整理：提案 → 人勾 → 写', () => {
     expect(p.ops).toHaveLength(1);
     expect(p.ops[0]).toMatchObject({ action: 'update', slug: 'tcp-handshake', shrinks: true });
     expect(p.ops[0]!.diff.some((l) => l.op === 'del')).toBe(true);
-    expect(p.dropped[0]!.reason).toMatch(/没有这一页/);
+    expect(p.dropped[0]!.reason).toMatch(/页面不存在/);
 
     applyIngest(db, p.id, ['tcp-handshake']);
     const page = readPage('tcp-handshake')!;
@@ -281,7 +281,7 @@ describe('整理：提案 → 人勾 → 写', () => {
     const other = addRawFile(db, file('h2.md', `# HTTP/2\n${quote}\n服务端推送已经很少用了。`)).raw;
     const a = await proposeIngest(db, other.id, scripted(JSON.stringify({ ops: [upd] })).opts);
     expect(a.ops).toEqual([]);
-    expect(a.dropped[0]!.reason).toMatch(/没有把全文交给模型/);
+    expect(a.dropped[0]!.reason).toMatch(/未读取该页全文/);
     // ② 提到了，但这一页太长，只给了摘要
     const f = path.join(kbPaths.wiki, 'tcp-handshake.md');
     fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('三次握手防止失效的连接请求被误收。', `三次握手防止失效的连接请求被误收。\n\n${'很长的一段正文。'.repeat(600)}`));
@@ -290,7 +290,7 @@ describe('整理：提案 → 人勾 → 写', () => {
     const b = await proposeIngest(db, mention.id, opts);
     expect(calls[0]!.prompt).toContain('太长，这次只给目录里的摘要');
     expect(b.ops).toEqual([]);
-    expect(b.dropped[0]!.reason).toMatch(/没有把全文交给模型/);
+    expect(b.dropped[0]!.reason).toMatch(/未读取该页全文/);
   });
 
   it('提案之后页面被人改过：这一页不写，要重新整理', async () => {

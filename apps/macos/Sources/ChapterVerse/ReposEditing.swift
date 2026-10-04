@@ -20,7 +20,7 @@ extension AppModel {
     func addLocalRepo() async {
         guard let dir = await MainActor.run(body: { Panels.pickDir(.object(["title": .string("选择仓库目录")])) })
         else { return }
-        await longTask("已接入") {
+        await longTask("已添加") {
             // 默认私有：私有代码只走本地模型，宁可事后放宽也不要默认外发
             _ = try await client.reposAddLocal(.init(localPath: dir, visibility: "private"))
         }
@@ -51,7 +51,7 @@ extension AppModel {
     }
 
     func cloneRepo(_ ref: String, isPrivate: Bool) async {
-        await longTask("已拉下来") {
+        await longTask("已导入") {
             _ = try await client.reposClone(.init(ref: ref, visibility: isPrivate ? "private" : "public"))
         }
     }
@@ -83,8 +83,8 @@ extension AppModel {
             // 候选直接进事实库，账本要跟着刷新
             try await reload()
             toast = Int(p.proposed) > 0
-                ? "出了 \(Int(p.proposed)) 条候选，去主张账本复核"
-                : "一条候选都没出"
+                ? "生成了 \(Int(p.proposed)) 条候选要点，请在「经历要点」中确认"
+                : "未生成候选要点"
         } catch {
             failure = error.localizedDescription
         }
@@ -101,7 +101,7 @@ extension AppModel {
         do {
             let r = try await client.reposGhSaveToken(token)
             ghStatus = try await client.reposGhStatus()
-            toast = "已连上 \(r.login)"
+            toast = "已连接 \(r.login)"
         } catch {
             failure = error.localizedDescription
         }
@@ -112,7 +112,7 @@ extension AppModel {
             _ = try await client.reposGhForgetToken()
             ghStatus = try await client.reposGhStatus()
             ghRepos = []
-            toast = "令牌已删除"
+            toast = "已移除访问令牌"
         } catch {
             failure = error.localizedDescription
         }

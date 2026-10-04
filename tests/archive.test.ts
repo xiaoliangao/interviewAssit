@@ -51,7 +51,7 @@ describe('压缩包导入', () => {
   it('超过 20MB 拒绝，并说清楚为什么', async () => {
     const f = path.join(dir, 'big.zip');
     fs.writeFileSync(f, Buffer.alloc(21 * 1024 * 1024));
-    await expect(importArchive(f)).rejects.toThrow(/20MB/);
+    await expect(importArchive(f)).rejects.toThrow(/20 MB/);
   });
 
   it('软链被删掉 —— 一条指向 / 的软链会让扫描走出沙箱', async () => {

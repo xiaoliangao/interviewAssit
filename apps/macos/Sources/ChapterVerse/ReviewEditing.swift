@@ -33,7 +33,7 @@ extension AppModel {
             let id = try await client.ivStart(.init(kind: kind, label: label))
             await loadSessions()
             await openReview(id)
-            toast = "开始记了，想起一道打一道"
+            toast = "已创建面试记录"
         } catch { failure = error.localizedDescription }
     }
 
@@ -64,8 +64,8 @@ extension AppModel {
         do {
             let r = try await client.ivAnalyze(id, false)
             turns = try await client.ivTurns(id)
-            toast = "分析了 \(r.analyzed.count) 轮"
-                + (r.skipped.isEmpty ? "" : "，跳过 \(r.skipped.count) 轮（\(r.skipped.map(\.reason).joined(separator: "、"))）")
+            toast = "已分析 \(r.analyzed.count) 题"
+                + (r.skipped.isEmpty ? "" : "，跳过 \(r.skipped.count) 题（\(r.skipped.map(\.reason).joined(separator: "、"))）")
         } catch { failure = error.localizedDescription }
     }
 
@@ -99,7 +99,7 @@ extension AppModel {
         do {
             let r = try await client.ivAbsorbSession(id)
             absorbed = try await client.ivAbsorbed(id)
-            toast = "收了 \(r.absorbed.count) 道进练习"
+            toast = "已加入题库 \(r.absorbed.count) 道"
                 + (r.skipped.isEmpty ? "" : "，跳过 \(r.skipped.count) 道")
             await loadDrill()
         } catch { failure = error.localizedDescription }
@@ -134,10 +134,10 @@ extension AppModel {
                 label: label.isEmpty ? nil : label, jobId: jobId)) else { return }  // 取消了选文件
             await loadRecordings()
             if r.needsConversion {
-                toast = r.note ?? "存档了，但这个格式本机转写引擎读不了"
+                toast = r.note ?? "已存档，但本机无法转写此格式"
             } else {
                 // 存的是原件，不再转码 —— 转写时才临时转一份 WAV，用完就删
-                toast = "已存档" + (r.deduped ? "，和之前那份是同一个文件" : "")
+                toast = "已存档" + (r.deduped ? "（文件已存在）" : "")
             }
         } catch { failure = error.localizedDescription }
     }
@@ -154,10 +154,10 @@ extension AppModel {
             let place: String
             switch r.engine {
             case .cloud: place = "云端 \(cloud.map { $0.label.isEmpty ? $0.id : $0.label } ?? "")"
-            case .apple_speech: place = "系统语音识别，本机"
-            default: place = "\(r.engine.rawValue)，本机"
+            case .apple_speech: place = "系统语音识别"
+            default: place = "\(r.engine.rawValue)"
             }
-            toast = "转写完成：\(Int(r.chars)) 字，\(Int(r.segments)) 段（\(place)）"
+            toast = "转写完成：\(Int(r.chars)) 字（\(place)）"
         } catch { failure = error.localizedDescription }
     }
 
@@ -168,7 +168,7 @@ extension AppModel {
         defer { installingModel = false }
         do {
             recEngine = try await client.recInstallEngine()
-            toast = "系统转写模型下好了" + (recEngine?.label.map { "：\($0)" } ?? "")
+            toast = "系统转写模型已下载" + (recEngine?.label.map { "：\($0)" } ?? "")
         } catch { failure = error.localizedDescription }
     }
 
@@ -193,7 +193,7 @@ extension AppModel {
             recordingId: id, label: label,
             turns: turns.map { RecImportTurnsArg0_turnsItem(question: $0.0, answer: $0.1) }))
         await loadSessions()
-        toast = "存成了一场面经：\(Int(r.count)) 问。答得怎么样，在逐题复盘里自己判"
+        toast = "已保存面试记录，共 \(Int(r.count)) 题"
         return r.sessionId
     }
 
@@ -213,7 +213,7 @@ extension AppModel {
         do {
             _ = try await client.recDeleteAudio(id)
             await loadRecordings()
-            toast = "音频已删，记录那一行留着"
+            toast = "已删除音频"
         } catch { failure = error.localizedDescription }
     }
 }

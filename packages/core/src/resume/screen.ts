@@ -173,11 +173,11 @@ function jdOfVersion(db: Db, versionId: string): string {
   const v = db
     .prepare('SELECT jd_sha256 FROM resume_versions WHERE id = ?')
     .get(versionId) as { jd_sha256: string | null } | undefined;
-  if (!v) throw new NothingToScreen(`没有这一版简历：${versionId}`);
+  if (!v) throw new NothingToScreen(`找不到该版本简历：${versionId}`);
   if (!v.jd_sha256) {
     throw new NothingToScreen(
-      '这一版简历没有记着它针对的是哪份 JD，没法做初筛。\n' +
-        '  初筛问的是「这份简历投这个岗合不合适」——  没有岗位就没有这个问题。',
+      '该版本简历没有关联 JD，无法进行初筛。\n' +
+        '  初筛需要对照目标岗位。',
     );
   }
   try {

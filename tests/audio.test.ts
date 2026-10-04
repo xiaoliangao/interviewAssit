@@ -414,7 +414,7 @@ describe('转写：默认本机，云端要逐次选', () => {
     const e = cloudEntry();
 
     await expect(transcribeFileCloud(big, e, null, { fetchImpl: f.impl, maxBytes: 1000, which: () => null }))
-      .rejects.toThrow(/25MB.*ffmpeg/);
+      .rejects.toThrow(/25 MB.*ffmpeg/);
     expect(f.calls).toHaveLength(0);
 
     // 注入切段：切成两份各 1 秒的 WAV
@@ -507,7 +507,7 @@ describe('转写：默认本机，云端要逐次选', () => {
   it('音频已被过期清理掉时报清楚，而不是转出一段空白', async () => {
     const id = imported();
     deleteRecordingAudio(db2, id);
-    await expect(transcribeRecording(db2, id, { engine })).rejects.toThrow(/已不在/);
+    await expect(transcribeRecording(db2, id, { engine })).rejects.toThrow(/音频文件已删除/);
   });
 
   it('引擎产出空内容要显式失败', async () => {
@@ -517,7 +517,7 @@ describe('转写：默认本机，云端要逐次选', () => {
     fs.writeFileSync(path.join(d2, 'a.wav'), wav(32_000));
     await expect(
       transcribeFile(path.join(d2, 'a.wav'), { engine, runner: async () => ({ stdout: '  ', stderr: '' }) }),
-    ).rejects.toThrow(/产出为空/);
+    ).rejects.toThrow(/结果为空/);
   });
 
   it('认不出时间戳就退回整段文本，但如实报告「没有分段」', async () => {

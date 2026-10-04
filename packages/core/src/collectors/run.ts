@@ -76,7 +76,7 @@ export async function runSource(
     for (const p of r.postings) {
       // 你删过、说过别再收的：不收回来。记进 rejected，这一轮采到几条、为什么少了几条说得清
       if (isDropped(db, p.platform, p.platform_job_id)) {
-        base.rejected.push({ reason: '你删过、说过不再收', sample: p.title });
+        base.rejected.push({ reason: '已设为不再收录', sample: p.title });
         continue;
       }
       const ing = ingestPosting(db, p, { extraTech: opts.extraTech });

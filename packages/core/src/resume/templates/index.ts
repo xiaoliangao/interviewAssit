@@ -54,35 +54,35 @@ export const BUILTIN_TEMPLATES: ResumeTemplate[] = [
   {
     id: 'classic',
     name: '经典',
-    note: '深蓝小标题配细下划线。最不容易出错的那种，投哪儿都不失分。',
+    note: '深蓝小标题，细下划线分隔。适用于大多数岗位。',
     engine: 'html',
     credit: null,
   },
   {
     id: 'minimal',
     name: '极简',
-    note: '全灰阶，只靠字重和留白分层。投传统行业、国企不会显得轻浮。',
+    note: '全灰阶，以字重和留白分层。适合传统行业和国企。',
     engine: 'html',
     credit: { source: 'crispgm/resume', url: 'https://github.com/crispgm/resume', license: 'MIT' },
   },
   {
     id: 'sidebar',
     name: '左侧栏',
-    note: '联系方式和教育钉在左边，经历占右边。同样纸面能多塞三分之一，超过两页就别用。',
+    note: '联系方式和教育在左栏，经历在右栏，同样篇幅可多容纳约三分之一的内容。不适合超过两页的简历。',
     engine: 'html',
     credit: { source: 'Lxxyx/LxxyxResume', url: 'https://github.com/Lxxyx/LxxyxResume', license: 'MIT' },
   },
   {
     id: 'timeline',
     name: '时间轴',
-    note: '左侧一条竖线串起经历。适合履历连续的人 —— 反过来，有空窗期它会画得很明显。',
+    note: '左侧竖线串联经历。适合履历连续的情况，空窗期会比较明显。',
     engine: 'html',
     credit: { source: 'zhaoky/flqin', url: 'https://github.com/zhaoky/flqin', license: 'MIT' },
   },
   {
     id: 'compact',
     name: '高密度',
-    note: '压到一页。国内 HR 平均看十几秒，能一页说完就别让人翻页。',
+    note: '紧凑排版，适合压缩到一页。',
     engine: 'html',
     credit: { source: 'NewFuture/CV', url: 'https://github.com/NewFuture/CV', license: 'MIT' },
   },
@@ -91,7 +91,7 @@ export const BUILTIN_TEMPLATES: ResumeTemplate[] = [
   {
     id: 'tex-deedy',
     name: 'Deedy 双栏',
-    note: '左窄右宽的经典双栏。信息密度高，排版最讲究的一套。',
+    note: '左窄右宽的双栏排版，信息密度高。',
     engine: 'latex',
     credit: {
       source: 'dyweb/Deedy-Resume-for-Chinese',
@@ -102,28 +102,28 @@ export const BUILTIN_TEMPLATES: ResumeTemplate[] = [
   {
     id: 'tex-bar',
     name: '竖条标题',
-    note: '单栏，小标题左边一条竖色条。中文 LaTeX 简历里最常见的那个样子。',
+    note: '单栏，小标题左侧带竖色条。中文 LaTeX 简历的常见样式。',
     engine: 'latex',
     credit: { source: 'billryan/resume', url: 'https://github.com/billryan/resume', license: 'MIT' },
   },
   {
     id: 'tex-formal',
     name: '中式正式',
-    note: '居中姓名、宋体小标题、全横线分隔。国企、事业单位、传统行业。',
+    note: '姓名居中、宋体小标题、横线分隔。适合国企、事业单位和传统行业。',
     engine: 'latex',
     credit: { source: 'hijiangtao/resume', url: 'https://github.com/hijiangtao/resume', license: 'MIT' },
   },
   {
     id: 'tex-plain',
     name: '无色学术',
-    note: '不用任何颜色，字距和留白撑起层次。适合研究岗和申请读研。',
+    note: '不使用颜色，以字距和留白分层。适合研究岗和升学申请。',
     engine: 'latex',
     credit: { source: 'geekplux/cv_resume', url: 'https://github.com/geekplux/cv_resume', license: 'MIT' },
   },
   {
     id: 'tex-dense',
     name: 'LaTeX 高密度',
-    note: '行距和页边距压到还能读的下限。经历多又想控制在一页时用。',
+    note: '行距和页边距压缩到可读的下限。适合经历较多又需控制在一页时使用。',
     engine: 'latex',
     credit: { source: 'luooofan/resume', url: 'https://github.com/luooofan/resume', license: 'MIT' },
   },
@@ -188,18 +188,18 @@ export function templateProblems(input: Pick<CustomTemplateInput, 'engine' | 'co
 export function assertImportable(input: CustomTemplateInput): string {
   const id = input.id.trim().toLowerCase();
   if (!ID_RE.test(id)) {
-    throw new BadTemplate('模板 id 只能是小写字母、数字和连字符，最长 39 位。');
+    throw new BadTemplate('模板 ID 只能包含小写字母、数字和连字符，最长 39 位。');
   }
   if (BUILTIN_TEMPLATES.some((t) => t.id === id)) {
-    throw new BadTemplate(`${id} 和内置模板重名。换一个名字 —— 覆盖内置模板会让「换回默认」变成一件做不到的事。`);
+    throw new BadTemplate(`${id} 与内置模板重名，请更换名称。`);
   }
   if (input.content.length > 512 * 1024) {
-    throw new BadTemplate(`${(input.content.length / 1024).toFixed(0)}KB，太大了 —— 模板文件通常几 KB。选错文件了？`);
+    throw new BadTemplate(`文件过大（${(input.content.length / 1024).toFixed(0)} KB）。模板文件通常只有几 KB，请确认选择的文件。`);
   }
   const problems = templateProblems(input);
   if (problems.length === 1) throw new BadTemplate(problems[0]);
   if (problems.length > 1) {
-    throw new BadTemplate(`这份模板有 ${problems.length} 处要改：\n${problems.map((p, i) => `${i + 1}. ${p}`).join('\n')}`);
+    throw new BadTemplate(`模板有 ${problems.length} 处问题：\n${problems.map((p, i) => `${i + 1}. ${p}`).join('\n')}`);
   }
   return id;
 }
@@ -287,7 +287,7 @@ export function customTemplates(): ResumeTemplate[] {
         out.set(m.id, {
           id: m.id,
           name: m.name || m.id,
-          note: m.note || '自己导入的',
+          note: m.note || '已导入的模板',
           engine: m.engine === 'latex' ? 'latex' : 'html',
           credit: creditOf(m.source ?? '', m.license ?? ''),
           custom: true,
@@ -314,7 +314,7 @@ function customContent(t: ResumeTemplate): string {
     const f = path.join(dir, `${t.id}.${ext}`);
     if (fs.existsSync(f)) return fs.readFileSync(f, 'utf8');
   }
-  throw new BadTemplate(`模板 ${t.id} 的文件不见了。重新导入一次。`);
+  throw new BadTemplate(`模板 ${t.id} 的文件已丢失，请重新导入。`);
 }
 
 /** 渲染成 HTML。LaTeX 模板也有 HTML 版 —— 预览和对照表要用，而且它不依赖 TeX。 */

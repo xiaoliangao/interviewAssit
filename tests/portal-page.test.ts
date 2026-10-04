@@ -167,7 +167,7 @@ describe('收进岗位池（web:context / web:ingest-current）', () => {
   it('飞书招聘：不知道公司名就不收（说去订阅）；订阅里有这家就用它的名字', async () => {
     const html = bytedanceHtml.replace('字节跳动', '智谱');
     const { bridge, tabId } = await on(html, FS_URL);
-    await expect(ucWeb.ingestCurrent(db, bridge, tabId)).rejects.toThrow(/还不知道这家飞书招聘官网是哪家公司/);
+    await expect(ucWeb.ingestCurrent(db, bridge, tabId)).rejects.toThrow(/尚未识别该飞书招聘官网对应的公司/);
     expect((db.prepare('SELECT COUNT(*) n FROM jobs').get() as { n: number }).n).toBe(0);
 
     fs.mkdirSync(path.join(dir, 'facts'), { recursive: true });

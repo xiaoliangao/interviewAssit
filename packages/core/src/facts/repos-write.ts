@@ -54,13 +54,12 @@ const NAME = '[A-Za-z0-9._-]+';
  */
 export function parseRepoRef(input: string): RepoRef {
   const raw = input.trim();
-  if (!raw) throw new BadRepoRef('地址是空的');
+  if (!raw) throw new BadRepoRef('请填写仓库地址');
 
   if (/^[a-z][a-z0-9+.-]*:\/\/[^/]*[:@]/i.test(raw) && /\/\/[^/@]*:[^/@]*@/.test(raw)) {
     throw new BadRepoRef(
-      '这个地址里带着用户名或 token。\n' +
-        '  它会被原样写进 data/facts/repos.yaml —— 一个明文文件。\n' +
-        '  去掉凭据再贴一次：私有仓库用你本机已经登录的 `gh`，或者 git 的 credential helper。',
+      '地址中包含用户名或令牌，会以明文保存。\n' +
+        '  请去掉凭据后重新填写。私有仓库可使用已登录的 GitHub CLI 或 GitHub 令牌。',
     );
   }
 
@@ -81,9 +80,9 @@ export function parseRepoRef(input: string): RepoRef {
   }
 
   throw new BadRepoRef(
-    `看不懂这个仓库地址：${raw}\n` +
+    `无法识别仓库地址：${raw}\n` +
       '  支持 https://github.com/org/name、git@github.com:org/name.git、org/name，' +
-      '或者直接选一个本地目录。',
+      '也可以添加本地目录。',
   );
 }
 
@@ -146,10 +145,9 @@ export async function addLocalRepo(input: AddRepoInput): Promise<RepoEntry> {
   const source = input.source ?? 'git';
   if (source === 'git' && !(await isGitRepo(local))) {
     throw new BadRepoRef(
-      `${local} 不是一个 git 仓库。\n` +
-        '  归因层靠 `git log` 算「哪些代码是你写的」，没有 .git 就没有归因。\n' +
-        '  如果这份代码确实没有版本历史，用「上传压缩包」那条路 —— ' +
-        '它会明确标成不可归因，而不是假装能算。',
+      `${local} 不是 git 仓库。\n` +
+        '  没有提交记录就无法判断哪些代码由你编写。' +
+        '如果代码没有版本历史，请使用「导入压缩包…」，结果会标记为无法归因。',
     );
   }
 
@@ -195,7 +193,7 @@ export function removeRepo(fullName: string): boolean {
 export function updateRepo(fullName: string, patch: Partial<RepoEntry>): RepoEntry {
   const cur = loadReposOnly().repos;
   const i = cur.findIndex((r) => r.full_name === fullName);
-  if (i < 0) throw new BadRepoRef(`repos.yaml 里没有 ${fullName}`);
+  if (i < 0) throw new BadRepoRef(`找不到仓库 ${fullName}`);
   const merged = { ...cur[i]!, ...patch };
   const parsed = RepoEntrySchema.safeParse(merged);
   if (!parsed.success) {
@@ -239,7 +237,7 @@ export async function cloneRepo(
   } = {},
 ): Promise<CloneResult> {
   const r = parseRepoRef(ref);
-  if (!r.cloneUrl) throw new BadRepoRef('这是一个本地路径，直接登记就行，不用克隆');
+  if (!r.cloneUrl) throw new BadRepoRef('这是本地路径，无需克隆');
 
   const dest = path.join(paths.clonesDir, r.fullName.replace('/', path.sep));
   const already = fs.existsSync(dest) && (await isGitRepo(dest));
@@ -250,7 +248,7 @@ export async function cloneRepo(
 
   if (!already) {
     if (fs.existsSync(dest) && fs.readdirSync(dest).length > 0) {
-      throw new BadRepoRef(`${dest} 已经存在而且不是 git 仓库。先手动清掉它。`);
+      throw new BadRepoRef(`${dest} 已存在且不是 git 仓库，请先手动移除。`);
     }
     ensureDir(path.dirname(dest));
     const [cmd, args] =
@@ -281,13 +279,12 @@ export async function cloneRepo(
       throw new BadRepoRef(
         `克隆失败（${via}）：${err || '未知错误'}\n` +
           (via === 'gh'
-            ? '  如果是私有仓库，先确认 `gh auth status` 是登录状态。'
+            ? '  如果是私有仓库，请确认 GitHub CLI 已登录。'
             : auth
-              ? '  存着的那个 token 对这个仓库可能没有权限。细粒度 PAT 要在\n' +
-                '  「Repository access」里把这个仓库勾上，权限给到 Contents: Read-only。'
-              : '  私有仓库需要凭据。三条路任选：装 `gh` 并 `gh auth login`\n' +
-                '  （最好，凭据留在 gh 那边我们不经手）；在设置里粘一个细粒度 PAT；\n' +
-                '  或者这个仓库本来就是公开的话，确认地址没打错。'),
+              ? '  已保存的令牌可能没有该仓库的权限。请在令牌的「Repository access」中\n' +
+                '  勾选该仓库，并授予 Contents: Read-only 权限。'
+              : '  私有仓库需要凭据：登录 GitHub CLI，或保存一个 GitHub 令牌。\n' +
+                '  如果是公开仓库，请检查地址是否正确。'),
       );
     }
   }

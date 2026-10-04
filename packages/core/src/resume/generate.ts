@@ -176,14 +176,14 @@ export async function generateResume(
     // 「去核实」而不是「事实库太薄」—— 后者会让人跑去写新的主张
     if (excludedClaims.length > 0) {
       throw new Error(
-        `有 ${excludedClaims.length} 条主张匹配这份 JD，但都不是「已确认」，最终稿用不了：\n` +
+        `有 ${excludedClaims.length} 条经历要点与该 JD 匹配，但均未确认，无法生成正式版：\n` +
           excludedClaims.map((c) => `  ${c.claimId}（${c.status}）${c.sourceFact}`).join('\n') +
-          '\n先去主张账本把它们核一遍，或者出草稿看排版。',
+          '\n请在「经历要点」中确认，或先生成预览版查看排版。',
       );
     }
     throw new Error(
-      '没有任何主张匹配这份 JD。\n' +
-        '可能是事实库还太薄（先补 2–3 条 claim），也可能这个岗位确实不该投 —— 后者也是有用的信号。',
+      '没有与该 JD 匹配的经历要点。\n' +
+        '请补充 2–3 条相关经历，或确认该岗位是否适合你。',
     );
   }
 
@@ -414,11 +414,11 @@ function renderMapping(
   },
 ): string {
   const lines: string[] = [
-    `# bullet ↔ 证据对照表 · ${meta.label}`,
+    `# 简历证据对照表 · ${meta.label}`,
     '',
-    `目标岗位：${meta.target ?? '（未指定）'}　模式：${meta.mode}　JD 快照：\`${meta.jdSha.slice(0, 12)}\``,
+    `目标岗位：${meta.target ?? '（未指定）'}　版本：${meta.mode === 'final' ? '正式版' : '预览版'}　JD 快照：\`${meta.jdSha.slice(0, 12)}\``,
     '',
-    '面试前一晚看这张表，不要看简历本身。',
+    '面试前请对照此表复习每一条经历的出处。',
     '',
   ];
 
@@ -430,18 +430,18 @@ function renderMapping(
     lines.push('');
     lines.push(`| 项 | 内容 |`);
     lines.push(`|---|---|`);
-    lines.push(`| 主张 | \`${c.id}\` |`);
-    lines.push(`| 责任等级 | ${c.responsibility_level} |`);
+    lines.push(`| 经历要点 | \`${c.id}\` |`);
+    lines.push(`| 参与程度 | ${c.responsibility_level} |`);
     lines.push(`| 核实状态 | ${c.verification_status}${c.last_verified ? `（${c.last_verified}）` : ''} |`);
-    lines.push(`| 边界 | ${c.boundary} |`);
+    lines.push(`| 个人贡献 | ${c.boundary} |`);
     lines.push(`| 原始事实 | ${c.source_fact} |`);
-    lines.push(`| 表述来源 | ${rewritten[i] ? '模型改写（已过越级检查）' : '账本原文' } |`);
-    lines.push(`| 命中 JD 关键词 | ${p.matched.length ? p.matched.join('、') : '（无直接命中，靠证据加权入选）'} |`);
+    lines.push(`| 表述来源 | ${rewritten[i] ? 'AI 润色（已通过参与程度检查）' : '原文' } |`);
+    lines.push(`| 命中 JD 关键词 | ${p.matched.length ? p.matched.join('、') : '（无直接命中，按证据入选）'} |`);
     lines.push(`| 匹配分 | ${p.score} |`);
     if (ce) {
       lines.push(`| 代码证据 | ${ce.repo}${ce.prs.length ? ` PR ${ce.prs.join(' ')}` : ''}${ce.commits.length ? ` commit ${ce.commits.map((s) => s.slice(0, 7)).join(' ')}` : ''} |`);
       if (ce.files_touched.length) lines.push(`| 涉及文件 | ${ce.files_touched.join('、')} |`);
-      lines.push(`| 可见性 | ${ce.visibility} |`);
+      lines.push(`| 可见范围 | ${ce.visibility} |`);
     }
     const d = c.interview_details ?? {};
     const qa = [
@@ -452,12 +452,12 @@ function renderMapping(
     ].filter(Boolean);
     if (qa.length) {
       lines.push('');
-      lines.push('追问时从这里开口：');
+      lines.push('被追问时可以从这里讲起：');
       lines.push('');
       qa.forEach((q) => lines.push(`- ${q}`));
     } else {
       lines.push('');
-      lines.push('> ⚠️ 这条主张没有追问素材。被问「具体讲讲」时你会卡住 —— 现在补，别等面试前一晚。');
+      lines.push('> ⚠️ 该经历要点没有追问素材，建议补充。');
     }
     if (c.risk_notes) {
       lines.push('');
@@ -467,25 +467,25 @@ function renderMapping(
   });
 
   if (meta.dropped.length > 0) {
-    lines.push('## 最终稿里略过的数字');
+    lines.push('## 正式版中省略的数字');
     lines.push('');
-    lines.push('这些指标还没确认，所以这一版简历没提。补上它们，这几条会明显更有分量：');
+    lines.push('以下指标尚未确认，本版简历未使用：');
     lines.push('');
     meta.dropped.forEach((d) => lines.push(`- \`${d.claimId}\`：${d.names.join('、')}`));
     lines.push('');
   }
 
   if (meta.rewriteSkipped.length > 0) {
-    lines.push('## 改写被回退的条目');
+    lines.push('## 未采用 AI 润色的条目');
     lines.push('');
     meta.rewriteSkipped.forEach((r) => lines.push(`- \`${r.claimId}\`：${r.reason}`));
     lines.push('');
   }
 
   if (meta.violations.length > 0) {
-    lines.push('## 闸门提示');
+    lines.push('## 检查提示');
     lines.push('');
-    meta.violations.forEach((v) => lines.push(`- [${v.kind}] ${v.message}`));
+    meta.violations.forEach((v) => lines.push(`- ${v.message}`));
     lines.push('');
   }
 

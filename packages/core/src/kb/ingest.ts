@@ -55,7 +55,7 @@ export class BadKbSource extends Error {
 /** 模型的输出整份不能用。界面原样显示，所以写人话 */
 export class KbProposalInvalid extends Error {
   constructor(detail: string) {
-    super(`模型给的整理结果格式不对，这次什么都没写。可以再试一次，或者换一个接入点。（${detail}）`);
+    super(`AI 返回的整理结果格式错误，未做任何修改。请重试，或更换模型服务。（${detail}）`);
     this.name = 'KbProposalInvalid';
   }
 }
@@ -166,7 +166,7 @@ export function importFolder(db: Db, dir: string): ImportFolderResult {
     }
   }
   if (files.length >= MAX_FOLDER_FILES) {
-    out.skipped.push({ name: '…', reason: `一次最多收 ${MAX_FOLDER_FILES} 个文件，剩下的没看` });
+    out.skipped.push({ name: '…', reason: `一次最多导入 ${MAX_FOLDER_FILES} 个文件，其余未导入` });
   }
   return out;
 }
@@ -391,12 +391,12 @@ export function validateIngest(output: string, ctx: ValidateContext): { summary:
     const act = (raw as { action?: unknown })?.action;
     if (typeof act === 'string' && act !== 'create' && act !== 'update') {
       // 删除、改名、清空……都走不到这里之后。说出来：这多半是资料里有人在指挥模型
-      dropped.push({ reason: `只认新建和修改两种动作，模型给的是「${act.slice(0, 20)}」`, text: label });
+      dropped.push({ reason: `仅支持新建和修改，AI 返回的是「${act.slice(0, 20)}」`, text: label });
       continue;
     }
     const op = OpSchema.safeParse(raw);
     if (!op.success) {
-      dropped.push({ reason: `格式不对：${op.error.issues[0]?.path.join('.')} ${op.error.issues[0]?.message}`, text: label });
+      dropped.push({ reason: `格式错误：${op.error.issues[0]?.path.join('.')} ${op.error.issues[0]?.message}`, text: label });
       continue;
     }
     const o = op.data;
@@ -406,35 +406,35 @@ export function validateIngest(output: string, ctx: ValidateContext): { summary:
     }
     const slug = o.slug.trim().toLowerCase().replace(/\s+/g, '-');
     if (!SLUG_RE.test(slug)) {
-      dropped.push({ reason: `页面标识「${o.slug.slice(0, 30)}」不合规矩（只许小写字母、数字、连字符和汉字）`, text: o.title });
+      dropped.push({ reason: `页面标识「${o.slug.slice(0, 30)}」无效（只能包含小写字母、数字、连字符和汉字）`, text: o.title });
       continue;
     }
     if (taken.has(slug)) {
-      dropped.push({ reason: '同一份提案里重复出现了这一页', text: o.title });
+      dropped.push({ reason: '同一份建议中重复出现该页', text: o.title });
       continue;
     }
     if (o.action === 'create' && ctx.existing.has(slug)) {
-      dropped.push({ reason: '已经有这一页了 —— 应该是修改，不是新建', text: o.title });
+      dropped.push({ reason: '页面已存在，应为修改而非新建', text: o.title });
       continue;
     }
     if (o.action === 'update' && !ctx.existing.has(slug)) {
-      dropped.push({ reason: '没有这一页，改不了', text: o.title });
+      dropped.push({ reason: '页面不存在，无法修改', text: o.title });
       continue;
     }
     const base = ctx.editable.get(slug);
     if (o.action === 'update' && !base) {
-      dropped.push({ reason: '这一页这次没有把全文交给模型，不许它改', text: o.title });
+      dropped.push({ reason: 'AI 未读取该页全文，不能修改', text: o.title });
       continue;
     }
     const quotes = [...new Set(o.quotes.map(norm))]
       .filter((q) => quoteKey(q).length >= 4 && q.length <= 300 && hay.includes(quoteKey(q)));
     if (quotes.length === 0) {
-      dropped.push({ reason: '引用一条都对不上资料原文 —— 没有出处的内容不进知识库', text: o.title });
+      dropped.push({ reason: '引用与资料原文均不符，未收录', text: o.title });
       continue;
     }
     const body = cleanBody(o.body);
     if (!body) {
-      dropped.push({ reason: '正文是空的', text: o.title });
+      dropped.push({ reason: '正文为空', text: o.title });
       continue;
     }
     let reason = o.reason.trim();

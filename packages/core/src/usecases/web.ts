@@ -223,17 +223,17 @@ export async function ingestCurrent(db: Db, bridge: BrowserBridge, tabId: string
   if (!m?.dom) {
     const portal = portalPageOf(url);
     if (!portal) {
-      throw new Error('这一页认不出是哪家的岗位详情。能从页面直接收的：BOSS 直聘、字节、腾讯，和飞书招聘建的官网。');
+      throw new Error('无法识别该页面的岗位。支持 BOSS 直聘、字节跳动、腾讯以及飞书招聘官网的岗位详情页。');
     }
     const company = portalCompany(portal);
     if (!company) {
-      throw new Error('还不知道这家飞书招聘官网是哪家公司。先在岗位池「网申」那一栏订阅它（订阅时填公司名），再回来收。');
+      throw new Error('尚未识别该飞书招聘官网对应的公司。请先在「找岗位」中订阅该官网（填写公司名），再加入岗位池。');
     }
     return landPosting(db, parsePortalDetail(await bridge.exec(tabId, PORTAL_DETAIL_JS), portal, company), { revive: true });
   }
   // 独立详情页、或者列表页右边已经展开了一个岗位，都算；光有列表没展开不算
   if (!jobId) {
-    throw new Error(`这一页上没有展开的 ${m.label} 岗位。在列表里点一个岗位、右边出现职位描述之后再收。`);
+    throw new Error(`页面上没有打开的 ${m.label} 岗位。请在列表中点开一个岗位，右侧显示职位描述后再加入。`);
   }
 
   const raw = await bridge.exec(tabId, m.dom.detailJs);
@@ -293,7 +293,7 @@ export function landPosting(db: Db, p: Posting, opts: { revive?: boolean } = {})
     }
   } catch (e) {
     // 入库已经成功了，打不上分不该让它看起来像失败
-    notes.push(`没打上分：${(e as Error).message.split('\n')[0] ?? ''}`);
+    notes.push(`评分失败：${(e as Error).message.split('\n')[0] ?? ''}`);
   }
   return {
     jobId: r.jobId,

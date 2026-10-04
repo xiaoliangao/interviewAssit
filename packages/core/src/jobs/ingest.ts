@@ -180,8 +180,7 @@ export function ingestPosting(db: Db, p: Posting, opts: IngestOptions = {}): Ing
       );
       if (conflict) {
         notes.push(
-          `薪资与已有记录不一致：${existing.salary_raw ?? '?'} vs ${p.salary_raw ?? '?'}。` +
-            '两条都留着，你自己看 —— 薪资不参与身份判定，正是为了避免因为写法不同而漏合。',
+          `薪资与已有记录不一致（${existing.salary_raw ?? '?'} / ${p.salary_raw ?? '?'}），两条都已保留。`,
         );
       }
       // 合并时保留更完整的信息：已有的为空才补上
@@ -271,14 +270,13 @@ export function ingestPosting(db: Db, p: Posting, opts: IngestOptions = {}): Ing
   if (company.isNewAlias) {
     notes.push(
       company.fingerprintMatch
-        ? `公司名「${p.company_name}」按指纹归并到「${company.fingerprintMatch.canonicalName}」，请确认是否同一家`
-        : `第一次见到公司「${p.company_name}」`,
+        ? `公司「${p.company_name}」已合并到「${company.fingerprintMatch.canonicalName}」，请确认是否为同一家`
+        : `新公司「${p.company_name}」`,
     );
   }
   if (cov.ratio < 0.5) {
     notes.push(
-      `只披露了 ${cov.known}/${cov.total} 个维度，打分置信度低 —— ` +
-        '不是这个岗位差，是你看不清它。',
+      `JD 仅注明 ${cov.known}/${cov.total} 项评分条件，评分仅供参考。`,
     );
   }
 

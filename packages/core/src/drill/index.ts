@@ -58,9 +58,8 @@ export interface AddQuestionInput {
 export class MissingSource extends Error {
   constructor() {
     super(
-      '题目必须有来源（sourceRef）。\n' +
-        '  「这题哪来的」决定了你该花多少时间在它上面 —— 一道大厂真题和一道' +
-        '不知哪抄来的题，复习优先级不一样。没有来源的题进了库就再也分不清。',
+      '题目必须填写来源。\n' +
+        '  来源决定复习优先级，例如大厂真题与来源不明的题目优先级不同。',
     );
     this.name = 'MissingSource';
   }

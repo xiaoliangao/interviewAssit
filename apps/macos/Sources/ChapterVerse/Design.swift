@@ -872,14 +872,14 @@ enum Words {
 
     static func event(_ t: String) -> String {
         [
-            "sent": "已投递", "acknowledged": "收到回执", "replied": "有人回复",
+            "sent": "已投递", "acknowledged": "已查看", "replied": "已回复",
             "screening": "筛选中", "assessment": "笔试 / 测评", "interview": "面试",
-            "offer": "offer", "rejected": "没过", "withdrawn": "撤回了",
+            "offer": "Offer", "rejected": "未通过", "withdrawn": "已撤回",
         ][t] ?? t
     }
 
     static func channel(_ c: String) -> String {
-        ["chat": "直聊", "form": "网申", "email": "邮件投递", "external": "外部渠道", "unknown": "渠道未知",
+        ["chat": "直聊", "form": "网申", "email": "邮件", "external": "其他渠道", "unknown": "未知渠道",
          "boss": "BOSS 直聊"][c] ?? c
     }
 
@@ -898,9 +898,9 @@ enum Words {
     /// 入库的结果。`jd_changed` 对收录来说多半是「列表摘要换成了 JD 全文」
     static func ingest(_ o: String) -> String {
         [
-            "new_job": "新岗位", "merged_into_existing": "并进了池里已有的同一个岗位",
-            "jd_changed": "JD 有更新，存了新的一版", "unchanged": "和池里那份一样",
-            "posting_updated": "挂牌信息更新了",
+            "new_job": "新岗位", "merged_into_existing": "已合并到已有岗位",
+            "jd_changed": "职位描述已更新", "unchanged": "无变化",
+            "posting_updated": "岗位信息已更新",
         ][o] ?? o
     }
 

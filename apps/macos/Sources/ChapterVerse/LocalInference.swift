@@ -17,10 +17,10 @@ struct LocalInferenceBox: View {
     var body: some View {
         VStack(alignment: .leading, spacing: D.group) {
             HStack(alignment: .firstTextBaseline) {
-                SectionHead(text: "本机推理")
+                SectionHead(text: "本地模型")
                 headline
                 Spacer()
-                Button("再找一次") { Task { await model.rescanLocal() } }
+                Button("重新检测") { Task { await model.rescanLocal() } }
                     .controlSize(.small)
                     .disabled(model.busy)
             }
@@ -34,17 +34,17 @@ struct LocalInferenceBox: View {
                 }
             }
             if !local.others.isEmpty {
-                Text("另外你手动加的本机接入点：\(local.others.joined(separator: "、"))（在上面的列表里）")
+                Text("手动添加的本地服务：\(local.others.joined(separator: "、"))")
                     .font(D.small).foregroundStyle(D.quiet)
             }
 
             // 这一段回答「它是干什么的」。没有它时被拦下的那些步骤，人第一次碰到时
             // 只会看到一句报错 —— 这里得先把「这是故意的」说在前面
-            Prose(text: "标了保密的仓库和主张 —— 以及用到它们的简历改写、面试追问 —— 只交给这台机器上的推理服务，云端接入点永远拿不到，这一条没有开关。没有本机推理时这些步骤会被拦下：这是正确行为，不是故障。私有和可公开的内容不受影响。",
+            Prose(text: "保密的仓库和经历要点只交给本地模型处理。未配置本地模型时，涉及保密内容的功能不可用，私有和公开内容不受影响。",
                   font: D.tiny).foregroundStyle(D.faint)
 
             if !anythingToList && local.others.isEmpty {
-                Prose(text: "要用的话，装 Ollama 或 LM Studio 其中一个，在里面下载一个模型、让它开着，再回来点「再找一次」。LM Studio 还要在它的 Developer 页里把本机服务打开。",
+                Prose(text: "安装 Ollama 或 LM Studio 并下载模型，保持运行后点「重新检测」。LM Studio 需在 Developer 页面开启本地服务。",
                       font: D.tiny).foregroundStyle(D.faint)
                 HStack(spacing: D.group) {
                     ForEach(local.engines, id: \.engine) { e in
@@ -55,7 +55,7 @@ struct LocalInferenceBox: View {
             if local.engines.contains(where: \.running) {
                 // 「回环地址是必要条件，不是充分条件」落到界面上就是这一句：
                 // 选的那一下就是声明，而声明证实不了端口后面是什么
-                Prose(text: "选了就按本机推理对待，保密级的内容会交给它。这是你的声明：这里只看得到那个端口上有个服务按它的样子应答，证实不了它没有把请求转去别处。",
+                Prose(text: "选择后，保密内容将交给该模型处理。请确认该服务确实在本机运行。",
                       font: D.tiny).foregroundStyle(D.faint)
             }
         }
@@ -71,19 +71,19 @@ struct LocalInferenceBox: View {
     @ViewBuilder private var headline: some View {
         let chosen = local.engines.filter { $0.chosen != nil }
         if let e = chosen.first(where: { $0.running && $0.chosen?.missing == false }), let c = e.chosen {
-            StateWord(text: "在用 \(e.label) · \(c.model)")
+            StateWord(text: "使用中：\(e.label) · \(c.model)")
         } else if let e = chosen.first(where: { $0.chosen?.missing == true }), let c = e.chosen {
-            StateWord(text: "\(e.label) 里已经没有 \(c.model) 了", owed: true)
+            StateWord(text: "\(e.label) 中找不到 \(c.model)", owed: true)
         } else if let e = chosen.first, let c = e.chosen {
-            StateWord(text: "选了 \(e.label) · \(c.model)，现在没开")
+            StateWord(text: "\(e.label) · \(c.model)（未运行）")
         } else if !local.others.isEmpty {
-            StateWord(text: "在用你手动加的那个")
+            StateWord(text: "使用手动添加的服务")
         } else if let e = local.engines.first(where: { $0.running && !$0.models.isEmpty }) {
-            StateWord(text: "检测到 \(e.label)，还没选模型", owed: true)
+            StateWord(text: "已检测到 \(e.label)，请选择模型", owed: true)
         } else if let e = local.engines.first(where: \.running) {
-            StateWord(text: "检测到 \(e.label)，里面还没有模型")
+            StateWord(text: "已检测到 \(e.label)，暂无模型")
         } else {
-            StateWord(text: "没有检测到")
+            StateWord(text: "未检测到")
         }
     }
 
@@ -94,21 +94,21 @@ struct LocalInferenceBox: View {
             Text(e.label).font(D.small).frame(width: 96, alignment: .leading)
             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                 if !e.running {
-                    Text(e.chosen.map { "没开 · 选过 \($0.model)" } ?? "没开")
+                    Text(e.chosen.map { "未运行 · 已选择 \($0.model)" } ?? "未运行")
                         .font(D.small).foregroundStyle(D.quiet)
                     Spacer(minLength: D.inline)
                 } else if e.models.isEmpty {
-                    Text("开着，但里面还没有模型 —— 在 \(e.label) 里下载一个再回来")
+                    Text("运行中，暂无模型。请在 \(e.label) 中下载模型")
                         .font(D.small).foregroundStyle(D.quiet)
                     Spacer(minLength: D.inline)
                 } else {
-                    Text("开着 · \(e.models.count) 个模型").font(D.small).foregroundStyle(D.quiet)
+                    Text("运行中 · \(e.models.count) 个模型").font(D.small).foregroundStyle(D.quiet)
                     Spacer(minLength: D.inline)
                     Picker("", selection: pick(e)) {
                         // 没选过时停在这一格，而不是默认指着列表第一个 ——
                         // 那等于替人挑了，正是这一节要去掉的东西
                         if e.chosen == nil || e.chosen?.missing == true {
-                            Text("选一个模型").tag("")
+                            Text("选择模型").tag("")
                         }
                         ForEach(e.models, id: \.self) { m in Text(m).tag(m) }
                     }
@@ -118,16 +118,16 @@ struct LocalInferenceBox: View {
                     let same = p == e.chosen?.model && e.chosen?.missing == false
                     if e.chosen == nil && !local.configured {
                         // 一个还没做的决定：唯一的主操作
-                        Button("用这个") { Task { await model.useLocalModel(e.engine, p) } }
+                        Button("使用") { Task { await model.useLocalModel(e.engine, p) } }
                             .buttonStyle(.ink).controlSize(.small)
                             .disabled(p.isEmpty || model.busy)
                     } else if e.chosen == nil {
                         // 已经在用另一家了：这一家只是备选，不该和主操作争视线
-                        Button("也用这个") { Task { await model.useLocalModel(e.engine, p) } }
+                        Button("同时使用") { Task { await model.useLocalModel(e.engine, p) } }
                             .controlSize(.small)
                             .disabled(p.isEmpty || model.busy)
                     } else {
-                        Button("换成这个") { Task { await model.useLocalModel(e.engine, p) } }
+                        Button("切换") { Task { await model.useLocalModel(e.engine, p) } }
                             .controlSize(.small)
                             .disabled(p.isEmpty || same || model.busy)
                     }
@@ -158,7 +158,7 @@ extension AppModel {
         do {
             let r = try await client.providersUseLocal(arg, name)
             await loadSettings()
-            toast = "保密级的内容以后交给本机的 \(r.model)"
+            toast = "保密内容将使用本地模型 \(r.model)"
         } catch { failure = error.localizedDescription }
     }
 
@@ -169,6 +169,6 @@ extension AppModel {
         await loadSettings()
         guard let l = settings?.local else { return }
         let up = l.engines.filter(\.running).map(\.label)
-        toast = up.isEmpty ? "还是没有检测到本机推理服务" : "检测到 \(up.joined(separator: "、"))"
+        toast = up.isEmpty ? "未检测到本地模型服务" : "已检测到 \(up.joined(separator: "、"))"
     }
 }

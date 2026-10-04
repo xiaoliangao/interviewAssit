@@ -24,10 +24,10 @@ export const MANUAL_TEMPLATE = `职位：
 公司：
 城市：
 薪资：
-招聘类型：实习 / 校招 / 社招（留一个）
+招聘类型：实习 / 校招 / 社招（保留一项）
 链接：
 JD：
-（把职位描述整段贴在这一行下面，可以多行；JD 放在最后）
+（在此行下方粘贴职位描述，可多行。JD 须放在最后）
 `;
 
 /** 填好的样子，界面上给人照着填 */
@@ -66,10 +66,10 @@ const PLACEHOLDER = /^（.*）$|^实习\s*\/\s*校招\s*\/\s*社招/;
 
 /** 一条的毛病；没有就是 null */
 export function checkManualJob(j: Partial<ManualJob>): string | null {
-  if (!j.title?.trim()) return '缺职位名称';
-  if (!j.company?.trim()) return '缺公司 —— 同一家公司的同一个职位靠它认重，不填会在池子里重复';
-  if ((j.jd ?? '').replace(/\s+/g, '').length < 20) return 'JD 太短（至少 20 个字）—— 打分全靠它';
-  if (j.url && !/^https?:\/\/\S+$/i.test(j.url.trim())) return '链接要以 http:// 或 https:// 开头';
+  if (!j.title?.trim()) return '未填写职位';
+  if (!j.company?.trim()) return '未填写公司';
+  if ((j.jd ?? '').replace(/\s+/g, '').length < 20) return 'JD 过短（至少 20 字）';
+  if (j.url && !/^https?:\/\/\S+$/i.test(j.url.trim())) return '链接须以 http:// 或 https:// 开头';
   return null;
 }
 
@@ -112,11 +112,11 @@ export function parseManualJobs(text: string): { jobs: ManualJob[]; problems: st
       jd: jd.join('\n').trim(),
     };
     const label = job.title || `第 ${i + 1} 条`;
-    if (hireRaw && !hire?.success) problems.push(`${label}：招聘类型只认 实习 / 校招 / 社招，「${hireRaw}」没记`);
+    if (hireRaw && !hire?.success) problems.push(`${label}：招聘类型「${hireRaw}」无效，应为实习、校招或社招`);
     const bad = checkManualJob(job);
     if (bad) { problems.push(`${label}：${bad}`); return; }
     jobs.push(job);
   });
-  if (blocks.length === 0) problems.push('没有内容');
+  if (blocks.length === 0) problems.push('内容为空');
   return { jobs, problems };
 }

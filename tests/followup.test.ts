@@ -193,7 +193,7 @@ describe('自己接 API key 也能追问', () => {
     await expect(
       followUp(db, { turnId, answer: '答一' },
         { registry: saying(GOOD, 'private', 'api:mine'), routes: VIA_API }),
-    ).rejects.toThrow('没有开关');
+    ).rejects.toThrow('不能发送到云端');
   });
 });
 

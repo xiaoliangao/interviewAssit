@@ -20,7 +20,7 @@ struct DailyView: View {
                 if let q = model.quiz { quiz(q) }
                 digest(d)
             } else {
-                Empty(text: "读取中…")
+                Empty(text: "正在读取…")
             }
         }
         .paperSheet(isPresented: $adding) {
@@ -35,10 +35,10 @@ struct DailyView: View {
         let left = d.items.filter { !$0.done }.count
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: D.group) {
-                SectionHead(text: "今天这一组", count: d.items.count)
+                SectionHead(text: "今日练习", count: d.items.count)
                 Spacer(minLength: D.inline)
                 if !d.items.isEmpty {
-                    Button(left == 0 ? "再过一遍" : (Int(d.done) > 0 ? "接着做（还剩 \(left) 道）" : "开始今天这一组")) {
+                    Button(left == 0 ? "再练一遍" : (Int(d.done) > 0 ? "继续（剩余 \(left) 道）" : "开始练习")) {
                         Task { await model.startDaily() }
                     }
                     .buttonStyle(.ink)
@@ -46,7 +46,7 @@ struct DailyView: View {
             }
             .padding(.bottom, D.inline)
             if d.items.isEmpty {
-                Prose(text: "题库里今天挑不出题：没有到期的、没有上次没答上的、也没有没练过的。从知识库出几道，或者手动加一道。",
+                Prose(text: "题库中暂无可练习的题目。可从知识库生成，或手动添加。",
                       font: D.small).foregroundStyle(D.quiet)
             }
             ForEach(d.items, id: \.questionId) { item in
@@ -68,11 +68,11 @@ struct DailyView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Prose(text: i.content, font: D.body).foregroundStyle(i.done ? D.quiet : D.ink)
                 HStack(spacing: D.inline) {
-                    Text(i.kind == .algorithm ? "算法" : (i.kind == .coding ? "代码练习" : "八股"))
+                    Text(i.kind == .algorithm ? "算法" : (i.kind == .coding ? "代码练习" : "基础知识"))
                         .font(D.tiny).foregroundStyle(D.faint)
                     if let t = i.topic, !t.isEmpty { Text(t).font(D.tiny).foregroundStyle(D.faint) }
                     if let p = i.kbPage {
-                        Button("出自知识库「\(i.kbTitle ?? p)」") { Task { await model.showKbPage(p) } }
+                        Button("来自知识库「\(i.kbTitle ?? p)」") { Task { await model.showKbPage(p) } }
                             .buttonStyle(.note)
                     }
                 }
@@ -89,30 +89,30 @@ struct DailyView: View {
             let noPages = model.kb?.pages.isEmpty != false
             let gate = model.gate(.kb_quiz)
             VStack(alignment: .leading, spacing: D.inline) {
-                SectionHead(text: "还差几道")
-                Prose(text: "还差 " + [c > 0 ? "\(c) 道八股" : "", a > 0 ? "\(a) 道算法" : ""].filter { !$0.isEmpty }.joined(separator: "、")
-                      + "。题库里挑不出来了 —— 不拿已经练稳的题凑数：没到期的题提前练对了不改排期，凑进来只是多花时间。",
+                SectionHead(text: "题目不足")
+                Prose(text: "还差 " + [c > 0 ? "\(c) 道基础知识" : "", a > 0 ? "\(a) 道算法" : ""].filter { !$0.isEmpty }.joined(separator: "、")
+                      + "。已掌握的题目不会重复加入。",
                       font: D.small).foregroundStyle(D.quiet)
                 HStack(spacing: D.inline) {
                     if c > 0 {
-                        Button(model.busy ? "出题中…" : "从知识库出 \(c) 道八股") {
+                        Button(model.busy ? "正在生成…" : "从知识库生成 \(c) 道") {
                             Task { await model.quizFromKb(kind: .concept, count: c) }
                         }
                         .disabled(model.busy || noPages || gate?.ok == false)
                     }
                     if a > 0 {
-                        Button(model.busy ? "出题中…" : "出 \(a) 道算法") {
+                        Button(model.busy ? "正在生成…" : "生成 \(a) 道算法题") {
                             Task { await model.quizFromKb(kind: .algorithm, count: a) }
                         }
                         .disabled(model.busy || noPages || gate?.ok == false)
                     }
-                    Button("手动加一道") { adding = true }
+                    Button("添加题目…") { adding = true }
                 }
                 .controlSize(.small)
                 if noPages {
                     HStack(spacing: D.inline) {
-                        Text("知识库里还没有页面，出不了题。").font(D.small).foregroundStyle(D.quiet)
-                        Button("去知识库上传资料") { model.jumpTo = .kb }.buttonStyle(.note)
+                        Text("知识库为空，无法生成题目。").font(D.small).foregroundStyle(D.quiet)
+                        Button("前往知识库") { model.jumpTo = .kb }.buttonStyle(.note)
                     }
                 } else {
                     KbGateNote(model: model, task: .kb_quiz)
@@ -126,21 +126,21 @@ struct DailyView: View {
     @ViewBuilder private func quiz(_ q: KbQuizResult) -> some View {
         VStack(alignment: .leading, spacing: D.inline) {
             HStack(alignment: .firstTextBaseline) {
-                SectionHead(text: "按知识库出的题", count: q.proposals.count)
+                SectionHead(text: "生成的题目", count: q.proposals.count)
                 Spacer()
-                Button("不要了") { model.quiz = nil }.buttonStyle(.note)
+                Button("放弃") { model.quiz = nil }.buttonStyle(.note)
             }
-            Text("走 \(q.provider) · 出自 " + q.pages.map { "「\($0.title)」" }.joined(separator: "")
-                 + "。每道题的依据都核过是页面原文。默认一道不勾，你看过才收。")
+            Text("使用 \(q.provider) · 来自 " + q.pages.map { "「\($0.title)」" }.joined(separator: "")
+                 + "。题目依据均来自页面原文，请勾选要收录的题目。")
                 .font(D.tiny).foregroundStyle(D.faint)
                 .frame(maxWidth: D.proseWidth, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             if !q.dropped.isEmpty {
-                Prose(text: "核不上、丢掉了 \(q.dropped.count) 道：" + Array(Set(q.dropped.map(\.reason))).joined(separator: "；"),
+                Prose(text: "已舍弃 \(q.dropped.count) 道：" + Array(Set(q.dropped.map(\.reason))).joined(separator: "；"),
                       font: D.tiny).foregroundStyle(D.faint)
             }
             if q.proposals.isEmpty {
-                Empty(text: "这次没出成可用的题。再试一次，或者换一页出。")
+                Empty(text: "未生成可用的题目，请重试或选择其他页面。")
             }
             ForEach(Array(q.proposals.enumerated()), id: \.offset) { idx, p in
                 HStack(alignment: .top, spacing: D.inline) {
@@ -151,20 +151,20 @@ struct DailyView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                             Prose(text: p.question, font: D.small).foregroundStyle(p.duplicate ? D.faint : D.ink)
-                            if p.duplicate { StateWord(text: "题库里已有") }
+                            if p.duplicate { StateWord(text: "题库已有") }
                         }
-                        Prose(text: "出自「\(p.pageTitle)」：「\(p.quote)」", font: D.tiny).foregroundStyle(D.quiet)
+                        Prose(text: "来自「\(p.pageTitle)」：「\(p.quote)」", font: D.tiny).foregroundStyle(D.quiet)
                     }
                 }
                 .padding(.vertical, 3)
             }
             if !q.proposals.isEmpty {
-                Button("收进题库，放进今天这一组（\(picked.count)）") {
+                Button("加入题库和今日练习（\(picked.count)）") {
                     let chosen = picked.sorted().compactMap { $0 < q.proposals.count ? q.proposals[$0] : nil }
                     Task { await model.acceptQuiz(chosen) }
                 }
                 .buttonStyle(.ink).disabled(model.busy || picked.isEmpty)
-                Text("收进的题标为「未核实」，参考答案是页面里那句原文，不是模型写的。")
+                Text("收录的题目标记为「未核实」，参考答案为页面原文。")
                     .font(D.tiny).foregroundStyle(D.faint)
             }
         }
@@ -175,23 +175,23 @@ struct DailyView: View {
     @ViewBuilder private func digest(_ d: DailySet) -> some View {
         if Int(d.done) > 0 || d.digest != nil || model.digest != nil {
             VStack(alignment: .leading, spacing: D.inline) {
-                SectionHead(text: "今天的小结")
+                SectionHead(text: "今日小结")
                 if let saved = d.digest {
                     digestBody(saved)
-                    Text("存下了，知识库日志里也记了一条。").font(D.tiny).foregroundStyle(D.faint)
+                    Text("已保存。").font(D.tiny).foregroundStyle(D.faint)
                 } else if let g = model.digest {
                     digestBody(g)
                     HStack(spacing: D.inline) {
-                        Button("存下") { Task { await model.saveDigest() } }.buttonStyle(.ink)
-                        Button("不要") { model.digest = nil }
+                        Button("保存") { Task { await model.saveDigest() } }.buttonStyle(.ink)
+                        Button("放弃") { model.digest = nil }
                     }
-                    Text("走 \(g.provider)。存下会写进练习记录和知识库日志；不存就当没发生过。它不改任何排期。")
+                    Text("使用 \(g.provider)。保存后记入练习记录，不影响复习计划。")
                         .font(D.tiny).foregroundStyle(D.faint)
                 } else {
                     HStack(spacing: D.inline) {
-                        Button(model.busy ? "总结中…" : "让模型总结今天") { Task { await model.digestToday() } }
+                        Button(model.busy ? "正在总结…" : "生成今日小结") { Task { await model.digestToday() } }
                             .disabled(model.busy || model.blocked(.practice_digest))
-                        Text("只看你今天的自评和写下的卡点。").font(D.tiny).foregroundStyle(D.faint)
+                        Text("根据今天的自评和笔记生成。").font(D.tiny).foregroundStyle(D.faint)
                     }
                     // 和上面「还差几道」是同一句「缺什么」时不再说第二遍 —— 一屏两段一样的话只会让人跳过两段
                     if !sameGateShownAbove(d) { KbGateNote(model: model, task: .practice_digest) }
@@ -214,7 +214,7 @@ struct DailyView: View {
                     Text(w.topic).font(D.bodyEmph)
                     Prose(text: w.why, font: D.small).foregroundStyle(D.quiet)
                     if let p = w.page {
-                        Button("看这一页") { Task { await model.showKbPage(p) } }.buttonStyle(.note)
+                        Button("查看页面") { Task { await model.showKbPage(p) } }.buttonStyle(.note)
                     }
                 }
             }

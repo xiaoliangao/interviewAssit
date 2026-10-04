@@ -24,7 +24,7 @@ extension AppModel {
             let v = try await client.prepCreate(.init(applicationId: applicationId, scheduleId: scheduleId))
             prepVersions = try await client.prepList(applicationId)
             prepPack = v
-            toast = v.notice ?? "生成了备战包第 \(Int(v.revision)) 版"
+            toast = v.notice ?? "已生成备面资料第 \(Int(v.revision)) 版"
             // 今日页和投递管线上的入口要跟着变成「打开」
             upcoming = try await client.schedUpcoming(14)
             if applyPrep?.applicationId == applicationId || applyPrep == nil {
@@ -38,7 +38,7 @@ extension AppModel {
         do {
             _ = try await client.prepNote(id, note.isEmpty ? nil : note)
             prepPack = try await client.prepGet(id)
-            toast = "备注存好了"
+            toast = "已保存备注"
         } catch { failure = error.localizedDescription }
     }
 

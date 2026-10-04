@@ -227,7 +227,7 @@ const webBridge = (): HostBrowserBridge => new HostBrowserBridge(host);
 const agentRuns = new Map<string, ucAgent.AgentRun>();
 function agentRunOf(id: string): ucAgent.AgentRun {
   const r = agentRuns.get(id);
-  if (!r) throw new Error('这一轮已经不在了（应用重启过），重新开一轮');
+  if (!r) throw new Error('本轮已结束（应用已重启），请重新开始');
   return r;
 }
 
@@ -235,7 +235,7 @@ function agentRunOf(id: string): ucAgent.AgentRun {
 const findRuns = new Map<string, ucFindSite.FindSiteRun>();
 function findRunOf(id: string): ucFindSite.FindSiteRun {
   const r = findRuns.get(id);
-  if (!r) throw new Error('这一轮已经不在了（应用重启过），重新开一轮');
+  if (!r) throw new Error('本轮已结束（应用已重启），请重新开始');
   return r;
 }
 
@@ -268,7 +268,7 @@ const tasks = new Map<string, AbortController>();
  */
 let busy: string | null = null;
 async function exclusive<T>(what: string, fn: () => Promise<T>): Promise<T> {
-  if (busy) throw new Error(`正在${busy}，等这一轮跑完再来`);
+  if (busy) throw new Error(`正在${busy}，请等待完成后再试`);
   busy = what;
   try {
     return await fn();
@@ -277,8 +277,13 @@ async function exclusive<T>(what: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/** 任务名会进报错原样上屏 */
+const TASK_WORD: Record<string, string> = {
+  '扫邮箱': '检查邮件', 'import-archive': '导入压缩包', clone: '导入仓库', 'repo-scan': '扫描', 'repo-map': '生成结构图',
+};
+
 async function runTask<T>(kind: string, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  if (tasks.has(kind)) throw new Error(`已经有一个${kind}任务在跑了，先等它结束或取消。`);
+  if (tasks.has(kind)) throw new Error(`${TASK_WORD[kind] ?? kind}正在进行中，请等待完成或取消。`);
   const c = new AbortController();
   tasks.set(kind, c);
   try {
@@ -413,7 +418,7 @@ export function registerHandlers(): void {
     return ucAgent.agentView(r);
   });
   on('agent:step', (runId: string) =>
-    exclusive('采集助手', async () =>
+    exclusive('助手搜索', async () =>
       ucAgent.agentView(await ucAgent.stepAgentRun(getDb(), agentRunOf(runId), { bridge: webBridge() }))));
   // 不进锁：停下要在一步跑到一半的时候也能按（那一步会在下一个检查点自己收手）
   on('agent:stop', (runId: string) => ucAgent.agentView(ucAgent.stopAgentRun(agentRunOf(runId))));
@@ -426,7 +431,7 @@ export function registerHandlers(): void {
     return ucFindSite.findSiteView(r);
   });
   on('agent:find-site-step', (runId: string) =>
-    exclusive('找招聘官网', async () =>
+    exclusive('查找官网', async () =>
       ucFindSite.findSiteView(await ucFindSite.stepFindSite(getDb(), findRunOf(runId), { bridge: webBridge() }))));
   on('agent:find-site-stop', (runId: string) => ucFindSite.findSiteView(ucFindSite.stopFindSite(findRunOf(runId))));
 
@@ -686,7 +691,7 @@ export function registerHandlers(): void {
   on('drill:import-md', (input: {
     lines?: number[]; kind?: string; fromRealInterview?: boolean;
   }) => {
-    if (!pickedMd) throw new Error('先选一份文件');
+    if (!pickedMd) throw new Error('请先选择文件');
     return importMarkdownQuestions(getDb(), {
       file: pickedMd,
       lines: input?.lines,
@@ -711,7 +716,7 @@ export function registerHandlers(): void {
     items: { content: string; quote: string; answer?: string | null; topic?: string | null }[];
     kind?: string; fromRealInterview?: boolean;
   }) => {
-    if (!pickedMd) throw new Error('先选一份文件');
+    if (!pickedMd) throw new Error('请先选择文件');
     return importMarkdownLlm(getDb(), {
       file: pickedMd, items: input.items, kind: input.kind as never, fromRealInterview: input.fromRealInterview,
     });
@@ -720,7 +725,7 @@ export function registerHandlers(): void {
   // 从同一份文件设计一条学习路线。这一步要调模型 ——
   // 「该按什么顺序学」没写在文件里，要有人读完之后想。
   on('tracks:design-md', async (input: { id: string; label: string; stackTerms?: string[] }) => {
-    if (!pickedMd) throw new Error('先选一份文件');
+    if (!pickedMd) throw new Error('请先选择文件');
     const r = await designTrackFromMarkdown({
       file: pickedMd, id: input.id, label: input.label, stackTerms: input.stackTerms,
     });
@@ -874,7 +879,7 @@ export function registerHandlers(): void {
     if (!file) return null;
     const st = statSync(file);
     // 一份简历模板不该有兆字节。超了多半是选错了文件
-    if (st.size > 512 * 1024) throw new Error(`${(st.size / 1024).toFixed(0)}KB，太大了 —— 模板文件通常几 KB。选错文件了？`);
+    if (st.size > 512 * 1024) throw new Error(`文件过大（${(st.size / 1024).toFixed(0)} KB）。模板文件通常只有几 KB，请确认选择的文件。`);
     const base = (file.split(/[/\\]/).pop() ?? 'tpl').replace(/\.(tex|css)$/i, '');
     return importTemplateChecked(
       {
@@ -928,9 +933,9 @@ export function registerHandlers(): void {
     const abs = pathMod.resolve(file);
     const root = pathMod.resolve(paths.out);
     if (abs !== root && !abs.startsWith(root + pathMod.sep)) {
-      throw new Error('只能预览生成目录里的文件');
+      throw new Error('只能预览生成的文件');
     }
-    if (!abs.endsWith('.html')) throw new Error('只能预览 HTML');
+    if (!abs.endsWith('.html')) throw new Error('只能预览 HTML 文件');
     return readFileSync(abs, 'utf8');
   });
 
@@ -1078,7 +1083,7 @@ export function registerHandlers(): void {
   // 只收仓库名，路径在这里算 —— 于是这个通道天然打不开别的文件。
   on('repomap:open-map', async (fullName: string) => {
     const file = ucRepomap.mapFileOf(fullName);
-    if (!existsSync(file)) throw new Error('还没有生成这个仓库的地图。');
+    if (!existsSync(file)) throw new Error('尚未生成该仓库的结构图。');
     const err = await host('host:open-path', [file]);
     if (err) throw new Error(err);
     return true;
@@ -1137,7 +1142,7 @@ export function registerHandlers(): void {
    * 都写到一个已经被挪走的文件里 —— 界面一切正常，改动全部落在孤儿文件上。
    */
   on('backup:restore', async () => {
-    if (!pickedBackup) throw new Error('先选一份备份');
+    if (!pickedBackup) throw new Error('请先选择备份');
     const pressed = await host('host:confirm', [{
       title: '确认恢复',
       message: '用这份备份替换当前数据？',
@@ -1281,8 +1286,8 @@ export function registerHandlers(): void {
    */
   on('providers:save', (p: any, key: string | null) => {
     const e = toEntry(p);
-    if (!e.id) throw new Error('给它起个名字（英文小写，如 deepseek）');
-    if (!e.base_url) throw new Error('base_url 不能为空');
+    if (!e.id) throw new Error('请填写名称');
+    if (!e.base_url) throw new Error('请填写地址');
     const cfg = readProviderConfig();
     const i = cfg.providers.findIndex((x) => x.id === e.id);
     if (i >= 0) cfg.providers[i] = e;
@@ -1342,12 +1347,12 @@ export function registerHandlers(): void {
   on('iv:absorb-session', (sessionId: string) => absorbSession(getDb(), sessionId));
   on('iv:absorbed', (sessionId: string) => absorbedIn(getDb(), sessionId));
   on('iv:start', (input: { kind: string; label: string; jobId?: string | null; recordingId?: string | null }) => {
-    if (!input.label?.trim()) throw new Error('给这场面试起个名字，如「某某科技 · 后端一面」');
+    if (!input.label?.trim()) throw new Error('请填写面试名称，例如「某某科技 · 后端一面」');
     return startSession(getDb(), { ...input, kind: input.kind as never, label: input.label.trim() });
   });
   on('iv:turns', (sessionId: string) => sessionTurns(getDb(), sessionId));
   on('iv:add-turn', (input: { sessionId: string; question: string; claimId?: string | null }) => {
-    if (!input.question?.trim()) throw new Error('题目不能为空');
+    if (!input.question?.trim()) throw new Error('请填写题目');
     return addTurn(getDb(), { ...input, question: input.question.trim() });
   });
   on('iv:answer', (input: { turnId: string; answer: string; verdict: string }) =>

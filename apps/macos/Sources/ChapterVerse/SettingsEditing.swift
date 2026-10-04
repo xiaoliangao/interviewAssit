@@ -11,6 +11,12 @@ extension AppModel {
         return ["localhost", "127.0.0.1", "::1", "0.0.0.0", "[::1]"].contains(h)
     }
 
+    /// 路由报的是 `api:xxx` 这种内部名；上屏用设置里起的名字
+    func providerName(_ ref: String) -> String {
+        guard let p = settings?.providers.first(where: { $0.routeId == ref || $0.id == ref }) else { return ref }
+        return p.label.isEmpty ? p.model : p.label
+    }
+
     func loadSettings() async {
         do {
             settings = try await client.settingsRead()
@@ -55,7 +61,7 @@ extension AppModel {
         do {
             _ = try await client.providersSave(providerDraft, key)
             await loadSettings()
-            toast = "已保存。key 存在这台机器的 App 数据里，不进备份"
+            toast = "已保存"
         } catch { failure = error.localizedDescription }
     }
 
@@ -72,7 +78,7 @@ extension AppModel {
         do {
             let t = try await client.providersTest(p)
             connTest = t
-            toast = t.ok ? "\(p.label) 连上了，\(Int(t.latencyMs))ms" : "\(p.label) 连不上：\(t.detail)"
+            toast = t.ok ? "\(p.label) 连接成功（\(Int(t.latencyMs)) ms）" : "\(p.label) 连接失败：\(t.detail)"
         } catch { failure = error.localizedDescription }
     }
 
@@ -80,7 +86,7 @@ extension AppModel {
         do {
             _ = try await client.mailSave(.init(user: user, host: host, password: password))
             await loadSettings()
-            toast = "已连上。密码存在这台机器的 App 数据里，不进备份"
+            toast = "已连接"
         } catch { failure = error.localizedDescription }
     }
 
@@ -100,8 +106,8 @@ extension AppModel {
             await loadApply()
             // seen 是看了多少封，written 是写成了多少条待确认事件 —— 两个数都要说，
             // 不然「扫了 200 封」看起来像干了很多事，其实可能一条都没提出来
-            toast = "看了 \(Int(r.seen)) 封，提出 \(Int(r.written)) 条待确认事件"
-                + (Int(r.ambiguous) > 0 ? "，\(Int(r.ambiguous)) 条对不上是哪次投递" : "")
+            toast = "已检查 \(Int(r.seen)) 封邮件，识别出 \(Int(r.written)) 条进展"
+                + (Int(r.ambiguous) > 0 ? "，\(Int(r.ambiguous)) 条无法匹配投递" : "")
         } catch { failure = error.localizedDescription }
     }
 
@@ -110,7 +116,7 @@ extension AppModel {
         defer { busy = false }
         do {
             if let r = try await client.backupCreate(nil) {
-                toast = "备份好了：\(Int(r.fileCount)) 个文件，\(Int(r.bytes) / 1024 / 1024) MB"
+                toast = "备份完成：\(Int(r.fileCount)) 个文件，\(Int(r.bytes) / 1024 / 1024) MB"
             }
         } catch { failure = error.localizedDescription }
     }
@@ -119,14 +125,14 @@ extension AppModel {
         do {
             guard let r = try await client.backupPick() else { return }
             backupPicked = r.ok
-                ? "这份备份核对通过：\(String(r.createdAt.prefix(10))) 的，\(Int(r.fileCount)) 个文件。点「从备份恢复」会替换当前数据并重启。"
-                : "这份备份核不过：少 \(r.missing.count) 个文件，坏 \(r.corrupt.count) 个。没让它生效。"
+                ? "备份有效：\(String(r.createdAt.prefix(10)))，\(Int(r.fileCount)) 个文件。"
+                : "备份无效：缺少 \(r.missing.count) 个文件，\(r.corrupt.count) 个文件已损坏。"
             if r.ok {
                 let go = await MainActor.run {
                     Panels.confirm(.object([
-                        "title": .string("确认恢复"),
-                        "message": .string("用这份备份替换当前数据？"),
-                        "detail": .string("当前数据会被整个挪到旁边（不会删），然后应用重启。API key 和邮箱密码不在备份里，恢复后要重新填。"),
+                        "title": .string("从备份恢复？"),
+                        "message": .string("从备份恢复？"),
+                        "detail": .string("当前数据会被保留在原位置旁边，应用将重新启动。密钥和邮箱密码不在备份中，恢复后需重新填写。"),
                         "confirmLabel": .string("恢复并重启"),
                     ]))
                 }

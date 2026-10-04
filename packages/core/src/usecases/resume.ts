@@ -42,9 +42,8 @@ export interface GenerateForJobResult extends GenerateResult {
 export class NoArchivedJd extends Error {
   constructor(jobId: string) {
     super(
-      `岗位 ${jobId} 没有 JD 存档，生成不了针对它的简历。\n` +
-        '  先跑一次采集或手动粘一份 JD —— 没有 JD 副本的话，' +
-        '一个月后你准备面试时只能对着已经改过的线上版本。',
+      `岗位 ${jobId} 没有保存 JD，无法生成定制简历。\n` +
+        '  请重新采集该岗位，或手动录入 JD。',
     );
     this.name = 'NoArchivedJd';
   }
@@ -83,7 +82,7 @@ export async function generateForJob(db: Db, input: GenerateForJobInput): Promis
     company = j.company;
     title = j.title;
   }
-  if (!jdText) throw new Error('要么给一个岗位，要么贴一份 JD —— 简历是按 JD 选主张的。');
+  if (!jdText) throw new Error('请选择一个岗位，或粘贴一份 JD。');
 
   const r = await generateResume(db, facts, {
     jdText,

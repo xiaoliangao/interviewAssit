@@ -337,13 +337,13 @@ export function recordAttempt(db: Db, input: AttemptInput, now = new Date()): At
   if (!counted) {
     return {
       counted: false,
-      reason: '这题还没到复习日。提前练对了不改下次时间 —— 刚看过就答得出，不算记住了。',
+      reason: '该题尚未到复习日，提前答对不会改变下次复习时间。',
     };
   }
   const g = gradeQuestion(db, input.questionId, input.grade, now);
   return {
     counted: true,
-    reason: isDue ? '已计入复习计划' : '提前练但没答上来 —— 这算数，复习时间被拉回来了',
+    reason: isDue ? '已计入复习计划' : '提前练习未答出，复习时间已提前',
     dueInDays: g.dueInDays,
     nextReviewAt: g.nextReviewAt,
   };

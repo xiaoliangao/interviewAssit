@@ -419,7 +419,7 @@ async function verifyAtRevision(
   const obj = `${revision}:${file}`;
   const t = await run('git', ['-C', root, 'cat-file', '-t', obj], { timeoutMs: 15_000, signal });
   if (!t.ok || t.stdout.trim() !== 'blob') {
-    return `${file} 在 ${revision.slice(0, 8)} 上不是一个文件 —— 图上的证据必须指得回那一版。`;
+    return `${file} 在 ${revision.slice(0, 8)} 中不是文件，图中的证据必须能对应到该版本。`;
   }
   if (line === undefined) return null;
   const c = await run('git', ['-C', root, 'show', obj], { timeoutMs: 20_000, signal, maxBytes: 8 * 1024 * 1024 });

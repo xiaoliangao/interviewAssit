@@ -83,7 +83,7 @@ export async function scanRepo(repo: RepoEntry, opts: ScanOptions = {}): Promise
 
   let commits: CommitTouch[] = [];
   if (!(await isGitRepo(root))) {
-    diagnostics.push('这个目录不是 git 仓库，无法做归因 —— 只能得到结构，得不到「哪些是你写的」。');
+    diagnostics.push('该目录不是 git 仓库，无法归因：只能分析结构，无法判断哪些代码由你编写。');
   } else {
     commits = await readCommits(root, {
       authors: repo.authors,

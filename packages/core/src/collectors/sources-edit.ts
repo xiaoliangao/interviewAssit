@@ -115,9 +115,9 @@ function need(v: string | null | undefined, what: string): string {
 }
 
 function toYamlObject(d: SourceDraft): Record<string, unknown> {
-  const id = need(d.id, '采集源要有一个 id');
+  const id = need(d.id, '请填写来源 ID');
   if (!/^[a-z0-9][a-z0-9:._-]*$/i.test(id)) {
-    throw new BadSource(`id 只能用字母、数字和 : . _ -（现在是「${id}」）`);
+    throw new BadSource(`ID 只能包含字母、数字和 : . _ -（当前为「${id}」）`);
   }
   const o: Record<string, unknown> = { id, platform: d.platform, enabled: d.enabled };
   put(o, 'note', d.note);
@@ -125,15 +125,15 @@ function toYamlObject(d: SourceDraft): Record<string, unknown> {
   switch (d.platform) {
     case 'greenhouse':
     case 'ashby':
-      o['board'] = need(d.board, 'Greenhouse / Ashby 要填 board —— 就是招聘页地址里公司那一段');
+      o['board'] = need(d.board, '请填写 board（招聘页地址中的公司标识）');
       break;
     case 'lever':
-      o['company'] = need(d.company, 'Lever 要填 company —— jobs.lever.co/<这一段>');
+      o['company'] = need(d.company, '请填写 company（jobs.lever.co/ 后面的部分）');
       break;
     case 'api': {
-      const a = need(d.adapter, '自建站要选一个适配器');
+      const a = need(d.adapter, '请选择适配器');
       if (a !== 'tencent' && a !== 'bytedance') {
-        throw new BadSource(`没有叫「${a}」的适配器。加一家等于加一个适配器，不是在这里填参数`);
+        throw new BadSource(`不支持的适配器「${a}」`);
       }
       o['adapter'] = a;
       put(o, 'keywords', d.keywords);
@@ -143,9 +143,9 @@ function toYamlObject(d: SourceDraft): Record<string, unknown> {
       break;
     }
     case 'cdp': {
-      const site = need(d.site, '要选一个平台');
+      const site = need(d.site, '请选择平台');
       if (!['boss', '51job', 'liepin', 'zhaopin'].includes(site)) {
-        throw new BadSource(`不认识的平台「${site}」`);
+        throw new BadSource(`不支持的平台「${site}」`);
       }
       o['site'] = site;
       put(o, 'keywords', d.keywords);
@@ -154,19 +154,19 @@ function toYamlObject(d: SourceDraft): Record<string, unknown> {
     }
     case 'jsonld': {
       const urls = (d.urls ?? []).map((u) => u.trim()).filter(Boolean);
-      if (!urls.length) throw new BadSource('至少要给一个页面地址');
+      if (!urls.length) throw new BadSource('请至少填写一个页面地址');
       for (const u of urls) {
-        if (!/^https?:\/\//i.test(u)) throw new BadSource(`这不像个网址：${u}`);
+        if (!/^https?:\/\//i.test(u)) throw new BadSource(`网址格式不正确：${u}`);
       }
       o['urls'] = urls;
       put(o, 'company', d.company);
       break;
     }
     case 'feishu': {
-      const url = need(d.url, '要给飞书招聘的官网地址');
-      if (!parseFeishuUrl(url)) throw new BadSource(`这不是飞书招聘的官网地址：${url}（应当形如 https://<公司>.jobs.feishu.cn/index）`);
+      const url = need(d.url, '请填写飞书招聘官网地址');
+      if (!parseFeishuUrl(url)) throw new BadSource(`不是飞书招聘官网地址：${url}（格式应为 https://<公司>.jobs.feishu.cn/index）`);
       o['url'] = url;
-      o['company'] = need(d.company, '要给公司名 —— 飞书招聘的接口不返回它');
+      o['company'] = need(d.company, '请填写公司名（飞书招聘不提供公司名）');
       put(o, 'keywords', d.keywords);
       put(o, 'cities', d.cities);
       o['pages'] = Math.min(50, Math.max(1, d.pages ?? 3));
@@ -192,15 +192,15 @@ function needsOf(d: SourceDraft): string {
     // 内置浏览器旁听不了网络，所以没有读页面模式的平台在这里采不了 —— 要在点之前说
     const m = SITE_MATCHERS[d.site as CdpSite];
     if (!m?.dom) {
-      return `内置浏览器还读不了${m?.label ?? d.site ?? '这个平台'}的页面，现在只有 BOSS 能采。这个平台的岗位先手动粘贴`;
+      return `暂不支持采集${m?.label ?? d.site ?? '该平台'}，可手动录入该平台的岗位。`;
     }
-    return `要先在内置浏览器里登录${m.label}（岗位池「找岗位」那一页，BOSS 那一块点「打开 BOSS」）`;
+    return `需先在内置浏览器中登录 ${m.label}（「找岗位」→「打开 BOSS」）。`;
   }
   if (d.platform === 'api' && d.adapter === 'bytedance' && !d.browserUa) {
-    return '字节的接口对非浏览器 UA 直接返回 405 —— 要采就得打开「用浏览器 UA」';
+    return '字节跳动招聘需开启「使用浏览器 UA」。';
   }
   if (d.platform === 'feishu' && !d.browserUa) {
-    return '飞书招聘的接口对非浏览器 UA 直接返回 405 —— 要采就得打开「用浏览器 UA」';
+    return '飞书招聘需开启「使用浏览器 UA」。';
   }
   return '';
 }
@@ -305,7 +305,7 @@ export function removeSource(id: string, file = sourcesFile()): void {
   const seq = doc.get('sources') as YAML.YAMLSeq;
   const items = seq.items as YAML.YAMLMap[];
   const at = items.findIndex((m) => String(m?.get?.('id') ?? '') === id);
-  if (at < 0) throw new BadSource(`没有叫「${id}」的采集源`);
+  if (at < 0) throw new BadSource(`找不到岗位来源「${id}」`);
   seq.items.splice(at, 1);
   commit(doc, file);
 }
@@ -314,7 +314,7 @@ export function setSourceEnabled(id: string, on: boolean, file = sourcesFile()):
   const doc = readDoc(file);
   const seq = doc.get('sources') as YAML.YAMLSeq;
   const hit = (seq.items as YAML.YAMLMap[]).find((m) => String(m?.get?.('id') ?? '') === id);
-  if (!hit) throw new BadSource(`没有叫「${id}」的采集源`);
+  if (!hit) throw new BadSource(`找不到岗位来源「${id}」`);
   hit.set('enabled', on);
   commit(doc, file);
 }
@@ -338,7 +338,7 @@ export async function probeBridge(): Promise<BridgeStatus> {
   const install =
     '装桥：npm i -g @sleepinsummer/agent-browser-cli，'
     + '然后在浏览器的扩展页打开开发者模式，加载它带的 tmwd_cdp_bridge。'
-    + '不装也能用 —— 手动粘一份岗位描述，后面的处理完全一样。';
+    + '不安装也可以手动录入岗位，后续处理相同。';
   try {
     const h = await new AgentBrowserCliBridge().health();
     return { ok: h.ok, detail: h.detail, install: h.ok ? '' : install };

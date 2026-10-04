@@ -13,16 +13,16 @@ struct DrillView: View {
     @State private var adding = false
 
     private static let credibility: [String: (String, Bool)] = [
-        "verified": ("真题", false), "secondhand": ("二手", false), "unverified": ("未核实", false),
+        "verified": ("真题", false), "secondhand": ("转述", false), "unverified": ("未核实", false),
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: D.between) {
             HStack(alignment: .firstTextBaseline) {
-                Text("真实面试答错的题排最前，重复得也更密。")
+                Text("真实面试中答错的题目优先，复习频率更高。")
                     .font(D.small).foregroundStyle(D.quiet)
                 Spacer()
-                Button("加一道题") { adding = true }.controlSize(.small)
+                Button("添加题目…") { adding = true }.controlSize(.small)
             }
             card
             weakest
@@ -55,7 +55,7 @@ struct DrillView: View {
                         StateWord(text: "真实面试", owed: true)
                     }
                     Spacer(minLength: D.inline)
-                    Text("\(model.dueIdx + 1) / \(model.due?.count ?? 0)　复习过 \(Int(q.repetitions)) 次")
+                    Text("\(model.dueIdx + 1) / \(model.due?.count ?? 0) · 已复习 \(Int(q.repetitions)) 次")
                         .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
                 }
 
@@ -63,18 +63,18 @@ struct DrillView: View {
                 Text("来源：\(q.sourceRef)").font(D.tiny).foregroundStyle(D.faint)
 
                 if !revealed {
-                    Button("看答案") { revealed = true }.buttonStyle(.ink)
+                    Button("显示答案") { revealed = true }.buttonStyle(.ink)
                 } else {
                     VStack(alignment: .leading, spacing: D.group) {
                         VStack(alignment: .leading, spacing: 4) {
                             SectionHead(text: "标准答案")
-                            Prose(text: q.answerStandard ?? "（还没写）", font: D.small)
+                            Prose(text: q.answerStandard ?? "（未填写）", font: D.small)
                                 .foregroundStyle(q.answerStandard == nil ? D.faint : D.ink)
                         }
                         VStack(alignment: .leading, spacing: 4) {
                             SectionHead(text: "我的答法")
                             Prose(text: q.answerMine
-                                  ?? "（还没写。接上自己的主张，面试时讲的才是你做过的事）",
+                                  ?? "（未填写。结合自己的经历作答效果更好）",
                                   font: D.small)
                                 .foregroundStyle(q.answerMine == nil ? D.faint : D.ink)
                         }
@@ -93,15 +93,15 @@ struct DrillView: View {
                             .controlSize(.small).help(hint)
                         }
                     }
-                    Text("自评由你填。低于「勉强想起来」算没答上来，重复次数归零、明天还来。")
+                    Text("低于「勉强想起来」视为未答出，明天将再次复习。")
                         .font(D.tiny).foregroundStyle(D.faint)
                 }
             }
         } else if model.drillBoard?.total == 0 {
-            Empty(text: "题库是空的。点右上角「加一道题」，或者去「八股 / 算法」那两栏按提纲录。")
+            Empty(text: "题库为空。可添加题目，或在「基础知识」「算法」中按大纲录入。")
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                Empty(text: "今天的题都过完了。")
+                Empty(text: "今日复习已完成。")
                 if let l = model.lastDrill {
                     Text(l).font(D.tiny).foregroundStyle(D.faint)
                 }
@@ -110,11 +110,11 @@ struct DrillView: View {
     }
 
     private static let grades: [(Double, String, String)] = [
-        (5, "答得很顺", "下次会隔很久再见到"),
+        (5, "答得很顺", "复习间隔延长"),
         (4, "答上来了", ""),
         (3, "勉强想起来", ""),
-        (2, "没答上来", "明天还来"),
-        (0, "完全不会", "明天还来，且难度画像会下调"),
+        (2, "没答上来", "明天再次复习"),
+        (0, "完全不会", "重新开始复习"),
     ]
 
     // MARK: 错题本
@@ -123,11 +123,11 @@ struct DrillView: View {
         if let b = model.drillBoard, !b.weakest.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 SectionHead(text: "错题本", count: b.weakest.count)
-                Text("真实面试答错的排最前。").font(D.small).foregroundStyle(D.quiet)
+                Text("真实面试中答错的题目优先。").font(D.small).foregroundStyle(D.quiet)
                     .padding(.bottom, D.inline)
                 ForEach(b.weakest.prefix(12), id: \.id) { w in
                     LedgerRow(dense: true, leadWidth: 64) {
-                        Text(w.origin == "real_interview" ? "真题" : "刷题")
+                        Text(w.origin == "real_interview" ? "真题" : "练习")
                             .font(D.small)
                             .foregroundStyle(w.origin == "real_interview" ? D.vermilion : D.quiet)
                     } content: {
@@ -149,17 +149,17 @@ struct DrillView: View {
     @ViewBuilder private var claimHistory: some View {
         if !model.drillClaims.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                SectionHead(text: "主张被追问的历史", count: model.drillClaims.count)
+                SectionHead(text: "经历要点追问记录", count: model.drillClaims.count)
                 // 「问过 0 次」不是好消息，它意味着这条从没被验证过
-                Text("简历上哪几条你其实讲不清楚。问过 0 次的同样要注意：没被验证过。")
+                Text("面试中被追问的经历要点，未被问过的同样值得准备。")
                     .font(D.small).foregroundStyle(D.quiet).padding(.bottom, D.inline)
                 ForEach(model.drillClaims.prefix(15), id: \.claimId) { c in
                     LedgerRow(dense: true, leadWidth: 96) {
                         HStack(spacing: 6) {
-                            Text("问 \(Int(c.asked))").font(D.small).monospacedDigit()
+                            Text("被问 \(Int(c.asked))").font(D.small).monospacedDigit()
                                 .foregroundStyle(c.asked == 0 ? D.faint : D.quiet)
                             if c.failed > 0 {
-                                Text("砸 \(Int(c.failed))").font(D.small).monospacedDigit()
+                                Text("未答好 \(Int(c.failed))").font(D.small).monospacedDigit()
                                     .foregroundStyle(D.vermilion)
                             }
                         }

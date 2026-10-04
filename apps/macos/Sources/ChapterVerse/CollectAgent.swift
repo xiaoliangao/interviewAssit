@@ -97,19 +97,19 @@ struct FindSiteLog: View {
     var body: some View {
         VStack(alignment: .leading, spacing: D.inline) {
             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
-                Text("助手在找「\(run.company)」的招聘官网").font(D.bodyEmph)
+                Text("正在查找「\(run.company)」的招聘官网").font(D.bodyEmph)
                 Spacer(minLength: D.inline)
                 if run.done {
-                    Button("收起") { model.siteFind = nil }.buttonStyle(.note)
+                    Button("关闭") { model.siteFind = nil }.buttonStyle(.note)
                 } else {
-                    Button("停下") { Task { await model.stopFindSite() } }
+                    Button("停止") { Task { await model.stopFindSite() } }
                 }
             }
             if run.done {
-                StateWord(text: run.stopReason ?? "停了", owed: run.result == nil)
+                StateWord(text: run.stopReason ?? "已停止", owed: run.result == nil)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("第 \(Int(run.budget.steps)) / \(Int(run.budget.stepsMax)) 步 · 搜了 \(Int(run.budget.searches)) 次 · 开了 \(Int(run.budget.opens)) 页。浏览器在这张表后面开着。")
+                Text("第 \(Int(run.budget.steps)) / \(Int(run.budget.stepsMax)) 步 · 搜索 \(Int(run.budget.searches)) 次 · 打开 \(Int(run.budget.opens)) 页")
                     .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -125,7 +125,7 @@ struct FindSiteLog: View {
                     Divider().overlay(D.rule)
                 }
                 if run.steps.isEmpty && !run.done {
-                    Text("在想第一步…").font(D.small).foregroundStyle(D.faint).padding(.vertical, 4)
+                    Text("正在开始…").font(D.small).foregroundStyle(D.faint).padding(.vertical, 4)
                 }
             }
         }
@@ -151,11 +151,11 @@ struct AgentLog: View {
                 VStack(alignment: .leading, spacing: D.between - D.inline) {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .center) {
-                            SectionHead(text: "采集助手")
+                            SectionHead(text: "助手搜索")
                             Spacer(minLength: D.inline)
-                            Button("这一页") { model.agentPane = false }
+                            Button("当前页面") { model.agentPane = false }
                                 .buttonStyle(.note)
-                                .help("看浏览器里这一页的岗位详情")
+                                .help("查看当前页面的岗位信息")
                         }
                         .frame(height: band > 0 ? band : nil)
                         state
@@ -179,27 +179,27 @@ struct AgentLog: View {
         VStack(alignment: .leading, spacing: 4) {
             if run.done {
                 // 撞了风控是唯一要你接着做判断的停法（去解锁），只有它上朱
-                StateWord(text: run.stopReason ?? "停了", owed: (run.stopReason ?? "").contains("风控"))
+                StateWord(text: run.stopReason ?? "已停止", owed: (run.stopReason ?? "").contains("风控"))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(run.steps.last.map { $0.thought.isEmpty ? $0.did : $0.thought } ?? "在想第一步…")
+                Text(run.steps.last.map { $0.thought.isEmpty ? $0.did : $0.thought } ?? "正在开始…")
                     .font(D.bodyEmph).fixedSize(horizontal: false, vertical: true)
             }
-            Text("第 \(Int(b.steps)) / \(Int(b.stepsMax)) 步 · 开了 \(Int(b.opens)) / \(Int(b.opensMax)) 页 · 收了 \(Int(b.collected)) / \(Int(b.collectMax)) 个")
+            Text("第 \(Int(b.steps)) / \(Int(b.stepsMax)) 步 · 已打开 \(Int(b.opens)) / \(Int(b.opensMax)) 页 · 已收录 \(Int(b.collected)) / \(Int(b.collectMax))")
                 .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
             // 目标摆在进度底下：看着它干活时要能对照「我让它找的是什么」
             Text("目标：" + run.goal.brief).font(D.tiny).foregroundStyle(D.quiet).lineLimit(4)
                 .fixedSize(horizontal: false, vertical: true)
                 .help(run.goal.brief)
             if let p = run.provider {
-                Text("用的是 \(p)").font(D.tiny).foregroundStyle(D.faint)
+                Text("模型：\(model.providerName(p))").font(D.tiny).foregroundStyle(D.faint)
             }
         }
     }
 
     private var collected: some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "收进岗位池的")
+            SectionHead(text: "已收录")
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(run.collected, id: \.jobId) { c in
                     Divider().overlay(D.rule)
@@ -220,7 +220,7 @@ struct AgentLog: View {
 
     private var steps: some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "每一步")
+            SectionHead(text: "搜索记录")
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(run.steps.reversed(), id: \.n) { s in
                     Divider().overlay(D.rule)
@@ -236,7 +236,7 @@ struct AgentLog: View {
                     }
                 }
                 if run.steps.isEmpty {
-                    Text("还没有").font(D.small).foregroundStyle(D.faint).padding(.vertical, 6)
+                    Text("暂无").font(D.small).foregroundStyle(D.faint).padding(.vertical, 6)
                 }
             }
         }
@@ -245,18 +245,18 @@ struct AgentLog: View {
     @ViewBuilder private var footer: some View {
         if run.done {
             HStack(spacing: D.inline) {
-                Button("收起") {
+                Button("关闭") {
                     model.agent = nil
                     model.agentPane = false
                 }
-                Text("收进来的岗位在左边的岗位池里，照常打了分。").font(D.tiny).foregroundStyle(D.faint)
+                Text("已收录的岗位已加入岗位池并完成评分。").font(D.tiny).foregroundStyle(D.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
         } else {
             HStack(spacing: D.inline) {
-                Button("停下") { Task { await model.stopAgent() } }
+                Button("停止") { Task { await model.stopAgent() } }
                     .buttonStyle(.ink)
-                Text("已经收进来的留着。").font(D.tiny).foregroundStyle(D.faint)
+                Text("已收录的岗位会保留。").font(D.tiny).foregroundStyle(D.faint)
             }
         }
     }
@@ -267,12 +267,12 @@ extension AgentRunView {
     static var shotSample: AgentRunView {
         let goal = AgentGoal(brief: "找后端实习，杭州", sites: ["bytedance", "tencent"], maxCollect: 8)
         let steps: [(String, String, String, Bool)] = [
-            ("先在字节搜 agent 后端", "在字节跳动搜「agent 后端」", "搜到 10 个", true),
-            ("看第一条", "打开「AI Agent开发实习生-计算」", "读到职位描述 693 字", true),
-            ("方向和技术栈都对", "收「字节跳动 · AI Agent开发实习生-计算」", "收进岗位池 · 83 分", true),
-            ("设计岗不要", "跳过「交互设计实习生」", "方向不对", true),
-            ("换腾讯搜后台", "在腾讯搜「后台开发 实习」", "搜到 6 个", true),
-            ("看这条的要求", "打开「后台开发」", "读到职位描述 512 字", true),
+            ("先在字节搜 agent 后端", "在字节跳动搜索「agent 后端」", "找到 10 个", true),
+            ("看第一条", "打开「AI Agent开发实习生-计算」", "已读取职位描述 693 字", true),
+            ("方向和技术栈都对", "收录「字节跳动 · AI Agent开发实习生-计算」", "已加入岗位池 · 83 分", true),
+            ("设计岗不要", "跳过「交互设计实习生」", "方向不符", true),
+            ("换腾讯搜后台", "在腾讯搜索「后台开发 实习」", "找到 6 个", true),
+            ("看这条的要求", "打开「后台开发」", "已读取职位描述 512 字", true),
         ]
         return AgentRunView(
             id: "shot", goal: goal, done: false, stopReason: nil,

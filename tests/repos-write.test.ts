@@ -85,7 +85,7 @@ describe('仓库地址：人手边有什么就认什么', () => {
   });
 
   it('看不懂的地址报错说清楚支持哪几种，而不是瞎猜一个', () => {
-    expect(() => parseRepoRef('随便写点什么')).toThrow(/看不懂/);
+    expect(() => parseRepoRef('随便写点什么')).toThrow(/无法识别仓库地址/);
     expect(() => parseRepoRef('')).toThrow(BadRepoRef);
   });
 });
@@ -103,7 +103,7 @@ describe('登记一个本地仓库', () => {
   it('不是 git 仓库就拒绝，并说清楚为什么', async () => {
     const plain = path.join(dir, 'not-a-repo');
     fs.mkdirSync(plain);
-    await expect(addLocalRepo({ localPath: plain })).rejects.toThrow(/不是一个 git 仓库/);
+    await expect(addLocalRepo({ localPath: plain })).rejects.toThrow(/不是 git 仓库/);
   });
 
   it('目录不存在也拒绝', async () => {

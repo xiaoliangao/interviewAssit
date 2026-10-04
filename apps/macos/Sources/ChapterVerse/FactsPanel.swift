@@ -59,7 +59,7 @@ struct FactsPanel: View {
     /// 以前按单个表单的先后排，15 格凑出五行半，最后一行只剩一个微信号吊在左边；
     /// 按类分行之后正好五行，扫下来每一行回答一个问题
     private static let basic: [Field] = [
-        .init(key: "name.zh", label: "姓名", required: true, placeholder: "身份证上的名字"),
+        .init(key: "name.zh", label: "姓名", required: true, placeholder: "与证件一致"),
         .init(key: "name.en", label: "英文名 / 拼音", placeholder: "San Zhang"),
         .init(key: "gender", label: "性别", options: ["", "男", "女"]),
         .init(key: "birth", label: "出生年月", placeholder: "1998-05"),
@@ -86,13 +86,14 @@ struct FactsPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: D.group) {
                 if let v = model.facts {
-                    PanelHeader(title: "事实库", summary: summary(v)) {
+                    PanelHeader(title: "个人资料", summary: summary(v)) {
                         HStack(spacing: D.inline) {
                             Button("保存") { Task { await model.saveFacts() } }
                                 .buttonStyle(.ink).controlSize(.small)
                                 .disabled(!model.factsDirty)
                             // 保存只写文件；打分读的是库。两步分开是故意的
-                            Button("同步到库") { Task { await model.syncFacts() } }
+                            Button("重新载入") { Task { await model.syncFacts() } }
+                                .help("从资料文件重新载入经历要点和评分规则")
                                 .controlSize(.small)
                         }
                     }
@@ -117,16 +118,16 @@ struct FactsPanel: View {
 
     private func summary(_ v: FactsView) -> String {
         var parts = [v.domain.name]
-        if model.factsDirty { parts.append("有未保存的改动") }
+        if model.factsDirty { parts.append("有未保存的修改") }
         let errs = v.findings.filter { $0.severity == .error }.count
-        if errs > 0 { parts.append("\(errs) 处不合规范") }
+        if errs > 0 { parts.append("\(errs) 处需要修正") }
         return parts.joined(separator: "　")
     }
 
     // MARK: 基本信息
 
     @ViewBuilder private func basicSection(_ v: FactsView) -> some View {
-        section("基本信息", note: "这里的每个值都会被原样照抄到简历和表单里，永远不经过模型") {
+        section("基本信息", note: "按原样用于简历和网申表单，不会经过 AI 处理") {
             FormGrid {
                 ForEach(Self.rows(Self.basic), id: \.first!.key) { row in
                     GridRow {
@@ -197,7 +198,7 @@ struct FactsPanel: View {
     // MARK: 求职偏好
 
     @ViewBuilder private func rubricSection(_ v: FactsView) -> some View {
-        section("求职口径", note: "它改的是打分怎么算，不是一个标签") {
+        section("求职偏好", note: "用于岗位评分") {
             FormGrid {
                 GridRow {
                     cell("求职类型", 3) {
@@ -231,18 +232,18 @@ struct FactsPanel: View {
                         TextField("40000", text: model.rubricSalaryTarget)
                             .textFieldStyle(.paper)
                     }
-                    cell("意向城市（逗号分隔）", 6) {
-                        TextField("杭州, 上海", text: model.rubricCities)
+                    cell("意向城市", 6) {
+                        TextField("逗号分隔，例：杭州, 上海", text: model.rubricCities)
                             .textFieldStyle(.paper)
                     }
                 }
                 // 说明跟着它解释的那一行走，不吊在整段末尾 ——
                 // 吊在末尾的说明谁也不知道在说哪一个框
                 GridRow {
-                    hint("低于下限这一项记 0 分；到目标这一项满分。空着表示不参与打分。")
+                    hint("低于下限不得分，达到目标得满分；留空则不参与评分。")
                 }
                 GridRow {
-                    cell("意向职能（逗号分隔，空 = 不限）", 12) {
+                    cell("意向职能（逗号分隔，留空不限）", 12) {
                         TextField("backend, sre", text: model.rubricRoles)
                             .textFieldStyle(.paper)
                     }
@@ -254,7 +255,7 @@ struct FactsPanel: View {
                     }
                 }
                 GridRow {
-                    hint("打分时拿它和 JD 的要求求交。词表里有 \(v.stackCatalog.reduce(0) { $0 + $1.items.count }) 项，写得对得上才算命中。")
+                    hint("与职位要求匹配计分，需使用词表中的写法（共 \(v.stackCatalog.reduce(0) { $0 + $1.items.count }) 项）。")
                 }
             }
         }
@@ -268,7 +269,7 @@ struct FactsPanel: View {
     /// 所以填表时它们只被高亮提示，永远不代填。这里写下来，是为了你填的时候
     /// 手边有一个自己想好过的数
     @ViewBuilder private func internSection() -> some View {
-        section("实习意向", note: "这几项是决策字段：填表时只会提示你，不会替你填。") {
+        section("实习意向", note: "填写网申表单时仅作提示，不会自动填写。") {
             FormGrid {
                 GridRow {
                     cell("每周可实习天数", 3) {
@@ -313,14 +314,14 @@ struct FactsPanel: View {
         section(title, count: rows.count) {
             VStack(alignment: .leading, spacing: D.group) {
                 if rows.isEmpty {
-                    Text("还没有记录。这一段空着，简历上就没有这一栏。")
+                    Text("暂无记录。留空时简历不显示此栏。")
                         .font(D.small).foregroundStyle(D.quiet)
                 }
                 ForEach(rows.indices, id: \.self) { i in
                     recordCard(kind: kind, index: i)
                     if i < rows.count - 1 { Divider().overlay(D.rule) }
                 }
-                Button("加一条") { model.addRecord(kind) }.controlSize(.small)
+                Button("添加") { model.addRecord(kind) }.controlSize(.small)
             }
         }
     }
@@ -341,7 +342,7 @@ struct FactsPanel: View {
                     Image(systemName: "trash")
                 }
                 .buttonStyle(.icon)
-                .help("删掉这一条")
+                .help("删除")
             }
             FormGrid {
                 if kind == .education {
@@ -362,7 +363,7 @@ struct FactsPanel: View {
                     }
                     GridRow {
                         // 过期证书进不了简历和表单 —— 空着表示长期有效
-                        recordCell(kind, index, "expires_at", "有效期至", "长期有效留空", 3)
+                        recordCell(kind, index, "expires_at", "有效期至", "长期有效可留空", 3)
                         recordCell(kind, index, "credential_id", "证书编号", "", 3)
                     }
                 } else if kind == .language {
@@ -448,7 +449,7 @@ struct FactsPanel: View {
                     ForEach(v.findings.indices, id: \.self) { i in
                         let f = v.findings[i]
                         LedgerRow(dense: true) {
-                            StateWord(text: f.severity == .error ? "不合规范" : "提醒",
+                            StateWord(text: f.severity == .error ? "需修正" : "提示",
                                       owed: f.severity == .error)
                         } content: {
                             VStack(alignment: .leading, spacing: 2) {
@@ -462,7 +463,7 @@ struct FactsPanel: View {
                     }
                     let pending = v.fieldRequests.filter { $0.status == .pending }
                     if !pending.isEmpty {
-                        Prose(text: "网申表单问过、但档案里还没有的：\(pending.map(\.label).joined(separator: "、"))",
+                        Prose(text: "网申表单需要但尚未填写的信息：\(pending.map(\.label).joined(separator: "、"))",
                               font: D.small)
                             .foregroundStyle(D.quiet)
                     }

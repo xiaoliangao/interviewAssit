@@ -18,7 +18,7 @@ public actor SidecarClient {
         case badFrame(String)
         public var errorDescription: String? {
             switch self {
-            case .notRunning: return "sidecar 不在"
+            case .notRunning: return "后台服务未运行"
             case .sidecar(let m): return m
             case .badFrame(let m): return "帧解析失败：\(m)"
             }
@@ -99,7 +99,7 @@ public actor SidecarClient {
             for await d in chunks { await self?.feed(d) }
         }
         process.terminationHandler = { [weak self] p in
-            Task { await self?.died("sidecar 退出了（code=\(p.terminationStatus)）") }
+            Task { await self?.died("后台服务已退出（code=\(p.terminationStatus)）") }
         }
 
         try process.run()

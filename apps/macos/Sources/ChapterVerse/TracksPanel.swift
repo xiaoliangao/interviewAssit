@@ -28,7 +28,7 @@ struct TracksView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: D.between) {
             if model.tracks == nil {
-                Empty(text: "读取中…")
+                Empty(text: "正在读取…")
             } else if let cur = current {
                 picker
                 head(cur)
@@ -37,10 +37,10 @@ struct TracksView: View {
                     Divider().overlay(D.rule)
                 }
                 // 这些练习的来源写的是 track:…，不是面经
-                Text("代码练习是这个工具出的题，不是面经真题。进库后来源里看得出来。")
+                Text("代码练习为应用提供的题目，不是面试真题。")
                     .font(D.tiny).foregroundStyle(D.faint)
             } else {
-                Empty(text: "还没有路线。")
+                Empty(text: "暂无学习路线。")
                 designButton
             }
         }
@@ -77,37 +77,37 @@ struct TracksView: View {
     }
 
     private var designButton: some View {
-        Button("从 Markdown 设计一条") { designing = true }
+        Button("从 Markdown 创建…") { designing = true }
             .controlSize(.small)
-            .help("拿你自己的一份 Markdown 笔记，让模型排出学习顺序")
+            .help("根据 Markdown 笔记生成学习路线")
     }
 
     @ViewBuilder private func head(_ cur: TrackView) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             if cur.custom {
                 HStack(spacing: D.inline) {
-                    Text("这条是从你的 Markdown 设计出来的。")
+                    Text("由 Markdown 笔记生成。")
                         .font(D.small).foregroundStyle(D.quiet)
-                    Button("删掉这条路线", role: .destructive) { confirmDelete = true }.controlSize(.small)
+                    Button("删除路线", role: .destructive) { confirmDelete = true }.controlSize(.small)
                 }
-                .confirmationDialog("删掉「\(cur.label)」这条路线？",
+                .confirmationDialog("删除路线「\(cur.label)」？",
                                     isPresented: $confirmDelete, titleVisibility: .visible) {
-                    Button("删掉", role: .destructive) {
+                    Button("删除", role: .destructive) {
                         pick = nil
                         Task { await model.removeTrack(cur.id) }
                     }
                     Button("取消", role: .cancel) {}
                 } message: {
-                    Text("已经加进题库的题不会跟着删。")
+                    Text("已加入题库的题目会保留。")
                 }
             }
             Prose(text: cur.note, font: D.small).foregroundStyle(D.quiet)
             if cur.inLibrary > 0 {
-                Text("题库里这条路线下有 \(Int(cur.inLibrary)) 题"
-                     + (cur.due > 0 ? "，今天到期 \(Int(cur.due))" : "") + "。")
+                Text("题库中有 \(Int(cur.inLibrary)) 题"
+                     + (cur.due > 0 ? "，今日到期 \(Int(cur.due))" : "") + "。")
                     .font(D.small).foregroundStyle(D.quiet)
             } else {
-                Text("这条路线你还一道题都没有。")
+                Text("该路线暂无题目。")
                     .font(D.small).foregroundStyle(D.vermilion)
             }
         }
@@ -120,17 +120,17 @@ struct TracksView: View {
             HStack(alignment: .firstTextBaseline, spacing: D.group) {
                 Text(s.title).font(D.sectionTitle)
                 if s.due > 0 { StateWord(text: "到期 \(Int(s.due))", owed: true) }
-                if s.weak > 0 { StateWord(text: "没答上来过 \(Int(s.weak))", owed: true) }
+                if s.weak > 0 { StateWord(text: "待加强 \(Int(s.weak))", owed: true) }
                 Spacer(minLength: D.inline)
                 Text(s.inLibrary == 0
-                     ? "题库里还没有这一段"
+                     ? "暂无题目"
                      : "题库 \(Int(s.inLibrary)) 题（练习 \(Int(s.coding))）")
                     .font(D.tiny).foregroundStyle(D.faint)
                 if s.inLibrary > 0 {
-                    Button("练这段") {
+                    Button("练习") {
                         Task {
                             await model.startPractice(
-                                topic: s.topic, label: "\(s.topic) 这一段", as: .coding)
+                                topic: s.topic, label: s.topic, as: .coding)
                         }
                     }
                     .controlSize(.small)
@@ -139,18 +139,18 @@ struct TracksView: View {
 
             if !s.pointList.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("要搞明白的事").font(D.small).foregroundStyle(D.quiet)
+                    Text("学习要点").font(D.small).foregroundStyle(D.quiet)
                     ForEach(s.pointList.indices, id: \.self) { i in
                         // 按钮紧跟在这一条后面，不右对齐成一列 —— 七个按钮排成
                         // 一竖排会看着像是这一段的操作，而它们是逐条的
                         HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                             Text("· " + s.pointList[i]).font(D.small)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Button("进题库") {
+                            Button("加入题库") {
                                 Task { await model.addTrackPoint(cur.id, s.stageId, i) }
                             }
                             .controlSize(.small)
-                            .help("加进题库当八股题。这是提纲条目，不是面经原题")
+                            .help("作为基础知识题加入题库")
                             Spacer(minLength: 0)
                         }
                     }
@@ -159,7 +159,7 @@ struct TracksView: View {
 
             if !s.reading.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("推荐阅读　（第三方站点，内容不在本机）")
+                    Text("推荐阅读（第三方网站）")
                         .font(D.small).foregroundStyle(D.quiet)
                     ForEach(s.reading, id: \.url) { r in
                         // 不用 .link 的系统蓝：这个界面只有墨色和朱，
@@ -183,13 +183,13 @@ struct TracksView: View {
                                     .font(D.small).foregroundStyle(D.quiet).frame(width: 36, alignment: .leading)
                                 Prose(text: ex.task, font: D.small)
                                 Spacer(minLength: D.inline)
-                                Button(added ? "已在题库" : "加进题库") {
+                                Button(added ? "已在题库" : "加入题库") {
                                     Task { await model.addTrackExercise(cur.id, s.stageId, ex.id) }
                                 }
                                 .controlSize(.small).disabled(added)
                             }
                             // 追问才是重点 —— 面试问的不是你写没写过
-                            Text("做完要能答上来：").font(D.tiny).foregroundStyle(D.faint)
+                            Text("完成后应能回答：").font(D.tiny).foregroundStyle(D.faint)
                             ForEach(ex.checks, id: \.self) { c in
                                 Prose(text: "· " + c, font: D.tiny).foregroundStyle(D.faint)
                             }
@@ -223,31 +223,31 @@ struct DesignTrackSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: D.group) {
             HStack {
-                Text("从 Markdown 设计学习路线").font(D.sectionTitle)
+                Text("从 Markdown 创建学习路线").font(D.sectionTitle)
                 Spacer()
                 Button("关闭") { onClose() }
             }
 
             if let r = result {
                 VStack(alignment: .leading, spacing: D.inline) {
-                    SectionHead(text: "设计好了：\(r.label)")
-                    Text("分成 \(Int(r.stages)) 段，带 \(Int(r.readings)) 条阅读链接。由 \(r.provider) 排的顺序。")
+                    SectionHead(text: "已创建：\(r.label)")
+                    Text("共 \(Int(r.stages)) 个阶段，\(Int(r.readings)) 条阅读链接 · 使用 \(r.provider)")
                         .font(D.body)
                     if !r.dropped.isEmpty {
-                        Text("丢掉了这些，因为它们不在你的文件里：")
+                        Text("以下内容不在原文件中，已舍弃：")
                             .font(D.small).foregroundStyle(D.quiet)
                         ForEach(r.dropped.indices, id: \.self) { i in
                             Prose(text: "· \(r.dropped[i].reason)　\(r.dropped[i].text)", font: D.tiny)
                                 .foregroundStyle(D.faint)
                         }
                     }
-                    Prose(text: "阅读链接只从你这份文件里出现过的地址里挑。模型没法在这里编一个看起来很像的地址 —— 那种错误能打开、内容却是另一回事。",
+                    Prose(text: "阅读链接仅来自原文件中的网址。",
                           font: D.tiny).foregroundStyle(D.faint)
-                    Button("看看这条路线") { onClose() }.buttonStyle(.ink)
+                    Button("查看路线") { onClose() }.buttonStyle(.ink)
                 }
             } else {
                 HStack(spacing: D.inline) {
-                    Button(file == nil ? "选一份 Markdown 笔记" : "换一份文件") {
+                    Button(file == nil ? "选择文件…" : "重新选择…") {
                         Task {
                             // 和导题库共用同一份「刚选的文件」：选文件、读、解析
                             // 都在 sidecar 那边完成
@@ -263,16 +263,16 @@ struct DesignTrackSheet: View {
 
                 if file != nil {
                     HStack(spacing: D.inline) {
-                        TextField("路线 id *（如 redis）", text: $id)
+                        TextField("路线 ID（必填，例：redis）", text: $id)
                             .textFieldStyle(.paper).frame(width: 150)
-                        TextField("显示名 *（如 Redis）", text: $label)
+                        TextField("名称（必填，例：Redis）", text: $label)
                             .textFieldStyle(.paper).frame(width: 170)
-                        TextField("技术栈词（可留空，如 redis, 缓存）", text: $stack)
+                        TextField("相关技术（选填，例：redis, 缓存）", text: $stack)
                             .textFieldStyle(.paper)
                     }
-                    Text("技术栈词对上你求职意向里勾的，这条路线就会排到前面去。")
+                    Text("与求职偏好中技术栈匹配的路线会优先显示。")
                         .font(D.tiny).foregroundStyle(D.faint)
-                    Button(model.busy ? "设计中…（要调模型，慢一点）" : "设计") {
+                    Button(model.busy ? "正在创建…" : "创建") {
                         Task {
                             result = await model.designTrack(
                                 id: id.trimmingCharacters(in: .whitespaces),

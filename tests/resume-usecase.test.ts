@@ -102,7 +102,7 @@ describe('按岗位生成简历', () => {
   });
 
   it('既没给岗位也没给 JD 就拒绝 —— 简历是按 JD 选主张的', async () => {
-    await expect(ucResume.generateForJob(db, { pdf: fakePdf })).rejects.toThrow(/要么给一个岗位/);
+    await expect(ucResume.generateForJob(db, { pdf: fakePdf })).rejects.toThrow(/请选择一个岗位/);
   });
 
   it('直接贴 JD 也能生成，不必先入库', async () => {

@@ -196,8 +196,8 @@ const LEVELS = ResponsibilityLevel.options;
  */
 export function setLevel(db: Db, claimId: string, level: ResponsibilityLevel, note: string): ClaimFieldChange | null {
   const why = note?.trim();
-  if (!why) throw new Error('写清楚为什么改 —— 这是账本里最容易在面试里被戳破的一栏');
-  if (!LEVELS.includes(level)) throw new Error(`责任等级只能是 ${LEVELS.join(' / ')}`);
+  if (!why) throw new Error('请填写修改原因');
+  if (!LEVELS.includes(level)) throw new Error(`参与程度只能是 ${LEVELS.join(' / ')}`);
   return setClaimField(db, claimId, 'responsibility_level', level, { source: 'manual', note: why });
 }
 
@@ -271,7 +271,7 @@ export function autoEdits(db: Db): AutoEditRow[] {
   return rows.map((r) => ({
     eventId: r.id,
     claimId: r.claim_id,
-    sourceFact: r.source_fact ?? '(主张已不在库里)',
+    sourceFact: r.source_fact ?? '（该经历要点已不存在）',
     field: r.field,
     from: r.old_value,
     to: r.new_value,
@@ -294,17 +294,17 @@ export function reviewAutoEdit(db: Db, eventId: number, decision: 'kept' | 'reve
   // 理由必填，和 setLevel / reviseReadiness 同一条规矩：这三条都是人在改账本或补偿账本，
   // 「维持」也是一个判断 —— 说不清为什么维持，和没看过分不开
   const why = note?.trim();
-  if (!why) throw new Error('写清楚为什么这么处置 —— 维持也是一个判断，说不清理由和没看过分不开');
-  if (decision !== 'kept' && decision !== 'reverted') throw new Error('处置只能是维持或撤销');
+  if (!why) throw new Error('请填写处理原因');
+  if (decision !== 'kept' && decision !== 'reverted') throw new Error('处理方式只能是保留或撤销');
   const ev = db.prepare(`SELECT e.id FROM claim_events e WHERE e.id = ? AND ${AUTO_WHERE}`).get(eventId);
-  if (!ev) throw new Error(`事件 #${eventId} 不是训练自动改过的记录，这里不处置它`);
+  if (!ev) throw new Error(`记录 #${eventId} 不是自动修改的记录`);
   const done = db
     .prepare('SELECT decision, reviewed_at FROM claim_event_reviews WHERE event_id = ?')
     .get(eventId) as { decision: string; reviewed_at: string } | undefined;
   if (done) {
     throw new Error(
-      `事件 #${eventId} 已经复核过（${done.decision === 'kept' ? '维持' : '撤销'}，${done.reviewed_at.slice(0, 10)}）。` +
-        '要改就在主张账本里直接改那一栏，并写清理由。',
+      `记录 #${eventId} 已处理（${done.decision === 'kept' ? '保留' : '撤销'}，${done.reviewed_at.slice(0, 10)}）。` +
+        '如需修改，请在「经历要点」中直接编辑并填写原因。',
     );
   }
   if (decision === 'reverted') {

@@ -30,13 +30,13 @@ struct PoolHome: View {
                 part { bossBlock }
                 part { manualBlock }
                 HStack(spacing: D.group + 4) {
-                    Button("口径复盘") {
+                    Button("评分校准") {
                         reviewing = true
                         Task { await model.loadReview() }
                     }
-                    .help("打分规则和你的真实取舍差在哪")
-                    Button("采集源与自动采集") { sourcesOpen = true }
-                        .help("全部采集源、采集目标（招聘类型、城市、关键词）和自动采集的节奏")
+                    .help("对比评分与你的实际选择")
+                    Button("岗位来源") { sourcesOpen = true }
+                        .help("管理岗位来源、采集条件和自动采集频率")
                     Spacer()
                 }
                 .buttonStyle(.note)
@@ -54,8 +54,8 @@ struct PoolHome: View {
     private var summary: String {
         let n = model.jobs.count
         return n == 0
-            ? "岗位池回答「市场上有什么值得投」。池子还是空的 —— 先用下面任意一种把岗位弄进来。"
-            : "岗位池回答「市场上有什么值得投」。左边 \(n) 个岗位按公司分好了堆、按分数排好了序；这一页管怎么把更多岗位弄进来。"
+            ? "岗位池为空，可通过以下方式添加岗位。"
+            : "岗位池共 \(n) 个岗位 · 网申 \(model.poolCount(.portal)) · BOSS \(model.poolCount(.boss))"
     }
 
     /// 一块和一块之间一道发丝线：这一页是几件并列的事，不是一篇连着读的文章
@@ -70,12 +70,12 @@ struct PoolHome: View {
     /// 四步。每一步只说「在哪、点什么」，不解释原理
     private var howTo: some View {
         VStack(alignment: .leading, spacing: D.group) {
-            SectionHead(text: "怎么用")
+            SectionHead(text: "使用步骤")
             VStack(alignment: .leading, spacing: 10) {
-                step(1, "把岗位弄进来", "下面四种任选：让助手找、订阅官网、采 BOSS、自己录")
-                step(2, "在左边挑", "点开一个看分数和逐项证据。不想投的点「不投这个」，录错的点「删除」")
-                step(3, "亲手投", "详情里点「在官网上打开」或「在 BOSS 上打开」，在页面里自己填表、打招呼")
-                step(4, "回来记一笔", "浏览器右栏点「记录这次投递」，它进投递管线，当时的 JD 和简历冻结下来")
+                step(1, "添加岗位", "使用助手搜索、订阅官网、采集 BOSS 或手动录入。")
+                step(2, "筛选", "在左侧查看评分和评分明细，不合适的可忽略或删除。")
+                step(3, "投递", "在官网或 BOSS 打开岗位页面，自行完成投递。")
+                step(4, "记录", "在浏览器侧栏点「记录投递」，投递会进入「投递进度」。")
             }
         }
     }
@@ -84,7 +84,7 @@ struct PoolHome: View {
         HStack(alignment: .firstTextBaseline, spacing: D.group) {
             Text("\(n)").font(.system(size: 13, design: .serif)).monospacedDigit().foregroundStyle(D.faint)
                 .frame(width: 12, alignment: .trailing)
-            Text(title).font(D.bodyEmph).frame(width: 88, alignment: .leading)
+            Text(title).font(D.bodyEmph).frame(width: 64, alignment: .leading)
             Text(how).font(D.body).foregroundStyle(D.quiet).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -94,12 +94,12 @@ struct PoolHome: View {
 
     private var portalBlock: some View {
         let subs = model.portalSources
-        return block("订阅官网，自动查",
-                     lead: "订阅之后跟着自动采集一起查，新岗位自己进网申那一栏。填公司名或招聘页网址，认得出它用的招聘系统就能订阅；不知道网址，订阅表里可以让助手找。",
+        return block("订阅官网",
+                     lead: "订阅后定期检查官网的新岗位，并加入网申栏。输入公司名或招聘页网址即可订阅。",
                      status: subs.isEmpty ? nil : portalLine) {
-            Button(subs.isEmpty ? "订阅一家" : "管理订阅") { subscribing = true }
+            Button(subs.isEmpty ? "订阅官网…" : "管理订阅…") { subscribing = true }
             if !subs.isEmpty {
-                Button(model.busy ? "查着…" : "现在查一遍") {
+                Button(model.busy ? "正在检查…" : "立即检查") {
                     model.poolSource = .portal
                     Task { await model.collectPortals() }
                 }
@@ -111,15 +111,15 @@ struct PoolHome: View {
     private var portalLine: String {
         let subs = model.portalSources
         let on = subs.filter(\.enabled).count
-        var bits = ["订阅了 \(on) 家" + (on < subs.count ? "（\(subs.count - on) 家停着）" : "")]
+        var bits = ["已订阅 \(on) 家" + (on < subs.count ? "（\(subs.count - on) 家已停用）" : "")]
         if let t = model.collectTarget, t.everyHours > 0 {
-            bits.append("每 \(Int(t.everyHours)) 小时自动查")
+            bits.append("每 \(Int(t.everyHours)) 小时检查")
             if let n = t.nextAutoAt { bits.append("下次 " + Words.clock(n)) }
         } else {
-            bits.append("只在你点「现在查一遍」时查")
+            bits.append("仅手动检查")
         }
         let broken = subs.filter { $0.health.consecutiveFailures >= 3 }.count
-        if broken > 0 { bits.append("\(broken) 家连着失败") }
+        if broken > 0 { bits.append("\(broken) 家检查失败") }
         return bits.joined(separator: " · ")
     }
 
@@ -128,7 +128,7 @@ struct PoolHome: View {
     private var bossBlock: some View {
         let (line, owed) = bossLine
         return block("BOSS 直聘",
-                     lead: "BOSS 的岗位在内置浏览器里读。先在那里登录一次（和 Safari、Chrome 是分开的），再点「采 BOSS」，右边换成浏览器，看着它翻页。",
+                     lead: "在内置浏览器中登录 BOSS 直聘后即可采集。内置浏览器的登录状态与 Safari、Chrome 相互独立。",
                      status: line, owed: owed) {
             if let s = model.bossSource {
                 if s.enabled {
@@ -137,17 +137,17 @@ struct PoolHome: View {
                         model.poolBrowser = true
                         model.openBossHome()
                     }
-                    .help("在内置浏览器里打开 BOSS 首页")
-                    Button(model.busy ? "采集中…" : "采 BOSS") {
+                    .help("在内置浏览器中打开 BOSS 直聘")
+                    Button(model.busy ? "正在采集…" : "采集 BOSS") {
                         model.poolSource = .boss
                         Task { await model.collectBoss() }
                     }
                     .disabled(model.busy || model.agentRunning)
                 } else {
-                    Button("打开这个源") { Task { await model.enableSource(s.id, true) } }
+                    Button("启用") { Task { await model.enableSource(s.id, true) } }
                 }
             } else {
-                Button("加上 BOSS") {
+                Button("添加 BOSS") {
                     model.poolSource = .boss
                     Task { await model.addBossSource() }
                 }
@@ -157,37 +157,37 @@ struct PoolHome: View {
 
     /// 一句话说清 BOSS 现在能不能采、卡在哪。欠你一个判断的（风控锁、首轮等放行）才上朱
     private var bossLine: (String, Bool) {
-        guard let s = model.bossSource else { return ("还没加这个源。", false) }
-        if !s.enabled { return ("这个源关着，不采也不自动跑。", false) }
+        guard let s = model.bossSource else { return ("尚未添加。", false) }
+        if !s.enabled { return ("已停用。", false) }
         let g = model.guards.first { $0.platform == "boss" }
         if let g, g.locked {
-            return ("撞了风控，锁着" + (g.lockReason.map { "：\($0)" } ?? "") + "。去「今日」看过再解锁。", true)
+            return ("遇到验证，已暂停采集" + (g.lockReason.map { "（\($0)）" } ?? "") + "。请在「今日」中处理。", true)
         }
         // 一次都没碰过 BOSS 时闸门表里还没有它这一行 —— 那也是「首轮还没跑」
         if g?.firstRunPending ?? (s.health.lastOkAt == nil) {
             return (g?.firstRunAttempts ?? 0) > 0
-                ? ("首轮采到了，等你在「今日」看过放行。放行之后助手和自动采集才碰 BOSS。", true)
-                : ("首轮还没跑。第一次只采 1 条，你看过放行之后，助手和自动采集才碰它。", false)
+                ? ("首次采集已完成，请在「今日」确认结果。确认后才会自动采集。", true)
+                : ("尚未进行首次采集。首次只采集 1 个岗位，确认后才会自动采集。", false)
         }
         var bits: [String] = []
-        if let ok = s.health.lastOkAt { bits.append("上次采到 " + Words.clock(ok)) }
-        if let g { bits.append("今天用了 \(Int(g.usedToday))/\(Int(g.dailyLimit)) 次") }
-        if bits.isEmpty { bits.append("登录过就能采") }
+        if let ok = s.health.lastOkAt { bits.append("上次采集 " + Words.clock(ok)) }
+        if let g { bits.append("今日已用 \(Int(g.usedToday)) / \(Int(g.dailyLimit)) 次") }
+        if bits.isEmpty { bits.append("登录后即可采集") }
         return (bits.joined(separator: " · "), false)
     }
 
     // MARK: 自己录
 
     private var manualBlock: some View {
-        block("自己录",
-              lead: "复制来的 JD、朋友转来的岗位：填表一次一条，或者照模板一次贴好几条，录完当场打分。在内置浏览器里看到合适的官网岗位页，右栏点「收进岗位池」也行。",
+        block("手动录入",
+              lead: "填写或粘贴职位信息，支持一次录入多个。在内置浏览器中打开官网岗位页时，也可在侧栏点「加入岗位池」。",
               status: nil) {
-            Button("录入") { manual = true }
+            Button("手动录入…") { manual = true }
             Button("打开浏览器") {
                 model.poolBrowser = true
                 model.fillEmptyBrowser()
             }
-            .help("内置浏览器：地址栏里输官网的网址；BOSS 栏会先开 BOSS 首页")
+            .help("打开内置浏览器")
         }
     }
 
@@ -223,8 +223,8 @@ struct AgentGoalForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHead(text: "让助手找")
-            Prose(text: "写下要找什么。它在内置浏览器里搜、读岗位页，把合你目标的收进左边，照常打分。").foregroundStyle(D.quiet)
+            SectionHead(text: "助手搜索")
+            Prose(text: "描述要找的岗位，助手会在内置浏览器中搜索，并把符合的岗位加入岗位池。").foregroundStyle(D.quiet)
             if let a = model.agent { progress(a).padding(.top, 6) }
             if !model.agentRunning { form.padding(.top, 10) }
         }
@@ -237,20 +237,20 @@ struct AgentGoalForm: View {
         let b = a.budget
         VStack(alignment: .leading, spacing: 6) {
             if a.done {
-                StateWord(text: "上一轮：" + (a.stopReason ?? "停了"), owed: (a.stopReason ?? "").contains("风控"))
+                StateWord(text: "上次搜索：" + (a.stopReason ?? "已停止"), owed: (a.stopReason ?? "").contains("风控"))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(a.steps.last.map { $0.thought.isEmpty ? $0.did : $0.thought } ?? "在想第一步…")
+                Text(a.steps.last.map { $0.thought.isEmpty ? $0.did : $0.thought } ?? "正在开始…")
                     .font(D.bodyEmph).fixedSize(horizontal: false, vertical: true)
             }
-            Text("第 \(Int(b.steps)) 步 · 开了 \(Int(b.opens)) 页 · 收了 \(Int(b.collected)) / \(Int(b.collectMax)) 个")
+            Text("第 \(Int(b.steps)) 步 · 已打开 \(Int(b.opens)) 页 · 已收录 \(Int(b.collected)) / \(Int(b.collectMax))")
                 .font(D.small).monospacedDigit().foregroundStyle(D.quiet)
             HStack(spacing: D.inline) {
-                Button(a.done ? "看每一步" : "看它干活") {
+                Button(a.done ? "查看详情" : "查看进度") {
                     model.poolBrowser = true
                     model.agentPane = true
                 }
-                if !a.done { Button("停下") { Task { await model.stopAgent() } } }
+                if !a.done { Button("停止") { Task { await model.stopAgent() } } }
             }
             .padding(.top, 4)
         }
@@ -260,18 +260,18 @@ struct AgentGoalForm: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 20) {
-            FormField(label: "找什么") {
+            FormField(label: "搜索目标") {
                 FieldEditor(text: $brief, height: 140)
-                Text("写成人话：方向、城市、招聘类型、会什么、不要什么。先照你的采集目标和打分规则拼了一份，这段字会交给模型。")
+                Text("可包含方向、城市、招聘类型、技能和排除条件。已根据求职偏好预填。")
                     .font(D.tiny).foregroundStyle(D.faint).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 2)
             }
-            FormField(label: "去哪儿找") { siteList }
-            FormField(label: "这一轮最多收") {
+            FormField(label: "搜索范围") { siteList }
+            FormField(label: "收录上限") {
                 FieldPicker(selection: $maxCollect, options: [3, 5, 8, 12, 20], title: { "\($0) 个" }).frame(width: 110)
             }
             HStack(alignment: .center, spacing: D.group + 4) {
-                Button("开始找") { Task { await start() } }
+                Button("开始搜索") { Task { await start() } }
                     .buttonStyle(.ink)
                     .fixedSize()
                     .disabled(gate?.ok != true || sites.isEmpty || model.busy
@@ -301,14 +301,14 @@ struct AgentGoalForm: View {
             }
             .padding(.top, 2)
             if let boss = s.sites.first(where: { $0.id == "boss" }), !s.defaultSites.contains("boss") {
-                Text("BOSS 灰着：" + boss.note.replacingOccurrences(of: "首轮还没放行：", with: "首轮还没放行，"))
+                Text("BOSS 直聘：" + boss.note + "。")
                     .font(D.tiny).foregroundStyle(D.faint).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 2)
             }
         } else if let p = problem {
             Prose(text: p, font: D.small).foregroundStyle(D.vermilion)
         } else {
-            Text("读取中…").font(D.small).foregroundStyle(D.faint)
+            Text("正在读取…").font(D.small).foregroundStyle(D.faint)
         }
     }
 
@@ -316,12 +316,12 @@ struct AgentGoalForm: View {
     @ViewBuilder private var note: some View {
         if let g = gate, !g.ok {
             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
-                Prose(text: g.message ?? "现在没有能用的模型接入点。", font: D.small).foregroundStyle(D.quiet)
-                Button("去设置") { model.jumpTo = .settings }.buttonStyle(.note)
+                Prose(text: g.message ?? "尚未配置模型服务。", font: D.small).foregroundStyle(D.quiet)
+                Button("前往设置") { model.jumpTo = .settings }.buttonStyle(.note)
             }
         } else {
-            Text("开始之后右边换成浏览器，右栏一步一步写着它干了什么，随时能停。它只搜、只读、只收：不点页面上的按钮，不打招呼，不投递。"
-                 + (gate?.provider.map { "交给 \($0)。" } ?? ""))
+            Text("搜索过程显示在内置浏览器中，可随时停止。助手只读取页面，不会投递或发送消息。"
+                 + (gate?.provider.map { "模型：\(model.providerName($0))。" } ?? ""))
                 .font(D.small).foregroundStyle(D.faint).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -118,7 +118,7 @@ describe('追不出来：这句话照样落库，对话往下走', () => {
       { registry: counting(GOOD, 'private', 'api:mine').registry,
         routes: { interview_chat: { provider: 'api:mine', fallback: [] } } });
     expect(r.stopKind).toBe('no-route');
-    expect(r.stopReason).toContain('没有开关');
+    expect(r.stopReason).toContain('不能发送到云端');
     expect(pending(s.sessionId)).toBe(s.closer);
   });
 

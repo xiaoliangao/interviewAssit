@@ -238,7 +238,7 @@ describe('渲染守门：没进最终稿的主张不许无声消失', () => {
     for (const id of ['claim-order-001', 'claim-regr-002']) {
       setClaimField(db, id, 'verification_status', '待确认', { source: 'manual', note: '测试：制造一次状态变更' });
     }
-    await expect(gen()).rejects.toThrow(/不是「已确认」/);
+    await expect(gen()).rejects.toThrow(/均未确认/);
   });
 
   it('草稿模式本来就收待确认，不报排除', async () => {

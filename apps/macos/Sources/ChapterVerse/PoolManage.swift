@@ -76,7 +76,7 @@ struct ManualJobSheet: View {
                 Text("手动录入岗位").font(D.sectionTitle)
                 Spacer(minLength: D.inline)
                 if result == nil {
-                    TextTabs(selection: $mode, options: [(.form, "填表"), (.template, "按模板（可多条）")],
+                    TextTabs(selection: $mode, options: [(.form, "单个录入"), (.template, "批量录入")],
                              font: D.small, selectedFont: .system(size: 12, weight: .medium))
                 }
             }
@@ -99,29 +99,29 @@ struct ManualJobSheet: View {
     // MARK: 填表
 
     private var formProblem: String? {
-        if title.trimmingCharacters(in: .whitespaces).isEmpty { return "填职位名称" }
-        if company.trimmingCharacters(in: .whitespaces).isEmpty { return "填公司 —— 同一家的同一个职位靠它认重" }
-        if jd.filter({ !$0.isWhitespace }).count < 20 { return "JD 至少 20 个字 —— 打分全靠它" }
+        if title.trimmingCharacters(in: .whitespaces).isEmpty { return "请填写职位名称" }
+        if company.trimmingCharacters(in: .whitespaces).isEmpty { return "请填写公司" }
+        if jd.filter({ !$0.isWhitespace }).count < 20 { return "职位描述至少 20 字" }
         let u = url.trimmingCharacters(in: .whitespaces)
-        if !u.isEmpty && !(u.hasPrefix("http://") || u.hasPrefix("https://")) { return "链接要以 http:// 或 https:// 开头" }
+        if !u.isEmpty && !(u.hasPrefix("http://") || u.hasPrefix("https://")) { return "链接需以 http:// 或 https:// 开头" }
         return nil
     }
 
     private var form: some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            field("职位名称", $title, "比如：后端开发实习生", required: true)
-            field("公司", $company, "比如：某某科技", required: true)
+            field("职位名称", $title, "例：后端开发实习生", required: true)
+            field("公司", $company, "例：某某科技", required: true)
             HStack(spacing: D.group) {
-                field("城市", $city, "杭州")
-                field("薪资", $salary, "20-30K·14薪 / 200元/天", labelWidth: 36)
+                field("城市", $city, "例：杭州")
+                field("薪资", $salary, "例：20-30K·14薪", labelWidth: 36)
             }
             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                 label("招聘类型")
-                TextTabs(selection: $hire, options: [(nil, "不写"), (.实习, "实习"), (.校招, "校招"), (.社招, "社招")],
+                TextTabs(selection: $hire, options: [(nil, "未指定"), (.实习, "实习"), (.校招, "校招"), (.社招, "社招")],
                          font: D.small, selectedFont: .system(size: 12, weight: .medium))
                 Spacer()
             }
-            field("链接", $url, "岗位页的网址（可不填；BOSS 的链接会进 BOSS 那一栏）")
+            field("链接", $url, "岗位页面网址（选填）")
             HStack(alignment: .top, spacing: D.inline) {
                 label("JD", required: true).padding(.top, 4)
                 TextEditor(text: $jd)
@@ -131,7 +131,7 @@ struct ManualJobSheet: View {
                     // TextEditor 没有占位字：空着的时候自己摆一行，点进去就被字盖住
                     .overlay(alignment: .topLeading) {
                         if jd.isEmpty {
-                            Text("在招聘网站上复制整段职位描述贴进来（岗位职责、任职要求……）")
+                            Text("粘贴完整的职位描述，包括岗位职责和任职要求")
                                 .font(.callout).foregroundStyle(D.faint)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                 .allowsHitTesting(false)
@@ -139,10 +139,10 @@ struct ManualJobSheet: View {
                     }
             }
             HStack(spacing: D.inline) {
-                Text(formProblem ?? "录进来当场打分").font(D.small).foregroundStyle(D.faint)
+                Text(formProblem ?? "录入后自动评分").font(D.small).foregroundStyle(D.faint)
                 Spacer()
                 Button("取消") { open = false }
-                Button(working ? "入库中…" : "入库") { Task { await submit([formJob]) } }
+                Button(working ? "正在录入…" : "录入") { Task { await submit([formJob]) } }
                     .buttonStyle(.ink)
                     .disabled(formProblem != nil || working)
             }
@@ -178,16 +178,16 @@ struct ManualJobSheet: View {
 
     private var templatePane: some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            Prose(text: "照这个样子写，几条之间用一行 --- 隔开，JD 放在最后。在别处攒好的直接整段贴进来；没填的那几行留着就行。",
+            Prose(text: "按模板填写。多个岗位之间用一行 --- 分隔，职位描述放在最后，未填写的字段可保留。",
                   font: D.small).foregroundStyle(D.quiet)
             HStack(spacing: D.group) {
-                Button("复制空模板") {
+                Button("复制模板") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(tpl?.template ?? "", forType: .string)
-                    model.toast = "空模板已复制"
+                    model.toast = "已复制模板"
                 }
-                Button("填好的样子") { text = tpl?.example ?? "" }
-                Button("清空重来") { text = tpl?.template ?? "" }
+                Button("填写示例") { text = tpl?.example ?? "" }
+                Button("清空") { text = tpl?.template ?? "" }
                 Spacer()
             }
             .buttonStyle(.note)
@@ -200,8 +200,8 @@ struct ManualJobSheet: View {
             HStack(spacing: D.inline) {
                 Spacer()
                 Button("取消") { open = false }
-                Button("认一下") { Task { parsed = await model.parseManualJobs(text) } }
-                Button(working ? "入库中…" : "入库 \(parsed?.jobs.count ?? 0) 条") {
+                Button("识别") { Task { parsed = await model.parseManualJobs(text) } }
+                Button(working ? "正在录入…" : "录入 \(parsed?.jobs.count ?? 0) 个") {
                     if let jobs = parsed?.jobs { Task { await submit(jobs) } }
                 }
                 .buttonStyle(.ink)
@@ -212,7 +212,7 @@ struct ManualJobSheet: View {
 
     @ViewBuilder private func parsedList(_ p: JobsParseManualResult) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("认出 \(p.jobs.count) 条" + (p.problems.isEmpty ? "" : "，\(p.problems.count) 条有毛病没认"))
+            Text("识别出 \(p.jobs.count) 个" + (p.problems.isEmpty ? "" : "，\(p.problems.count) 个有误"))
                 .font(D.small).foregroundStyle(D.quiet)
             ForEach(Array(p.jobs.enumerated()), id: \.offset) { _, j in
                 Text("· \(j.company)　\(j.title)" + [j.city, j.salary, j.hire?.rawValue].compactMap { $0 }.map { "　\($0)" }.joined())
@@ -249,8 +249,8 @@ struct ManualJobSheet: View {
 
     @ViewBuilder private func outcome(_ r: ManualAddResult) -> some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "录进去的", count: r.added.count)
-            if r.added.isEmpty { Empty(text: "一条都没进去。") }
+            SectionHead(text: "已录入", count: r.added.count)
+            if r.added.isEmpty { Empty(text: "未录入任何岗位。") }
             ForEach(r.added, id: \.jobId) { a in
                 LedgerRow(dense: true, leadWidth: 40) {
                     Text(a.finalScore.map { String(Int($0)) } ?? "—").font(D.bodyEmph).monospacedDigit()
@@ -259,15 +259,15 @@ struct ManualJobSheet: View {
                 }
             }
             if !r.failed.isEmpty {
-                SectionHead(text: "没进去的", count: r.failed.count).padding(.top, D.inline)
+                SectionHead(text: "未录入", count: r.failed.count).padding(.top, D.inline)
                 ForEach(Array(r.failed.enumerated()), id: \.offset) { _, f in
                     Text("· \(f.title)：\(f.why)").font(D.small).foregroundStyle(D.vermilion)
                 }
             }
             HStack {
                 Spacer()
-                Button("再录几条") { result = nil; parsed = nil }
-                Button("好") { open = false }.buttonStyle(.ink)
+                Button("继续录入") { result = nil; parsed = nil }
+                Button("完成") { open = false }.buttonStyle(.ink)
             }
             .padding(.top, D.inline)
         }
@@ -286,7 +286,7 @@ struct DeleteJobsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: D.group) {
-            Text(jobs.count == 1 ? "删掉这个岗位" : "删掉 \(jobs.count) 个岗位").font(D.sectionTitle)
+            Text(jobs.count == 1 ? "删除此岗位？" : "删除 \(jobs.count) 个岗位？").font(D.sectionTitle)
             if let r = result { outcome(r) } else { confirm }
         }
         .padding(D.page)
@@ -300,30 +300,30 @@ struct DeleteJobsSheet: View {
                     Text("· \(j.company)　\(j.title)").font(D.small).lineLimit(1)
                 }
                 if jobs.count > 8 {
-                    Text("……还有 \(jobs.count - 8) 个").font(D.small).foregroundStyle(D.faint)
+                    Text("以及其他 \(jobs.count - 8) 个").font(D.small).foregroundStyle(D.faint)
                 }
             }
             Toggle(isOn: $forget) {
-                Text("以后采到同一条，不再收进来").font(D.small)
+                Text("不再收录").font(D.small)
             }
             .toggleStyle(.paper)
             Prose(text: forget
-                  ? "自动采集和采集助手都会跳过它。你在浏览器里亲手点「收进岗位池」就又算数了。手动录入的不受影响。"
-                  : "只删掉现在这一份。下一轮采集碰到同一条，它会回来。",
+                  ? "自动采集和助手搜索将跳过这些岗位，手动加入不受影响。"
+                  : "再次采集到时会重新加入岗位池。",
                   font: D.tiny).foregroundStyle(D.faint)
-            Prose(text: "投过的、批准过投递的、生成过定制简历的、挂着面试的删不掉 —— 那些记录要留着。不想投又想留个原因，用「不投这个」。",
+            Prose(text: "已投递、已生成简历或有面试记录的岗位不会被删除。不打算投递可选择「忽略」。",
                   font: D.tiny).foregroundStyle(D.faint)
             HStack {
                 Spacer()
                 Button("取消") { open = false }
-                Button(working ? "删除中…" : "删除", role: .destructive) {
+                Button(working ? "正在删除…" : "删除", role: .destructive) {
                     Task {
                         working = true
                         let r = await model.deleteJobs(jobs.map(\.id), forget: forget)
                         working = false
                         guard let r else { return }
                         if r.kept.isEmpty {
-                            model.toast = "删了 \(r.deleted.count) 个" + (r.forgotten > 0 ? "，以后不再收" : "")
+                            model.toast = "已删除 \(r.deleted.count) 个" + (r.forgotten > 0 ? "，不再收录" : "")
                             open = false
                         } else {
                             result = r
@@ -338,13 +338,13 @@ struct DeleteJobsSheet: View {
 
     @ViewBuilder private func outcome(_ r: DeleteJobsResult) -> some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            Text("删了 \(r.deleted.count) 个，\(r.kept.count) 个没删：").font(D.small).foregroundStyle(D.quiet)
+            Text("已删除 \(r.deleted.count) 个，\(r.kept.count) 个未删除：").font(D.small).foregroundStyle(D.quiet)
             ForEach(r.kept, id: \.jobId) { k in
-                Text("· \(k.company)　\(k.title) —— \(k.why)").font(D.small).lineLimit(2)
+                Text("· \(k.company) · \(k.title)：\(k.why)").font(D.small).lineLimit(2)
             }
             HStack {
                 Spacer()
-                Button("好") { open = false }.buttonStyle(.ink)
+                Button("完成") { open = false }.buttonStyle(.ink)
             }
             .padding(.top, D.inline)
         }
@@ -362,7 +362,7 @@ struct PoolManageBar: View {
             Divider().overlay(D.rule)
             HStack(spacing: D.group) {
                 Text("已选 \(model.poolChecked.count)").font(D.small).monospacedDigit().foregroundStyle(D.quiet)
-                Button(model.poolChecked.count == all.count && !all.isEmpty ? "全不选" : "全选这一栏") {
+                Button(model.poolChecked.count == all.count && !all.isEmpty ? "取消全选" : "全选") {
                     if model.poolChecked.count == all.count { model.poolChecked = [] } else { model.poolChecked = Set(all) }
                 }
                 .buttonStyle(.note)

@@ -78,7 +78,7 @@ describe('事实库校验', () => {
     );
     const r = validateFacts();
     expect(r.ok).toBe(false);
-    expect(r.findings.some((f) => f.message.includes('phone'))).toBe(true);
+    expect(r.findings.some((f) => f.message.includes('手机'))).toBe(true);
   });
 
   it('boundary 缺失直接被 schema 拦下 —— 它是项目深挖的基础', () => {
@@ -91,14 +91,14 @@ describe('事实库校验', () => {
     writeClaim('a', { ...BASE_CLAIM, last_verified: null });
     const r = validateFacts();
     expect(r.ok).toBe(false);
-    expect(r.findings.some((f) => f.message.includes('确认日期'))).toBe(true);
+    expect(r.findings.some((f) => f.message.includes('核实日期'))).toBe(true);
   });
 
   it('久未复核的「已确认」给警告，提示转「已过期」', () => {
     writeClaim('a', { ...BASE_CLAIM, last_verified: '2023-01-01' });
     const r = validateFacts({ now: new Date('2026-09-12') });
     expect(r.ok).toBe(true);
-    expect(r.findings.some((f) => f.severity === 'warn' && f.message.includes('未复核'))).toBe(true);
+    expect(r.findings.some((f) => f.severity === 'warn' && f.message.includes('未核实'))).toBe(true);
   });
 
   it('主张 id 重复是错误', () => {
@@ -106,7 +106,7 @@ describe('事实库校验', () => {
     writeClaim('b', { ...BASE_CLAIM, source_fact: '另一件事' });
     const r = validateFacts();
     expect(r.ok).toBe(false);
-    expect(r.findings.some((f) => f.message.includes('id 重复'))).toBe(true);
+    expect(r.findings.some((f) => f.message.includes('ID 重复'))).toBe(true);
   });
 
   it('code_evidence 的 visibility 与主张不一致是错误 —— 会让路由拦截失效', () => {
@@ -232,7 +232,7 @@ describe('rubric 校验：坏掉要响，但不能拦住简历', () => {
   it('没有 rubric 是 warn 不是 error —— 还没配打分是合法状态', () => {
     const r = validateRubricFile();
     expect(r.every((f) => f.severity === 'warn')).toBe(true);
-    expect(r[0]!.message).toMatch(/没有 rubric/);
+    expect(r[0]!.message).toMatch(/尚未设置求职偏好/);
   });
 
   it('解析不了要报 error，并明说后果是「所有岗位都打不出分」', () => {
@@ -249,7 +249,7 @@ caps:
     const r = validateRubricFile();
     const errs = r.filter((f) => f.severity === 'error');
     expect(errs.length).toBeGreaterThan(1);
-    expect(errs.some((f) => /打不出分/.test(f.message))).toBe(true);
+    expect(errs.some((f) => /无法评分/.test(f.message))).toBe(true);
     expect(errs.some((f) => /domain_fit|commute/.test(f.message))).toBe(true);
   });
 

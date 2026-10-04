@@ -165,7 +165,7 @@ describe('简历不同，问的内容不同', () => {
     const jobId = addJob('后端工程师', '任职要求：精通 Go。');
     const plan = planMock(db, { jobId });
     expect(plan.questions.some((q) => q.source === 'claim')).toBe(false);
-    expect(plan.shortfall.join(' ')).toContain('还没采用任何一版简历');
+    expect(plan.shortfall.join(' ')).toContain('尚未采用简历');
   });
 });
 
@@ -199,7 +199,7 @@ describe('答错过的题会在模拟里再问一次', () => {
     const plan = planMock(db, {});
     const weak = plan.questions.find((x) => x.questionId === q.id);
     expect(weak?.source).toBe('weak');
-    expect(weak?.why).toContain('栽过');
+    expect(weak?.why).toContain('之前答得不好');
   });
 });
 
@@ -207,14 +207,14 @@ describe('凑不够题时说清缺什么', () => {
   it('题库空的时候不假装出了一整场', () => {
     // 「一场只有两道题的模拟」必须有解释，否则你会以为功能坏了
     const plan = planMock(db, { seeking: '社招' });
-    expect(plan.shortfall.some((s) => s.includes('只凑出'))).toBe(true);
+    expect(plan.shortfall.some((s) => s.includes('只生成了'))).toBe(true);
   });
 
   it('岗位没打分时点名说「JD 缺口」那一类出不来', () => {
     const jobId = addJob('后端工程师', '任职要求：精通 Go。');
     db.prepare('DELETE FROM job_scores WHERE job_id = ?').run(jobId);
     const plan = planMock(db, { jobId });
-    expect(plan.shortfall.some((s) => s.includes('还没打分'))).toBe(true);
+    expect(plan.shortfall.some((s) => s.includes('尚未评分'))).toBe(true);
   });
 });
 

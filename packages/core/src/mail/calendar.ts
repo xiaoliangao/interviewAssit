@@ -69,7 +69,7 @@ export function toIcs(events: CalendarEvent[]): string {
     // 而这份 .ics 会被同步到日历云（§7.4）
     const desc = [
       e.notes,
-      e.claimIds?.length ? `面试前先过一遍这场用到的 ${e.claimIds.length} 条主张，在 Chapter & Verse 的备战里打开。` : '',
+      e.claimIds?.length ? `面试前请复习本场涉及的 ${e.claimIds.length} 条经历要点，可在 Chapter & Verse 的备面资料中查看。` : '',
     ].filter(Boolean).join('\n');
     lines.push(
       'BEGIN:VEVENT',

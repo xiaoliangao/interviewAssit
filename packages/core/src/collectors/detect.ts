@@ -42,22 +42,21 @@ export interface CareerDetectDeps {
 }
 
 const UA_EXPLAIN =
-  '这个接口对非浏览器 UA 直接返回 405。订阅它就是在这一家上打开「用浏览器 UA」—— ' +
-  '只对它，别的源照旧如实声明自己是什么。';
+  '该站点只响应浏览器请求。订阅后，仅对该站点使用浏览器 UA。';
 
 const SPLIT_SITES =
-  '社招和校招常是两个站（地址里的 /index 和 /campus），找实习、校招的话订阅 campus 那个。';
+  '社招和校招通常是两个站点（/index 和 /campus），找实习或校招请订阅 /campus。';
 
 export async function detectCareerSite(input: string, deps: CareerDetectDeps = {}): Promise<DetectResult> {
   const text = input.trim();
-  if (!text) return unknown('先填一个公司名，或者它的招聘页网址。');
+  if (!text) return unknown('请输入公司名或招聘官网地址。');
   const registry = deps.registry ?? safeRegistry();
   const url = asUrl(text);
 
   if (!url) {
     const hit = findByName(registry, text);
     if (!hit) {
-      return unknown(`没在内置的公司表里找到「${text}」。打开它的招聘官网，把地址栏里的网址贴进来。`);
+      return unknown(`未找到「${text}」的招聘官网。请输入其招聘官网地址，或使用「助手查找」。`);
     }
     return fromRegistry(hit);
   }
@@ -89,7 +88,7 @@ export function detectFromPage(
   const registry = deps.registry ?? safeRegistry();
   const company = page.company?.trim() || null;
   const url = asUrl(page.url);
-  if (!url) return unknown('这一页的地址认不出。');
+  if (!url) return unknown('无法识别该页面地址。');
 
   const own = fromHost(url, registry);
   if (own) return named(own, company);
@@ -109,14 +108,14 @@ export function detectFromPage(
     if (r.verdict !== 'unknown') return r;
   }
   if (page.jobPostings > 0) {
-    return ready('网页里的结构化岗位（JSON-LD）', company, url.href, {
+    return ready('结构化岗位数据（JSON-LD）', company, url.href, {
       ...blank(slug(url.hostname), 'jsonld'), urls: [url.href], company,
-    }, `这一页自己标了 ${page.jobPostings} 个岗位的结构化数据。订阅就是以后每次再读一遍这一页。`);
+    }, `该页面标注了 ${page.jobPostings} 个岗位的结构化数据。订阅后，每次采集都会重新读取该页面。`);
   }
   const closedOne = found.find((r) => r.verdict === 'unsupported');
   if (closedOne) return named(closedOne, company);
   return {
-    ...unknown('这一页上看不出用的是哪家招聘系统，也没有结构化的岗位数据。'),
+    ...unknown('无法识别该页面的招聘系统，页面中也没有结构化岗位数据。'),
     company,
     homepage: url.href,
   };
@@ -136,12 +135,12 @@ function fromHost(url: URL, registry: EmployerEntry[]): DetectResult | null {
   const home = url.origin;
 
   if (host === 'careers.tencent.com' || host === 'join.qq.com') {
-    return ready('腾讯自建站', '腾讯', home, {
+    return ready('腾讯招聘', '腾讯', home, {
       ...blank('tencent', 'api'), adapter: 'tencent',
-    }, '公开接口，零凭据。社招、实习、校招按你的招聘类型自动切。');
+    }, '公开接口，无需登录。按「采集条件」中的招聘类型采集社招、实习或校招。');
   }
   if (host === 'jobs.bytedance.com') {
-    return needsUa('字节自建站（飞书招聘）', '字节跳动', home, {
+    return needsUa('字节跳动招聘（飞书招聘）', '字节跳动', home, {
       ...blank('bytedance', 'api'), adapter: 'bytedance', browserUa: true,
     }, UA_EXPLAIN);
   }
@@ -161,19 +160,19 @@ function fromHost(url: URL, registry: EmployerEntry[]): DetectResult | null {
   const seg = url.pathname.split('/').filter(Boolean)[0] ?? '';
   if ((host === 'boards.greenhouse.io' || host === 'job-boards.greenhouse.io') && seg) {
     return ready('Greenhouse', null, url.href, { ...blank(slug(seg), 'greenhouse'), board: seg },
-      '公开的 Greenhouse 看板，这家全部岗位都能拿到。');
+      '公开的 Greenhouse 招聘页，可获取该公司全部岗位。');
   }
   if (host === 'jobs.lever.co' && seg) {
     return ready('Lever', null, url.href, { ...blank(slug(seg), 'lever'), company: seg },
-      '公开的 Lever 看板，这家全部岗位都能拿到。');
+      '公开的 Lever 招聘页，可获取该公司全部岗位。');
   }
   if (host === 'jobs.ashbyhq.com' && seg) {
     return ready('Ashby', null, url.href, { ...blank(slug(seg), 'ashby'), board: seg },
-      '公开的 Ashby 看板，这家全部岗位都能拿到。');
+      '公开的 Ashby 招聘页，可获取该公司全部岗位。');
   }
 
-  if (host.endsWith('mokahr.com')) return closed('Moka', url.href, 'Moka 的列表接口是加密的');
-  if (host.endsWith('zhiye.com')) return closed('北森', url.href, '北森的列表接口要签名');
+  if (host.endsWith('mokahr.com')) return closed('Moka', url.href, 'Moka 的岗位接口已加密');
+  if (host.endsWith('zhiye.com')) return closed('北森', url.href, '北森的岗位接口需要签名');
   // 2026-10-04 找地平线时撞上的（horizon-campus.hotjob.cn / wecruit.hotjob.cn）。认不出的话模型会一页页开下去、
   // 每页都是「认不出」，最后连人都不知道卡在哪 —— 认得出它、说清楚还没接，比「认不出」诚实
   if (host === 'hotjob.cn' || host.endsWith('.hotjob.cn')) return notYet('HotJob', url.href);
@@ -186,11 +185,11 @@ function fromRegistry(e: EmployerEntry): DetectResult {
   if (e.channel === 'api' && e.adapter) {
     const draft: SourceDraft = { ...blank(e.id, 'api'), adapter: e.adapter, note: e.name };
     if (e.status === 'needs_browser_ua') {
-      return needsUa(e.adapter === 'bytedance' ? '字节自建站（飞书招聘）' : '自建站', e.name, e.homepage,
+      return needsUa(e.adapter === 'bytedance' ? '字节跳动招聘（飞书招聘）' : '自建系统', e.name, e.homepage,
         { ...draft, browserUa: true }, UA_EXPLAIN);
     }
-    return ready(e.adapter === 'tencent' ? '腾讯自建站' : '自建站', e.name, e.homepage, draft,
-      '公开接口，零凭据。');
+    return ready(e.adapter === 'tencent' ? '腾讯招聘' : '自建系统', e.name, e.homepage, draft,
+      '公开接口，无需登录。');
   }
   if (e.ats?.kind === 'feishu' && e.ats.token) {
     const site = `https://${e.ats.token}.jobs.feishu.cn/index`;
@@ -198,13 +197,13 @@ function fromRegistry(e: EmployerEntry): DetectResult {
       ...blank(e.id, 'feishu'), url: site, company: e.name, browserUa: true, note: e.name,
     }, `${UA_EXPLAIN}${SPLIT_SITES}`);
   }
-  if (e.ats?.kind === 'moka') return closed('Moka', e.homepage, 'Moka 的列表接口是加密的', e.name);
-  if (e.ats?.kind === 'beisen') return closed('北森', e.homepage, '北森的列表接口要签名', e.name);
+  if (e.ats?.kind === 'moka') return closed('Moka', e.homepage, 'Moka 的岗位接口已加密', e.name);
+  if (e.ats?.kind === 'beisen') return closed('北森', e.homepage, '北森的岗位接口需要签名', e.name);
   if (e.channel === 'cdp' || e.status === 'needs_cdp') {
-    return closed('自建站', e.homepage, '它的列表接口要登录或签名', e.name);
+    return closed('自建系统', e.homepage, '该站点的岗位接口需要登录或签名', e.name);
   }
   return {
-    ...unknown(`${e.name}的官网还没人试过走哪条路。打开 ${e.homepage}，进到岗位列表那一页，把那一页的网址贴进来。`),
+    ...unknown(`尚未识别${e.name}的招聘官网。请打开 ${e.homepage}，进入岗位列表页，再输入该页地址。`),
     company: e.name,
     homepage: e.homepage,
   };
@@ -225,29 +224,28 @@ async function probePage(url: URL, company: string | null, deps: CareerDetectDep
     const opts: FetchOptions = { retries: 0, timeoutMs: 10_000, fetchImpl: deps.fetchImpl };
     html = (await fetchText(url.href, opts)).body;
   } catch (e) {
-    return { ...unknown(`打不开这个网址：${(e as Error).message}`), company, homepage: url.href };
+    return { ...unknown(`无法打开该网址：${(e as Error).message}`), company, homepage: url.href };
   }
 
   // 页面里嵌着别家系统的地址，说明岗位列表在那边 —— 让人去那边拿网址，而不是在这一页上猜
   const feishu = html.match(/https?:\/\/([a-z0-9-]+)\.jobs\.feishu\.cn(\/[a-z0-9_-]+)?/i);
   if (feishu) {
     return {
-      ...unknown(`这一页的岗位列表在飞书招聘上（${feishu[0]}）。把那个网址贴进来就能订阅。`),
+      ...unknown(`该页面的岗位列表位于飞书招聘（${feishu[0]}），输入该地址即可订阅。`),
       system: '飞书招聘', company, homepage: feishu[0],
     };
   }
-  if (/mokahr\.com/i.test(html)) return closed('Moka', url.href, 'Moka 的列表接口是加密的', company ?? undefined);
+  if (/mokahr\.com/i.test(html)) return closed('Moka', url.href, 'Moka 的岗位接口已加密', company ?? undefined);
 
   const lds = parseJobPostingHtml(html);
   if (lds.length > 0) {
-    return ready('网页里的结构化岗位（JSON-LD）', company, url.href, {
+    return ready('结构化岗位数据（JSON-LD）', company, url.href, {
       ...blank(slug(url.hostname), 'jsonld'), urls: [url.href], company,
-    }, `这一页自己标了 ${lds.length} 个岗位的结构化数据。订阅就是以后每次再读一遍这一页。`);
+    }, `该页面标注了 ${lds.length} 个岗位的结构化数据。订阅后，每次采集都会重新读取该页面。`);
   }
   return {
     ...unknown(
-      '认不出这一页用的招聘系统，页面里也没有结构化的岗位数据。很多官网的列表是进页面之后才拼出来的 —— ' +
-      '这种只能在 BOSS 上找这家，或者把列表页里某个岗位的详情页网址贴进来再试一次。',
+      '无法识别该页面的招聘系统，页面中也没有结构化岗位数据。可在 BOSS 直聘上查找该公司，或输入某个岗位详情页的地址再试。',
     ),
     company,
     homepage: url.href,
@@ -274,7 +272,7 @@ function needsUa(system: string, company: string | null, homepage: string, draft
 function closed(system: string, homepage: string, why: string, company?: string): DetectResult {
   return {
     verdict: 'unsupported', system, company: company ?? null, homepage, draft: null,
-    explain: `${why}，我们不逆向。这家的岗位去 BOSS 那一栏找，投递时再回它的官网填。`,
+    explain: `${why}，无法订阅。可在 BOSS 直聘上查找该公司的岗位，投递时再到官网填写。`,
   };
 }
 
@@ -282,7 +280,7 @@ function closed(system: string, homepage: string, why: string, company?: string)
 function notYet(system: string, homepage: string): DetectResult {
   return {
     verdict: 'unsupported', system, company: null, homepage, draft: null,
-    explain: `这家用的是 ${system} 招聘系统，工作台还没接它的采集。这家的岗位先去 BOSS 那一栏找，投递时再回它的官网填。`,
+    explain: `该公司使用 ${system} 招聘系统，暂不支持订阅。可在 BOSS 直聘上查找该公司的岗位，投递时再到官网填写。`,
   };
 }
 

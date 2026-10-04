@@ -175,7 +175,7 @@ describe('sidecar 传输层', () => {
     for (const note of ['', '   ']) {
       const r = await call('claims:set-level', ['claim-anything-001', '负责模块', note]);
       expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.error).toContain('写清楚为什么改');
+      if (!r.ok) expect(r.error).toContain('请填写修改原因');
     }
   });
 

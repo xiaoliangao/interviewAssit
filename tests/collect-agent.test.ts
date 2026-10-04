@@ -170,7 +170,7 @@ describe('模型说什么都越不过去的线', () => {
     const v = await runAll(run, deps);
     expect(f.opened).toEqual([]);
     expect(v.steps.slice(0, 3).map((s) => [s.ok, s.result])).toEqual([
-      [false, '没有这个编号'], [false, '没有这个编号'], [false, '没有这个编号'],
+      [false, '编号不存在'], [false, '编号不存在'], [false, '编号不存在'],
     ]);
     expect(db.prepare('SELECT COUNT(*) n FROM postings').get()).toEqual({ n: 0 });
   });
@@ -186,7 +186,7 @@ describe('模型说什么都越不过去的线', () => {
     expect(f.opened).toEqual([]);
     expect(f.calls.filter((c) => c !== 'host:web-capabilities')).toEqual([]);
     expect(v.done).toBe(true);
-    expect(v.stopReason).toContain('三次');
+    expect(v.stopReason).toContain('连续 3 次');
   });
 
   it('只能在这一轮勾了的站搜', async () => {
@@ -194,7 +194,7 @@ describe('模型说什么都越不过去的线', () => {
     const run = ucAgent.startAgentRun(goal(['bytedance']));
     const v = await runAll(run, deps);
     expect(f.opened).toEqual([]);
-    expect(v.steps[0]).toMatchObject({ ok: false, result: '这个站不在这一轮能用的站里' });
+    expect(v.steps[0]).toMatchObject({ ok: false, result: '该站点不在本次搜索范围内' });
   });
 
   it('只有标题的候选不开就收不了', async () => {
@@ -206,7 +206,7 @@ describe('模型说什么都越不过去的线', () => {
     const run = ucAgent.startAgentRun(goal(['bytedance']));
     const v = await runAll(run, deps);
     expect(v.steps[1]).toMatchObject({ ok: false });
-    expect(v.steps[1]!.result).toContain('先 open');
+    expect(v.steps[1]!.result).toContain('尚未打开详情页');
     expect(v.collected).toEqual([]);
   });
 
@@ -221,7 +221,7 @@ describe('模型说什么都越不过去的线', () => {
     for (let i = 0; i < 3; i++) await ucAgent.stepAgentRun(db, run, deps);
     // 收下第一个的那一步就停了 —— 外壳不必再要一步、多问一次模型才知道
     expect(run.done).toBe(true);
-    expect(run.stopReason).toBe('收够了 1 个');
+    expect(run.stopReason).toBe('已收录 1 个');
     expect(prompts).toHaveLength(3);
   });
 
@@ -240,7 +240,7 @@ describe('模型路由：没有就停，不降级', () => {
     const run = ucAgent.startAgentRun(goal(['bytedance']));
     await ucAgent.stepAgentRun(db, run, { bridge: new HostBrowserBridge(f.host), registry: new Map(), routes: {} });
     expect(run.done).toBe(true);
-    expect(run.stopReason).toContain('采集助手');
+    expect(run.stopReason).toContain('助手搜索');
     expect(f.opened).toEqual([]);
   });
 
@@ -250,7 +250,7 @@ describe('模型路由：没有就停，不降级', () => {
     const run = ucAgent.startAgentRun(goal(['bytedance']));
     await ucAgent.stepAgentRun(db, run, { bridge: new HostBrowserBridge(f.host), ...s.opts });
     expect(run.done).toBe(true);
-    expect(run.stopReason).toContain('采集助手');
+    expect(run.stopReason).toContain('助手搜索');
     expect(s.prompts).toEqual([]);
     expect(f.opened).toEqual([]);
   });
@@ -271,7 +271,7 @@ describe('读过的、读不出的', () => {
     const v = await runAll(run, deps);
     expect(v.steps[1]).toMatchObject({ ok: false });
     expect(v.steps[2]).toMatchObject({ ok: false });
-    expect(v.steps[2]!.result).toContain('上次就没读出来');
+    expect(v.steps[2]!.result).toContain('上次读取失败');
     expect(f.opened.filter((u) => u === BD1)).toHaveLength(1);
     expect(v.budget.opens).toBe(2);
     expect(prompts[3]).toContain('开过·读不出');
@@ -309,10 +309,10 @@ describe('模型的话写长了', () => {
     const v2 = await runAll(run2, bad.deps);
     expect(v2.steps.map((s) => s.result)).toEqual([
       expect.stringContaining('action 只能是'),
-      '没执行：回话里没有 JSON 对象',
-      '没执行：少了 keyword',
+      '未执行：返回内容中没有 JSON 对象',
+      '未执行：缺少 keyword',
     ]);
-    expect(run2.stopReason).toContain('少了 keyword');
+    expect(run2.stopReason).toContain('缺少 keyword');
     expect(bad.prompts[1]).toContain('action 只能是');
   });
 });
@@ -328,7 +328,7 @@ describe('BOSS：闸门照旧', () => {
     const v = await runAll(run, deps);
     expect(f.opened).toEqual([]);
     expect(v.steps[0]!.ok).toBe(false);
-    expect(v.steps[0]!.result).toContain('首轮');
+    expect(v.steps[0]!.result).toContain('首次采集');
     expect(db.prepare(`SELECT COUNT(*) n FROM platform_access_events WHERE platform = 'boss'`).get()).toEqual({ n: 0 });
   });
 
@@ -361,7 +361,7 @@ describe('BOSS：闸门照旧', () => {
     await ucAgent.stepAgentRun(db, run, deps);
     await ucAgent.stepAgentRun(db, run, deps);
     expect(run.done).toBe(true);
-    expect(run.stopReason).toBe('你停下了');
+    expect(run.stopReason).toBe('已手动停止');
     expect(f.opened.filter((u) => u.includes('/job_detail/'))).toEqual([]);
     expect(lockState(db, 'boss').locked).toBe(false);
   });
@@ -389,10 +389,10 @@ describe('你删过、说过不再收的', () => {
     ], { fetchImpl });
     const run = ucAgent.startAgentRun(goal(['tencent']));
     const v = await runAll(run, again.deps);
-    expect(v.steps[1]).toMatchObject({ ok: false, result: '这一条你删过、说过不再收，换一条' });
+    expect(v.steps[1]).toMatchObject({ ok: false, result: '已删除并设为不再收录' });
     expect(v.budget.opens).toBe(0);
     expect(v.steps[2]).toMatchObject({ ok: false });
-    expect(v.steps[2]!.result).toContain('你删过');
+    expect(v.steps[2]!.result).toContain('不再收录');
     expect(v.collected).toEqual([]);
   });
 });
@@ -520,8 +520,8 @@ describe('全网：在 Google 上搜，按地址（只有跳转的按面包屑�
       ['web', LD_URL, LD_URL],
     ]);
     expect(run.candidates[0]!.via).toMatch(/^https:\/\/www\.google\.com\/goto\?url=CAES/);
-    expect(v.steps[0]!.result).toContain('要登录的招聘站，助手不碰 1 条跳过');
-    expect(v.steps[0]!.result).toContain('不是岗位详情页 1 条跳过');
+    expect(v.steps[0]!.result).toContain('跳过需登录的招聘网站 1 条');
+    expect(v.steps[0]!.result).toContain('跳过非岗位详情页 1 条');
     expect(ucAgent.agentSetup(db).defaultSites).toContain('web');
   });
 
@@ -536,12 +536,12 @@ describe('全网：在 Google 上搜，按地址（只有跳转的按面包屑�
     ]);
     const run = ucAgent.startAgentRun(goal(['web']));
     const v = await runAll(run, deps);
-    expect(v.steps[1]!.result).toContain('页面没标公司名');
+    expect(v.steps[1]!.result).toContain('页面未注明公司名');
     expect(v.steps[2]).toMatchObject({ ok: false });
-    expect(v.steps[2]!.result).toContain('company');
+    expect(v.steps[2]!.result).toContain('未注明公司名');
     // 「字节跳动」只出现在职位描述里那句注入：JD 是第三方写的正文，核对公司名不看它
     expect(v.steps[3]).toMatchObject({ ok: false });
-    expect(v.steps[3]!.result).toContain('没出现过');
+    expect(v.steps[3]!.result).toContain('未出现');
     expect(v.steps[4]).toMatchObject({ ok: true });
     expect(v.collected).toEqual([expect.objectContaining({ company: '网易', title: 'agent研发工程师（实习）' })]);
     // 开的是 Google 的跳转，落地后按真地址记
@@ -563,7 +563,7 @@ describe('全网：在 Google 上搜，按地址（只有跳转的按面包屑�
     const run = ucAgent.startAgentRun(goal(['web']));
     const v = await runAll(run, deps);
     expect(v.steps[2]).toMatchObject({ ok: false });
-    expect(v.steps[2]!.result).toContain('没出现过');
+    expect(v.steps[2]!.result).toContain('未出现');
     expect(v.collected).toEqual([]);
   });
 
@@ -589,7 +589,7 @@ describe('全网：在 Google 上搜，按地址（只有跳转的按面包屑�
     const v = await runAll(run, deps);
     expect(f.opened).toHaveLength(1);
     expect(f.landed.some((u) => u.includes('zhipin.com'))).toBe(false);
-    expect(v.steps[1]!.result).toContain('首轮');
+    expect(v.steps[1]!.result).toContain('首次采集');
   });
 
   it('BOSS 放行了：先记一次访问再走跳转，落地后按真地址认岗位 id', async () => {
@@ -621,7 +621,7 @@ describe('全网：在 Google 上搜，按地址（只有跳转的按面包屑�
     const run = ucAgent.startAgentRun(goal(['web']));
     const v = await runAll(run, deps);
     expect(v.steps[1]).toMatchObject({ ok: false });
-    expect(v.steps[1]!.result).toContain('闸门拦下');
+    expect(v.steps[1]!.result).toContain('已拦截');
     expect(f.opened).toHaveLength(1);
     expect(f.landed.some((u) => u.includes('zhipin.com'))).toBe(false);
   });
@@ -637,7 +637,7 @@ describe('全网：在 Google 上搜，按地址（只有跳转的按面包屑�
     const run = ucAgent.startAgentRun(goal(['web']));
     const v = await runAll(run, deps);
     expect(v.steps[1]).toMatchObject({ ok: false });
-    expect(v.steps[1]!.result).toContain('要登录的招聘站');
+    expect(v.steps[1]!.result).toContain('需登录的招聘网站');
     expect(v.steps[2]).toMatchObject({ ok: false });
     expect(v.collected).toEqual([]);
     expect(f.landed).toEqual([expect.stringMatching(/google\.com\/search/), 'https://www.liepin.com/job/1.shtml']);
@@ -667,8 +667,8 @@ describe('全网：在 Google 上搜，按地址（只有跳转的按面包屑�
     ]);
     const run = ucAgent.startAgentRun(goal(['web']));
     const v = await runAll(run, deps);
-    expect(v.steps[1]!.result).toContain('要验证或登录');
-    expect(v.steps[2]!.result).toContain('撞过验证页');
+    expect(v.steps[1]!.result).toContain('需要验证或登录');
+    expect(v.steps[2]!.result).toContain('遇到过验证');
     expect(f.landed.filter((u) => u.includes('walled.example'))).toEqual([BLOCKED_URL]);
   });
 
@@ -684,7 +684,7 @@ describe('全网：在 Google 上搜，按地址（只有跳转的按面包屑�
     const deps: ucAgent.AgentDeps = { bridge: new HostBrowserBridge(f2.host), ...s.opts, sleep: async () => undefined, readyTimeoutMs: 0 };
     const v = await runAll(run, deps);
     expect(v.steps[0]!.result).toContain('人机验证');
-    expect(v.steps[1]!.result).toContain('不再用它搜');
+    expect(v.steps[1]!.result).toContain('不再使用 Google 搜索');
     expect(f2.opened.filter((u) => u.includes('google.com'))).toHaveLength(1);
   });
 });

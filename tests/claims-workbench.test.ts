@@ -137,6 +137,6 @@ describe('责任等级在这一层只有一条改法', () => {
     expect(api).toContain('setStatus');
     expect(api).toContain('setWording');
     expect(api.filter((k) => /level|responsib/i.test(k))).toEqual(['setLevel']);
-    expect(() => ucClaims.setLevel(db, 'claim-any-001', '参与', '')).toThrow(/写清楚为什么改/);
+    expect(() => ucClaims.setLevel(db, 'claim-any-001', '参与', '')).toThrow(/请填写修改原因/);
   });
 });

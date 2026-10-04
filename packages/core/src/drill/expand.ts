@@ -175,9 +175,8 @@ export async function expandQuestions(db: Db, input: ExpandInput): Promise<Expan
   const base = pickBase(db, input);
   if (base.length === 0) {
     throw new NoBaseQuestions(
-      '题库里还没有可以拿来扩展的题。\n' +
-        '  先录几道你真面到的、或者看到的题 —— 扩展是从已有的题往下长，\n' +
-        '  不是凭空生成一套题库。那种东西你没法判断它会不会真的被问到。',
+      '题库中还没有可扩展的题目。\n' +
+        '  请先添加几道真实面试或见过的题目，扩展会基于已有题目生成。',
     );
   }
 

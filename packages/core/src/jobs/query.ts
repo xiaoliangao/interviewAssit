@@ -395,11 +395,11 @@ export const CHANNEL_LABELS: Record<string, string> = {
 };
 
 export const CHANNEL_HINTS: Record<string, string> = {
-  chat: '打招呼即可，一次约 30 秒 —— 但要登录态，走通道 B',
-  form: '要填一张表，一次约 15 分钟。自动填表能省掉大半',
-  email: '发邮件附简历',
-  external: '跳到公司自己的系统',
-  unknown: '采集时没能判断出投递方式',
+  chat: '在线沟通，约 30 秒，需登录',
+  form: '填写网申表单，约 15 分钟',
+  email: '通过邮件发送简历',
+  external: '跳转到公司招聘系统',
+  unknown: '未识别投递方式',
 };
 
 /** 按什么把岗位分堆。 */

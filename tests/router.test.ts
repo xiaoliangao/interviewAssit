@@ -92,7 +92,7 @@ describe('路由守门：visibility 是闸门，不是提示', () => {
       // 「私有是你自己的东西，你有权决定它去哪」。这句话是界面上唯一
       // 告诉人下一步做什么的地方，指错方向就等于没写
       expect(err.message).toContain('允许处理私有内容');
-      expect(err.message).toContain('本机推理服务');
+      expect(err.message).toContain('本地模型');
     }
   });
 
@@ -108,7 +108,7 @@ describe('路由守门：visibility 是闸门，不是提示', () => {
       expect.unreachable('应该抛 PrivacyBlocked');
     } catch (e) {
       const err = e as PrivacyBlocked;
-      expect(err.message).toContain('没有开关');
+      expect(err.message).toContain('不能发送到云端');
       expect(err.message).not.toContain('允许处理私有内容');
     }
   });

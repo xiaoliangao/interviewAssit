@@ -145,8 +145,8 @@ export function firstRunState(db: Db, platform: string): FirstRunState {
 export class FirstRunNotReviewed extends Error {
   constructor(readonly platform: string) {
     super(
-      `${platform} 还没跑过首轮，没什么可复核的。\n` +
-        '  先跑一次采集（只会开 1 页、只收 1 条），看过那一条之后再放行。',
+      `${platform} 尚未进行首次采集，暂无可确认的结果。\n` +
+        '  请先采集一次（只打开 1 页、收录 1 条），查看结果后再确认。',
     );
     this.name = 'FirstRunNotReviewed';
   }
@@ -215,8 +215,8 @@ export function reserve(db: Db, platform: string, input: ReserveInput = {}): voi
   if (lock) {
     throw new GuardBlocked(
       platform,
-      `${lock.platform === GLOBAL ? '全局' : lock.platform}已上锁（${lock.kind ?? '未知'}）：${lock.reason ?? ''}\n` +
-        '解锁要人来做，不会自动恢复 —— 平台刚告诉过你它注意到你了。',
+      `${lock.platform === GLOBAL ? '全部平台的' : `${lock.platform} `}采集已暂停（${lock.kind ?? '未知'}）：${lock.reason ?? ''}\n` +
+        '需手动恢复，不会自动解除。',
       'locked',
     );
   }
@@ -226,9 +226,8 @@ export function reserve(db: Db, platform: string, input: ReserveInput = {}): voi
   if (!input.skipFirstRun && platform !== GLOBAL && firstRunPagesLeft(db, platform) <= 0) {
     throw new GuardBlocked(
       platform,
-      `${platform} 还在首轮闸门里：已经跑过一次，等你看过那一条再放行。\n` +
-        '  第一次采集的一切都是未验证的 —— 城市码、响应结构、风控反应、拿回来的到底是不是你想要的岗位。\n' +
-        '  去岗位池看那一条，确认没问题之后放行，才会按正常节奏跑。',
+      `${platform} 首次采集待确认。\n` +
+        '  请在岗位池中查看采集到的岗位，确认无误后在「今日」中确认，之后恢复正常采集。',
       'first_run',
     );
   }

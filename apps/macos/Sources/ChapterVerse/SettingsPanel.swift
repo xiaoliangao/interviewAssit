@@ -31,9 +31,9 @@ struct SettingsPanel: View {
     }
 
     private var summary: String {
-        guard let s = model.settings else { return "读取中" }
-        var parts = ["\(s.providers.count) 个接入点"]
-        if s.configError != nil { parts.append("配置有问题") }
+        guard let s = model.settings else { return "正在读取…" }
+        var parts = ["\(s.providers.count) 个模型服务"]
+        if s.configError != nil { parts.append("配置有误") }
         return parts.joined(separator: "　")
     }
 
@@ -42,9 +42,9 @@ struct SettingsPanel: View {
     @ViewBuilder private var providersBox: some View {
         VStack(alignment: .leading, spacing: D.group) {
             HStack {
-                SectionHead(text: "模型接入点")
+                SectionHead(text: "模型服务")
                 Spacer()
-                Button("加一个") {
+                Button("添加…") {
                     editing = ProviderView(id: "", label: "", protocol: .openai,
                                            baseUrl: "https://api.openai.com/v1",
                                            model: "", enabled: true)
@@ -70,39 +70,39 @@ struct SettingsPanel: View {
                             }
                             Spacer(minLength: D.inline)
                             if p.acceptsPrivate == true {
-                                Text("含私有").font(D.tiny).foregroundStyle(D.quiet)
-                                    .help("你声明过允许它处理私有内容；保密级仍然只走本机")
+                                Text("可处理私有内容").font(D.tiny).foregroundStyle(D.quiet)
+                                    .help("保密内容仍仅使用本地模型")
                             }
                             if p.acceptsRecordings == true, let m = p.audioModel, !m.isEmpty {
                                 Text("可转写录音").font(D.tiny).foregroundStyle(D.quiet)
-                                    .help("你声明过允许把面试录音发给它（\(m)）。每次转写还会再问一遍")
+                                    .help("允许转写面试录音（\(m)），每次转写前会确认")
                             }
                             if p.hasKey == true, let h = p.keyHint {
-                                Text("key …\(h)").font(D.tiny).foregroundStyle(D.faint)
+                                Text("Key …\(h)").font(D.tiny).foregroundStyle(D.faint)
                             } else if p.loopback != true {
                                 // 本机服务默认不校验 key，那一行上朱就是在催人做一件不用做的事
-                                StateWord(text: "没填 key", owed: true)
+                                StateWord(text: "未填写密钥", owed: true)
                             }
                             // 地址够了但身份没填 —— 这是最容易被误会成「已经是本地了」的状态
                             if p.loopback == true && p.kind != .local {
-                                StateWord(text: "没说明跑的是什么", owed: true)
-                                    .help("回环地址也可能是转发到云端的中转，所以仍按可公开对待")
+                                StateWord(text: "未指定服务类型", owed: true)
+                                    .help("未指定时按云端服务处理，仅发送公开内容")
                             }
                             if let used = p.usedFor, !used.isEmpty {
-                                Text("\(used.count) 个任务用它").font(D.tiny).foregroundStyle(D.faint)
+                                Text("用于 \(used.count) 项功能").font(D.tiny).foregroundStyle(D.faint)
                             } else {
-                                Text("没有任务用它").font(D.tiny).foregroundStyle(D.faint)
+                                Text("未使用").font(D.tiny).foregroundStyle(D.faint)
                             }
-                            Button("测一下") { Task { await model.testProvider(p) } }.controlSize(.small)
-                            Button("改") { editing = p; key = "" }.controlSize(.small)
-                            Button("删") { Task { await model.removeProvider(p.id) } }.controlSize(.small)
+                            Button("测试连接") { Task { await model.testProvider(p) } }.controlSize(.small)
+                            Button("编辑…") { editing = p; key = "" }.controlSize(.small)
+                            Button("删除") { Task { await model.removeProvider(p.id) } }.controlSize(.small)
                         }
                     }
                     Divider().overlay(D.rule)
                 }
 
                 // 这条不是提示，是这个系统的隐私模型
-                Prose(text: "云端接入点默认只处理可公开的内容。私有代码和面试回答要对某个接入点单独打开；面试录音另有一栏，勾了之后每次转写还要再确认一遍；保密级的永远不发给云端，只走下面的本机推理。",
+                Prose(text: "云端模型服务默认只处理公开内容，可在编辑中允许处理私有内容或面试录音。保密内容始终只使用本地模型。",
                       font: D.tiny).foregroundStyle(D.faint)
             }
         }
@@ -110,16 +110,16 @@ struct SettingsPanel: View {
     }
 
     private func vis(_ v: String) -> String {
-        ["public": "可公开", "private": "私有", "nda": "保密"][v] ?? v
+        ["public": "公开", "private": "私有", "nda": "保密"][v] ?? v
     }
 
     @ViewBuilder private func providerSheet(_ p: ProviderView) -> some View {
         VStack(alignment: .leading, spacing: D.group) {
-            Text(p.id.isEmpty ? "加一个接入点" : "改接入点").font(D.sectionTitle)
+            Text(p.id.isEmpty ? "添加模型服务" : "编辑模型服务").font(D.sectionTitle)
             Grid(alignment: .leading, horizontalSpacing: D.inline, verticalSpacing: D.inline) {
                 GridRow {
-                    Text("名字").font(D.small).foregroundStyle(D.quiet)
-                    TextField("我的 GPT", text: $model.pLabel).textFieldStyle(.paper)
+                    Text("名称").font(D.small).foregroundStyle(D.quiet)
+                    TextField("例：我的 GPT", text: $model.pLabel).textFieldStyle(.paper)
                 }
                 GridRow {
                     Text("协议").font(D.small).foregroundStyle(D.quiet)
@@ -138,21 +138,21 @@ struct SettingsPanel: View {
                 }
                 GridRow {
                     Text("Key").font(D.small).foregroundStyle(D.quiet)
-                    SecureField(p.hasKey == true ? "不填就保持原样" : "sk-…", text: $key)
+                    SecureField(p.hasKey == true ? "留空保持不变" : "sk-…", text: $key)
                         .textFieldStyle(.paper)
                 }
                 // 只在回环地址上问。非回环地址问了也没用 ——
                 // 那种情况下字节确实离开了这台机器，声明什么都不改变它
                 if model.pIsLoopback {
                     GridRow {
-                        Text("跑的是什么").font(D.small).foregroundStyle(D.quiet)
+                        Text("服务类型").font(D.small).foregroundStyle(D.quiet)
                         Picker("", selection: $model.pLocalEngine) {
-                            Text("没说明").tag("")
+                            Text("未指定").tag("")
                             Text("Ollama").tag("ollama")
                             Text("LM Studio").tag("lmstudio")
                             Text("vLLM").tag("vllm")
                             Text("llama.cpp").tag("llamacpp")
-                            Text("其它本机推理服务").tag("other")
+                            Text("其他本地服务").tag("other")
                         }.labelsHidden()
                     }
                 }
@@ -162,20 +162,20 @@ struct SettingsPanel: View {
             // 地址是必要条件，不是充分条件 —— 这一段必须说清为什么还要多问一句
             if model.pIsLoopback {
                 Prose(text: model.pLocalEngine.isEmpty
-                      ? "这是回环地址，但没说明上面跑的是什么，所以仍然只按「可公开」对待。127.0.0.1 上也可能是一条转发到云端的中转 —— 从地址上看不出区别。选一个之后它才能处理私有代码和保密内容。"
-                      : "按本机模型对待，能处理私有和保密内容。这是你的声明，不是系统证实的 —— 换掉这个端口后面的服务，记得回来改这里。",
+                      ? "本机地址可能是转发到云端的代理，未指定服务类型时仅处理公开内容。指定后可处理私有和保密内容。"
+                      : "将作为本地模型，可处理私有和保密内容。如更换了该端口上的服务，请同步修改。",
                       font: D.tiny)
                     .foregroundStyle(model.pLocalEngine.isEmpty ? D.vermilion : D.faint)
                     .frame(width: 420)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    Toggle("允许它处理我的私有内容", isOn: $model.pAcceptsPrivate)
+                    Toggle("允许处理私有内容", isOn: $model.pAcceptsPrivate)
                         .font(D.small)
                     // 说清抬到哪儿为止。「打开隐私开关」这种说法会让人以为
                     // 从此什么都能发出去，而 nda 那一档是不动的
                     Prose(text: model.pAcceptsPrivate
-                          ? "本机代码、面试回答这类会发给它。**保密级的不会** —— 标了保密的仓库仍然只走本机推理服务；面试录音另有下面那一栏。private 是你自己的东西，nda 是你对别人的承诺。"
-                          : "默认只发可公开的内容。打开之后，本机代码和面试回答也会发给它 —— 保密级的仍然不会。",
+                          ? "私有代码、面试回答等内容会发送给此服务。保密内容不会发送。"
+                          : "默认仅发送公开内容。开启后，私有代码和面试回答也会发送，保密内容不会发送。",
                           font: D.tiny)
                         .foregroundStyle(D.faint)
                 }
@@ -186,13 +186,13 @@ struct SettingsPanel: View {
             // 录音里有面试官的声音。只对 OpenAI 协议有意义 —— Anthropic 没有转写接口
             if model.pProtocol == "openai" {
                 VStack(alignment: .leading, spacing: 6) {
-                    Toggle("允许把面试录音发给它转写", isOn: $model.pAcceptsRecordings)
+                    Toggle("允许转写面试录音", isOn: $model.pAcceptsRecordings)
                         .font(D.small)
                     if model.pAcceptsRecordings {
-                        TextField("转写用的模型，如 whisper-1 / gpt-4o-transcribe", text: $model.pAudioModel)
+                        TextField("转写模型，例：whisper-1", text: $model.pAudioModel)
                             .textFieldStyle(.paper)
                     }
-                    Prose(text: "这和「允许处理私有内容」是两个不同的决定：私有内容是你自己的东西；录音里有对方的声音，这是你替对方做的决定，工具证实不了对方同意过。所以单独一栏、单独勾，勾了之后每次转写还要再确认一遍。",
+                    Prose(text: "录音包含面试官的声音，因此需要单独开启，每次转写前还会再次确认。",
                           font: D.tiny)
                         .foregroundStyle(D.faint)
                 }
@@ -201,7 +201,7 @@ struct SettingsPanel: View {
 
             HStack {
                 if let t = model.connTest {
-                    Text(t.ok ? "连上了 \(Int(t.latencyMs))ms" : t.detail)
+                    Text(t.ok ? "连接成功（\(Int(t.latencyMs)) ms）" : t.detail)
                         .font(D.small)
                         .foregroundStyle(t.ok ? D.quiet : D.vermilion)
                 }
@@ -230,14 +230,14 @@ struct SettingsPanel: View {
                 if let a = m.account {
                     HStack(spacing: D.inline) {
                         Text("\(a.user)　\(a.host)").font(D.small)
-                        if !m.hasPassword { StateWord(text: "没有密码", owed: true) }
+                        if !m.hasPassword { StateWord(text: "未填写密码", owed: true) }
                         Spacer()
-                        Button("扫一遍") { Task { await model.scanMail() } }
+                        Button("检查邮件") { Task { await model.scanMail() } }
                             .controlSize(.small).disabled(model.busy)
                         Button("断开") { Task { await model.forgetMail() } }.controlSize(.small)
                     }
                     // 只读扫描，写成待确认事件等你点
-                    Prose(text: "只读取，不回信、不删信。扫出来的面试邀约和拒信会写成待确认的事件，要你在投递管线里点确认才算数。",
+                    Prose(text: "仅读取邮件。识别出的面试邀请和拒信会作为待确认进展，在「投递进度」中确认后生效。",
                           font: D.tiny).foregroundStyle(D.faint)
                 } else {
                     Grid(alignment: .leading, horizontalSpacing: D.inline, verticalSpacing: D.inline) {
@@ -255,7 +255,7 @@ struct SettingsPanel: View {
                         }
                     }
                     .frame(maxWidth: 420)
-                    Button("连上") {
+                    Button("连接") {
                         let u = mailUser, h = mailHost, p = mailPass
                         mailPass = ""
                         Task { await model.saveMail(user: u, host: h, password: p) }
@@ -277,7 +277,7 @@ struct SettingsPanel: View {
                 Button("从备份恢复…") { Task { await model.pickBackup() } }.controlSize(.small)
             }
             // 凭据不跟着备份走
-            Prose(text: "投递记录、事件、题库、复习进度这些重采不回来的东西都在备份里。API key 和邮箱密码不在备份里，恢复之后要重新填一次。",
+            Prose(text: "备份包含投递记录、题库和复习进度等数据。密钥和邮箱密码不在备份中，恢复后需重新填写。",
                   font: D.tiny).foregroundStyle(D.faint)
             if let b = model.backupPicked {
                 Prose(text: b, font: D.small).foregroundStyle(D.quiet)

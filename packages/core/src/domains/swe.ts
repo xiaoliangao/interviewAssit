@@ -56,7 +56,7 @@ export const SWE: Domain = {
   },
 
   questionKinds: [
-    { value: 'concept', label: '概念题', note: '八股与原理。答得出但讲不清的，就是还没真懂' },
+    { value: 'concept', label: '概念题', note: '基础知识与原理' },
     { value: 'algorithm', label: '算法题', note: '数据结构与算法。笔试和一面的主要形态' },
     { value: 'coding', label: '编码题', note: '写一段能跑的代码，或者读一段代码说问题' },
   ],

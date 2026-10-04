@@ -37,6 +37,11 @@ function zodFindings(file: string, err: ZodError): Finding[] {
  * 没有这条检查的话，未编辑的模板会校验「通过」，然后你在凌晨一点生成一份
  * 写着「张三 / 13800000000」的简历投出去。这种事真的会发生。
  */
+/** 校验结果直接上屏，不报字段键名 */
+const FIELD_NAME: Record<string, string> = {
+  'name.zh': '中文姓名', 'name.en': '英文姓名', phone: '手机', email: '邮箱', github: 'GitHub',
+};
+
 const TEMPLATE_VALUES: Record<string, string[]> = {
   'name.zh': ['张三'],
   'name.en': ['San Zhang'],
@@ -54,12 +59,12 @@ const TEMPLATE_COMPANIES = ['杭州某某科技有限公司', '某某大学'];
  * rubric 的模板值会悄悄地把分数算成别人的。一份按「5 年 Go / 月薪 45k / 杭州上海」
  * 算出来的 82 分，对一个 2 年前端来说毫无意义 —— 而界面上它看起来和真分数一模一样。
  */
-const TEMPLATE_RUBRIC: { path: string; value: unknown; hint: string }[] = [
-  { path: 'profile.stack', value: ['go', 'redis', 'mysql', 'kubernetes', 'kafka', 'docker', 'linux'],
-    hint: '写你真能扛住追问的技术栈，不是你听说过的' },
-  { path: 'profile.cities', value: ['杭州', '上海'], hint: '换成你真正会去的城市' },
-  { path: 'profile.target_roles', value: ['backend', 'sre', 'architect', 'swe', 'fullstack'],
-    hint: '换成你要投的职能族。这道闸挡的是「销售岗拿 80 分」那类假阳性' },
+const TEMPLATE_RUBRIC: { path: string; label: string; value: unknown; hint: string }[] = [
+  { path: 'profile.stack', label: '技术栈', value: ['go', 'redis', 'mysql', 'kubernetes', 'kafka', 'docker', 'linux'],
+    hint: '请填写能经得起追问的技术栈' },
+  { path: 'profile.cities', label: '城市', value: ['杭州', '上海'], hint: '请改为你考虑的城市' },
+  { path: 'profile.target_roles', label: '目标职能', value: ['backend', 'sre', 'architect', 'swe', 'fullstack'],
+    hint: '请改为你要投递的职能方向，避免无关岗位得到高分' },
 ];
 
 function monthsSince(iso: string | null | undefined, now: Date): number | null {
@@ -94,8 +99,8 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
     findings.push({
       severity: 'error',
       file: 'facts/profile.yaml',
-      message: '档案文件不存在',
-      hint: '运行 `assit init` 生成模板',
+      message: '尚未创建个人资料',
+      hint: '请先创建个人资料',
     });
   } else {
     const r = Profile.safeParse(rawProfile.raw);
@@ -108,7 +113,7 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
             severity: 'error',
             file: rawProfile.relative,
             where: `fields.${k}`,
-            message: `必填登记字段缺失：${k}`,
+            message: `未填写${FIELD_NAME[k] ?? k}`,
           });
         }
       }
@@ -119,8 +124,8 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
             severity: 'error',
             file: rawProfile.relative,
             where: `fields.${key}`,
-            message: `${key} 还是 \`assit init\` 的模板值：${v}`,
-            hint: '换成你自己的。这个值会被原样印在简历和网申表单上',
+            message: `${FIELD_NAME[key] ?? key}仍是示例值：${v}`,
+            hint: '请改为你自己的信息，它会出现在简历和网申表单上',
           });
         }
       }
@@ -130,7 +135,7 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
             severity: 'error',
             file: rawProfile.relative,
             where: `records.employment[${i}].company`,
-            message: `公司名还是模板值：${e.company}`,
+            message: `公司名仍是示例值：${e.company}`,
           });
         }
       }
@@ -140,7 +145,7 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
             severity: 'error',
             file: rawProfile.relative,
             where: `records.education[${i}].school`,
-            message: `学校名还是模板值：${e.school}`,
+            message: `学校名仍是示例值：${e.school}`,
           });
         }
       }
@@ -153,7 +158,7 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
             file: rawProfile.relative,
             where: `records.certificate[${i}]`,
             message: `证书已过期（${c.expires_at}）：${c.name}`,
-            hint: '渲染层会拒绝输出它。续期后更新 expires_at，或删掉这条',
+            hint: '过期证书不会出现在简历上。续期后请更新有效期，或删除该证书',
           });
         }
       }
@@ -163,7 +168,7 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
             severity: 'error',
             file: rawProfile.relative,
             where: `records.employment[${i}]`,
-            message: `起止时间颠倒：${e.start_at} → ${e.end_at}`,
+            message: `开始时间晚于结束时间：${e.start_at} → ${e.end_at}`,
           });
         }
         if (e.is_current && e.end_at) {
@@ -171,7 +176,7 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
             severity: 'error',
             file: rawProfile.relative,
             where: `records.employment[${i}]`,
-            message: 'is_current=true 但填了 end_at',
+            message: `${e.company}：标记为在职，但填写了结束时间`,
           });
         }
       }
@@ -181,7 +186,7 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
             severity: 'error',
             file: rawProfile.relative,
             where: `records.education[${i}]`,
-            message: `起止时间颠倒：${e.start_at} → ${e.end_at}`,
+            message: `开始时间晚于结束时间：${e.start_at} → ${e.end_at}`,
           });
         }
       }
@@ -205,7 +210,7 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
         severity: 'error',
         file: rf.relative,
         where: 'id',
-        message: `主张 id 重复：${c.id}（另见 ${prev}）`,
+        message: `经历要点 ID 重复：${c.id}（另见 ${prev}）`,
       });
       continue;
     }
@@ -218,8 +223,8 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
         severity: 'warn',
         file: rf.relative,
         where: 'id',
-        message: '这还是 `assit init` 的示例主张',
-        hint: '改成你自己的项目，或删掉它 —— 示例数据进简历比空简历更糟',
+        message: `${c.id} 是示例经历要点`,
+        hint: '请改为你自己的经历，或删除',
       });
     }
 
@@ -230,8 +235,8 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
         severity: 'error',
         file: rf.relative,
         where: 'last_verified',
-        message: '标成「已确认」但没有确认日期',
-        hint: '确认是一个有时间的动作。填上你最后一次核实它的日期',
+        message: `${c.id}：已确认，但没有核实日期`,
+        hint: '请填写最近一次核实的日期',
       });
     }
 
@@ -241,8 +246,8 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
         severity: 'warn',
         file: rf.relative,
         where: 'last_verified',
-        message: `已确认但 ${Math.floor(age)} 个月未复核`,
-        hint: '在读年级、论文状态、Star 数这类事实会漂移。复核或转「已过期」',
+        message: `${c.id}：已 ${Math.floor(age)} 个月未核实`,
+        hint: '年级、论文状态、Star 数等信息会变化。请重新核实，或标记为「已过期」',
       });
     }
 
@@ -251,8 +256,8 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
         severity: 'warn',
         file: rf.relative,
         where: 'boundary',
-        message: 'boundary 太短，看不出团队与个人的分界',
-        hint: '面试官追问「这块具体你做了什么」时，答案应该就在这一行里',
+        message: `${c.id}：「个人贡献」过短，看不出哪些是你做的`,
+        hint: '面试中常被追问「具体你做了什么」，答案应写在这里',
       });
     }
 
@@ -263,8 +268,8 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
           severity: 'error',
           file: rf.relative,
           where: 'code_evidence.visibility',
-          message: `代码证据的 visibility(${ce.visibility}) 与主张的 visibility(${c.visibility}) 不一致`,
-          hint: '路由层按 visibility 拦截，两处不一致会让拦截失效',
+          message: `${c.id}：代码证据的可见范围（${ce.visibility}）与经历要点（${c.visibility}）不一致`,
+          hint: '请统一两处的可见范围',
         });
       }
       if (ce.commits.length === 0 && ce.prs.length === 0) {
@@ -272,8 +277,8 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
           severity: 'warn',
           file: rf.relative,
           where: 'code_evidence',
-          message: '有 code_evidence 但既无 commit 也无 PR',
-          hint: '项目深挖靠这些指针拉 diff 出题；空的话这条主张追问不了',
+          message: `${c.id}：代码证据中没有 commit 或 PR`,
+          hint: '项目追问依赖这些记录生成题目',
         });
       }
     }
@@ -283,7 +288,7 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
         severity: 'info',
         file: rf.relative,
         where: 'candidate_wording',
-        message: '没有候选表述，简历生成时会直接用 source_fact 兜底',
+        message: `${c.id}：没有简历措辞，生成简历时将使用原始事实`,
       });
     }
 
@@ -293,7 +298,7 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
           severity: 'error',
           file: rf.relative,
           where: `metrics[${i}]`,
-          message: `指标「${m.name}」标成已确认但没有 after 值`,
+          message: `${c.id}：指标「${m.name}」已确认，但没有结果值`,
         });
       }
     }
@@ -303,8 +308,8 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
         severity: 'info',
         file: rf.relative,
         where: 'interview_details',
-        message: '没有追问素材（决策 / 难点 / 验证 / 结果）',
-        hint: '写简历时补一次，比面试前一晚现编靠谱',
+        message: `${c.id}：没有追问素材（决策 / 难点 / 验证 / 结果）`,
+        hint: '建议在写简历时补充',
       });
     }
   }
@@ -313,8 +318,8 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
     findings.push({
       severity: 'warn',
       file: 'facts/claims/',
-      message: '没有任何主张，简历生成会是空的',
-      hint: '先手写 2–3 条；M0b 之后可由项目解析自动提议',
+      message: '还没有经历要点，无法生成简历',
+      hint: '请先添加 2–3 条经历要点，或从代码仓库生成',
     });
   }
 
@@ -375,11 +380,11 @@ export function validateRubricFile(): Finding[] {
   // 「还没配打分规则」是一个合法的早期状态（M0 就没有打分），所以是 warn。
   // 「配了但是坏的」才是 error —— 那会让所有岗位静默地没有分数。
   if (!fs.existsSync(dir)) {
-    return [{ severity: 'warn', file: 'facts/rubric/', message: '还没有 rubric，岗位可以入库但没有分数', hint: '跑 `assit init --only rubric`' }];
+    return [{ severity: 'warn', file: 'facts/rubric/', message: '尚未设置求职偏好，岗位不会评分', hint: '请在「个人资料」中设置求职偏好' }];
   }
   const files = fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).sort();
   if (files.length === 0) {
-    return [{ severity: 'warn', file: 'facts/rubric/', message: '还没有 rubric，岗位可以入库但没有分数', hint: '跑 `assit init --only rubric`' }];
+    return [{ severity: 'warn', file: 'facts/rubric/', message: '尚未设置求职偏好，岗位不会评分', hint: '请在「个人资料」中设置求职偏好' }];
   }
   const name = files[files.length - 1]!;
   const rel = `facts/rubric/${name}`;
@@ -387,7 +392,7 @@ export function validateRubricFile(): Finding[] {
   try {
     raw = YAML.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
   } catch (e) {
-    return [{ severity: 'error', file: rel, message: `YAML 解析失败：${(e as Error).message}` }];
+    return [{ severity: 'error', file: rel, message: `求职偏好文件格式错误：${(e as Error).message}` }];
   }
   const r = Rubric.safeParse(raw);
   if (!r.success) {
@@ -395,8 +400,8 @@ export function validateRubricFile(): Finding[] {
     out.push({
       severity: 'error',
       file: rel,
-      message: '这份 rubric 解析不了，所以所有岗位都打不出分',
-      hint: '多半是早期版本的模板留在这里了。对照 `assit init` 生成的新模板改，或者备份后重新生成',
+      message: '求职偏好无法读取，所有岗位都无法评分',
+      hint: '可能是旧版本的格式。请备份后重新创建',
     });
     return out;
   }
@@ -409,13 +414,13 @@ export function validateRubricFile(): Finding[] {
         severity: 'warn',
         file: rel,
         where: t.path,
-        message: `${t.path} 还是 \`assit init\` 的模板值`,
+        message: `求职偏好中的${t.label}仍是示例值`,
         hint: t.hint,
       });
     }
   }
   if (Object.keys(r.data.weights).length === 0) {
-    out.push({ severity: 'warn', file: rel, where: 'weights', message: 'weights 是空的，会退回默认权重' });
+    out.push({ severity: 'warn', file: rel, where: 'weights', message: '评分权重为空，将使用默认权重' });
   }
   return out;
 }

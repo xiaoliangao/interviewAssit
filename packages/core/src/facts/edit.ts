@@ -131,7 +131,7 @@ export function readRubricDraft(): { file: string | null; profile: RubricDraft }
  */
 export function saveRubricDraft(profile: RubricDraft): SaveResult {
   const { file } = readRubricDraft();
-  if (!file) throw new Error('还没有 rubric 文件。先跑 `assit init --only rubric`。');
+  if (!file) throw new Error('尚未创建求职偏好。请先创建个人资料。');
   writeDoc(file, { profile: prune(profile) ?? {} });
 
   const r = Rubric.safeParse(YAML.parse(fs.readFileSync(file, 'utf8')));

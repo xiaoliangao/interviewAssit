@@ -157,12 +157,12 @@ export function recordAnswer(db: Db, input: AnswerInput): ReverseEdgeEffect[] {
 
   const reason =
     input.verdict === 'failed' && kind === 'real'
-      ? '已记为准备不足，去主张账本复核这条要不要改'
+      ? '已记为未掌握，请在「经历要点」中确认是否需要修改'
       : input.verdict === 'solid'
-        ? '被追问且答得住 —— 只记准备度，核验日期不跟着变'
+        ? '追问回答良好，已更新掌握程度（核实日期不变）'
         : input.verdict === 'failed'
-          ? '模拟面试里答不上来，记为准备不足；账本不动'
-          : '答得不踏实，记为准备不足；账本不动';
+          ? '模拟面试中未答出，已记为未掌握'
+          : '回答不够扎实，已记为未掌握';
   return [{ claimId: turn.claim_id, field: 'readiness', from: before, to: input.verdict, reason }];
 }
 

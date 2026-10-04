@@ -31,27 +31,27 @@ struct ReviewPanel: View {
     enum Tab: String, Hashable { case turns, recordings }
 
     private static let verdicts: [(String, String, String)] = [
-        ("solid", "答住了", "被追问也答得住，这条主张的可信度反而上升"),
-        ("shaky", "答得不踏实", "不是错，是「还不能拿出去讲」→ 标成准备不足"),
-        ("failed", "没答上来", "标成准备不足；真实面试的会进主张账本的复核清单，账本改不改由你定"),
-        ("skipped", "跳过了", "没问到 / 没答"),
+        ("solid", "答得好", "追问也能答好"),
+        ("shaky", "一般", "标记为待加强"),
+        ("failed", "未答出", "标记为待加强；真实面试中的会进入经历要点的核对清单"),
+        ("skipped", "跳过", "未问到或未作答"),
     ]
-    private static let kinds = ["real": "真实面试", "mock": "模拟", "drill": "自测"]
+    private static let kinds = ["real": "真实面试", "mock": "模拟面试", "drill": "自测"]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: D.between) {
-                PanelHeader(title: "面经", summary: summary) {
+                PanelHeader(title: "面试复盘", summary: summary) {
                     HStack(spacing: D.inline) {
                         Button("逐题复盘") { tab = .turns }
                             .controlSize(.small).disabled(tab == .turns)
-                        Button("录音存档") {
+                        Button("录音") {
                             tab = .recordings
                             Task { await model.loadRecordings() }
                         }
                         .controlSize(.small).disabled(tab == .recordings)
                         if tab == .turns {
-                            Button("记一场面试") { creating = true }.controlSize(.small)
+                            Button("新建记录…") { creating = true }.controlSize(.small)
                         }
                     }
                 }
@@ -74,19 +74,19 @@ struct ReviewPanel: View {
 
     private var summary: String {
         if tab == .recordings {
-            return "这个工具不录音。把你自己录好的文件导进来，转写默认在本机做；云端要逐份选、逐次确认"
+            return "导入已有的面试录音。默认在本机转写，云端转写需逐次确认"
         }
         if let id = model.reviewId, let s = model.sessions.first(where: { $0.id == id }) {
             return "\(Self.kinds[s.kind.rawValue] ?? s.kind.rawValue)　\(s.startedAt.prefix(16).replacingOccurrences(of: "T", with: " "))"
         }
-        return "\(model.sessions.count) 场　趁还记得打进来，自评一次 —— 答不上来的主张会标成准备不足"
+        return "\(model.sessions.count) 场面试"
     }
 
     // MARK: 场次列表
 
     @ViewBuilder private var sessionList: some View {
         if model.sessions.isEmpty {
-            Empty(text: "还没有记过面试。面完一场点「记一场面试」，把记得的题打进来 —— 这比事后凭印象写面经准得多。")
+            Empty(text: "暂无面试记录。面试结束后尽快新建记录，录入记得的题目。")
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(model.sessions, id: \.id) { s in
@@ -105,11 +105,11 @@ struct ReviewPanel: View {
                             Text("\(Int(s.answered))/\(Int(s.turns)) 题")
                                 .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
                             if s.failed > 0 {
-                                StateWord(text: "答砸 \(Int(s.failed))", owed: true)
+                                StateWord(text: "未答出 \(Int(s.failed))", owed: true)
                             }
                             // 训练只改准备度，账本不动 —— 所以这里是墨字，不是「欠你判断」的朱
                             if s.readinessChanges > 0 {
-                                Text("准备度记了 \(Int(s.readinessChanges)) 条").font(D.tiny).foregroundStyle(D.quiet)
+                                Text("掌握程度变化 \(Int(s.readinessChanges)) 条").font(D.tiny).foregroundStyle(D.quiet)
                             }
                             Spacer(minLength: D.inline)
                             Button("打开") { Task { await model.openReview(s.id) } }
@@ -129,14 +129,14 @@ struct ReviewPanel: View {
             HStack(spacing: D.inline) {
                 Button("返回") { model.closeReview() }.controlSize(.small)
                 Spacer()
-                Button(model.busy ? "分析中…" : "逐答分析") { Task { await model.analyzeReview() } }
+                Button(model.busy ? "正在分析…" : "AI 分析") { Task { await model.analyzeReview() } }
                     .controlSize(.small).disabled(model.busy)
-                    .help("要调模型。挂了私有主张的那几轮只会走本机模型")
-                Button("生成面经") { Task { await model.makeWriteup(publicOnly: false) } }
+                    .help("关联私有内容的题目仅使用允许私有内容的模型服务")
+                Button("导出面经") { Task { await model.makeWriteup(publicOnly: false) } }
                     .controlSize(.small).disabled(model.busy)
-                Button("生成可公开版") { Task { await model.makeWriteup(publicOnly: true) } }
+                Button("导出公开版") { Task { await model.makeWriteup(publicOnly: true) } }
                     .controlSize(.small).disabled(model.busy)
-                    .help("只带你逐轮标过「可公开」的那些")
+                    .help("仅包含标记为公开的题目")
             }
 
             if !model.lastEffects.isEmpty { effects }
@@ -146,20 +146,20 @@ struct ReviewPanel: View {
             turnList
 
             // 这一段是这个面板存在的理由，放在最后当作收尾
-            Prose(text: "判定由你填，不是模型判的。让模型判会同时产生两种错误：把你答得好的判砸（于是一条讲得清的主张被标成准备不足），和把你糊弄过去的判过（于是那条主张带着「讲得清」留在简历上）。后者更贵。",
+            Prose(text: "自评由你填写，AI 不参与判定。",
                   font: D.tiny).foregroundStyle(D.faint)
         }
     }
 
     @ViewBuilder private var effects: some View {
         VStack(alignment: .leading, spacing: 2) {
-            SectionHead(text: "准备度记下了", count: model.lastEffects.count)
+            SectionHead(text: "掌握程度变化", count: model.lastEffects.count)
             ForEach(model.lastEffects.indices, id: \.self) { i in
                 let e = model.lastEffects[i]
-                Prose(text: "准备度：\(e.from) → \(e.to)　\(e.reason)", font: D.small)
+                Prose(text: "掌握程度：\(e.from) → \(e.to) · \(e.reason)", font: D.small)
                     .foregroundStyle(e.to == "solid" ? D.quiet : D.vermilion)
             }
-            Text("账本没有改动。真实面试没讲清的会进主张账本的复核清单，改不改由你定。")
+            Text("经历要点未修改。真实面试中未答出的要点会进入核对清单。")
                 .font(D.tiny).foregroundStyle(D.faint)
         }
     }
@@ -167,16 +167,16 @@ struct ReviewPanel: View {
     @ViewBuilder private func writeupBox(_ w: SavedWriteup) -> some View {
         VStack(alignment: .leading, spacing: D.inline) {
             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
-                SectionHead(text: "写好了")
+                SectionHead(text: "已导出")
                 Text("\(Int(w.included)) 轮"
-                     + (w.excluded > 0 ? "，挡下 \(Int(w.excluded)) 轮" : ""))
+                     + (w.excluded > 0 ? "，排除 \(Int(w.excluded)) 轮" : ""))
                     .font(D.small).foregroundStyle(D.quiet)
                 Spacer()
                 Button("在访达中显示") { model.openFile(w.file) }.controlSize(.small)
             }
             if w.maxVisibility != .public {
                 // 人是真的会把面经发出去，而一份完整面经里混着雇主的架构细节
-                Prose(text: "里面有「\(w.maxVisibility.rawValue)」级内容，不要直接发出去。要发就先逐轮标「可公开」，再生成可公开版。",
+                Prose(text: "包含「\(w.maxVisibility.rawValue)」内容，请勿直接分享。如需分享，请将题目标记为公开后导出公开版。",
                       font: D.small).foregroundStyle(D.vermilion)
             }
             Prose(text: String(w.markdown.prefix(2000)), font: D.tiny).foregroundStyle(D.quiet)
@@ -186,28 +186,28 @@ struct ReviewPanel: View {
     @ViewBuilder private var addTurnBox: some View {
         VStack(alignment: .leading, spacing: D.inline) {
             HStack(alignment: .firstTextBaseline) {
-                SectionHead(text: "这场问了什么", count: model.turns.count)
+                SectionHead(text: "题目", count: model.turns.count)
                 Spacer()
                 if !model.turns.isEmpty {
-                    Button("整场收进练习") { Task { await model.absorbSession() } }
+                    Button("全部加入题库") { Task { await model.absorbSession() } }
                         .controlSize(.small).disabled(model.busy)
                 }
             }
             // 面完一场记下来的题，以前就停在这一场里 —— 进不了复习队列，下次还是忘
-            Text("真实面试的题收进去就是「已核实」，复习时排在最前、重复得也更密。")
+            Text("真实面试题加入题库后为「已核实」，复习优先级更高。")
                 .font(D.tiny).foregroundStyle(D.faint)
 
             HStack(spacing: D.inline) {
-                TextField("面试官问了什么？", text: $question)
+                TextField("面试题目", text: $question)
                     .textFieldStyle(.paper)
                 Picker("", selection: $claimId) {
-                    Text("不挂主张（八股题）").tag("")
+                    Text("不关联经历要点").tag("")
                     ForEach(model.drillClaims, id: \.claimId) { c in
                         Text(String(c.fact.prefix(30))).tag(c.claimId)
                     }
                 }
                 .labelsHidden().frame(width: 220)
-                Button("加进来") {
+                Button("添加") {
                     let q = question
                     let c = claimId
                     question = ""
@@ -215,14 +215,14 @@ struct ReviewPanel: View {
                 }
                 .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            Text("挂上主张，这道题的成败才会回到账本。所有回答默认都算私密，要进公开面经得逐轮标「可公开」。")
+            Text("关联经历要点后，作答结果会更新其掌握程度。回答默认为私密，可逐题标记为公开。")
                 .font(D.tiny).foregroundStyle(D.faint)
         }
     }
 
     @ViewBuilder private var turnList: some View {
         if model.turns.isEmpty {
-            Empty(text: "还没记题。想起一道打一道。")
+            Empty(text: "暂无题目。")
         } else {
             VStack(alignment: .leading, spacing: D.group) {
                 ForEach(model.turns, id: \.id) { t in
@@ -249,7 +249,7 @@ struct ReviewPanel: View {
                 }
             }
             if let fact = t.claimFact {
-                Prose(text: "关联主张：\(fact)", font: D.tiny).foregroundStyle(D.faint)
+                Prose(text: "关联经历要点：\(fact)", font: D.tiny).foregroundStyle(D.faint)
             }
 
             TextEditor(text: Binding(
@@ -269,17 +269,17 @@ struct ReviewPanel: View {
                 Spacer()
                 // 公开导出的唯一入口 —— 点这一下就是你在说「这段话里没有雇主内部信息」
                 if t.publicReviewedAt != nil {
-                    Button("可公开 ✓") { Task { await model.markPublic(t.id, false) } }
+                    Button("已公开 ✓") { Task { await model.markPublic(t.id, false) } }
                         .controlSize(.small)
                 } else {
-                    Button("标为可公开") { Task { await model.markPublic(t.id, true) } }
+                    Button("标记为公开") { Task { await model.markPublic(t.id, true) } }
                         .controlSize(.small)
-                        .help("挂着私有主张的轮次点不动")
+                        .help("关联私有经历要点的题目不能公开")
                 }
                 if isAbsorbed {
-                    StateWord(text: "已收进练习")
+                    StateWord(text: "已加入题库")
                 } else {
-                    Button("收进练习") { Task { await model.absorbReviewTurn(t.id) } }
+                    Button("加入题库") { Task { await model.absorbReviewTurn(t.id) } }
                         .controlSize(.small)
                 }
             }
@@ -287,7 +287,7 @@ struct ReviewPanel: View {
             if let f = t.modelFeedback, !f.isEmpty {
                 // 版式隔离：原话在前，建议单独一块，两周后回头看还分得清哪句是你说过的
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("模型建议（不是你说过的话）").font(D.tiny).foregroundStyle(D.quiet)
+                    Text("AI 建议").font(D.tiny).foregroundStyle(D.quiet)
                     Prose(text: Self.feedbackText(f), font: D.tiny).foregroundStyle(D.faint)
                 }
             }
@@ -301,13 +301,13 @@ struct ReviewPanel: View {
         else { return raw }
         var parts: [String] = []
         if let missed = o["missed"] as? [String], !missed.isEmpty {
-            parts.append("漏掉的点：\n" + missed.map { "· \($0)" }.joined(separator: "\n"))
+            parts.append("遗漏要点：\n" + missed.map { "· \($0)" }.joined(separator: "\n"))
         }
         if let better = o["better"] as? String, !better.isEmpty {
-            parts.append("下次怎么讲：\(better)")
+            parts.append("改进建议：\(better)")
         }
         if let f = o["followups"] as? [String], !f.isEmpty {
-            parts.append("接下来会追：\n" + f.map { "· \($0)" }.joined(separator: "\n"))
+            parts.append("可能的追问：\n" + f.map { "· \($0)" }.joined(separator: "\n"))
         }
         return parts.isEmpty ? raw : parts.joined(separator: "\n\n")
     }
@@ -316,22 +316,22 @@ struct ReviewPanel: View {
 
     @ViewBuilder private var newSessionSheet: some View {
         VStack(alignment: .leading, spacing: D.group) {
-            Text("记一场面试").font(D.sectionTitle)
+            Text("新建面试记录").font(D.sectionTitle)
             Picker("类型", selection: $newKind) {
                 Text("真实面试").tag("real")
                 Text("模拟面试").tag("mock")
                 Text("自测").tag("drill")
             }
             .pickerStyle(.segmented).frame(width: 300)
-            TextField("名称，如「某某科技 · 后端一面」", text: $newLabel)
+            TextField("名称（例：某某科技 · 后端一面）", text: $newLabel)
                 .textFieldStyle(.paper)
             // 类型不是标签，它改变后果
-            Prose(text: "类型不是标签，它改变后果。真实面试里没讲清会进主张账本的复核清单 —— 那是关于「你现在讲不讲得清」最强的证据；模拟里答砸只标准备不足。账本都不会被自动改：讲不清不等于没做过。",
+            Prose(text: "真实面试中未答出的经历要点会进入核对清单；模拟面试只影响掌握程度。",
                   font: D.small).foregroundStyle(D.quiet)
             HStack {
                 Spacer()
                 Button("取消") { creating = false }
-                Button("开始记") {
+                Button("创建") {
                     let k = newKind
                     let l = newLabel
                     newLabel = ""
@@ -387,15 +387,14 @@ struct RecordingsView: View {
         .paperSheet(item: $extracting) { r in
             TranscriptSheet(model: model, recording: r, onSaved: showSession)
         }
-        .alert(asking.map { "发给「\(name($0.provider))」转写？" } ?? "",
+        .alert(asking.map { "使用「\(name($0.provider))」转写？" } ?? "",
                isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
                presenting: asking) { a in
-            Button("发出去转写") { Task { await model.transcribe(a.recording.id, cloud: a.provider) } }
+            Button("上传并转写") { Task { await model.transcribe(a.recording.id, cloud: a.provider) } }
             Button("取消", role: .cancel) {}
         } message: { a in
-            Text("接入点：\(name(a.provider))（\(a.provider.audioModel ?? "")）\n"
-                 + "这份录音里有面试官的声音，会整段发出去。\n"
-                 + "这是你的决定，工具记下的是你的选择。")
+            Text("模型服务：\(name(a.provider))（\(a.provider.audioModel ?? "")）\n"
+                 + "录音包含面试官的声音，将完整上传。")
         }
     }
 
@@ -424,11 +423,11 @@ struct RecordingsView: View {
                 }
                 if e.canInstallSystemModel {
                     // 下载是一次明确的动作：转写本身从不触发它
-                    Button(model.installingModel ? "系统正在下载…" : "下载系统转写模型") {
+                    Button(model.installingModel ? "正在下载…" : "下载系统转写模型") {
                         Task { await model.installTranscribeModel() }
                     }
                     .controlSize(.small).disabled(model.installingModel)
-                    .help("由系统下载和管理，不占这个应用的空间；下的是识别模型，不会上传任何录音")
+                    .help("由系统下载和管理，不会上传录音")
                 }
             }
         }
@@ -436,9 +435,9 @@ struct RecordingsView: View {
 
     @ViewBuilder private var importBox: some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "导入一份录音")
+            SectionHead(text: "导入录音")
             HStack(spacing: D.inline) {
-                TextField("这场叫什么（不填就用文件名）", text: $label)
+                TextField("名称（留空使用文件名）", text: $label)
                     .textFieldStyle(.paper).frame(maxWidth: 280)
                 Picker("", selection: $jobId) {
                     Text("不关联岗位").tag("")
@@ -451,14 +450,14 @@ struct RecordingsView: View {
 
             // 每次都要点，刻意没有「记住我的选择」—— 每一场的对方都不一样
             Toggle(isOn: $consent) {
-                Text("这份录音的录制我已告知对方并取得同意。").font(D.small)
+                Text("我已告知对方并获得录音同意。").font(D.small)
             }
             // 这一条必须说清楚：工具记下的是你的声明，不是对方的同意
-            Prose(text: "部分法域要求双方同意；即使单方录音合法，未告知就拿去做 AI 分析仍有争议。这里记下的是你的声明和时间，它证明不了对方同意过 —— 录音发生在这个工具之外。",
+            Prose(text: "部分地区要求录音须经双方同意。此处仅记录你的声明和时间。",
                   font: D.tiny).foregroundStyle(D.faint)
 
             HStack(spacing: D.inline) {
-                Button(model.busy ? "导入中…" : "选一份录音文件") {
+                Button(model.busy ? "正在导入…" : "选择文件…") {
                     let l = label
                     let j = jobId
                     label = ""
@@ -466,7 +465,7 @@ struct RecordingsView: View {
                     Task { await model.importRecording(label: l, jobId: j.isEmpty ? nil : j) }
                 }
                 .buttonStyle(.ink).disabled(!consent || model.busy)
-                Text("手机录的 m4a、mp3、WAV 都行。存的是原件，转写时才临时转换；你那份原文件不会被改动。")
+                Text("支持 m4a、mp3、WAV，不会修改原文件。")
                     .font(D.tiny).foregroundStyle(D.faint)
             }
             engineLine
@@ -475,7 +474,7 @@ struct RecordingsView: View {
 
     @ViewBuilder private var list: some View {
         if model.recordings.isEmpty {
-            Empty(text: "还没有录音。面试当天导一份进来，比事后凭记忆写面经准得多。")
+            Empty(text: "暂无录音。")
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 SectionHead(text: "历史", count: model.recordings.count).padding(.bottom, D.inline)
@@ -491,7 +490,7 @@ struct RecordingsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                                 Text(r.label).font(D.small)
-                                Text(r.durationSec > 0 ? dur(r.durationSec) : "时长未解析")
+                                Text(r.durationSec > 0 ? dur(r.durationSec) : "时长未知")
                                     .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
                                 Text(bytes(r.bytes)).font(D.tiny).monospacedDigit()
                                     .foregroundStyle(D.faint)
@@ -505,7 +504,7 @@ struct RecordingsView: View {
                     }
                     Divider().overlay(D.rule)
                 }
-                Text("音频默认 30 天后自动删，记录那一行留着（哪天、哪个岗位、多久）。转写文本不跟着删 —— 它不含声纹，却是复盘唯一要用的东西。")
+                Text("音频默认 30 天后删除，录音记录和转写文本会保留。")
                     .font(D.tiny).foregroundStyle(D.faint).padding(.top, 4)
             }
         }
@@ -513,13 +512,13 @@ struct RecordingsView: View {
 
     @ViewBuilder private func buttons(_ r: RecordingRow) -> some View {
         if r.fileExists && !r.needsConversion {
-            Button(r.hasTranscript ? "重转" : "本机转写") {
+            Button(r.hasTranscript ? "重新转写" : "本机转写") {
                 Task { await model.transcribe(r.id) }
             }
             .controlSize(.small).disabled(model.busy)
             Menu("云端转写…") {
                 if cloudTargets.isEmpty {
-                    Button("先在设置里允许某个接入点处理录音") {}.disabled(true)
+                    Button("请先在设置中允许模型服务处理录音") {}.disabled(true)
                 } else {
                     ForEach(cloudTargets, id: \.id) { p in
                         // 选中只是打开确认框，真正发出去要在确认框里再点一次
@@ -530,7 +529,7 @@ struct RecordingsView: View {
             .controlSize(.small).fixedSize().disabled(model.busy)
         }
         if r.hasTranscript {
-            Button("看文字") { Task { await model.showTranscript(r.id) } }.controlSize(.small)
+            Button("查看文本") { Task { await model.showTranscript(r.id) } }.controlSize(.small)
             Button("提取问答") { extracting = r }.controlSize(.small)
         }
         if r.fileExists {
@@ -538,17 +537,17 @@ struct RecordingsView: View {
                 Task { await model.setKeep(r.id, !r.keep) }
             }
             .controlSize(.small)
-            Button("删音频") { Task { await model.deleteAudio(r.id) } }.controlSize(.small)
+            Button("删除音频") { Task { await model.deleteAudio(r.id) } }.controlSize(.small)
         }
     }
 
     /// 四种状态不能互相冒充：已转写 / 可转写 / 格式读不了 / 音频已删
     private func status(_ r: RecordingRow) -> String {
-        if !r.fileExists { return r.hasTranscript ? "音频已删 · \(transcribed(r.transcribedVia))" : "音频已删" }
+        if !r.fileExists { return r.hasTranscript ? "音频已删除 · \(transcribed(r.transcribedVia))" : "音频已删除" }
         if r.hasTranscript { return transcribed(r.transcribedVia) }
-        if r.needsConversion { return "格式读不了" }
+        if r.needsConversion { return "格式无法识别" }
         if r.keep { return "永久保留" }
-        return r.purgeAfter.map { "\($0.prefix(10)) 到期" } ?? "已存档"
+        return r.purgeAfter.map { "\($0.prefix(10)) 删除" } ?? "已存档"
     }
 
     private func owed(_ r: RecordingRow) -> Bool { r.fileExists && r.needsConversion }
@@ -563,8 +562,8 @@ struct RecordingsView: View {
     }
 
     private func transcribedBy(_ via: String) -> String {
-        if via.hasPrefix("cloud:") { return "云端接入点转的" }
-        return via == "apple-speech" ? "系统语音识别在本机转的" : "本机模型转的"
+        if via.hasPrefix("cloud:") { return "云端转写" }
+        return via == "apple-speech" ? "系统语音识别（本机）" : "本地模型转写"
     }
 
     private func dur(_ sec: Double) -> String {
@@ -581,10 +580,10 @@ struct RecordingsView: View {
             HStack {
                 SectionHead(text: "转写文本", count: t.segments.count)
                 Spacer()
-                Button("收起") { model.transcript = nil }.controlSize(.small)
+                Button("关闭") { model.transcript = nil }.controlSize(.small)
             }
             // 会有错字 —— 说清楚它是线索不是记录，以及是在哪转的
-            Text("\(t.via.map(transcribedBy) ?? "转写出来的")，会有错字。它是给你复盘用的线索，不是逐字记录。")
+            Text("\(t.via.map(transcribedBy) ?? "自动转写")，可能存在错字，仅供复盘参考。")
                 .font(D.tiny).foregroundStyle(D.faint)
             Prose(text: t.text, font: D.small).textSelection(.enabled)
         }

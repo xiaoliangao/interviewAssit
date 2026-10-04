@@ -129,7 +129,7 @@ describe('web:ingest-current', () => {
     const { bridge, tabId } = await browserOn(bossDetailHtml(), BOSS_DETAIL_URL);
     const r = await ucWeb.ingestCurrent(db, bridge, tabId);
     expect(r.finalScore).toBeNull();
-    expect(r.notes.some((n) => n.startsWith('没打上分'))).toBe(true);
+    expect(r.notes.some((n) => n.startsWith('评分失败'))).toBe(true);
   });
 
   it('列表页采过（城市到区）再在详情页收：还是同一个岗位，不另建一条', async () => {
@@ -150,9 +150,9 @@ describe('web:ingest-current', () => {
 
   it('列表页、别的站：不收，说清要去哪一页', async () => {
     const list = await browserOn(bossListHtml([BOSS_CARDS.normal]), bossMatcher.searchUrl('后端'));
-    await expect(ucWeb.ingestCurrent(db, list.bridge, list.tabId)).rejects.toThrow(/没有展开的 BOSS 直聘 岗位/);
+    await expect(ucWeb.ingestCurrent(db, list.bridge, list.tabId)).rejects.toThrow(/没有打开的 BOSS 直聘 岗位/);
     const other = await browserOn('<html><body>hi</body></html>', 'https://example.com/');
-    await expect(ucWeb.ingestCurrent(db, other.bridge, other.tabId)).rejects.toThrow(/认不出是哪家的岗位详情/);
+    await expect(ucWeb.ingestCurrent(db, other.bridge, other.tabId)).rejects.toThrow(/无法识别该页面的岗位/);
     expect((db.prepare('SELECT COUNT(*) n FROM jobs').get() as { n: number }).n).toBe(0);
   });
 });
@@ -176,7 +176,7 @@ describe('列表页右边嵌着详情（新版 BOSS，地址里没有岗位 id�
   it('只有列表、右边没展开：不收，说清要先点一个岗位', async () => {
     const { bridge, tabId } = await browserOn(bossNewListHtml({ pane: false, active: false }), NEW_LIST_URL);
     expect((await ucWeb.contextForTab(db, bridge, tabId)).platformJobId).toBeNull();
-    await expect(ucWeb.ingestCurrent(db, bridge, tabId)).rejects.toThrow(/在列表里点一个岗位/);
+    await expect(ucWeb.ingestCurrent(db, bridge, tabId)).rejects.toThrow(/请在列表中点开一个岗位/);
   });
 });
 
@@ -186,7 +186,7 @@ describe('采集源「缺什么」按内置浏览器说', () => {
     saveSource({ id: 'boss', platform: 'cdp', site: 'boss', enabled: true }, file);
     saveSource({ id: 'qc', platform: 'cdp', site: '51job', enabled: true }, file);
     const rows = listSources(db);
-    expect(rows.find((r) => r.id === 'boss')!.needs).toContain('内置浏览器里登录BOSS 直聘');
-    expect(rows.find((r) => r.id === 'qc')!.needs).toContain('内置浏览器还读不了前程无忧');
+    expect(rows.find((r) => r.id === 'boss')!.needs).toContain('内置浏览器中登录 BOSS 直聘');
+    expect(rows.find((r) => r.id === 'qc')!.needs).toContain('暂不支持采集前程无忧');
   });
 });

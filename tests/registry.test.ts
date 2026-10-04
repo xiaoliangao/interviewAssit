@@ -202,7 +202,7 @@ employers:
     });
     expect(r[0]!.ok).toBe(false);
     expect(r[0]!.status).toBeNull();
-    expect(r[0]!.detail).toMatch(/没返回岗位/);
+    expect(r[0]!.detail).toMatch(/未返回岗位/);
   });
 
   it('要浏览器 UA 记成 needs_browser_ua，不是 broken —— 那不是坏了，是要你做个决定', async () => {

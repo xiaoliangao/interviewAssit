@@ -72,7 +72,7 @@ extension AppModel {
         do {
             let r = try await client.ivAnalyze(id, false)
             turns = try await client.ivTurns(id)
-            toast = "分析了 \(r.analyzed.count) 题"
+            toast = "已分析 \(r.analyzed.count) 题"
                 + (r.skipped.isEmpty ? "" : "，跳过 \(r.skipped.count) 题")
         } catch { failure = error.localizedDescription }
     }
@@ -81,7 +81,7 @@ extension AppModel {
     func absorbTurn(_ turnId: String) async {
         do {
             let r = try await client.ivAbsorbTurn(turnId, nil)
-            toast = r.created ? "已加进题库" : "题库里已经有这道了"
+            toast = r.created ? "已加入题库" : "题库已有此题"
         } catch { failure = error.localizedDescription }
     }
 

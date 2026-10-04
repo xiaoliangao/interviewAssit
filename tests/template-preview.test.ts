@@ -228,7 +228,7 @@ describe('用我的内容预览：只在这台机器上排，不进存档', () =
     } catch (e) {
       msg = (e as Error).message;
     }
-    expect(msg).toContain('事实库');
+    expect(msg).toContain('个人资料');
     expect(msg).not.toMatch(/assit |\.yaml|\/Users\//);
   });
 });
@@ -315,7 +315,7 @@ describe('导入 LaTeX 模板：正文是我们的，占位符是我们画的', 
   });
 
   it('{{body}} 出现两次拒绝 —— 正文会印两遍', () => {
-    expect(checkLatex(GOOD_TEX.replace('{{body}}', '{{body}}\n{{body}}')).join('')).toContain('不止一次');
+    expect(checkLatex(GOOD_TEX.replace('{{body}}', '{{body}}\n{{body}}')).join('')).toContain('只能出现一次');
   });
 
   it('{{body}} 在正文环境外拒绝', () => {

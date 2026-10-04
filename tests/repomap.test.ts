@@ -479,7 +479,7 @@ describe('候选主张：产物是待办，不是成品', () => {
     const r = proposeClaims(scan, [ex], { claimsDir: path.join(dir, 'claims'), outDir: dir });
     const md = fs.readFileSync(r.worksheetPath, 'utf8');
     expect(md).toContain('为什么用分布式锁而不是乐观锁？');
-    expect(md).toContain('答不上来的，就不要把对应的主张写进简历');
+    expect(md).toContain('答不上来的内容，请不要写进简历');
     expect(md).toContain('待确认');
   });
 

@@ -147,7 +147,7 @@ function myDoc(db: Db | null): { doc: ResumeDoc; note: string } {
     facts = loadFactsOrThrow();
   } catch {
     // 原始报错里有文件路径和命令行，不上屏。要修什么，事实库页自己会说
-    throw new BadTemplate('你的档案现在读不出来 —— 事实库里有要修的地方。先去事实库把它填完，再用自己的内容预览。');
+    throw new BadTemplate('个人资料中有需要修正的内容，暂时无法用你的内容预览。请先在「个人资料」中完善。');
   }
   const latest = db
     ? (db

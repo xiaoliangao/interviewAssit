@@ -320,7 +320,7 @@ describe('测试连接', () => {
     });
     expect(hit).toBe('https://api.deepseek.com/v1/chat/completions');
     expect(r.ok).toBe(true);
-    expect(r.detail).toMatch(/通了/);
+    expect(r.detail).toMatch(/连接成功/);
   });
 
   it('anthropic 走 /messages 并解 content 块', async () => {
@@ -350,7 +350,7 @@ describe('测试连接', () => {
     const r = await probeProvider(e, 'sk-1', fetchImpl);
     expect(r.ok).toBe(true);
     expect(r.detail).not.toMatch(/模型名/);
-    expect(r.detail).toMatch(/允许了它处理私有内容/);
+    expect(r.detail).toMatch(/可处理私有内容/);
     expect(bodies.map((b) => 'max_completion_tokens' in b)).toEqual([false, true]);
     // 测试连接学到的，真生成第一下就用上
     const p = openaiProvider(providerSpecOf(e), () => 'sk-1', fetchImpl);
@@ -382,10 +382,10 @@ describe('测试连接', () => {
     const cloud = await probeProvider(entry(), 'sk', async () =>
       res(200, { choices: [{ message: { content: '好' } }] }),
     );
-    expect(cloud.detail).toMatch(/public/);
+    expect(cloud.detail).toMatch(/仅处理公开内容/);
     const local = await probeProvider(entry({ base_url: 'http://127.0.0.1:1234' }), null, async () =>
       res(200, { choices: [{ message: { content: '好' } }] }),
     );
-    expect(local.detail).toMatch(/本机|NDA/i);
+    expect(local.detail).toMatch(/本机地址/);
   });
 });

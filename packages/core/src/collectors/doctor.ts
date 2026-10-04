@@ -83,19 +83,19 @@ async function probeCollect(e: EmployerEntry, opts: DoctorOptions): Promise<Prob
         : null;
       if (!r) {
         return { ...base, kind: 'reachability', ok: false, status: null, ms: Date.now() - t0,
-          detail: `${e.ats.kind} 还没有适配器，采不了` };
+          detail: `暂不支持 ${e.ats.kind}` };
       }
       count = r.postings.length;
     } else {
       return { ...base, kind: 'reachability', ok: false, status: null, ms: Date.now() - t0,
-        detail: '没有可执行的采集路径' };
+        detail: '没有可用的采集方式' };
     }
 
     if (count === 0) {
       // 接口通了但一条都没有。可能是真没岗位，也可能是接口换了形状 ——
       // 分不清，所以不写 ok，也不写 broken。
       return { ...base, ok: false, status: null, sampleCount: 0, ms: Date.now() - t0,
-        detail: '接口通了但没返回岗位。可能真没在招，也可能字段变了 —— 去页面上看一眼' };
+        detail: '接口正常，但未返回岗位。可能暂无招聘，也可能接口已变化，请到网页上确认。' };
     }
     return { ...base, ok: true, status: 'ok', sampleCount: count, ms: Date.now() - t0,
       detail: `采到 ${count} 条` };

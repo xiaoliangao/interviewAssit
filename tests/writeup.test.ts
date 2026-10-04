@@ -115,9 +115,9 @@ describe('成稿', () => {
       t1,
     );
     const md = buildWriteup(db, sid).markdown;
-    expect(md).toContain('**模型建议**（不是我说过的话）');
+    expect(md).toContain('**AI 建议**（非本人回答）');
     const mine = md.indexOf('我当时的回答');
-    const theirs = md.indexOf('模型建议');
+    const theirs = md.indexOf('AI 建议');
     expect(mine).toBeLessThan(theirs); // 我的原话在前，建议在后，永不混排
   });
 
@@ -132,7 +132,7 @@ describe('成稿', () => {
     const { sid } = seedSession();
     const w = buildWriteup(db, sid);
     expect(w.maxVisibility).toBe('private');
-    expect(w.markdown).toMatch(/不要直接发/);
+    expect(w.markdown).toMatch(/请勿直接发布/);
   });
 
   it('可公开版本整轮挡掉未审阅的，并报出挡了几轮', () => {
@@ -148,7 +148,7 @@ describe('成稿', () => {
     expect(w.markdown).not.toContain('乐观锁');
     expect(w.markdown).not.toContain('deduct.go');
     // 但要说明白挡了多少，否则你会以为那就是全部
-    expect(w.markdown).toContain('挡下 1 轮');
+    expect(w.markdown).toContain('已隐藏 1 轮');
     expect(w.markdown).toContain('MVCC');
   });
 
@@ -159,15 +159,15 @@ describe('成稿', () => {
     recordAnswer(db, { turnId: t, answer: '三层', verdict: 'solid' });
     const w = buildWriteup(db, sid, { publicOnly: true });
     expect(w.included).toBe(0);
-    expect(w.markdown).toContain('没有可写进来的内容');
+    expect(w.markdown).toContain('没有可写入的内容');
   });
 
   it('真实面试答砸的主张写进稿子 —— 记的是准备不足，不是账本改动', () => {
     const { sid } = seedSession();
     const md = buildWriteup(db, sid).markdown;
-    expect(md).toContain('这场讲不清的主张');
+    expect(md).toContain('本场未讲清的经历');
     expect(md).toContain('讲得不踏实'); // c1 那一问自评是 shaky
-    expect(md).toContain('账本不会因此改动');
+    expect(md).toContain('经历要点本身不会修改');
     expect(md).not.toContain('verification_status');
   });
 

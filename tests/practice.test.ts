@@ -171,7 +171,7 @@ describe('提前练对了不算数，提前练错了算数', () => {
     recordAttempt(db, { questionId: q.id, grade: 5 });
     const r = recordAttempt(db, { questionId: q.id, grade: 1 });
     expect(r.counted).toBe(true);
-    expect(r.reason).toMatch(/拉回来/);
+    expect(r.reason).toMatch(/复习时间已提前/);
     const after = db.prepare('SELECT repetitions FROM reviews WHERE question_id = ?').get(q.id) as any;
     expect(after.repetitions).toBe(0);
   });

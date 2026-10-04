@@ -136,15 +136,15 @@ export type HitKind =
 /** 一条结果算哪一类。按地址认，不按标题像不像 */
 export function classifyHit(url: string): HitKind {
   let host: string;
-  try { host = new URL(url).hostname.toLowerCase(); } catch { return { kind: 'skip', why: '地址认不出' }; }
+  try { host = new URL(url).hostname.toLowerCase(); } catch { return { kind: 'skip', why: '无效地址' }; }
   const page = portalPageOf(url);
   if (page) return { kind: 'portal', page };
   if (/(^|\.)zhipin\.com$/.test(host)) {
     const id = bossDom.jobIdFromUrl(url);
-    return id ? { kind: 'boss', jobId: id } : { kind: 'skip', why: 'BOSS 的列表页' };
+    return id ? { kind: 'boss', jobId: id } : { kind: 'skip', why: 'BOSS 列表页' };
   }
-  if (LOGIN_BOARDS.test(host)) return { kind: 'skip', why: '要登录的招聘站，助手不碰' };
-  if (NOT_JOB_PAGES.test(host)) return { kind: 'skip', why: '不是岗位详情页' };
+  if (LOGIN_BOARDS.test(host)) return { kind: 'skip', why: '需登录的招聘网站' };
+  if (NOT_JOB_PAGES.test(host)) return { kind: 'skip', why: '非岗位详情页' };
   return { kind: 'web' };
 }
 

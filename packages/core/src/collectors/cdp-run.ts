@@ -79,9 +79,8 @@ function pace([lo, hi]: [number, number]): number {
 export class RiskTripped extends Error {
   constructor(readonly site: string, readonly reason: string) {
     super(
-      `${site} 命中风控，已停止并上锁：${reason}\n` +
-        '**不会尝试绕过。** 这不是道德姿态，是工程理性 —— 绕过反爬是军备竞赛，\n' +
-        '你必输，代价是账号。解锁：assit guard unlock <平台>。',
+      `${site} 命中风控，已停止采集：${reason}\n` +
+        '采集已暂停，需手动恢复。',
     );
     this.name = 'RiskTripped';
   }
@@ -106,7 +105,7 @@ export async function collectViaCdp(
   const limit = firstRun ? FIRST_RUN_POSTINGS : (opts.limit ?? 200);
   if (firstRun) {
     opts.onProgress?.(
-      `${source.site} 首轮：只开 1 页、只收 ${FIRST_RUN_POSTINGS} 条，不滚动。看过之后放行才按正常节奏跑。`,
+      `${source.site} 首次采集：只打开 1 页、收录 ${FIRST_RUN_POSTINGS} 条。确认结果后恢复正常采集。`,
     );
   }
 
@@ -181,8 +180,8 @@ export async function collectViaCdp(
             if (firstRun && parsed.length > postings.length) {
               rejected.push({
                 reason:
-                  `首轮闸门：这一页有 ${parsed.length} 条，只收了 ${postings.length} 条。` +
-                  '看过之后放行，下次才会全收。',
+                  `首次采集：本页共 ${parsed.length} 条，仅收录 ${postings.length} 条。` +
+                  '确认结果后，下次将全部收录。',
               });
             }
           } catch (e) {

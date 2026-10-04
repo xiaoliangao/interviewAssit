@@ -35,7 +35,7 @@ extension AppModel {
     func startRecord(_ jobId: String) async {
         do {
             guard let d = try await client.jobsDetail(jobId), let posting = d.postingId else {
-                failure = "这个岗位还没有挂牌记录，没法对应到具体哪一次投递"
+                failure = "该岗位缺少来源记录，无法记录投递"
                 return
             }
             let pre = try await client.applyPreflight(posting)
@@ -45,7 +45,7 @@ extension AppModel {
             if pre.cooldown.blocked {
                 let go = await MainActor.run {
                     Panels.confirm(.object([
-                        "title": .string("最近投过这家的同类岗"),
+                        "title": .string("近期投过该公司同类岗位"),
                         "message": .string(pre.cooldown.reason),
                         "confirmLabel": .string("仍然记录"),
                     ]))
@@ -56,8 +56,8 @@ extension AppModel {
             if let prev = pre.alreadyApplied {
                 let go = await MainActor.run {
                     Panels.confirm(.object([
-                        "title": .string("这个挂牌已经投过"),
-                        "message": .string("\(String(prev.sentAt.prefix(10))) 投过一次。再记一次？"),
+                        "title": .string("该岗位已投递过"),
+                        "message": .string("已于 \(String(prev.sentAt.prefix(10))) 投递。仍要记录吗？"),
                         "confirmLabel": .string("仍然记录"),
                     ]))
                 }
@@ -68,7 +68,7 @@ extension AppModel {
             // 你真正发出去的可能不是它
             guard let pdf = await MainActor.run(body: {
                 Panels.pickFile(.object([
-                    "title": .string("选择你实际发出去的那份简历"),
+                    "title": .string("选择实际投递的简历"),
                     "extensions": .array([.string("pdf")]),
                 ]))
             }) else { return }
@@ -79,7 +79,7 @@ extension AppModel {
                 resumePath: pdf,
                 overrideCooldown: override))
             await loadApply()
-            toast = "已记录，冻结了 \(r.snapshots.count) 份快照"
+            toast = "已记录投递"
         } catch {
             failure = error.localizedDescription
         }
@@ -96,7 +96,7 @@ extension AppModel {
         do {
             _ = try await client.queueAdd(jobId, nil)
             await loadApply()
-            toast = "已加入待投队列"
+            toast = "已加入待投递"
         } catch { failure = error.localizedDescription }
     }
 
@@ -128,7 +128,7 @@ extension AppModel {
     func exportIcs(_ scheduleId: String) async {
         do {
             let r = try await client.schedIcs(scheduleId)
-            toast = r.opened ? "已交给日历应用" : "已导出日历文件"
+            toast = r.opened ? "已添加到日历" : "已导出日历文件"
         } catch { failure = error.localizedDescription }
     }
 }

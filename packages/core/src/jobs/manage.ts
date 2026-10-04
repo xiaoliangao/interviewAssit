@@ -20,13 +20,13 @@ export interface DeleteJobsResult {
  * 所以这里得自己拦 —— 不拦的话，删一个岗位会顺手删掉它的投递批准、把简历和面试的指针清空
  */
 const KEEP_RULES: { why: string; sql: string }[] = [
-  { why: '投过，投递记录要留着', sql: 'SELECT 1 FROM applications a JOIN postings p ON p.id = a.posting_id WHERE p.job_id = ?' },
-  { why: '批准过投递', sql: 'SELECT 1 FROM application_approvals ap JOIN postings p ON p.id = ap.target_posting_id WHERE p.job_id = ?' },
-  { why: '生成过定制简历', sql: 'SELECT 1 FROM resume_versions WHERE job_id = ?' },
-  { why: '挂着面试练习', sql: 'SELECT 1 FROM interview_sessions WHERE job_id = ?' },
-  { why: '挂着面试录音', sql: 'SELECT 1 FROM interview_recordings WHERE job_id = ?' },
+  { why: '已投递', sql: 'SELECT 1 FROM applications a JOIN postings p ON p.id = a.posting_id WHERE p.job_id = ?' },
+  { why: '已批准投递', sql: 'SELECT 1 FROM application_approvals ap JOIN postings p ON p.id = ap.target_posting_id WHERE p.job_id = ?' },
+  { why: '已生成定制简历', sql: 'SELECT 1 FROM resume_versions WHERE job_id = ?' },
+  { why: '有模拟面试记录', sql: 'SELECT 1 FROM interview_sessions WHERE job_id = ?' },
+  { why: '有面试录音', sql: 'SELECT 1 FROM interview_recordings WHERE job_id = ?' },
   // 忽略过的池子里本来就不显示；留着是为了再采到时不再冒出来，原因还要进口径复盘
-  { why: '已经点过「不投这个」，池子里本来就不显示', sql: 'SELECT 1 FROM jobs_ignored WHERE job_id = ?' },
+  { why: '已忽略', sql: 'SELECT 1 FROM jobs_ignored WHERE job_id = ?' },
 ];
 
 /**
@@ -85,7 +85,7 @@ export function revivePosting(db: Db, platform: string, platformJobId: string): 
 
 export class PostingDropped extends Error {
   constructor(title: string) {
-    super(`「${title}」你删过，也说过以后不再收。真想要它，在浏览器里打开那一页亲手点「收进岗位池」`);
+    super(`「${title}」已删除并设为不再收录。如需加入，请在内置浏览器中打开该页面并点「加入岗位池」`);
     this.name = 'PostingDropped';
   }
 }

@@ -114,8 +114,8 @@ describe('采集源增删改', () => {
     expect(() => saveSource(draft({ platform: 'api', adapter: '某某', board: null }), file))
       .toThrow(/适配器/);
     expect(() => saveSource(draft({ platform: 'jsonld', urls: ['不是网址'], board: null }), file))
-      .toThrow(/不像个网址/);
-    expect(() => saveSource(draft({ id: '带 空格', board: 'a' }), file)).toThrow(/id 只能用/);
+      .toThrow(/网址格式不正确/);
+    expect(() => saveSource(draft({ id: '带 空格', board: 'a' }), file)).toThrow(/ID 只能包含/);
     // 一次都没写成功，文件就不该存在
     expect(fs.existsSync(file)).toBe(false);
   });
@@ -149,7 +149,7 @@ describe('采集源增删改', () => {
     saveSource(draft(), file);
     const rows = listSources(db);
     expect(rows.find((r) => r.id === 'boss')?.needs).toContain('内置浏览器');
-    expect(rows.find((r) => r.id === 'bd')?.needs).toContain('405');
+    expect(rows.find((r) => r.id === 'bd')?.needs).toContain('使用浏览器 UA');
     expect(rows.find((r) => r.id === 'gh')?.needs).toBe('');
   });
 

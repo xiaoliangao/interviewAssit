@@ -25,16 +25,16 @@ struct ReposPanel: View {
                     // 同样的代码放进一个空白小程序里却认得，2026-10-04 没查出差在哪）。
                     // 只有三项，摊开还省一次点击
                     HStack(spacing: D.inline) {
-                        Button("接本地目录…") { Task { await model.addLocalRepo() } }
+                        Button("添加本地目录…") { Task { await model.addLocalRepo() } }
                         Button("导入压缩包…") { Task { await model.importArchive() } }
                         if model.ghStatus?.available == true {
-                            Button("从 GitHub 拉取…") { Task { await model.loadGhRepos() } }
+                            Button("从 GitHub 导入…") { Task { await model.loadGhRepos() } }
                         }
                     }
                 }
 
                 if model.repos.isEmpty {
-                    Empty(text: "还没有接仓库。接一个进来，扫一遍就能得到待复核的主张候选。")
+                    Empty(text: "暂无代码仓库。添加并扫描后，可生成候选经历要点。")
                 } else {
                     repoList
                 }
@@ -51,7 +51,7 @@ struct ReposPanel: View {
     private var summary: String {
         var parts = ["\(model.repos.count) 个仓库"]
         let broken = model.repos.filter { !$0.exists }.count
-        if broken > 0 { parts.append("\(broken) 个找不到了") }
+        if broken > 0 { parts.append("\(broken) 个路径失效") }
         if let g = model.ghStatus, g.available, let l = g.login { parts.append("GitHub \(l)") }
         return parts.joined(separator: "　")
     }
@@ -69,7 +69,7 @@ struct ReposPanel: View {
                         Picker("", selection: Binding(
                             get: { ReposSetVisibilityArg1(rawValue: r.visibility.rawValue) ?? .private },
                             set: { v in Task { await model.setRepoVisibility(r.full_name, v) } })) {
-                            Text("可公开").tag(ReposSetVisibilityArg1.public)
+                            Text("公开").tag(ReposSetVisibilityArg1.public)
                             Text("私有").tag(ReposSetVisibilityArg1.private)
                             Text("保密").tag(ReposSetVisibilityArg1.nda)
                         }
@@ -81,12 +81,12 @@ struct ReposPanel: View {
                         HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                             Text(r.full_name).font(D.bodyEmph)
                             if !r.exists {
-                                StateWord(text: "路径没了", owed: true)
+                                StateWord(text: "路径失效", owed: true)
                             }
                             Spacer(minLength: D.inline)
                             Button("扫描") { Task { await model.scanRepo(r.full_name) } }
                                 .controlSize(.small).disabled(model.busy || !r.exists)
-                            Button("出候选") { Task { await model.proposeRepo(r.full_name) } }
+                            Button("生成要点") { Task { await model.proposeRepo(r.full_name) } }
                                 .controlSize(.small).disabled(model.busy || !r.exists)
                             Button("移除") { Task { await model.removeRepo(r.full_name) } }
                                 .controlSize(.small)
@@ -94,16 +94,16 @@ struct ReposPanel: View {
                         HStack(spacing: D.group) {
                             if !r.isGit {
                                 // 没有 git 历史 → 归因不可得。这不是 0%
-                                StateWord(text: "没有 git 历史，归因不可得", owed: true)
+                                StateWord(text: "无 Git 历史，无法统计个人贡献", owed: true)
                             } else {
                                 Text("我的提交 \(Int(r.myCommits)) / \(Int(r.totalCommits))")
                                     .font(D.small).monospacedDigit().foregroundStyle(D.quiet)
                             }
                             if r.authors.isEmpty {
                                 // 作者身份没填对，扫出来的归因全是错的
-                                StateWord(text: "没填作者身份", owed: true)
+                                StateWord(text: "未设置作者身份", owed: true)
                             } else {
-                                Text("身份 \(r.authors.joined(separator: "、"))")
+                                Text("作者 \(r.authors.joined(separator: "、"))")
                                     .font(D.small).foregroundStyle(D.faint).lineLimit(1)
                             }
                         }
@@ -125,7 +125,7 @@ struct ReposPanel: View {
                 Figure(value: Int(s.myCommits), label: "我的提交")
                 Figure(value: Int(s.totalCommits), label: "总提交")
             }
-            Prose(text: "结构和归因都是数出来的，模型没有参与这一步。", font: D.tiny)
+            Prose(text: "结构与贡献由提交记录统计，未使用 AI。", font: D.tiny)
                 .foregroundStyle(D.faint)
 
             if !s.diagnostics.isEmpty {
@@ -140,7 +140,7 @@ struct ReposPanel: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(s.modules.prefix(12), id: \.path) { m in
                         LedgerRow(dense: true, leadWidth: 64) {
-                            Text(m.myShare.map { "\(Int($0 * 100))%" } ?? "不可归因")
+                            Text(m.myShare.map { "\(Int($0 * 100))%" } ?? "无法统计")
                                 .font(D.small).monospacedDigit()
                                 .foregroundStyle(m.myShare == nil ? D.vermilion : D.quiet)
                         } content: {
@@ -161,17 +161,17 @@ struct ReposPanel: View {
 
     @ViewBuilder private func proposeResult(_ p: ProposeView) -> some View {
         VStack(alignment: .leading, spacing: D.group) {
-            SectionHead(text: "候选", count: Int(p.proposed))
+            SectionHead(text: "候选要点", count: Int(p.proposed))
             if Int(p.proposed) == 0 {
-                Prose(text: "一条候选都没出。多半是归因拿不到（没有 git 历史），或者作者身份没填对。",
+                Prose(text: "未生成候选要点。请检查仓库是否有 Git 历史，以及作者身份是否正确。",
                       font: D.small).foregroundStyle(D.vermilion)
             } else {
-                Prose(text: "已经写成 \(p.claimFiles.count) 条待确认的主张。到「主张账本」逐条复核 —— 没复核过的进不了最终简历。",
+                Prose(text: "已生成 \(p.claimFiles.count) 条待确认的经历要点。确认后才能用于正式版简历。",
                       font: D.small)
             }
             if p.boundaryTodo {
                 // 边界是「团队成果 vs 我的贡献」，模型写不了
-                Prose(text: "候选里的「边界」是空的，要你自己补：这块具体哪部分是你做的。",
+                Prose(text: "请在每条要点中补充「个人贡献」。",
                       font: D.small).foregroundStyle(D.vermilion)
             }
             if !p.skipped.isEmpty {
@@ -193,19 +193,19 @@ struct ReposPanel: View {
             SectionHead(text: "GitHub")
             if let g = model.ghStatus {
                 HStack(spacing: D.inline) {
-                    Text(g.available ? "已连接 \(g.login ?? "")" : "没连接")
+                    Text(g.available ? "已连接 \(g.login ?? "")" : "未连接")
                         .font(D.small).foregroundStyle(g.available ? D.ink : D.quiet)
                     if g.available && !g.canSeePrivate {
-                        Text("看不到私有仓库").font(D.small).foregroundStyle(D.quiet)
+                        Text("无法访问私有仓库").font(D.small).foregroundStyle(D.quiet)
                     }
                     if let r = g.reason, !g.available {
                         Text(r).font(D.small).foregroundStyle(D.quiet)
                     }
                     Spacer()
                     if g.hasToken {
-                        Button("忘掉令牌", role: .destructive) { Task { await model.ghForget() } }.controlSize(.small)
+                        Button("移除令牌", role: .destructive) { Task { await model.ghForget() } }.controlSize(.small)
                     } else {
-                        Button(showToken ? "取消" : "填个人令牌") { showToken.toggle() }
+                        Button(showToken ? "取消" : "设置访问令牌…") { showToken.toggle() }
                             .controlSize(.small)
                     }
                 }
@@ -221,7 +221,7 @@ struct ReposPanel: View {
                         .controlSize(.small).disabled(ghToken.count < 10)
                     }
                     // 令牌进密钥文件（App 数据的 secrets/），库里只存引用名
-                    Prose(text: "令牌存在这台机器的 App 数据里（专门记密钥的那个文件，只有你能读、不进备份），数据库里不留。",
+                    Prose(text: "令牌仅保存在本机，不包含在备份中。",
                           font: D.tiny).foregroundStyle(D.faint)
                 }
                 if !model.ghRepos.isEmpty {
@@ -235,7 +235,7 @@ struct ReposPanel: View {
                                     Text(r.fullName).font(D.small)
                                     if let l = r.language { Text(l).font(D.tiny).foregroundStyle(D.faint) }
                                     Spacer(minLength: D.inline)
-                                    Button("拉下来") { Task { await model.cloneRepo(r.fullName, isPrivate: r.isPrivate) } }
+                                    Button("导入") { Task { await model.cloneRepo(r.fullName, isPrivate: r.isPrivate) } }
                                         .controlSize(.small).disabled(model.busy)
                                 }
                             }
@@ -244,7 +244,7 @@ struct ReposPanel: View {
                     }
                 }
             } else {
-                Text("读取中").font(D.small).foregroundStyle(D.quiet)
+                Text("正在读取…").font(D.small).foregroundStyle(D.quiet)
             }
         }
     }

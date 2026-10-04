@@ -2613,5 +2613,7 @@ program
 
 program.parseAsync(process.argv).catch((e: Error) => {
   console.error(C.red(e.message));
+  // core 那句不带命令（图形界面里恢复在「今日」），命令行这边补上
+  if (e.name === 'RiskTripped') console.error(C.dim('  恢复：assit guard unlock <平台>'));
   process.exit(1);
 });

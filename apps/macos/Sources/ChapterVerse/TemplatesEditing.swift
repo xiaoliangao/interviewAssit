@@ -61,7 +61,7 @@ extension AppModel {
             templates = try await client.templatesList()
             templatePreviews[previewKey(r.template.id, .sample)] = r.preview
             resumeTemplate = r.template.id
-            toast = "已导入「\(r.template.name)」，生成时已经选上它"
+            toast = "已导入「\(r.template.name)」并设为当前模板"
                 + (r.warnings.isEmpty ? "" : "。" + r.warnings.joined(separator: " "))
             if previewSource == .mine { Task { await loadTemplatePreviews() } }
             return .done
@@ -129,7 +129,7 @@ extension AppModel {
             templates = try await client.templatesList()
             templatePreviews = templatePreviews.filter { !$0.key.hasSuffix(":\(t.id)") }
             if resumeTemplate == t.id { resumeTemplate = "" }
-            toast = "已删掉「\(t.name)」。用它生成过的那几版不受影响"
+            toast = "已删除「\(t.name)」"
         } catch {
             failure = error.localizedDescription
         }

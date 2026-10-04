@@ -28,9 +28,8 @@ export interface ProbeContext {
 export class NoCodeEvidence extends Error {
   constructor(claimId: string) {
     super(
-      `主张 ${claimId} 没有可用的 code_evidence.commits，深挖不了。\n` +
-        '  先跑 `assit scan` + `assit propose` 让它长出证据，或者手动补上 commit ——\n' +
-        '  没有证据的主张，追问也只能问得很空。',
+      `经历要点 ${claimId} 没有关联的 commit，无法进行代码追问。\n` +
+        '  请从代码仓库生成证据，或手动补充 commit。',
     );
     this.name = 'NoCodeEvidence';
   }

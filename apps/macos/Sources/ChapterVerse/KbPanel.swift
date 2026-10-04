@@ -40,10 +40,10 @@ struct KbPanel: View {
             KbOverviewView(model: model)
         case .page(let slug):
             if let p = model.kbPage, p.slug == slug { KbPageReader(model: model, page: p) }
-            else { Empty(text: "读取中…") }
+            else { Empty(text: "正在读取…") }
         case .raw(let id):
             if let r = model.kbRaw, r.raw.id == id { KbRawReader(model: model, view: r) }
-            else { Empty(text: "读取中…") }
+            else { Empty(text: "正在读取…") }
         }
     }
 }
@@ -67,22 +67,22 @@ private struct KbOverviewView: View {
             if let kb = model.kb {
                 if !kb.ready { intro } else { content(kb) }
             } else {
-                Empty(text: "读取中…")
+                Empty(text: "正在读取…")
             }
         }
     }
 
     private var summary: String {
-        guard let kb = model.kb, kb.ready else { return "上传你的笔记和面经，模型按规则整理成一页一页，你看过才写" }
-        return "\(kb.pages.count) 页 · \(kb.raws.count) 份原件 · 按 \(kb.categories.count) 个分类整理"
+        guard let kb = model.kb, kb.ready else { return "上传笔记和面经，由 AI 整理成知识页面" }
+        return "\(kb.pages.count) 页 · \(kb.raws.count) 份资料 · \(kb.categories.count) 个分类"
     }
 
     @ViewBuilder private var intro: some View {
         VStack(alignment: .leading, spacing: D.group) {
-            Prose(text: "把你的笔记、面经、文章放进来，模型按一份规则把它们整理成一页一页的知识：一个概念一页，页面之间互相链接，同一个概念的新资料并进已有的那一页。")
-            Prose(text: "每次整理都先给你看它打算新建哪几页、改哪几页、逐行改了什么，你勾了才写。原件原样留着，每一页都标着出自哪份原件的哪一句。练习面板的「今日一组」会从这些页面出题。",
+            Prose(text: "上传笔记、面经和文章，AI 会按规则整理成知识页面：每个概念一页，页面之间相互链接。")
+            Prose(text: "每次整理会先列出新建和修改的页面，确认后才写入。原始资料不会被修改，每一页都标注来源。「今日练习」会根据这些页面出题。",
                   font: D.small).foregroundStyle(D.quiet)
-            Prose(text: "分类默认就是练习面板的那份提纲（计算机网络、操作系统、MySQL……），整理规则可以改。以前的笔记在别的文件夹里，用「从文件夹导入」一次搬过来。",
+            Prose(text: "默认分类与练习大纲一致，整理规则可以修改。已有的笔记可通过「从文件夹导入」批量导入。",
                   font: D.small).foregroundStyle(D.quiet)
             KbGateNote(model: model, task: .kb_ingest)
         }
@@ -93,18 +93,18 @@ private struct KbOverviewView: View {
         VStack(alignment: .leading, spacing: D.between) {
             if !kb.pending.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    SectionHead(text: "等你看的整理提案", count: kb.pending.count)
+                    SectionHead(text: "待确认的整理建议", count: kb.pending.count)
                     ForEach(kb.pending, id: \.id) { p in
                         LedgerRow(dense: true, leadWidth: 72) {
-                            StateWord(text: "待看", owed: true)
+                            StateWord(text: "待确认", owed: true)
                         } content: {
                             HStack(alignment: .firstTextBaseline, spacing: D.group) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(p.rawName ?? "（原件已删）").font(D.bodyEmph)
-                                    Text((p.summary ?? "") + "　\(Int(p.ops)) 页").font(D.small).foregroundStyle(D.quiet)
+                                    Text(p.rawName ?? "（资料已删除）").font(D.bodyEmph)
+                                    Text((p.summary ?? "") + " · \(Int(p.ops)) 页").font(D.small).foregroundStyle(D.quiet)
                                 }
                                 Spacer(minLength: D.inline)
-                                Button("看提案") { Task { await model.openProposal(p.id) } }.controlSize(.small)
+                                Button("查看") { Task { await model.openProposal(p.id) } }.controlSize(.small)
                             }
                         }
                         Divider().overlay(D.rule)
@@ -114,7 +114,7 @@ private struct KbOverviewView: View {
 
             if !todo.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    SectionHead(text: "还没整理的原件", count: todo.count)
+                    SectionHead(text: "待整理的资料", count: todo.count)
                     KbGateNote(model: model, task: .kb_ingest).padding(.vertical, 4)
                     ForEach(todo, id: \.id) { r in
                         LedgerRow(dense: true, leadWidth: 72) {
@@ -124,7 +124,7 @@ private struct KbOverviewView: View {
                                 Button(r.name) { Task { await model.openKbRaw(r.id) } }
                                     .buttonStyle(.plain).font(D.body)
                                 Spacer(minLength: D.inline)
-                                Button(model.busy ? "整理中…" : "让模型整理") { Task { await model.proposeKb(r.id) } }
+                                Button(model.busy ? "正在整理…" : "AI 整理") { Task { await model.proposeKb(r.id) } }
                                     .controlSize(.small)
                                     .disabled(model.busy || model.blocked(.kb_ingest, publicPayload: r.visibility == .public))
                             }
@@ -136,22 +136,22 @@ private struct KbOverviewView: View {
 
             if kb.embeddedQuestions > 0 {
                 HStack(alignment: .firstTextBaseline, spacing: D.group) {
-                    Prose(text: "页面里写好的面试题还有 \(Int(kb.embeddedQuestions)) 道没进题库。题和答案是页面结构切出来的，不经过模型。",
+                    Prose(text: "页面中有 \(Int(kb.embeddedQuestions)) 道面试题尚未加入题库。",
                           font: D.small)
                     Spacer(minLength: D.inline)
-                    Button("收进题库") { Task { await model.importPageQuestions(nil) } }.controlSize(.small)
+                    Button("加入题库") { Task { await model.importPageQuestions(nil) } }.controlSize(.small)
                 }
             }
 
             if kb.pages.isEmpty && kb.pending.isEmpty && todo.isEmpty {
-                Empty(text: "还没有页面。上传一份资料，让模型整理一次。")
+                Empty(text: "暂无页面。上传资料后可使用 AI 整理。")
             }
 
             lint(kb.lint)
 
             if !kb.recentLog.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    SectionHead(text: "最近")
+                    SectionHead(text: "最近活动")
                     ForEach(kb.recentLog, id: \.self) { l in
                         Text(Self.logLine(l)).font(D.small).foregroundStyle(D.quiet)
                     }
@@ -171,18 +171,18 @@ private struct KbOverviewView: View {
     @ViewBuilder private func lint(_ l: KbLint) -> some View {
         if !l.brokenLinks.isEmpty || !l.orphans.isEmpty || !l.noSources.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                SectionHead(text: "体检")
+                SectionHead(text: "检查")
                 if !l.brokenLinks.isEmpty {
-                    Prose(text: "链到了还没有的页：" + l.brokenLinks.prefix(8).map { "\($0.from) → \($0.to)" }.joined(separator: "，")
+                    Prose(text: "链接到不存在的页面：" + l.brokenLinks.prefix(8).map { "\($0.from) → \($0.to)" }.joined(separator: "，")
                           + (l.brokenLinks.count > 8 ? " 等 \(l.brokenLinks.count) 处" : ""),
                           font: D.small).foregroundStyle(D.quiet)
                 }
                 if !l.orphans.isEmpty {
-                    Prose(text: "没有别的页链到它：" + l.orphans.prefix(8).joined(separator: "、"), font: D.small)
+                    Prose(text: "未被其他页面链接：" + l.orphans.prefix(8).joined(separator: "、"), font: D.small)
                         .foregroundStyle(D.quiet)
                 }
                 if !l.noSources.isEmpty {
-                    Prose(text: "没有出处的页（多半是在外面手写的）：" + l.noSources.prefix(8).joined(separator: "、"), font: D.small)
+                    Prose(text: "缺少来源的页面：" + l.noSources.prefix(8).joined(separator: "、"), font: D.small)
                         .foregroundStyle(D.quiet)
                 }
             }
@@ -198,12 +198,12 @@ struct KbGateNote: View {
     var body: some View {
         if let g = model.gate(task), !g.ok {
             VStack(alignment: .leading, spacing: 4) {
-                Prose(text: g.message ?? "现在没有能用的模型接入点。", font: D.small).foregroundStyle(D.quiet)
+                Prose(text: g.message ?? "尚未配置模型服务。", font: D.small).foregroundStyle(D.quiet)
                 HStack(spacing: D.inline) {
-                    Button("去设置") { model.jumpTo = .settings }.buttonStyle(.note)
+                    Button("前往设置") { model.jumpTo = .settings }.buttonStyle(.note)
                     // 没模型照样能用的那几件事，说出来 —— 不然这一页看着像整个坏了
-                    Text(task == .kb_ingest ? "没有模型也能上传、浏览、把页面里写好的题收进题库。"
-                         : "没有模型也能照着题库练、手动加题。")
+                    Text(task == .kb_ingest ? "未配置模型时，仍可上传、浏览资料，并将页面中的题目加入题库。"
+                         : "未配置模型时，仍可练习题库和手动添加题目。")
                         .font(D.tiny).foregroundStyle(D.faint)
                 }
             }
@@ -220,9 +220,9 @@ private struct KbPageReader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: D.between) {
             VStack(alignment: .leading, spacing: D.inline) {
-                Button("← 知识库总览") { model.kbFocus = .overview }.buttonStyle(.note)
+                Button("← 总览") { model.kbFocus = .overview }.buttonStyle(.note)
                 PanelHeader(title: page.title, summary: summary) {
-                    Button("按这页出题") {
+                    Button("生成题目") {
                         Task {
                             await model.quizFromKb(kind: isAlgo ? .algorithm : .concept, count: 3, slugs: [page.slug])
                             if model.quiz != nil { model.jumpTo = .practice }
@@ -230,7 +230,7 @@ private struct KbPageReader: View {
                     }
                     .disabled(model.busy || model.blocked(.kb_quiz, publicPayload: page.visibility == .public))
                     // 灰着的按钮要说为什么灰 —— 每一页都摆一段「缺什么」太吵，挂在悬停上
-                    .help(model.gate(.kb_quiz).flatMap { $0.ok ? nil : $0.message } ?? "按这一页出三道题，你勾了才收")
+                    .help(model.gate(.kb_quiz).flatMap { $0.ok ? nil : $0.message } ?? "根据本页生成 3 道题")
                 }
                 if let s = page.summary { Prose(text: s, font: D.small).foregroundStyle(D.quiet) }
             }
@@ -238,7 +238,7 @@ private struct KbPageReader: View {
             questions
             if !page.interview.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    SectionHead(text: "面经里问过", count: page.interview.count)
+                    SectionHead(text: "面试中的提问", count: page.interview.count)
                     ForEach(Array(page.interview.enumerated()), id: \.offset) { _, t in
                         HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                             Prose(text: t.question, font: D.small)
@@ -251,7 +251,7 @@ private struct KbPageReader: View {
             sources
             if !page.backlinks.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    SectionHead(text: "链到这一页的", count: page.backlinks.count)
+                    SectionHead(text: "反向链接", count: page.backlinks.count)
                     HStack(spacing: D.group) {
                         ForEach(page.backlinks, id: \.slug) { b in
                             Button(b.title) { Task { await model.openKbPage(b.slug) } }.buttonStyle(.note)
@@ -269,7 +269,7 @@ private struct KbPageReader: View {
         if let c = page.category { parts.append(c) }
         parts.append(KbWords.visibility(page.visibility.rawValue))
         if let u = page.updated { parts.append("更新于 \(u)") }
-        parts.append("出处 \(page.sources.count) 份")
+        parts.append("来源 \(page.sources.count) 份")
         return parts.joined(separator: " · ")
     }
 
@@ -277,9 +277,9 @@ private struct KbPageReader: View {
     @ViewBuilder private var questions: some View {
         let fresh = page.embedded.filter { !$0.duplicate }
         VStack(alignment: .leading, spacing: 0) {
-            SectionHead(text: "出过的题", count: page.questions.count)
+            SectionHead(text: "相关题目", count: page.questions.count)
             if page.questions.isEmpty {
-                Text("这一页还没出过题。").font(D.small).foregroundStyle(D.quiet).padding(.vertical, 4)
+                Text("暂无题目。").font(D.small).foregroundStyle(D.quiet).padding(.vertical, 4)
             }
             ForEach(page.questions, id: \.id) { q in
                 let (word, owed) = KbWords.review(due: q.due, repetitions: q.repetitions, lastGrade: q.lastGrade)
@@ -292,9 +292,9 @@ private struct KbPageReader: View {
             }
             if !fresh.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: D.group) {
-                    Text("页面里写好的面试题有 \(fresh.count) 道还没进题库").font(D.small).foregroundStyle(D.quiet)
+                    Text("页面中有 \(fresh.count) 道面试题尚未加入题库").font(D.small).foregroundStyle(D.quiet)
                     Spacer(minLength: D.inline)
-                    Button("收进题库") { Task { await model.importPageQuestions(page.slug) } }.controlSize(.small)
+                    Button("加入题库") { Task { await model.importPageQuestions(page.slug) } }.controlSize(.small)
                 }
                 .padding(.top, D.inline)
             }
@@ -303,16 +303,16 @@ private struct KbPageReader: View {
 
     @ViewBuilder private var sources: some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "出处", count: page.sources.count)
+            SectionHead(text: "来源", count: page.sources.count)
             if page.sources.isEmpty {
-                Text("这一页没有出处 —— 多半是在外面手写的。").font(D.small).foregroundStyle(D.quiet)
+                Text("暂无来源。").font(D.small).foregroundStyle(D.quiet)
             }
             ForEach(page.sources, id: \.file) { s in
                 VStack(alignment: .leading, spacing: 2) {
                     if let id = s.rawId {
                         Button(s.name) { Task { await model.openKbRaw(id) } }.buttonStyle(.plain).font(D.bodyEmph)
                     } else {
-                        Text(s.name + "（原件不在了）").font(D.bodyEmph).foregroundStyle(D.quiet)
+                        Text(s.name + "（资料已删除）").font(D.bodyEmph).foregroundStyle(D.quiet)
                     }
                     ForEach(s.quotes, id: \.self) { q in
                         Prose(text: "「\(q)」", font: D.small).foregroundStyle(D.quiet)
@@ -334,9 +334,9 @@ private struct KbRawReader: View {
         let pending = view.proposals.first { $0.status == "pending" }
         VStack(alignment: .leading, spacing: D.between) {
             VStack(alignment: .leading, spacing: D.inline) {
-                Button("← 知识库总览") { model.kbFocus = .overview }.buttonStyle(.note)
+                Button("← 总览") { model.kbFocus = .overview }.buttonStyle(.note)
                 PanelHeader(title: r.name, summary: summary) {
-                    let go = Button(model.busy ? "整理中…" : (r.ingestedAt == nil ? "让模型整理" : "再整理一次")) {
+                    let go = Button(model.busy ? "正在整理…" : (r.ingestedAt == nil ? "AI 整理" : "重新整理")) {
                         Task { await model.proposeKb(r.id) }
                     }
                     .disabled(model.busy || pending != nil || model.blocked(.kb_ingest, publicPayload: r.visibility == .public))
@@ -345,17 +345,17 @@ private struct KbRawReader: View {
             }
             VStack(alignment: .leading, spacing: D.inline) {
                 HStack(spacing: D.inline) {
-                    Text("能不能外传").font(D.small).foregroundStyle(D.quiet)
+                    Text("可见范围").font(D.small).foregroundStyle(D.quiet)
                     Picker("", selection: Binding(
                         get: { KbSetVisibilityArg1(rawValue: r.visibility.rawValue) ?? .private },
                         set: { v in Task { await model.setKbVisibility(r.id, v) } })) {
-                        Text("可公开").tag(KbSetVisibilityArg1.public)
+                        Text("公开").tag(KbSetVisibilityArg1.public)
                         Text("私有").tag(KbSetVisibilityArg1.private)
                         Text("保密").tag(KbSetVisibilityArg1.nda)
                     }
                     .pickerStyle(.segmented).labelsHidden().frame(width: 220)
                 }
-                Text("默认私有：只走你允许处理私有内容的接入点或本机模型。公开博客、官方文档可以标成可公开；公司内部资料标成保密，只走本机模型。")
+                Text("默认为私有，仅发送给允许私有内容的模型服务。公开博客、官方文档可设为公开；公司内部资料请设为保密，仅使用本地模型。")
                     .font(D.tiny).foregroundStyle(D.faint)
                     .frame(maxWidth: D.proseWidth, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -363,13 +363,13 @@ private struct KbRawReader: View {
             }
             if let p = pending {
                 HStack(spacing: D.group) {
-                    StateWord(text: "有一份整理提案等你看", owed: true)
-                    Button("看提案") { Task { await model.openProposal(p.id) } }.controlSize(.small)
+                    StateWord(text: "有待确认的整理建议", owed: true)
+                    Button("查看") { Task { await model.openProposal(p.id) } }.controlSize(.small)
                 }
             }
             if !view.pages.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    SectionHead(text: "从它整理出来的页", count: view.pages.count)
+                    SectionHead(text: "生成的页面", count: view.pages.count)
                     HStack(spacing: D.group) {
                         ForEach(view.pages, id: \.slug) { p in
                             Button(p.title) { Task { await model.openKbPage(p.slug) } }.buttonStyle(.note)
@@ -388,7 +388,7 @@ private struct KbRawReader: View {
                     .background(D.sunken)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                 if view.truncated {
-                    Text("太长，只显示了前面一部分。整理时模型核对引用用的是全文。").font(D.tiny).foregroundStyle(D.faint)
+                    Text("内容较长，仅显示开头部分。").font(D.tiny).foregroundStyle(D.faint)
                 }
             }
         }
@@ -396,8 +396,8 @@ private struct KbRawReader: View {
 
     private var summary: String {
         let r = view.raw
-        return "原件 · 收进来于 \(Words.clock(r.addedAt)) · "
-            + (r.ingestedAt.map { "整理过（\(Words.clock($0))）" } ?? "还没整理")
+        return "资料 · 上传于 \(Words.clock(r.addedAt)) · "
+            + (r.ingestedAt.map { "已整理（\(Words.clock($0))）" } ?? "未整理")
             + " · \(Int(r.bytes / 1024) + 1) KB"
     }
 }
@@ -422,7 +422,7 @@ private struct KbTree: View {
             HStack(spacing: D.inline) {
                 Picker("", selection: $tab) {
                     Text("页面 \(model.kb?.pages.count ?? 0)").tag(0)
-                    Text("原件 \(model.kb?.raws.count ?? 0)").tag(1)
+                    Text("资料 \(model.kb?.raws.count ?? 0)").tag(1)
                 }
                 .pickerStyle(.segmented).labelsHidden()
                 Button { Task { await model.uploadKb() } } label: { Image(systemName: "plus") }
@@ -451,7 +451,7 @@ private struct KbTree: View {
         let cats = (kb?.categories ?? []).filter { c in all.contains { $0.category == c } }
             + Array(Set(all.compactMap(\.category)).subtracting(kb?.categories ?? [])).sorted()
         if all.isEmpty {
-            Text("还没有页面").font(D.small).foregroundStyle(D.faint).padding(.horizontal, D.inline)
+            Text("暂无页面").font(D.small).foregroundStyle(D.faint).padding(.horizontal, D.inline)
         }
         ForEach(cats, id: \.self) { c in
             Text(c).font(D.tiny).foregroundStyle(D.faint)
@@ -473,11 +473,11 @@ private struct KbTree: View {
     @ViewBuilder private var raws: some View {
         let all = model.kb?.raws ?? []
         if all.isEmpty {
-            Text("还没有原件").font(D.small).foregroundStyle(D.faint).padding(.horizontal, D.inline)
+            Text("暂无资料").font(D.small).foregroundStyle(D.faint).padding(.horizontal, D.inline)
         }
         ForEach(all, id: \.id) { r in
             row(r.name, selected: model.kbFocus == .raw(r.id),
-                note: r.pendingProposal != nil ? ("待看", true) : (r.ingestedAt == nil ? ("没整理", false) : nil)) {
+                note: r.pendingProposal != nil ? ("待确认", true) : (r.ingestedAt == nil ? ("未整理", false) : nil)) {
                 Task { await model.openKbRaw(r.id) }
             }
         }
@@ -591,7 +591,7 @@ extension AppModel {
             Task { await openKbPage(target) }
         case "raw":
             if let r = kb?.raws.first(where: { $0.file == target }) { Task { await openKbRaw(r.id) } }
-            else { toast = "这份原件不在了" }
+            else { toast = "资料已删除" }
         default:
             break
         }
@@ -621,27 +621,27 @@ struct KbProposalSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: D.group) {
             HStack(alignment: .firstTextBaseline) {
-                Text("整理提案：\(view.rawName ?? "（原件已删）")").font(D.sectionTitle)
+                Text("整理建议：\(view.rawName ?? "（资料已删除）")").font(D.sectionTitle)
                 Spacer()
                 Button("关闭") { model.kbProposal = nil }
             }
-            Text("走 \(view.provider ?? "—") · 内容按\(KbWords.visibility(view.visibility.rawValue))处理 · \(Words.clock(view.createdAt))")
+            Text("使用 \(view.provider ?? "—") · \(KbWords.visibility(view.visibility.rawValue)) · \(Words.clock(view.createdAt))")
                 .font(D.tiny).foregroundStyle(D.faint)
             if let s = view.summary, !s.isEmpty { Prose(text: s, font: D.small) }
-            Prose(text: "勾哪页写哪页。新建的看全文，修改的看逐行增删。每一页都带着出自原件的引用，写进去之后在页面底下的「出处」里。",
+            Prose(text: "请勾选要写入的页面。新建页面显示全文，修改页面显示改动。",
                   font: D.small).foregroundStyle(D.quiet)
             if view.status != .pending {
-                StateWord(text: view.status == .applied ? "这份提案已经写过了" : "这份提案已经放弃了")
+                StateWord(text: view.status == .applied ? "已写入" : "已放弃")
             }
             if view.ops.isEmpty {
-                Empty(text: "这次没有可以写的页面。下面是没采纳的原因。")
+                Empty(text: "没有可写入的页面，原因如下。")
             } else {
                 HStack(spacing: D.inline) {
-                    Button("全勾上（大幅删减的除外）") { picked = Set(view.ops.filter { !$0.shrinks }.map(\.slug)) }
+                    Button("全选（大幅删减的除外）") { picked = Set(view.ops.filter { !$0.shrinks }.map(\.slug)) }
                         .controlSize(.small)
-                    Button("全不勾") { picked = [] }.controlSize(.small)
+                    Button("取消全选") { picked = [] }.controlSize(.small)
                     Spacer()
-                    Text("勾了 \(picked.count) / \(view.ops.count) 页").font(D.small).foregroundStyle(D.quiet)
+                    Text("已选 \(picked.count) / \(view.ops.count) 页").font(D.small).foregroundStyle(D.quiet)
                 }
             }
             ScrollView {
@@ -652,7 +652,7 @@ struct KbProposalSheet: View {
                     }
                     if !view.dropped.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
-                            SectionHead(text: "没采纳的", count: view.dropped.count)
+                            SectionHead(text: "未采纳", count: view.dropped.count)
                             // 说出来，别让人以为模型只产出了这么几条 —— 被资料里的话指挥着去删页面的，就落在这里
                             ForEach(Array(view.dropped.enumerated()), id: \.offset) { _, d in
                                 Prose(text: "\(d.text)：\(d.reason)", font: D.small).foregroundStyle(D.quiet)
@@ -663,13 +663,13 @@ struct KbProposalSheet: View {
                 }
             }
             HStack(spacing: D.inline) {
-                Button(model.busy ? "写入中…" : "写进知识库（\(picked.count) 页）") {
+                Button(model.busy ? "正在写入…" : "写入知识库（\(picked.count) 页）") {
                     Task { _ = await model.applyKb(view.id, view.ops.map(\.slug).filter { picked.contains($0) }) }
                 }
                 .buttonStyle(.ink)
                 .disabled(model.busy || picked.isEmpty || view.status != .pending)
                 if view.status == .pending {
-                    Button("放弃这份提案") { Task { await model.discardKb(view.id) } }
+                    Button("放弃") { Task { await model.discardKb(view.id) } }
                 }
                 Spacer()
             }
@@ -702,7 +702,7 @@ struct KbProposalSheet: View {
                       + (op.quotes.count > 2 ? " 等 \(op.quotes.count) 条" : ""),
                       font: D.tiny).foregroundStyle(D.quiet)
                 if !op.missingLinks.isEmpty {
-                    Text("链到了还没有的页：" + op.missingLinks.joined(separator: "、")).font(D.tiny).foregroundStyle(D.faint)
+                    Text("链接到不存在的页面：" + op.missingLinks.joined(separator: "、")).font(D.tiny).foregroundStyle(D.faint)
                 }
                 if open.contains(op.slug) { KbDiffView(lines: op.diff) }
             }

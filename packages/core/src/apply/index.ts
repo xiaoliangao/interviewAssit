@@ -42,7 +42,7 @@ export interface Preflight {
 
 export class AlreadyApplied extends Error {
   constructor(readonly applicationId: string, readonly sentAt: string) {
-    super(`这个岗位已经投过了（${sentAt}，记录 ${applicationId}）`);
+    super(`该岗位已投递（${sentAt}，记录 ${applicationId}）`);
     this.name = 'AlreadyApplied';
   }
 }
@@ -50,9 +50,8 @@ export class AlreadyApplied extends Error {
 export class NotConfirmed extends Error {
   constructor() {
     super(
-      '投递必须有人工确认。\n' +
-        'recordApplication 需要显式传 confirmedByUser: true —— ' +
-        '这不是参数校验，是这个工具和「无人值守批量投递」的分界线（DESIGN §13.1）。',
+      '投递必须经过人工确认。\n' +
+        'recordApplication 需要显式传 confirmedByUser: true（DESIGN §13.1）。',
     );
     this.name = 'NotConfirmed';
   }
@@ -75,7 +74,7 @@ export function preflight(db: Db, input: PreflightInput): Preflight {
         WHERE p.id = ?`,
     )
     .get(input.postingId) as any;
-  if (!row) throw new Error(`找不到挂牌 ${input.postingId}`);
+  if (!row) throw new Error(`找不到岗位 ${input.postingId}`);
 
   const already = db
     .prepare('SELECT id, sent_at FROM applications WHERE posting_id = ? ORDER BY sent_at DESC LIMIT 1')
@@ -173,14 +172,13 @@ export function recordApplication(db: Db, input: RecordInput): RecordedApplicati
   if (pre.cooldown.blocked && !input.overrideCooldown) {
     throw new Error(
       `${pre.cooldown.reason}\n` +
-        '确实要投就显式传 overrideCooldown —— 换了部门、换了岗位方向都可能是对的，' +
-        '但这件事应该是你想过之后的决定。',
+        '如确需投递，请确认后再记录。',
     );
   }
   if (!pre.jdSha256) {
     // JD 存档拿不到就不让投。没有 JD 副本的投递记录，一个月后
     // 面试准备时只能对着已经改过的线上 JD —— 那正是这套存档要解决的问题。
-    throw new Error('这个挂牌没有 JD 存档，投递记录会缺一份关键快照。先跑一次采集或 assit ingest。');
+    throw new Error('该岗位没有保存 JD，无法记录投递。请重新采集该岗位，或手动录入 JD。');
   }
 
   const sentAt = (input.now ?? new Date()).toISOString();
@@ -416,11 +414,11 @@ export function funnel(db: Db, dimension: 'score' | 'channel' | 'role' | 'versio
       // 并进去会让某一版的分母凭空变大，而那正是这一维要看的数
       return r.resume_version_id
         ? [r.resume_version_id, r.resume_label ?? r.resume_version_id]
-        : ['unversioned', '没记版本'];
+        : ['unversioned', '未记录版本'];
     }
     if (dimension === 'role') return [r.role_family ?? 'unknown', r.role_family ?? '未分类'];
     const s = r.final_score;
-    if (s === null) return ['unscored', '没有分数'];
+    if (s === null) return ['unscored', '未评分'];
     if (s >= 80) return ['80+', '80 分以上'];
     if (s >= 70) return ['70-79', '70–79'];
     if (s >= 55) return ['55-69', '55–69'];
@@ -471,9 +469,7 @@ export type ApplicationEventType = (typeof APPLICATION_EVENT_TYPES)[number];
 export class UnknownEventType extends Error {
   constructor(type: string) {
     super(
-      `不认识的事件类型「${type}」。可用：${APPLICATION_EVENT_TYPES.join(' / ')}\n` +
-        '  这个词表是封闭的：确认过的事件会直接变成投递状态，而漏斗按状态聚合 ——\n' +
-        '  一个拼错的类型会让那条投递从统计里消失，且不报错。',
+      `不支持的事件类型「${type}」。可用：${APPLICATION_EVENT_TYPES.join(' / ')}`,
     );
     this.name = 'UnknownEventType';
   }

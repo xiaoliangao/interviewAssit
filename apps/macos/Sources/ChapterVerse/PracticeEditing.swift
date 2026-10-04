@@ -113,7 +113,7 @@ extension AppModel {
         guard let list = due, dueIdx < list.count else { return }
         do {
             let r = try await client.drillGrade(list[dueIdx].id, grade)
-            lastDrill = "下次 \(Int(r.dueInDays)) 天后（\(r.nextReviewAt.prefix(10))）"
+            lastDrill = "\(Int(r.dueInDays)) 天后复习（\(r.nextReviewAt.prefix(10))）"
             if dueIdx + 1 < list.count { dueIdx += 1 } else { await loadDrill() }
             drillBoard = try await client.drillBoard()
         } catch { failure = error.localizedDescription }
@@ -136,8 +136,8 @@ extension AppModel {
                 kind: kind.flatMap { DrillAddArg0_kind(rawValue: $0.rawValue) },
                 difficulty: difficulty.flatMap { DrillAddArg0_difficulty(rawValue: $0) },
                 url: url))
-            toast = r.created ? "已加进题库"
-                : (r.upgraded ? "这题已有，可信度提升了" : "这题已经在库里了")
+            toast = r.created ? "已加入题库"
+                : (r.upgraded ? "题库已有此题，已更新可信度" : "题库已有此题")
             await loadPractice()
             await loadDrill()
         } catch { failure = error.localizedDescription }
@@ -218,7 +218,7 @@ extension AppModel {
     func addTrackPoint(_ trackId: String, _ stageId: String, _ index: Int) async {
         do {
             let r = try await client.tracksAddPoint(trackId, stageId, Double(index))
-            toast = r.created ? "已加进题库" : "这条已经在题库里了"
+            toast = r.created ? "已加入题库" : "题库已有此题"
             await loadTracks()
             await loadPractice()
         } catch { failure = error.localizedDescription }
@@ -227,7 +227,7 @@ extension AppModel {
     func addTrackExercise(_ trackId: String, _ stageId: String, _ exerciseId: String) async {
         do {
             let r = try await client.tracksAddExercise(trackId, stageId, exerciseId)
-            toast = r.created ? "已加进题库" : "这道练习已经在题库里了"
+            toast = r.created ? "已加入题库" : "题库已有此练习"
             await loadTracks()
             await loadPractice()
         } catch { failure = error.localizedDescription }
@@ -236,7 +236,7 @@ extension AppModel {
     func removeTrack(_ id: String) async {
         do {
             _ = try await client.tracksRemoveCustom(id)
-            toast = "已删掉这条路线，题库里的题没跟着删"
+            toast = "已删除路线，题库中的题目保留"
             await loadTracks()
         } catch { failure = error.localizedDescription }
     }
@@ -278,8 +278,8 @@ extension AppModel {
             let failed = rs.filter { !$0.ok }
             // 出错的源要指名道姓。「1 个源出错」查不出是哪一个，
             // 而采集器坏掉是常态不是意外
-            toast = "采完了：新增 \(newJobs) 个"
-                + (failed.isEmpty ? "" : "，出错的源：" + failed.map(\.sourceId).joined(separator: "、"))
+            toast = "采集完成，新增 \(newJobs) 个"
+                + (failed.isEmpty ? "" : "，失败的来源：" + failed.map(\.sourceId).joined(separator: "、"))
             try await reload()
             await loadSources()
         } catch { failure = error.localizedDescription }
@@ -290,7 +290,7 @@ extension AppModel {
         defer { busy = false }
         do {
             let r = try await client.scoreRun(nil)
-            toast = "打了 \(Int(r.count)) 个岗位的分"
+            toast = "已为 \(Int(r.count)) 个岗位评分"
             try await reload()
         } catch { failure = error.localizedDescription }
     }
@@ -302,7 +302,7 @@ extension AppModel {
         do {
             _ = try await client.guardBless(platform, note)
             await loadGuards()
-            toast = "已放行，\(platform) 之后按正常节奏跑"
+            toast = "已确认，\(platform) 将正常采集"
         } catch { failure = error.localizedDescription }
     }
 
@@ -312,7 +312,7 @@ extension AppModel {
         do {
             _ = try await client.guardUnlock(platform)
             await loadGuards()
-            toast = "已解锁"
+            toast = "已恢复采集"
         } catch { failure = error.localizedDescription }
     }
 

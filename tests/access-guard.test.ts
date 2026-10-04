@@ -97,7 +97,7 @@ describe('风控锁', () => {
     const st = trip(db, 'boss', 'code_37', '响应 code=37');
     expect(st.locked).toBe(true);
     expect(st.unlockAfter).toBeNull();
-    expect(() => reserve(db, 'boss')).toThrow(/已上锁/);
+    expect(() => reserve(db, 'boss')).toThrow(/boss 采集已暂停/);
   });
 
   it('锁是按平台的 —— BOSS 被限流说明不了 51job 的任何事', () => {
@@ -108,7 +108,7 @@ describe('风控锁', () => {
 
   it('但信号跨平台时可以全局锁', () => {
     trip(db, 'boss', 'captcha', '整个网络被标记了', { global: true });
-    expect(() => reserve(db, '51job')).toThrow(/全局已上锁/);
+    expect(() => reserve(db, '51job')).toThrow(/全部平台的采集已暂停/);
     expect(lockState(db, 'boss').locked).toBe(false); // 平台自己那行没动
     expect(effectiveLock(db, '51job')?.platform).toBe(GLOBAL);
   });
@@ -173,7 +173,7 @@ describe('首轮闸门', () => {
       expect(e).toBeInstanceOf(GuardBlocked);
       expect((e as GuardBlocked).kind).toBe('first_run');
       // 「达到上限」你会想明天再来；「首轮没放行」你要做的是去看那一条
-      expect((e as GuardBlocked).message).toMatch(/首轮/);
+      expect((e as GuardBlocked).message).toMatch(/首次采集待确认/);
       expect((e as GuardBlocked).message).not.toMatch(/上限/);
     }
   });
@@ -205,7 +205,7 @@ describe('首轮闸门', () => {
     revokeFirstRun(db, P);
     expect(firstRunState(db, P).pending).toBe(true);
     // 已经跑过一次了，所以退回之后立刻就是「等你去看」
-    expect(() => reserve(db, P)).toThrow(/首轮/);
+    expect(() => reserve(db, P)).toThrow(/首次采集待确认/);
   });
 
   it('是按平台的：放行 BOSS 不等于放行 51job', () => {

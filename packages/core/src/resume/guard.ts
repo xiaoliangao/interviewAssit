@@ -35,8 +35,8 @@ export interface Violation {
 export class GuardViolation extends Error {
   constructor(readonly violations: Violation[]) {
     super(
-      `简历渲染被诚实性闸门拦下（${violations.length} 处）：\n` +
-        violations.map((v) => `  [${v.kind}] ${v.message}`).join('\n'),
+      `简历未通过检查（${violations.length} 处）：\n` +
+        violations.map((v) => `  ${v.message}`).join('\n'),
     );
     this.name = 'GuardViolation';
   }
@@ -182,7 +182,7 @@ export function checkLevelOverreach(text: string, claim: Claim): Violation | nul
   return {
     kind: 'level_overreach',
     claimId: claim.id,
-    message: `「${hit}」超出了该主张的责任等级（${claim.responsibility_level}）`,
+    message: `「${hit}」超出了该经历要点的参与程度（${claim.responsibility_level}）`,
     detail: text,
   };
 }
@@ -221,7 +221,7 @@ export function inspect(input: GuardInput): Violation[] {
       violations.push({
         kind: 'dropped_claim',
         claimId: c.id,
-        message: `主张 ${c.id} 已标记「不采用」，不应出现在任何简历里`,
+        message: `经历要点 ${c.id} 已标记为「不采用」，不能出现在简历中`,
       });
       continue;
     }
@@ -230,16 +230,16 @@ export function inspect(input: GuardInput): Violation[] {
       violations.push({
         kind: 'unconfirmed_claim',
         claimId: c.id,
-        message: `主张 ${c.id} 仍是「待确认」，不能进最终 PDF`,
-        detail: '先确认它，或把它从这份简历里去掉',
+        message: `经历要点 ${c.id} 仍为「待确认」，不能用于正式版`,
+        detail: '请先确认，或从这份简历中移除',
       });
     }
     if (input.mode === 'final' && c.verification_status === '已过期') {
       violations.push({
         kind: 'expired_claim',
         claimId: c.id,
-        message: `主张 ${c.id} 已过期（last_verified=${c.last_verified ?? '从未'}）`,
-        detail: '重新核实后更新 last_verified',
+        message: `经历要点 ${c.id} 已过期（最近核实：${c.last_verified ?? '从未'}）`,
+        detail: '请重新核实并更新核实日期',
       });
     }
   }
@@ -250,7 +250,7 @@ export function inspect(input: GuardInput): Violation[] {
       violations.push({
         kind: 'dropped_claim',
         claimId: b.claimId,
-        message: `bullet 引用了不存在的主张 ${b.claimId}`,
+        message: `简历条目引用的经历要点 ${b.claimId} 不存在`,
       });
       continue;
     }
@@ -265,10 +265,10 @@ export function inspect(input: GuardInput): Violation[] {
       violations.push({
         kind: 'unsupported_number',
         claimId: claim.id,
-        message: `bullet 里的数字在主张里找不到出处：${bad.join('、')}`,
+        message: `简历条目中的数字没有出处：${bad.join('、')}`,
         detail:
-          `${b.text}\n  这条主张的材料里没有这些数。要用它们，先把数字写进主张` +
-          '（source_fact / 指标 / 追问素材），核实过再进简历。',
+          `${b.text}\n  该经历要点的材料中没有这些数字。如需使用，请先写入经历要点` +
+          '（原始事实、指标或追问素材），核实后再用于简历。',
       });
     }
 
@@ -276,11 +276,10 @@ export function inspect(input: GuardInput): Violation[] {
       violations.push({
         kind: 'unwritten_boundary',
         claimId: claim.id,
-        message: `主张 ${claim.id} 的「边界」还是待填模板，不能进最终 PDF`,
+        message: `经历要点 ${claim.id} 的「个人贡献」尚未填写，不能用于正式版`,
         detail:
-          `${claim.boundary}\n  这一栏回答的是「哪部分是你做的」。` +
-          '归因算不出来时（比如压缩包导入的代码），它是唯一的来源 —— ' +
-          '不补就等于默认整块都是你的。',
+          `${claim.boundary}\n  请说明哪些部分是你做的。` +
+          '未填写时，整块工作会被视为都由你完成。',
       });
     }
 
@@ -288,7 +287,7 @@ export function inspect(input: GuardInput): Violation[] {
       violations.push({
         kind: 'unfilled_metric',
         claimId: claim.id,
-        message: `bullet 里还留着待补占位符，不能进最终 PDF`,
+        message: `简历条目中仍有待补充的占位符，不能用于正式版`,
         detail: b.text,
       });
     }

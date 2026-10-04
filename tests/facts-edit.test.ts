@@ -156,6 +156,6 @@ caps:
 
   it('没有 rubric 文件时明说要先 init，而不是默默创建一个半截的', () => {
     fs.rmSync(path.join(dir, 'facts', 'rubric'), { recursive: true, force: true });
-    expect(() => saveRubricDraft({ cities: ['x'] })).toThrow(/assit init/);
+    expect(() => saveRubricDraft({ cities: ['x'] })).toThrow(/尚未创建求职偏好/);
   });
 });

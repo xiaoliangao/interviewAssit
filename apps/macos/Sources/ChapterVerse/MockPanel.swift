@@ -16,11 +16,11 @@ struct MockPanel: View {
     @ObservedObject var model: AppModel
 
     static let sourceLabel: [String: String] = [
-        "stack": "技术栈", "opener": "开场", "claim": "你的主张",
-        "gap": "简历缺口", "weak": "你的弱项", "library": "题库", "closer": "收尾",
+        "stack": "技术栈", "opener": "开场", "claim": "经历要点",
+        "gap": "简历缺口", "weak": "薄弱项", "library": "题库", "closer": "收尾",
     ]
     static let verdicts: [(String, String)] = [
-        ("solid", "答得稳"), ("shaky", "有点虚"), ("failed", "没答上来"), ("skipped", "跳过"),
+        ("solid", "掌握"), ("shaky", "一般"), ("failed", "未答出"), ("skipped", "跳过"),
     ]
 
     var body: some View {
@@ -31,13 +31,13 @@ struct MockPanel: View {
                         HStack(spacing: D.inline) {
                             // 这个岗位投过、而且备过包：可以按投递当时那份材料出题
                             if let p = model.jobPrep {
-                                Button("按备战包出题") {
+                                Button("按备面资料出题") {
                                     model.mockPrepPackId = p.id
                                     Task { await model.planMock() }
                                 }
                                 .controlSize(.small).disabled(model.busy)
                             }
-                            Button("出一套题") {
+                            Button("生成题目") {
                                 model.mockPrepPackId = nil
                                 Task { await model.planMock() }
                             }
@@ -47,7 +47,7 @@ struct MockPanel: View {
                 }
                 if let s = model.session { MockRunning(model: model, voice: model.voice, session: s) }
                 else if let p = model.mockPlan { preview(p) }
-                else { Empty(text: "按当前选中的岗位和采用中的简历出一套题。每道题会说明为什么问它。") }
+                else { Empty(text: "根据当前岗位和简历生成一套面试题，并说明每道题的考察点。") }
                 sessions
             }
             .panelSurface()
@@ -64,25 +64,25 @@ struct MockPanel: View {
             let at = model.pendingTurn.map { p in
                 planned.firstIndex { $0.id == (p.parentTurnId ?? p.id) }.map { $0 + 1 } ?? planned.count
             } ?? planned.count
-            return "进行中　第 \(at) / \(planned.count) 题"
+            return "进行中 · 第 \(at) / \(planned.count) 题"
         }
-        if let d = model.detail { return "目标：\(d.company)　\(d.title)" }
-        return "没有选中岗位，会出一套通用的"
+        if let d = model.detail { return "目标岗位：\(d.company) · \(d.title)" }
+        return "未选择岗位，将生成通用题目"
     }
 
     // MARK: 预览
 
     @ViewBuilder private func preview(_ p: MockPlan) -> some View {
         VStack(alignment: .leading, spacing: D.group) {
-            SectionHead(text: "这套题", count: p.questions.count)
+            SectionHead(text: "题目", count: p.questions.count)
             // 按哪份材料出的要说清：当时的备战包，还是现在的岗位与简历
             Text(p.basedOn == .prep_pack
-                 ? "按 \(p.company ?? "") · \(p.title ?? "") 的备战包（第 \(Int(p.prepRevision ?? 0)) 版）出的：主张和 JD 要求都是当时那份"
-                 : "按当前岗位与采用中的简历出的")
+                 ? "基于 \(p.company ?? "") · \(p.title ?? "") 的备面资料（第 \(Int(p.prepRevision ?? 0)) 版）"
+                 : "基于当前岗位和简历")
                 .font(D.small).foregroundStyle(D.quiet)
             if !p.shortfall.isEmpty {
                 // 缺口是「想问但你事实库里没料」，说出来比凑数好
-                Prose(text: "这几块没出出来：\(p.shortfall.joined(separator: "、"))。多半是事实库还太薄。",
+                Prose(text: "以下部分未能生成：\(p.shortfall.joined(separator: "、"))。可补充个人资料和经历要点后重试。",
                       font: D.small).foregroundStyle(D.vermilion)
             }
             ForEach(p.questions.indices, id: \.self) { i in
@@ -112,7 +112,7 @@ struct MockPanel: View {
     @ViewBuilder private var sessions: some View {
         if !model.sessions.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                SectionHead(text: "过往", count: model.sessions.count).padding(.bottom, D.inline)
+                SectionHead(text: "历史记录", count: model.sessions.count).padding(.bottom, D.inline)
                 ForEach(model.sessions.prefix(10), id: \.id) { s in
                     LedgerRow(dense: true, leadWidth: 88) {
                         Text(String(s.startedAt.prefix(10)))
@@ -123,7 +123,7 @@ struct MockPanel: View {
                             Text("\(Int(s.answered))/\(Int(s.turns)) 题")
                                 .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
                             if Int(s.failed) > 0 {
-                                StateWord(text: "没答上 \(Int(s.failed))", owed: true)
+                                StateWord(text: "未答出 \(Int(s.failed))", owed: true)
                             }
                             Spacer(minLength: D.inline)
                             Button("打开") { Task { await model.openSession(s) } }.controlSize(.small)
@@ -147,7 +147,7 @@ struct ModePicker: View {
             Text("打字").tag(TalkMode.type)
         }
         .pickerStyle(.segmented).labelsHidden().fixedSize()
-        .help(voice.mode == .talk ? "他开口问，你直接说，全程不用点" : "一来一回都是你点")
+        .help(voice.mode == .talk ? "语音对话，自动轮转" : "文字作答")
     }
 }
 
@@ -170,7 +170,7 @@ struct MockRunning: View {
                         voice.tuningOpen.toggle()
                     } label: {
                         HStack(spacing: 2) {
-                            Text("声音与节奏")
+                            Text("语音设置")
                             Image(systemName: "chevron.right").rotationEffect(.degrees(voice.tuningOpen ? 90 : 0))
                         }
                     }
@@ -188,10 +188,10 @@ struct MockRunning: View {
 
             if !model.lastEffects.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("刚才那一答改了什么").font(D.small).foregroundStyle(D.quiet)
+                    Text("本题带来的变化").font(D.small).foregroundStyle(D.quiet)
                     ForEach(model.lastEffects.indices, id: \.self) { i in
                         let e = model.lastEffects[i]
-                        Prose(text: "\(e.claimId)　准备度：\(e.from) → \(e.to)　\(e.reason)",
+                        Prose(text: "\(e.claimId) · 掌握程度：\(e.from) → \(e.to) · \(e.reason)",
                               font: D.tiny).foregroundStyle(D.faint)
                     }
                 }
@@ -237,27 +237,26 @@ struct TalkView: View {
     @ViewBuilder private var ready: some View {
         if let t = turn {
             VStack(alignment: .leading, spacing: 6) {
-                Text(t.parentTurnId == nil ? "他会先问" : "接着上次那句追问").font(D.tiny).foregroundStyle(D.faint)
+                Text(t.parentTurnId == nil ? "面试官提问" : "追问").font(D.tiny).foregroundStyle(D.faint)
                 Text(t.question).font(D.question)
                     .frame(maxWidth: D.proseWidth, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                 if let b = t.questionBasis, !b.isEmpty { Prose(text: b, font: D.tiny).foregroundStyle(D.faint) }
             }
         }
         VStack(alignment: .leading, spacing: 4) {
-            Prose(text: "他问完你就开口说。停一会儿算你说完，屏幕上会倒数 \(Int(voice.settings.countdown.rounded())) 秒 —— "
-                  + "这几秒里接着说就继续听，按 esc 停下来改字；倒数走完，这段话才交给他。", font: D.small)
-            Prose(text: "麦克风的声音只喂给本机听写，一个字节都不写盘；进库的只有文字。每块的自评留到这一场结束后一起给。",
+            Prose(text: "面试官提问后直接作答。停顿后会倒数 \(Int(voice.settings.countdown.rounded())) 秒再提交，倒数期间继续说话可接着作答，按 esc 可修改文字。", font: D.small)
+            Prose(text: "语音仅用于本机听写，不会保存，只保存文字。自评在本场结束后进行。",
                   font: D.tiny).foregroundStyle(D.faint)
         }
         VStack(alignment: .leading, spacing: 2) {
             if voice.mic.unavailableReason() == nil {
-                Text("听写　本机中文听写可用 · \(voice.mic.authorization)").font(D.tiny).foregroundStyle(D.quiet)
+                Text("听写 · 本机中文听写可用 · \(voice.mic.authorization)").font(D.tiny).foregroundStyle(D.quiet)
             }
             if let v = voice.voice {
-                Text("声音　\(v.name)（\(v.qualityWord)）" + (v.quality < 2 ? " · 系统里能免费下载更自然的，见「声音与节奏」" : ""))
+                Text("语音 · \(v.name)（\(v.qualityWord)）" + (v.quality < 2 ? " · 可在「语音设置」中下载更自然的语音" : ""))
                     .font(D.tiny).foregroundStyle(D.quiet)
             } else {
-                Text("声音　这台机器上没有中文声音，他的话只出现在屏幕上").font(D.tiny).foregroundStyle(D.quiet)
+                Text("语音 · 未找到中文语音，面试官的问题仅以文字显示").font(D.tiny).foregroundStyle(D.quiet)
             }
         }
         HStack(spacing: D.group) {
@@ -265,7 +264,7 @@ struct TalkView: View {
                 .buttonStyle(.ink)
                 .keyboardShortcut(.return, modifiers: [])
                 .disabled(turn == nil)
-            Button("这一场先到这儿") { voice.end() }.buttonStyle(.note)
+            Button("结束本场") { voice.end() }.buttonStyle(.note)
         }
         .onAppear { if voice.voices.isEmpty { voice.refreshVoices() } }
     }
@@ -277,7 +276,7 @@ struct TalkView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Text("面试官").font(D.tiny).foregroundStyle(D.faint)
-                    if voice.phase == .speaking { Text("在说").font(D.tiny).foregroundStyle(D.quiet) }
+                    if voice.phase == .speaking { Text("正在说").font(D.tiny).foregroundStyle(D.quiet) }
                     if voice.phase == .thinking { thinkingWord }
                     // 追问上朱：它是这一轮里唯一「你还欠一个回答」的东西
                     if l.isFollowUp { Text("追问").font(D.tiny).foregroundStyle(D.vermilion) }
@@ -287,9 +286,9 @@ struct TalkView: View {
                 if let b = l.basis, !b.isEmpty { Prose(text: b, font: D.tiny).foregroundStyle(D.faint) }
                 if let t = turn, t.id == l.turnId, let fact = t.claimFact {
                     // 这道题问的是哪条主张，以及你当时写的边界
-                    Prose(text: "问的是：\(fact)", font: D.tiny).foregroundStyle(D.faint)
+                    Prose(text: "考察：\(fact)", font: D.tiny).foregroundStyle(D.faint)
                     if let b = t.claimBoundary, !b.isEmpty {
-                        Prose(text: "你写的边界：\(b)", font: D.tiny).foregroundStyle(D.faint)
+                        Prose(text: "个人贡献：\(b)", font: D.tiny).foregroundStyle(D.faint)
                     }
                 }
             }
@@ -310,11 +309,11 @@ struct TalkView: View {
                     .foregroundStyle(voice.phase == .listening ? D.quiet : D.ink)
                     .textSelection(.enabled)
             } else if voice.phase == .listening {
-                Text("在听……").font(D.small).foregroundStyle(D.faint)
+                Text("正在听…").font(D.small).foregroundStyle(D.faint)
             }
             if voice.phase == .settling, let left = voice.countdownLeft {
                 CountdownLine(left: left, total: voice.settings.countdown)
-                Text("\(Int(left.rounded(.up))) 秒后交给他 · 接着说就继续听")
+                Text("\(Int(left.rounded(.up))) 秒后提交 · 继续说话可接着作答")
                     .font(D.tiny).foregroundStyle(D.quiet)
             }
         }
@@ -324,12 +323,12 @@ struct TalkView: View {
 
     private var youWord: String {
         switch voice.phase {
-        case .speaking: return voice.bargeIn ? "开口就能打断他" : "等他说完，或者按回车打断"
-        case .listening: return "在听 · 停一会儿算说完"
-        case .settling: return "停住了"
-        case .thinking: return "交给他了"
-        case .editing: return "改好了交给他，或者接着说"
-        case .paused: return "已暂停 · 麦克风关着"
+        case .speaking: return voice.bargeIn ? "说话即可打断" : "按回车打断"
+        case .listening: return "正在听 · 停顿即视为说完"
+        case .settling: return "即将提交"
+        case .thinking: return "已提交"
+        case .editing: return "修改后提交，或继续说"
+        case .paused: return "已暂停 · 麦克风已关闭"
         default: return ""
         }
     }
@@ -339,7 +338,7 @@ struct TalkView: View {
             let s = voice.thinkingSince.map { Int(ctx.date.timeIntervalSince($0)) } ?? 0
             // 本机模型冷启动要十几秒（开场已经预热过一次，但闲久了会再睡回去）——
             // 等得久了要说出来，不然像是卡住了
-            Text(s >= 6 ? "在想…（\(s) 秒，本机模型醒过来要一会儿）" : "在想…")
+            Text(s >= 6 ? "面试官正在思考…（\(s) 秒）" : "面试官正在思考…")
                 .font(D.tiny).foregroundStyle(D.quiet)
         }
     }
@@ -354,13 +353,13 @@ struct TalkView: View {
                 Button("说完了") { voice.commitNow() }
                     .buttonStyle(.ink).keyboardShortcut(.return, modifiers: [])
                     .disabled(voice.heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("改一下") { voice.edit() }
+                Button("修改") { voice.edit() }
                     .controlSize(.small).keyboardShortcut(.escape, modifiers: [])
             case .editing:
-                Button("交给他") { voice.editDone() }
+                Button("提交") { voice.editDone() }
                     .buttonStyle(.ink).keyboardShortcut(.return, modifiers: .command)
                     .disabled(voice.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("接着说") { voice.keepTalking() }.controlSize(.small)
+                Button("继续说") { voice.keepTalking() }.controlSize(.small)
             default:
                 EmptyView()
             }
@@ -372,7 +371,7 @@ struct TalkView: View {
                     .controlSize(.small).keyboardShortcut(".", modifiers: .command)
             }
             if [.speaking, .listening, .settling, .editing].contains(voice.phase), voice.line?.isClosing == false {
-                Button("跳过这题") { voice.skip() }.controlSize(.small)
+                Button("跳过") { voice.skip() }.controlSize(.small)
             }
             Spacer()
             if voice.active {
@@ -398,7 +397,7 @@ struct TalkView: View {
         if let h = voice.hint { Prose(text: h, font: D.tiny).foregroundStyle(D.faint) }
         if voice.phase == .speaking, !voice.bargeIn, voice.settings.bargeIn, !voice.settings.headphones {
             // 没有回声消除就不敢边说边听，这件事得说出来，不然「为什么开口了他不停」只能靠猜
-            Prose(text: "这台机器上回声消除没开起来，他说话时开口打断不了 —— 按回车打断。戴耳机的话，在「声音与节奏」里勾上。",
+            Prose(text: "回声消除不可用，面试官说话时请按回车打断。佩戴耳机时可在「语音设置」中开启。",
                   font: D.tiny).foregroundStyle(D.faint)
         }
     }
@@ -428,7 +427,7 @@ struct TalkTuning: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: D.group) {
-            row("他的声音") {
+            row("面试官语音") {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: D.inline) {
                         Picker("", selection: Binding(
@@ -440,13 +439,12 @@ struct TalkTuning: View {
                         // 对话进行中不让试听：同一副嗓子，试听会把他正说着的那句掐掉，而对话还在等那句说完
                         Button("试听") { voice.mouth.preview(voice.settings) }.controlSize(.small)
                             .disabled(voice.active)
-                        Button("重新找一遍") { voice.refreshVoices() }.buttonStyle(.note)
+                        Button("重新检测") { voice.refreshVoices() }.buttonStyle(.note)
                     }
                     if (voice.voices.first?.quality ?? 1) < 2 {
                         // 系统里能免费下载更自然的中文声音，但默认只装了压缩过的标准版
-                        Prose(text: "这台机器上只有标准音质的中文声音，念长句会发闷。系统里能免费下载更自然的："
-                              + "在「辅助功能 → 朗读内容 → 系统声音 → 管理声音」里，找「中文（中国大陆）」下标着「高品质」或「增强」的。"
-                              + "下完回来点「重新找一遍」。", font: D.tiny).foregroundStyle(D.faint)
+                        Prose(text: "当前只有标准音质的中文语音。可在「辅助功能 → 朗读内容 → 系统声音 → 管理声音」中，"
+                              + "下载「中文（中国大陆）」的高品质或增强语音，然后点「重新检测」。", font: D.tiny).foregroundStyle(D.faint)
                         Button("打开系统设置") { SettingsPane.voices.open() }.buttonStyle(.note)
                     }
                 }
@@ -459,7 +457,7 @@ struct TalkTuning: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
-            row("停多久算说完") {
+            row("停顿判定") {
                 VStack(alignment: .leading, spacing: 2) {
                     Picker("", selection: $voice.settings.endPause) {
                         Text("1.2 秒").tag(1.2)
@@ -468,11 +466,11 @@ struct TalkTuning: View {
                         Text("3.5 秒").tag(3.5)
                     }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
-                    Text("说得还少、或者话尾是「然后」「就是」、一个逗号时，会再多等一会儿 —— 那是在想，不是说完了")
+                    Text("内容较短或以「然后」「就是」等结尾时，会适当延长等待。")
                         .font(D.tiny).foregroundStyle(D.faint)
                 }
             }
-            row("倒数") {
+            row("提交倒数") {
                 Picker("", selection: $voice.settings.countdown) {
                     Text("2 秒").tag(2.0)
                     Text("3 秒").tag(3.0)
@@ -481,7 +479,7 @@ struct TalkTuning: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
-            row("每块追问") {
+            row("追问次数") {
                 Picker("", selection: $voice.settings.followUps) {
                     Text("不追问").tag(0)
                     Text("1 轮").tag(1)
@@ -492,9 +490,9 @@ struct TalkTuning: View {
             }
             row("打断") {
                 VStack(alignment: .leading, spacing: 2) {
-                    Toggle(isOn: $voice.settings.bargeIn) { Text("他说话时，开口就能打断").font(D.small) }
-                    Toggle(isOn: $voice.settings.headphones) { Text("我戴着耳机").font(D.small) }
-                    Text("外放时要靠回声消除，不然他会把自己的声音当成你在插话。没开起来时，按回车照样能打断。")
+                    Toggle(isOn: $voice.settings.bargeIn) { Text("说话时打断面试官").font(D.small) }
+                    Toggle(isOn: $voice.settings.headphones) { Text("使用耳机").font(D.small) }
+                    Text("使用扬声器时需要回声消除，否则可能误判为打断。也可以按回车打断。")
                         .font(D.tiny).foregroundStyle(D.faint)
                 }
             }
@@ -545,9 +543,9 @@ struct TypeView: View {
             }
             if let fact = t.claimFact {
                 VStack(alignment: .leading, spacing: 2) {
-                    Prose(text: "问的是：\(fact)", font: D.tiny).foregroundStyle(D.faint)
+                    Prose(text: "考察：\(fact)", font: D.tiny).foregroundStyle(D.faint)
                     if let b = t.claimBoundary, !b.isEmpty {
-                        Prose(text: "你写的边界：\(b)", font: D.tiny).foregroundStyle(D.faint)
+                        Prose(text: "个人贡献：\(b)", font: D.tiny).foregroundStyle(D.faint)
                     }
                 }
             }
@@ -559,7 +557,7 @@ struct TypeView: View {
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(D.rule))
 
             HStack(spacing: D.inline) {
-                Button(model.thinking ? "他在想…" : "说完了，让他接着问") {
+                Button(model.thinking ? "面试官正在思考…" : "提交回答") {
                     Task { await model.askFollowUp(t.id) }
                 }
                 .controlSize(.small)
@@ -572,7 +570,7 @@ struct TypeView: View {
             }
 
             HStack(spacing: D.inline) {
-                Text("这块聊完了").font(D.small).foregroundStyle(D.quiet)
+                Text("本题已结束").font(D.small).foregroundStyle(D.quiet)
                 ForEach(MockPanel.verdicts, id: \.0) { v, label in
                     Button(label) {
                         Task { await model.submitAnswer(t.id, verdict: v) }
@@ -581,10 +579,10 @@ struct TypeView: View {
                     .disabled(v != "skipped" && empty)
                 }
                 Spacer()
-                Button("结束这一场") { Task { await model.endMock(session.id) } }.controlSize(.small)
+                Button("结束本场") { Task { await model.endMock(session.id) } }.controlSize(.small)
             }
             // 自评是对**这一整块**的一次判断，不是对每一轮的打分。方向也只有一个
-            Prose(text: "答不上来只会降低这条主张的「准备度」，不会改动账本里的责任等级——你确实做过那件事，只是现在讲不清。",
+            Prose(text: "未答出只影响掌握程度，不会改变经历要点的参与程度。",
                   font: D.tiny).foregroundStyle(D.faint)
 
             answered
@@ -598,14 +596,14 @@ struct TypeView: View {
     @ViewBuilder private func voiceBar(question: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: D.inline) {
-                Button("念给我听") { voice.speakOnce(question) }.controlSize(.small)
-                Button(voice.dictating ? "说完了" : "开口说") {
+                Button("朗读题目") { voice.speakOnce(question) }.controlSize(.small)
+                Button(voice.dictating ? "说完了" : "语音输入") {
                     Task { await voice.toggleDictation() }
                 }
                 .controlSize(.small)
-                Button("停") { voice.hush() }.controlSize(.small)
+                Button("停止") { voice.hush() }.controlSize(.small)
                 if voice.dictating {
-                    Text("听着…　停一会儿算你说完，字会追加到下面").font(D.tiny).foregroundStyle(D.quiet)
+                    Text("正在听… 停顿即视为说完，文字会追加到下方").font(D.tiny).foregroundStyle(D.quiet)
                 }
             }
             if voice.dictating && !voice.heard.isEmpty {
@@ -638,7 +636,7 @@ struct TypeView: View {
                                 Prose(text: f, font: D.tiny).foregroundStyle(D.faint)
                             }
                             if t.verdict == .failed || t.verdict == .shaky {
-                                Button("转成题库里的题") { Task { await model.absorbTurn(t.id) } }
+                                Button("加入题库") { Task { await model.absorbTurn(t.id) } }
                                     .controlSize(.small)
                             }
                         }
@@ -666,16 +664,16 @@ struct MockWrapUp: View {
         let owed = blocks.filter { model.owesVerdict($0) }
         let left = model.turns.filter { $0.parentTurnId == nil && $0.answer == nil }.count
         VStack(alignment: .leading, spacing: D.group) {
-            SectionHead(text: !owed.isEmpty ? "逐块过一遍" : left > 0 ? "这一场先到这儿" : "这一场答完了",
+            SectionHead(text: !owed.isEmpty ? "逐题自评" : left > 0 ? "本场已结束" : "本场已完成",
                         count: owed.isEmpty ? nil : owed.count)
             if !owed.isEmpty {
-                Prose(text: "刚才是边说边走的，自评留到了这里：每一块给一次判断。转写有错字的先改 —— 这段文字会进账本。"
-                      + "答不上来只会降这条主张的准备度，账本里的责任等级不动。", font: D.small).foregroundStyle(D.quiet)
+                Prose(text: "请为每道题自评。如转写有误，请先修改，文字会被保存。"
+                      + "未答出只影响掌握程度，不会改变参与程度。", font: D.small).foregroundStyle(D.quiet)
             }
             if left > 0 {
                 HStack(spacing: D.group) {
-                    Text("还有 \(left) 道没问到").font(D.small).foregroundStyle(D.quiet)
-                    Button("接着练") { model.mockWrapUp = false }.buttonStyle(.note)
+                    Text("还有 \(left) 道未作答").font(D.small).foregroundStyle(D.quiet)
+                    Button("继续练习") { model.mockWrapUp = false }.buttonStyle(.note)
                 }
             }
             if let h = voice.hint { Prose(text: h, font: D.tiny).foregroundStyle(D.faint) }
@@ -697,7 +695,7 @@ struct MockWrapUp: View {
     static func verdictLabel(_ v: TurnRow_verdict?, answered: Bool) -> String {
         // 「答过但没评」是追问串里的常态：自评一块给一次，落在最后那一轮上。
         // 把它显示成「未答」是说了假话 —— 那几轮你明明答了
-        guard let v else { return answered ? "答过" : "未答" }
+        guard let v else { return answered ? "已作答" : "未作答" }
         return MockPanel.verdicts.first { $0.0 == v.rawValue }?.1 ?? v.rawValue
     }
 }
@@ -711,7 +709,7 @@ struct BlockReview: View {
         let owed = model.owesVerdict(block)
         let v = model.blockVerdict(block)
         LedgerRow(leadWidth: 72) {
-            StateWord(text: owed ? "还没自评" : MockWrapUp.verdictLabel(v, answered: true),
+            StateWord(text: owed ? "待自评" : MockWrapUp.verdictLabel(v, answered: true),
                       owed: owed || v == .failed || v == .shaky)
         } content: {
             VStack(alignment: .leading, spacing: 8) {
@@ -728,7 +726,7 @@ struct BlockReview: View {
                     }
                 } else if v == .failed || v == .shaky,
                           let last = block.last(where: { !($0.answer ?? "").isEmpty }) {
-                    Button("转成题库里的题") { Task { await model.absorbTurn(last.id) } }.controlSize(.small)
+                    Button("加入题库") { Task { await model.absorbTurn(last.id) } }.controlSize(.small)
                 }
                 if let f = block.compactMap(\.modelFeedback).last, !f.isEmpty {
                     Prose(text: f, font: D.tiny).foregroundStyle(D.faint)
@@ -753,7 +751,7 @@ struct TurnEdit: View {
                     .font(D.small).frame(maxWidth: D.proseWidth, minHeight: 64)
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(D.rule))
                 HStack(spacing: D.inline) {
-                    Button("存") {
+                    Button("保存") {
                         Task {
                             await model.saveAnswerText(turn.id, text)
                             editing = false
@@ -761,19 +759,19 @@ struct TurnEdit: View {
                     }
                     .controlSize(.small)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("算了") { editing = false }.buttonStyle(.note)
+                    Button("取消") { editing = false }.buttonStyle(.note)
                 }
             } else if let a = turn.answer, !a.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                     Prose(text: a, font: D.small).foregroundStyle(D.quiet).textSelection(.enabled)
-                    Button("改") {
+                    Button("编辑") {
                         text = a
                         editing = true
                     }
                     .buttonStyle(.note)
                 }
             } else {
-                Text(turn.answer == nil ? "没问到" : "跳过了").font(D.tiny).foregroundStyle(D.faint)
+                Text(turn.answer == nil ? "未作答" : "已跳过").font(D.tiny).foregroundStyle(D.faint)
             }
         }
     }

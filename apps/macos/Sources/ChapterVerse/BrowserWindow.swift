@@ -125,10 +125,10 @@ struct BrowserView: View {
                 if web.currentId == nil {
                     // 网申那一栏开的是官网页：有选中的岗位就给它的那一页，不往 BOSS 上引
                     if model.poolSource == .portal {
-                        BrowserEmpty(lead: "点左边的一个岗位，这里就打开它在官网上的那一页；也可以在上面的地址栏输入网址。",
-                                     action: model.detail.flatMap { model.pageURL($0) }.map { u in ("打开「\(model.detail?.title ?? "")」的官网页", { model.openInBrowser(u) }) })
+                        BrowserEmpty(lead: "在左侧选择岗位以打开其官网页面，或在地址栏输入网址。",
+                                     action: model.detail.flatMap { model.pageURL($0) }.map { u in ("打开「\(model.detail?.title ?? "")」", { model.openInBrowser(u) }) })
                     } else {
-                        BrowserEmpty(lead: "在上面的地址栏输入网址，或者从 BOSS 直聘开始。",
+                        BrowserEmpty(lead: "在地址栏输入网址，或打开 BOSS 直聘。",
                                      action: ("打开 BOSS 直聘", { web.userOpen("https://www.zhipin.com/", newTab: true) }))
                     }
                 } else if let e = web.currentError {
@@ -208,11 +208,11 @@ struct BrowserEmpty: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: D.between) {
-            PanelHeader(title: "内置浏览器", summary: "还没有打开的页面")
+            PanelHeader(title: "内置浏览器", summary: "没有打开的页面")
             VStack(alignment: .leading, spacing: D.group) {
                 Prose(text: lead)
                 // 第一次进来最容易卡住的就是这一步：在 Chrome 里登录过，到这里却是未登录
-                Prose(text: "这里的登录和 Safari、Chrome 是分开的，要在这里单独登录一次；之后会一直记着。",
+                Prose(text: "内置浏览器的登录状态与 Safari、Chrome 相互独立，登录一次后会保留。",
                       font: D.small).foregroundStyle(D.quiet)
             }
             if let (label, run) = action {
@@ -232,7 +232,7 @@ struct LoadFailure: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: D.between) {
-            PanelHeader(title: "打不开 \(error.host)", summary: "")
+            PanelHeader(title: "无法打开 \(error.host)", summary: "")
             VStack(alignment: .leading, spacing: D.group) {
                 Text(error.what).font(D.bodyEmph)
                 // 原样的网址放在一块沉底里：要对着它找「哪一位打错了」，得一字不差、能选中复制
@@ -305,7 +305,7 @@ private struct TabItem: View {
             // 看不见的时候也点不到，免得点标签右半边时误关
             .opacity(on || hover ? 1 : 0)
             .allowsHitTesting(on || hover)
-            .help("关掉这个标签页")
+            .help("关闭标签页")
         }
         .padding(.leading, 12).padding(.trailing, 6)
         // 和标签条一样高：当前那一签的墨线正好压在底下那道分隔线上，像书边的索引签贴着页边。
@@ -347,7 +347,7 @@ struct BrowserToolbar: View {
     var body: some View {
         HStack(spacing: 2) {
             Button(action: collapseNav) { Image(systemName: "sidebar.left") }
-                .keyboardShortcut("s", modifiers: [.command, .control]).help("收起 / 展开左边的目录（⌃⌘S）")
+                .keyboardShortcut("s", modifiers: [.command, .control]).help("显示或隐藏侧栏（⌃⌘S）")
                 .background(GeometryReader { g in
                     Color.clear
                         .onAppear { Self.navFrame = g.frame(in: .global) }
@@ -371,11 +371,11 @@ struct BrowserToolbar: View {
                     // 地址栏会把它挤成「10…」—— 百分比必须整个看得见
                     .fixedSize()
             }
-            .help(web.fitToWidth ? "全览：整页缩到刚好放下。点一下回到 1:1" : "1:1 原大。点一下整页缩到刚好放下")
+            .help(web.fitToWidth ? "已缩放以适合宽度，点按恢复原始大小" : "原始大小，点按缩放以适合宽度")
             Button { sidebarShown.toggle() } label: { Image(systemName: "sidebar.right") }
                 .disabled(!sidebarFits)
-                .help(!sidebarFits ? "这么宽放不下右边的侧栏 —— 收起左边的目录（⌃⌘S）或者把窗口拉宽"
-                      : sidebarShown ? "收起右边的侧栏" : "展开右边的侧栏")
+                .help(!sidebarFits ? "窗口太窄，隐藏左侧目录（⌃⌘S）或加宽窗口后可显示"
+                      : sidebarShown ? "隐藏右侧栏" : "显示右侧栏")
         }
         .buttonStyle(.icon)
         .padding(.leading, max(D.inline, lead)).padding(.trailing, D.inline)
@@ -597,7 +597,7 @@ struct BrowserSidebar: View {
     static func say(_ e: Error) -> String {
         let first = e.localizedDescription.split(separator: "\n").first.map(String.init) ?? e.localizedDescription
         return first.contains("命中风控")
-            ? first + "。不会自己重试；要解锁，回到「今日」在采集闸门那一条上点「我知道了，解锁」。"
+            ? first + "。采集已暂停，可在「今日」中恢复。"
             : first
     }
 }
@@ -658,7 +658,7 @@ struct PageVerdict: View {
 
     private var page: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionHead(text: "这一页")
+            SectionHead(text: "当前页面")
                 .frame(height: band > 0 ? band : nil)
             if let title {
                 Text(title).font(D.bodyEmph).lineLimit(3)
@@ -684,23 +684,23 @@ struct PageVerdict: View {
     @ViewBuilder private var verdict: some View {
         if let c = ctx {
             if c.site == nil {
-                state("认不出这一页是哪个岗位", note: "能在这里直接收的是岗位详情页：BOSS 直聘、字节、腾讯，和飞书招聘建的官网（蔚来、小鹏这一类）。别家官网靠岗位池「网申」那一栏的订阅进来。")
+                state("无法识别岗位", note: "支持 BOSS 直聘、字节跳动、腾讯和飞书招聘的岗位详情页。其他官网可在「找岗位」中订阅。")
             } else if c.platformJobId == nil {
-                state("\(c.siteLabel ?? "") · 不是岗位详情页", note: "点进一个岗位、看到完整的职位描述之后，这里才能收录。")
+                state("\(c.siteLabel ?? "") · 非岗位详情页", note: "打开岗位详情页后即可加入岗位池。")
             } else if let j = c.job {
                 inPool(c, j)
             } else {
                 VStack(alignment: .leading, spacing: D.group) {
-                    StateWord(text: "还没收进岗位池")
-                    Button(working ? "正在读这一页…" : "收进岗位池", action: onIngest)
+                    StateWord(text: "未加入岗位池")
+                    Button(working ? "正在读取…" : "加入岗位池", action: onIngest)
                         .buttonStyle(.ink).disabled(working)
-                    note("读的是你眼前这一页的岗位详情（JD 全文），不开新页。")
+                    note("读取当前页面的职位描述。")
                 }
             }
         } else if url.hasPrefix("http") {
-            Text("读取中…").font(D.small).foregroundStyle(D.faint)
+            Text("正在读取…").font(D.small).foregroundStyle(D.faint)
         } else if !url.isEmpty {
-            state("这是一张本地页面，不是招聘站。", note: nil)
+            state("本地页面", note: nil)
         }
     }
 
@@ -714,27 +714,27 @@ struct PageVerdict: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 Divider().overlay(D.rule)
-                ledger("池里") {
+                ledger("岗位池") {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(j.hasFullJd ? "已收 · 有 JD 全文" : "已收 · 只有列表摘要").font(D.small)
+                        Text(j.hasFullJd ? "已加入 · 完整描述" : "已加入 · 仅摘要").font(D.small)
                         if !j.hasFullJd {
-                            Button(working ? "正在读这一页…" : "用这一页补全 JD", action: onIngest)
+                            Button(working ? "正在读取…" : "补全职位描述", action: onIngest)
                                 .controlSize(.small).disabled(working)
                         }
                     }
                 }
-                ledger("投过") {
+                ledger("投递") {
                     if let a = c.applied {
-                        Text("这一条已投过 · \(String(a.sentAt.prefix(10)))").font(D.small)
+                        Text("已投递 · \(String(a.sentAt.prefix(10)))").font(D.small)
                     } else {
-                        Text("还没投").font(D.small).foregroundStyle(D.quiet)
+                        Text("未投递").font(D.small).foregroundStyle(D.quiet)
                     }
                 }
                 // 这一条已经投了，冷却说的就是它自己 —— 再上一行朱是把同一个事实念两遍
                 if c.applied == nil {
-                    ledger("冷却") { cooldown(c.cooldown) }
+                    ledger("投递间隔") { cooldown(c.cooldown) }
                 }
-                ledger("分数") {
+                ledger("评分") {
                     VStack(alignment: .leading, spacing: 2) {
                         if let s = j.finalScore {
                             HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -743,11 +743,11 @@ struct PageVerdict: View {
                             }
                         } else {
                             // 没分就说没分，不放一个「—」占着数字的位置再念一遍
-                            Text("还没有分").font(D.small).foregroundStyle(D.quiet)
+                            Text("未评分").font(D.small).foregroundStyle(D.quiet)
                         }
                         // 没披露的维度不计分母，分数因此可能被封顶 —— 写出来，别让一个分数假装是全貌
                         if !j.unknownDims.isEmpty {
-                            Text("未披露：" + j.unknownDims.map(Words.dim).joined(separator: "、"))
+                            Text("未注明：" + j.unknownDims.map(Words.dim).joined(separator: "、"))
                                 .font(D.tiny).foregroundStyle(D.faint)
                         }
                     }
@@ -755,9 +755,9 @@ struct PageVerdict: View {
             }
             if c.applied == nil {
                 VStack(alignment: .leading, spacing: D.inline) {
-                    Button("记录这次投递") { onRecord(j.jobId) }
+                    Button("记录投递…") { onRecord(j.jobId) }
                         .buttonStyle(.ink)
-                    note("先在页面里自己点「沟通」或投递，回来再记。记的时候要指认你实际发出去的那份简历。")
+                    note("在页面中完成投递后再记录，并选择实际发送的简历。")
                 }
                 .padding(.top, 4)
             }
@@ -769,9 +769,9 @@ struct PageVerdict: View {
             // 全栏唯一可能出现的朱：要不要再投一次同类岗，是你的决定
             StateWord(text: cd.reason, owed: true).fixedSize(horizontal: false, vertical: true)
         } else if let n = cd?.daysAgo {
-            Text("\(Int(n)) 天前投过同类岗，已过冷却期").font(D.small).foregroundStyle(D.quiet)
+            Text("\(Int(n)) 天前投过同类岗位，已超过建议间隔").font(D.small).foregroundStyle(D.quiet)
         } else {
-            Text("没投过这家的同类岗").font(D.small).foregroundStyle(D.quiet)
+            Text("未投过该公司同类岗位").font(D.small).foregroundStyle(D.quiet)
         }
     }
 
@@ -793,9 +793,9 @@ struct PageVerdict: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
                 Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
-                Text("已收进岗位池").font(.system(size: 12, weight: .medium))
+                Text("已加入岗位池").font(.system(size: 12, weight: .medium))
             }
-            Text("\(Words.ingest(r.outcome)) · JD \(Int(r.jdChars)) 字"
+            Text("\(Words.ingest(r.outcome)) · 职位描述 \(Int(r.jdChars)) 字"
                  + (r.finalScore.map { " · \(Int($0)) 分" } ?? ""))
                 .font(D.tiny).foregroundStyle(D.quiet)
             ForEach(r.notes, id: \.self) { n in note(n) }
@@ -810,19 +810,19 @@ struct PageVerdict: View {
                 VStack(alignment: .leading, spacing: 3) {
                     if let o = outline {
                         HStack(spacing: D.inline) {
-                            Text("已存好这一页的结构 · \(Int(o.lines)) 行").font(D.tiny).foregroundStyle(D.quiet)
-                            Button("打开所在目录") {
+                            Text("已导出页面结构 · \(Int(o.lines)) 行").font(D.tiny).foregroundStyle(D.quiet)
+                            Button("在访达中显示") {
                                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: o.path)])
                             }
                             .buttonStyle(.note)
                         }
                     } else {
-                        Button("把这一页的结构存给开发者", action: onOutline).buttonStyle(.note)
-                        note("页面认不出、或者网站改版时用。只记标签和样式名，不带正文。")
+                        Button("导出页面结构", action: onOutline).buttonStyle(.note)
+                        note("用于反馈无法识别的页面，仅包含页面结构，不含文字内容。")
                     }
                 }
             }
-            note("这里不会替你点页面上的任何按钮。打招呼、投递都在页面里由你自己点，点完回到这里记一笔。")
+            note("应用不会点击页面上的任何按钮。沟通和投递请在页面中自行完成，然后回到这里记录。")
         }
     }
 

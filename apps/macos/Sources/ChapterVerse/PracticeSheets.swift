@@ -18,16 +18,16 @@ struct AddQuestionSheet: View {
     @State private var url = ""
 
     private static let sources: [(String, String)] = [
-        ("real_interview", "我面到的真题"),
-        ("manual", "手动录入的面经"),
-        ("web_scrape", "网上看到的"),
+        ("real_interview", "真实面试"),
+        ("manual", "面经"),
+        ("web_scrape", "网络资料"),
         ("official_doc", "官方文档"),
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: D.group) {
-            Text(topic.isEmpty ? "加一道题" : "加一道题：\(topic)").font(D.sectionTitle)
-            Text("真题默认标「已核实」，网上抄的默认「未核实」。")
+            Text(topic.isEmpty ? "添加题目" : "添加题目：\(topic)").font(D.sectionTitle)
+            Text("真实面试题默认为「已核实」，网络资料默认为「未核实」。")
                 .font(D.small).foregroundStyle(D.quiet)
 
             TextEditor(text: $content)
@@ -35,7 +35,7 @@ struct AddQuestionSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(D.rule))
 
             if topic.isEmpty {
-                TextField("主题（如 MySQL，可留空）", text: $typedTopic)
+                TextField("主题（选填，例：MySQL）", text: $typedTopic)
                     .textFieldStyle(.paper).frame(width: 240)
             }
 
@@ -44,26 +44,26 @@ struct AddQuestionSheet: View {
                     ForEach(Self.sources, id: \.0) { Text($0.1).tag($0.0) }
                 }
                 .labelsHidden().frame(width: 160)
-                TextField("来源 *（如「2026-09-12 某某科技一面」或链接）", text: $sourceRef)
+                TextField("来源（必填，例：某某科技一面 或 链接）", text: $sourceRef)
                     .textFieldStyle(.paper)
             }
 
             if model.practiceKind == .algorithm {
                 HStack(spacing: D.inline) {
                     Picker("", selection: $difficulty) {
-                        Text("难度（可留空）").tag("")
+                        Text("难度（选填）").tag("")
                         Text("简单").tag("easy")
                         Text("中等").tag("medium")
                         Text("困难").tag("hard")
                     }
                     .labelsHidden().frame(width: 140)
-                    TextField("原题链接（可留空）", text: $url)
+                    TextField("原题链接（选填）", text: $url)
                         .textFieldStyle(.paper)
                 }
             }
 
             HStack {
-                Text("加完可以接着录下一道，来源会留着。")
+                Text("添加后可继续录入，来源会保留。")
                     .font(D.tiny).foregroundStyle(D.faint)
                 Spacer()
                 Button("关闭") { onClose() }
@@ -110,9 +110,9 @@ struct ExpandSheet: View {
     @State private var added = 0
 
     private static let diffs: [(String, String, String)] = [
-        ("easy", "基础", "能说清概念和常见用法"),
-        ("medium", "进阶", "要讲得出取舍和边界"),
-        ("hard", "深入", "要扛得住连续追问，涉及权衡与失败场景"),
+        ("easy", "基础", "说清概念和常见用法"),
+        ("medium", "进阶", "讲出取舍和边界"),
+        ("hard", "深入", "应对连续追问，涉及权衡与故障场景"),
     ]
 
     var body: some View {
@@ -122,7 +122,7 @@ struct ExpandSheet: View {
                 Spacer()
                 Button("关闭") { onClose() }
             }
-            Prose(text: "从这一块已有的题往下长。不会凭空生成一套题库 —— 那种题你没法判断它会不会真的被问到。",
+            Prose(text: "基于该主题已有的题目扩展。",
                   font: D.small).foregroundStyle(D.quiet)
 
             HStack(spacing: D.inline) {
@@ -139,7 +139,7 @@ struct ExpandSheet: View {
             Text(Self.diffs.first { $0.0 == difficulty }?.2 ?? "")
                 .font(D.tiny).foregroundStyle(D.faint)
 
-            Button(model.busy ? "生成中…" : (result == nil ? "生成" : "重新生成")) {
+            Button(model.busy ? "正在生成…" : (result == nil ? "生成" : "重新生成")) {
                 Task {
                     picked = []
                     added = 0
@@ -150,7 +150,7 @@ struct ExpandSheet: View {
             .buttonStyle(.ink).disabled(model.busy)
 
             if added > 0 {
-                Text("已收进题库 \(added) 道。").font(D.small).foregroundStyle(D.quiet)
+                Text("已加入题库 \(added) 道。").font(D.small).foregroundStyle(D.quiet)
             }
             if let r = result { proposals(r) }
             Spacer(minLength: 0)
@@ -161,17 +161,17 @@ struct ExpandSheet: View {
 
     @ViewBuilder private func proposals(_ r: ExpandResult) -> some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            Text("基于 \(r.basedOn.count) 道已有的题 · 走 \(r.provider) · 敏感级 \(r.visibility.rawValue)")
+            Text("基于 \(r.basedOn.count) 道已有题目 · 使用 \(r.provider) · 可见范围 \(r.visibility.rawValue)")
                 .font(D.tiny).foregroundStyle(D.faint)
             if !r.dropped.isEmpty {
                 // 指不回任何一道已有题目的产出不会给你看 —— 但丢了多少要说
-                Prose(text: "校验丢掉了 \(r.dropped.count) 条：\(r.dropped.map(\.reason).joined(separator: "、"))。",
+                Prose(text: "已舍弃 \(r.dropped.count) 道：\(r.dropped.map(\.reason).joined(separator: "、"))。",
                       font: D.tiny).foregroundStyle(D.faint)
             }
             if r.proposals.isEmpty {
-                Empty(text: "这次没有可用的产出。换个难度再试一次。")
+                Empty(text: "未生成可用的题目，请换个难度重试。")
             } else {
-                Text("勾上你认为这一档确实会问的。收进来的题标为「未核实」，复习优先级低于你真面到的题。")
+                Text("请勾选要收录的题目。收录的题目标记为「未核实」，复习优先级低于真实面试题。")
                     .font(D.tiny).foregroundStyle(D.faint)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -189,7 +189,7 @@ struct ExpandSheet: View {
                                     HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                                         Prose(text: p.content, font: D.small)
                                             .foregroundStyle(p.duplicate ? D.faint : D.ink)
-                                        if p.duplicate { StateWord(text: "库里已有") }
+                                        if p.duplicate { StateWord(text: "题库已有") }
                                     }
                                     Prose(text: p.rationale, font: D.tiny).foregroundStyle(D.faint)
                                     Prose(text: "扩展自：\(p.fromContent)", font: D.tiny)
@@ -201,7 +201,7 @@ struct ExpandSheet: View {
                         }
                     }
                 }
-                Button("收进题库（\(picked.count)）") {
+                Button("加入题库（\(picked.count)）") {
                     let chosen = picked.sorted().compactMap { i in
                         i < r.proposals.count ? r.proposals[i] : nil
                     }
@@ -251,22 +251,22 @@ struct ImportMdSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: D.group) {
             HStack {
-                Text("从 Markdown 导题").font(D.sectionTitle)
+                Text("从 Markdown 导入").font(D.sectionTitle)
                 Spacer()
                 Button("关闭") { onClose() }
             }
             if parsed == nil && llm == nil && done == nil && llmDone == nil {
                 Picker("", selection: $byModel) {
-                    Text("按写法认（不经过模型）").tag(false)
-                    Text("让模型认题").tag(true)
+                    Text("按格式识别").tag(false)
+                    Text("AI 识别").tag(true)
                 }
                 .pickerStyle(.segmented).labelsHidden().frame(width: 360)
             }
             if byModel {
-                Prose(text: "给题藏在段落里的笔记用。模型每认出一道题，都得指出它依据的是笔记里哪一句 —— 对不上原文的不收；答案也只收笔记里的原话，模型自己写的答案一律扔掉。",
+                Prose(text: "适用于题目分散在段落中的笔记。每道题都需对应笔记原文，答案仅采用原文内容。",
                       font: D.small).foregroundStyle(D.quiet)
             } else {
-                Prose(text: "认两种写法：列表项，和以问号结尾的整行。二级标题变分类，三级拼成「主题 · 子主题」，代码块整块跳过。导进来的是你写的东西，不经过模型。",
+                Prose(text: "识别列表项和以问号结尾的行。二级标题作为分类，三级标题作为子主题，代码块会跳过。",
                       font: D.small).foregroundStyle(D.quiet)
             }
 
@@ -281,7 +281,7 @@ struct ImportMdSheet: View {
             } else if let p = parsed {
                 picker(p)
             } else {
-                Button("选一份 Markdown 笔记") {
+                Button("选择文件…") {
                     Task {
                         parsed = await model.pickMarkdown()
                         // 你选这份文件本来就是想把它导进来，
@@ -291,7 +291,7 @@ struct ImportMdSheet: View {
                     }
                 }
                 .buttonStyle(.ink)
-                Text(".md / .markdown / .txt 都行。文件不会被改动。")
+                Text("支持 .md、.markdown、.txt，不会修改原文件。")
                     .font(D.tiny).foregroundStyle(D.faint)
             }
             Spacer(minLength: 0)
@@ -307,16 +307,16 @@ struct ImportMdSheet: View {
         let g = model.gate(.md_extract)
         VStack(alignment: .leading, spacing: D.inline) {
             Toggle(isOn: $isPublic) {
-                Text("这份笔记是公开资料（公开博客、官方文档）").font(D.small)
+                Text("公开资料（如公开博客、官方文档）").font(D.small)
             }
             .toggleStyle(.paper)
-            Text("不勾就按私有处理：只走你允许处理私有内容的接入点或本机模型。")
+            Text("未勾选时按私有内容处理，仅发送给允许私有内容的模型服务。")
                 .font(D.tiny).foregroundStyle(D.faint)
             if let g, model.blocked(.md_extract, publicPayload: isPublic) {
-                Prose(text: g.message ?? "现在没有能用的模型接入点。", font: D.small)
+                Prose(text: g.message ?? "尚未配置模型服务。", font: D.small)
                     .foregroundStyle(D.quiet)
             }
-            Button(model.busy ? "模型在认…" : "选一份笔记让模型认题") {
+            Button(model.busy ? "正在识别…" : "选择文件…") {
                 Task {
                     llm = await model.parseMdWithModel(isPublic: isPublic)
                     // 题面是模型的措辞，所以默认一道都不勾 —— 你看过才收（和题库扩展同一条规矩）
@@ -324,7 +324,7 @@ struct ImportMdSheet: View {
                 }
             }
             .buttonStyle(.ink).disabled(model.busy || model.blocked(.md_extract, publicPayload: isPublic))
-            Text(".md / .markdown / .txt 都行。文件不会被改动。")
+            Text("支持 .md、.markdown、.txt，不会修改原文件。")
                 .font(D.tiny).foregroundStyle(D.faint)
         }
     }
@@ -335,23 +335,23 @@ struct ImportMdSheet: View {
             HStack(alignment: .firstTextBaseline) {
                 Text((r.file as NSString).lastPathComponent).font(D.bodyEmph)
                 Spacer()
-                Text("模型认出 \(r.questions.count) 道，\(fresh.count) 道是新的 · 走 \(r.provider)")
+                Text("识别出 \(r.questions.count) 道，其中新题 \(fresh.count) 道 · 使用 \(r.provider)")
                     .font(D.small).foregroundStyle(D.quiet)
             }
             if !r.dropped.isEmpty {
                 // 丢了多少、为什么丢，要说出来 —— 别让人以为模型只认出这么几道
-                Prose(text: "对不上原文、丢掉了 \(r.dropped.count) 道：" + Array(Set(r.dropped.map(\.reason))).joined(separator: "；"),
+                Prose(text: "与原文不符，已舍弃 \(r.dropped.count) 道：" + Array(Set(r.dropped.map(\.reason))).joined(separator: "；"),
                       font: D.tiny).foregroundStyle(D.faint)
             }
             if r.questions.isEmpty {
-                Empty(text: "这次一道都没认出来。可以再试一次，或者换回不经过模型的那条路。")
-                Button("换一份") { llm = nil }.controlSize(.small)
+                Empty(text: "未识别出题目。可重试，或改用「按格式识别」。")
+                Button("重新选择") { llm = nil }.controlSize(.small)
             } else {
                 HStack(spacing: D.inline) {
-                    Button("全选新的") { llmPicked = Set(fresh.map(\.id)) }.controlSize(.small)
-                    Button("全不选") { llmPicked = [] }.controlSize(.small)
+                    Button("选择新题") { llmPicked = Set(fresh.map(\.id)) }.controlSize(.small)
+                    Button("取消全选") { llmPicked = [] }.controlSize(.small)
                     Spacer()
-                    Text("选了 \(llmPicked.count) 道").font(D.small).foregroundStyle(D.quiet)
+                    Text("已选 \(llmPicked.count) 道").font(D.small).foregroundStyle(D.quiet)
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -372,7 +372,7 @@ struct ImportMdSheet: View {
                                     }
                                     HStack(spacing: D.inline) {
                                         if let t = q.topic { Text(t).font(D.tiny).foregroundStyle(D.quiet) }
-                                        if q.duplicate { StateWord(text: "题库里已经有了") }
+                                        if q.duplicate { StateWord(text: "题库已有") }
                                     }
                                 }
                             }
@@ -381,15 +381,15 @@ struct ImportMdSheet: View {
                         }
                     }
                 }
-                Toggle(isOn: $real) { Text("这份笔记记的是我自己面到的真题").font(D.small) }
+                Toggle(isOn: $real) { Text("真实面试题").font(D.small) }
                     .toggleStyle(.paper)
                 HStack(spacing: D.inline) {
-                    Button("收进题库（\(llmPicked.count) 道）") {
+                    Button("加入题库（\(llmPicked.count) 道）") {
                         let chosen = r.questions.filter { llmPicked.contains($0.id) }
                         Task { llmDone = await model.importMdLlm(chosen, real: real) }
                     }
                     .buttonStyle(.ink).disabled(llmPicked.isEmpty)
-                    Text("收进的题标为「未核实」，来源记着文件名、行号和「模型认的题，我已确认」。")
+                    Text("收录的题目标记为「未核实」，来源记录文件名和行号。")
                         .font(D.tiny).foregroundStyle(D.faint)
                 }
             }
@@ -398,13 +398,13 @@ struct ImportMdSheet: View {
 
     @ViewBuilder private func llmFinished(_ d: DrillImportMdLlmResult) -> some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "导完了")
-            Text("收进 \(Int(d.added)) 道"
-                 + (d.skippedDuplicates > 0 ? "，\(Int(d.skippedDuplicates)) 道已经在库里" : "")
-                 + (d.rejected > 0 ? "，\(Int(d.rejected)) 道再核一遍时对不上原文、没收" : "") + "。")
+            SectionHead(text: "导入完成")
+            Text("已导入 \(Int(d.added)) 道"
+                 + (d.skippedDuplicates > 0 ? "，\(Int(d.skippedDuplicates)) 道已存在" : "")
+                 + (d.rejected > 0 ? "，\(Int(d.rejected)) 道与原文不符" : "") + "。")
                 .font(D.body)
             HStack {
-                Button("再导一份") { llm = nil; llmDone = nil; llmPicked = [] }
+                Button("继续导入") { llm = nil; llmDone = nil; llmPicked = [] }
                 Button("完成") { onClose() }.buttonStyle(.ink)
             }
         }
@@ -412,15 +412,15 @@ struct ImportMdSheet: View {
 
     @ViewBuilder private func finished(_ d: DrillImportMdResult) -> some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "导完了")
-            Text("收进 \(Int(d.added)) 道"
-                 + (d.skippedDuplicates > 0 ? "，跳过 \(Int(d.skippedDuplicates)) 道重复的" : "") + "。")
+            SectionHead(text: "导入完成")
+            Text("已导入 \(Int(d.added)) 道"
+                 + (d.skippedDuplicates > 0 ? "，跳过重复 \(Int(d.skippedDuplicates)) 道" : "") + "。")
                 .font(D.body)
             // 三个月后翻到一道题还查得到它从哪来
-            Prose(text: "来源记的是文件名加行号。可信度\(real ? "是「已核实」—— 你说了这是真题" : "是「未核实」")。",
+            Prose(text: "来源记录文件名和行号，可信度为\(real ? "「已核实」" : "「未核实」")。",
                   font: D.tiny).foregroundStyle(D.faint)
             HStack {
-                Button("再导一份") { parsed = nil; done = nil; picked = [] }
+                Button("继续导入") { parsed = nil; done = nil; picked = [] }
                 Button("完成") { onClose() }.buttonStyle(.ink)
             }
         }
@@ -432,7 +432,7 @@ struct ImportMdSheet: View {
             HStack(alignment: .firstTextBaseline) {
                 Text((p.file as NSString).lastPathComponent).font(D.bodyEmph)
                 Spacer()
-                Text("认出 \(p.questions.count) 条，其中 \(fresh) 条是新的")
+                Text("识别出 \(p.questions.count) 道，其中新题 \(fresh) 道")
                     .font(D.small).foregroundStyle(D.quiet)
             }
             if !p.skipped.isEmpty {
@@ -441,16 +441,16 @@ struct ImportMdSheet: View {
             }
 
             if p.questions.isEmpty {
-                Empty(text: "这份文件里一条都没认出来。条目要么是列表项（- 开头），要么是以问号结尾的整行。")
+                Empty(text: "未识别出题目。题目需为列表项（以 - 开头）或以问号结尾的行。")
             } else {
                 HStack(spacing: D.inline) {
-                    Button("全选新的") {
+                    Button("选择新题") {
                         picked = Set(p.questions.filter { !$0.duplicate }.map { Int($0.line) })
                     }
                     .controlSize(.small)
-                    Button("全不选") { picked = [] }.controlSize(.small)
+                    Button("取消全选") { picked = [] }.controlSize(.small)
                     Spacer()
-                    Text("选了 \(picked.count) 条").font(D.small).foregroundStyle(D.quiet)
+                    Text("已选 \(picked.count) 道").font(D.small).foregroundStyle(D.quiet)
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -470,7 +470,7 @@ struct ImportMdSheet: View {
                                         if let t = q.topic, !t.isEmpty {
                                             Text(t).font(D.tiny).foregroundStyle(D.quiet)
                                         }
-                                        if q.duplicate { StateWord(text: "题库里已经有了") }
+                                        if q.duplicate { StateWord(text: "题库已有") }
                                         Text("第 \(Int(q.line)) 行")
                                             .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
                                     }
@@ -482,18 +482,18 @@ struct ImportMdSheet: View {
                     }
                 }
                 Toggle(isOn: $real) {
-                    Text("这份笔记记的是我自己面到的真题").font(D.small)
+                    Text("真实面试题").font(D.small)
                 }
-                Text("勾了可信度就是「已核实」，复习会排得更密。没面到过的题勾上去，只会让真正考过你的那些题被挤到后面。")
+                Text("勾选后可信度为「已核实」，复习频率更高。")
                     .font(D.tiny).foregroundStyle(D.faint)
                     .frame(maxWidth: D.proseWidth, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: D.inline) {
-                    Button("收进题库（\(picked.count) 条）") {
+                    Button("加入题库（\(picked.count) 道）") {
                         Task { done = await model.importMarkdown(lines: picked.sorted(), real: real) }
                     }
                     .buttonStyle(.ink).disabled(picked.isEmpty)
-                    Text("收进的是\(model.practiceKind == .concept ? "八股" : (model.practiceKind == .algorithm ? "算法" : "代码"))题库。")
+                    Text("将加入\(model.practiceKind == .concept ? "基础知识" : (model.practiceKind == .algorithm ? "算法" : "代码练习"))题库。")
                         .font(D.tiny).foregroundStyle(D.faint)
                 }
             }

@@ -197,7 +197,7 @@ export function renderMapHtml(map: CodeMap): string {
 
   const attribNote =
     map.attribution === 'unavailable'
-      ? '这份代码来自压缩包，<b>没有提交历史</b>：图上的结构是真的，但「哪块是你写的」算不出来 —— 不是 0%，是这份材料回答不了。'
+      ? '这份代码来自压缩包，<b>没有提交历史</b>：结构准确，但无法判断哪些部分由你编写（不是 0%，而是无法判断）。'
       : `归因钉在 <code>${esc((map.repo.revision ?? '').slice(0, 8))}</code> 上。<b>加粗边框</b>的是归因认定你碰过的模块。`;
 
   return `<!doctype html>
@@ -255,7 +255,7 @@ ${
   map.unidentified.length
     ? `<h2>没能识别的模块（${map.unidentified.length}）</h2><p class="un">${map.unidentified
         .map((u) => `<code>${esc(u)}</code>`)
-        .join('')}</p><p class="meta">看不出来就是看不出来。这些模块的结构和归因照样是真的，只是缺一句「它是干什么的」—— 你自己补比让模型猜准。</p>`
+        .join('')}</p><p class="meta">这些模块的结构和归因仍然准确，只是缺少用途说明，建议自行补充。</p>`
     : ''
 }
 ${unidentified.size === map.nodes.length ? '<p class="meta">这是一张<b>骨架图</b>：模块、依赖、归因都算出来了，但没有跑解读。</p>' : ''}

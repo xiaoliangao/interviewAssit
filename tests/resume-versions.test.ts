@@ -119,8 +119,8 @@ describe('采用：把一版钉死成「要发出去的那一份」', () => {
     } catch (e) {
       msg = (e as Error).message;
     }
-    expect(msg).toContain('草稿');
-    expect(msg).toMatch(/最终稿/);
+    expect(msg).toContain('预览版');
+    expect(msg).toMatch(/正式版/);
   });
 
   it('没渲染出文件的采用不了', () => {
@@ -159,7 +159,7 @@ describe('改了事实：待发的旧草稿失效，历史投递不变', () => {
     const reasons = staleReasons(db, 'v1');
     expect(reasons.length).toBe(1);
     expect(reasons[0]).toContain('claim-proj-001');
-    expect(reasons[0]).toContain('责任等级');
+    expect(reasons[0]).toContain('参与程度');
     expect(reasons[0]).toContain('参与');
   });
 
@@ -245,7 +245,7 @@ describe('改了事实：待发的旧草稿失效，历史投递不变', () => {
     });
     // 投递记录指着它。取消的话，「这次投递用的是哪一版」就指向一版
     // 被标记成「没在用」的简历
-    expect(() => unadoptVersion(db, 'v1')).toThrow(/投出去过/);
+    expect(() => unadoptVersion(db, 'v1')).toThrow(/已用于 1 次投递/);
   });
 });
 
@@ -380,7 +380,7 @@ describe('失效判断不靠时间戳精度', () => {
     const reasons = staleReasons(db, r.resumeVersionId);
     expect(reasons.length).toBe(1);
     expect(reasons[0]).toContain('claim-proj-001');
-    expect(reasons[0]).toContain('责任等级');
+    expect(reasons[0]).toContain('参与程度');
   });
 
   it('生成之前的改动不算 —— 水位线记的是生成那一刻', async () => {

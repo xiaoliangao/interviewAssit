@@ -143,7 +143,7 @@ export function applyEventProposals(db: Db, proposals: EventProposal[]): ApplyPr
       }
       const detail =
         p.candidates > 1
-          ? `邮件主题：${p.subject}\n⚠️ ${p.company} 下有 ${p.candidates} 条投递，这里挂在最近投的那条上 —— 确认前先核对是不是这个岗位`
+          ? `邮件主题：${p.subject}\n⚠️ ${p.company} 有 ${p.candidates} 条投递，已关联到最近的一条。确认前请核对岗位。`
           : `邮件主题：${p.subject}`;
       if (p.candidates > 1) out.ambiguous++;
       logApplicationEvent(db, p.applicationId, {

@@ -130,10 +130,10 @@ const VALUES: ReadinessValue[] = ['solid', 'shaky', 'failed'];
 /** 记一条准备度事件。返回事件 id。只增不改 —— 撤销也是追加一条 */
 export function recordReadiness(db: Db, input: RecordReadinessInput): number {
   if (!VALUES.includes(input.readiness)) {
-    throw new Error(`准备度只能是 ${VALUES.join(' / ')}`);
+    throw new Error(`掌握程度只能是 ${VALUES.join(' / ')}`);
   }
   const exists = db.prepare('SELECT 1 FROM claims WHERE id = ?').get(input.claimId);
-  if (!exists) throw new Error(`找不到主张 ${input.claimId}。先跑一次同步让它进库。`);
+  if (!exists) throw new Error(`找不到经历要点 ${input.claimId}。`);
   const r = db
     .prepare(
       `INSERT INTO claim_readiness_events (claim_id, readiness, source, turn_id, note)
@@ -154,6 +154,6 @@ export function reviseReadiness(
   input: { claimId: string; readiness: ReadinessValue; note: string },
 ): number {
   const note = input.note?.trim();
-  if (!note) throw new Error('写清楚为什么改准备度 —— 说不清理由的补偿和一次误点分不开');
+  if (!note) throw new Error('请填写修改原因');
   return recordReadiness(db, { claimId: input.claimId, readiness: input.readiness, source: 'manual', note });
 }

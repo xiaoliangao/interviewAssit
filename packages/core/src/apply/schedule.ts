@@ -35,8 +35,7 @@ export class AmbiguousTime extends Error {
   constructor(msg: string) {
     super(
       `${msg}\n\n` +
-        '排期不接受含糊的时间。一场记错时间的面试比没记更糟 —— ' +
-        '你会照着它准备，然后错过真的那一场。先跟对方确认清楚再填。',
+        '请与对方确认准确时间后再填写。',
     );
     this.name = 'AmbiguousTime';
   }
@@ -63,12 +62,12 @@ function requireExactTime(raw: string, what = '开始时间'): string {
   const s = raw.trim();
   if (!FULL_ISO.test(s)) {
     throw new AmbiguousTime(
-      `${what}「${s}」不是一个确定的时刻。要的是带时区偏移的完整时间，` +
+      `${what}「${s}」不是确切的时间。请填写带时区的完整时间，` +
         '例如 2026-10-08T14:00:00+08:00。',
     );
   }
   const d = new Date(s);
-  if (Number.isNaN(d.getTime())) throw new AmbiguousTime(`${what}「${s}」解析不出来。`);
+  if (Number.isNaN(d.getTime())) throw new AmbiguousTime(`${what}「${s}」无法解析。`);
   return d.toISOString();
 }
 
@@ -168,7 +167,7 @@ export function getSchedule(db: Db, id: string, now = new Date()): ScheduleRow |
 export function scheduleInterview(db: Db, input: ScheduleInput, now = new Date()): ScheduleRow {
   const app = db.prepare('SELECT id FROM applications WHERE id = ?').get(input.applicationId);
   if (!app) throw new Error(`找不到投递记录 ${input.applicationId}`);
-  if (!input.round.trim()) throw new Error('要写清是哪一轮：' + ROUNDS.join(' / '));
+  if (!input.round.trim()) throw new Error('请选择面试轮次：' + ROUNDS.join(' / '));
 
   if (input.sourceEventId != null) {
     const had = db
@@ -211,9 +210,9 @@ export function scheduleInterview(db: Db, input: ScheduleInput, now = new Date()
  */
 export function reschedule(db: Db, id: string, startAt: string, reason?: string, now = new Date()): ScheduleRow {
   const cur = getSchedule(db, id, now);
-  if (!cur) throw new Error(`找不到这一场排期 ${id}`);
+  if (!cur) throw new Error(`找不到该面试安排 ${id}`);
   if (cur.status === 'cancelled') {
-    throw new ScheduleConflict('这一场已经取消了。要重新面就排一场新的 —— 取消过的那一条留着是为了记住它发生过。');
+    throw new ScheduleConflict('该面试已取消。如需重新安排，请新建一场。');
   }
   const next = requireExactTime(startAt, '新的开始时间');
   if (next === cur.startAt) return cur;
@@ -235,7 +234,7 @@ export function reschedule(db: Db, id: string, startAt: string, reason?: string,
 /** 取消。行留着并标出来 —— 「这一场取消过」和「从来没有过」不是一回事 */
 export function cancelSchedule(db: Db, id: string, reason?: string, now = new Date()): ScheduleRow {
   const cur = getSchedule(db, id, now);
-  if (!cur) throw new Error(`找不到这一场排期 ${id}`);
+  if (!cur) throw new Error(`找不到该面试安排 ${id}`);
   if (cur.status === 'cancelled') return cur;
   db.transaction(() => {
     db.prepare(
@@ -309,7 +308,7 @@ export function upcoming(db: Db, opts: { days?: number; now?: Date } = {}): Sche
  */
 export function scheduleIcsEvent(db: Db, id: string): CalendarEvent {
   const s = getSchedule(db, id);
-  if (!s) throw new Error(`找不到这一场排期 ${id}`);
+  if (!s) throw new Error(`找不到该面试安排 ${id}`);
   return {
     uid: s.icsUid,
     sequence: s.icsSequence,

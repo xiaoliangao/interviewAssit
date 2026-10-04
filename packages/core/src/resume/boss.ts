@@ -191,7 +191,7 @@ export function bossCopy(db: Db, facts: FactBase, opts: BossCopyOptions = {}): B
     } catch (e) {
       // 岗位只用来排序，没有 JD 存档不该让整份文案出不来
       if (!(e instanceof NoArchivedJd)) throw e;
-      note = '这个岗位没有 JD 存档，没法按它排序；下面是按责任等级排的';
+      note = '该岗位没有保存 JD，以下按参与程度排序';
     }
   } else if (jdText) {
     jobId = opts.jobId ?? null;
@@ -204,7 +204,7 @@ export function bossCopy(db: Db, facts: FactBase, opts: BossCopyOptions = {}): B
     if (c.verification_status === '已确认') confirmed.push(c);
     // 「不采用」是你已经做过的决定，不再报一遍
     else if (c.verification_status !== '不采用') {
-      excluded.push({ claimId: c.id, reason: `仍是「${c.verification_status}」，先去核实` });
+      excluded.push({ claimId: c.id, reason: `仍为「${c.verification_status}」，请先核实` });
     }
   }
 

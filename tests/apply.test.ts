@@ -124,7 +124,7 @@ describe('四份快照', () => {
     db.prepare('DELETE FROM posting_jd_history WHERE posting_id = ?').run(pid);
     expect(() =>
       recordApp(db, { postingId: pid, channel: 'chat', resumePdf: PDF, confirmedByUser: true }),
-    ).toThrow(/JD 存档/);
+    ).toThrow(/没有保存 JD/);
   });
 
   it('同一份简历投多家只存一份字节', () => {
@@ -153,7 +153,7 @@ describe('去重与冷却', () => {
 
     expect(() =>
       recordApp(db, { postingId: b, channel: 'chat', resumePdf: PDF, confirmedByUser: true }),
-    ).toThrow(/overrideCooldown/);
+    ).toThrow(/如确需投递/);
 
     const r = recordApp(db, {
       postingId: b, channel: 'chat', resumePdf: PDF, confirmedByUser: true, overrideCooldown: true,

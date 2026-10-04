@@ -58,7 +58,7 @@ export interface FollowUpResult {
 
 export class FollowUpExhausted extends Error {
   constructor(limit: number) {
-    super(`这一块已经追了 ${limit} 轮，够了。给个自评，我们看下一题。`);
+    super(`本题已追问 ${limit} 轮。请自评后进入下一题。`);
     this.name = 'FollowUpExhausted';
   }
 }
@@ -235,7 +235,7 @@ export async function followUp(
   const parsed = parseFollowUp(r.text);
   if (!parsed) {
     throw new NothingToFollowUp(
-      '这一轮没追出像样的问题来。给个自评，我们看下一题 —— 硬凑一句不如不问。',
+      '本轮没有生成合适的追问。请自评后进入下一题。',
     );
   }
 

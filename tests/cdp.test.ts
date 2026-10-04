@@ -175,7 +175,7 @@ describe('首轮闸门', () => {
     // 不滚动：滚动是多余的暴露，而首轮要看的东西第一屏就有
     expect(b.execs).toBe(0);
     // 丢掉的那些必须说出来 —— 「怎么只采到 1 个」会让人以为采集器坏了
-    expect(r.rejected.some((x) => x.reason.includes('首轮闸门'))).toBe(true);
+    expect(r.rejected.some((x) => x.reason.includes('首次采集'))).toBe(true);
   });
 
   it('放行之后按正常节奏跑', async () => {

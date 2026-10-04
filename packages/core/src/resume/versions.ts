@@ -113,11 +113,11 @@ export function staleReasons(db: Db, versionId: string): string[] {
 function fieldLabel(field: string): string {
   return (
     {
-      responsibility_level: '责任等级',
-      verification_status: '确认状态',
+      responsibility_level: '参与程度',
+      verification_status: '核实状态',
       candidate_wording: '简历措辞',
-      boundary: '边界',
-      visibility: '敏感级',
+      boundary: '个人贡献',
+      visibility: '可见范围',
       metrics: '指标',
     }[field] ?? field
   );
@@ -196,16 +196,16 @@ export function adoptVersion(db: Db, id: string): ResumeVersionRow {
   const v = db
     .prepare('SELECT id, mode, rendered_sha256 rendered, job_id jobId FROM resume_versions WHERE id = ?')
     .get(id) as { id: string; mode: string | null; rendered: string | null; jobId: string | null } | undefined;
-  if (!v) throw new CannotAdopt(`没有这一版：${id}`);
+  if (!v) throw new CannotAdopt(`找不到该版本：${id}`);
   if (v.mode === 'draft') {
     throw new CannotAdopt(
-      '这是草稿，采用不了。\n' +
-        '  草稿里有还没确认的主张，还可能带着【待补】占位符。\n' +
-        '  去主张账本把它们确认掉，然后用「最终稿」重新生成一次。',
+      '预览版不能采用。\n' +
+        '  预览版可能包含待确认的经历要点和待补充的占位符。\n' +
+        '  请在「经历要点」中确认后，生成正式版。',
     );
   }
   if (!v.rendered) {
-    throw new CannotAdopt('这一版没有渲染出可发送的文件（PDF 没出来），采用它等于采用了一个空壳。');
+    throw new CannotAdopt('该版本没有生成 PDF，无法采用。');
   }
   db.prepare("UPDATE resume_versions SET adopted_at = datetime('now') WHERE id = ?").run(id);
   return getVersion(db, id)!;
@@ -223,8 +223,8 @@ export function unadoptVersion(db: Db, id: string): ResumeVersionRow {
     .get(id) as { c: number };
   if (sent.c > 0) {
     throw new CannotAdopt(
-      `这一版已经投出去过 ${sent.c} 次，取消不了采用。\n` +
-        '  投递记录指着它。要换一版就重新生成并采用新的那版，旧的留着作为历史。',
+      `该版本已用于 ${sent.c} 次投递，不能取消采用。\n` +
+        '  如需更换，请生成并采用新版本，旧版本会保留在历史中。',
     );
   }
   db.prepare('UPDATE resume_versions SET adopted_at = NULL WHERE id = ?').run(id);
@@ -271,7 +271,7 @@ export interface VersionDiff {
 export function diffVersions(db: Db, aId: string, bId: string): VersionDiff {
   const a = getVersion(db, aId);
   const b = getVersion(db, bId);
-  if (!a || !b) throw new Error('要比较的两版里有一版不存在');
+  if (!a || !b) throw new Error('要比较的版本不存在');
 
   const av = versionBullets(db, aId);
   const bv = versionBullets(db, bId);

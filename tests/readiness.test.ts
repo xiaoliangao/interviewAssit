@@ -96,7 +96,7 @@ describe('改责任等级只有一条路，而且要说理由', () => {
     const { id, file } = seedClaimFile(db, dir, { id: 'claim-kv-001' });
     const before = fs.readFileSync(file, 'utf8');
     for (const note of ['', '   ']) {
-      expect(() => ucClaims.setLevel(db, id, '负责模块', note)).toThrow(/写清楚为什么改/);
+      expect(() => ucClaims.setLevel(db, id, '负责模块', note)).toThrow(/请填写修改原因/);
     }
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
     expect((db.prepare('SELECT COUNT(*) n FROM claim_events').get() as { n: number }).n).toBe(0);
@@ -164,7 +164,7 @@ describe('训练过去自动改过的记录：逐条复核，不批量回滚', (
     expect(all[0]!.id).toBe(ev);
     expect(ucClaims.autoEdits(db)[0]!.review).toMatchObject({ decision: 'reverted', note: '讲不清不等于没做过，方案确实是我定的' });
 
-    expect(() => ucClaims.reviewAutoEdit(db, ev, 'kept', '再看一遍')).toThrow(/已经复核过/);
+    expect(() => ucClaims.reviewAutoEdit(db, ev, 'kept', '再看一遍')).toThrow(/已处理/);
   });
 
   it('维持只记处置，账本一个字不动', () => {
@@ -183,15 +183,15 @@ describe('训练过去自动改过的记录：逐条复核，不批量回滚', (
     const { id } = seedClaimFile(db, dir, { id: 'claim-kv-001' });
     ucClaims.setStatus(db, id, '待确认', '我自己退回的');
     const ev = (db.prepare('SELECT MAX(id) m FROM claim_events').get() as { m: number }).m;
-    expect(() => ucClaims.reviewAutoEdit(db, ev, 'reverted', '这条不该在这')).toThrow(/不是训练自动改过的记录/);
+    expect(() => ucClaims.reviewAutoEdit(db, ev, 'reverted', '这条不该在这')).toThrow(/不是自动修改的记录/);
   });
 
   it('处置也要写理由 —— 维持也是一个判断，和 set-level / 补偿准备度同一条规矩', () => {
     const { id, file } = seedClaimFile(db, dir, { id: 'claim-kv-001' });
     const ev = oldAutoDowngrade(id);
     const before = fs.readFileSync(file, 'utf8');
-    expect(() => ucClaims.reviewAutoEdit(db, ev, 'kept', '   ')).toThrow(/理由/);
-    expect(() => ucClaims.reviewAutoEdit(db, ev, 'reverted', '')).toThrow(/理由/);
+    expect(() => ucClaims.reviewAutoEdit(db, ev, 'kept', '   ')).toThrow(/处理原因/);
+    expect(() => ucClaims.reviewAutoEdit(db, ev, 'reverted', '')).toThrow(/处理原因/);
     // 被拒的处置什么都没留下：文件没动，也没有一条「已复核」
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
     expect(ucClaims.autoEdits(db)[0]!.review).toBeNull();

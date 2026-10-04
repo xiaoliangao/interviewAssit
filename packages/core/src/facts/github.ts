@@ -73,22 +73,22 @@ export class BadToken extends Error {}
  */
 export async function saveToken(token: string): Promise<{ login: string }> {
   const t = token.trim();
-  if (!t) throw new BadToken('token 是空的。');
+  if (!t) throw new BadToken('请填写令牌。');
   // GitHub 的两种前缀：ghp_（经典）、github_pat_（细粒度）。
   // 不把这条做成硬校验 —— GitHub 改过一次前缀，写死会在下次改名时误拒。
   if (!/^gh[pousr]_|^github_pat_/.test(t)) {
     throw new BadToken(
-      '这看起来不像 GitHub 的 token（通常以 ghp_ 或 github_pat_ 开头）。\n' +
-        '  在 github.com/settings/personal-access-tokens 建一个细粒度 token，\n' +
-        '  权限给到「Contents: Read-only」就够了，仓库范围选你要接进来的那几个。',
+      '这不是有效的 GitHub 令牌（通常以 ghp_ 或 github_pat_ 开头）。\n' +
+        '  可在 github.com/settings/personal-access-tokens 创建细粒度令牌，\n' +
+        '  权限选择「Contents: Read-only」，并勾选需要导入的仓库。',
     );
   }
   const me = await apiJson<{ login: string }>('/user', t);
   if (!me.ok) {
     throw new BadToken(
       me.status === 401
-        ? 'GitHub 拒绝了这个 token（401）。它可能填错了、过期了，或者被撤销了。'
-        : `验证 token 时 GitHub 返回 ${me.status}。${me.message}`,
+        ? 'GitHub 拒绝了该令牌（401），可能填写错误、已过期或已被撤销。'
+        : `验证令牌时 GitHub 返回 ${me.status}。${me.message}`,
     );
   }
   setSecret(PAT_ACCOUNT, t);
@@ -155,7 +155,7 @@ async function apiJson<T>(path: string, pat: string | null): Promise<ApiOk<T> | 
   try {
     res = await fetcher(`${API}${path}`, { headers });
   } catch (e) {
-    return { ok: false, status: 0, message: `连不上 GitHub：${(e as Error).message}`, rateRemaining: null };
+    return { ok: false, status: 0, message: `无法连接 GitHub：${(e as Error).message}`, rateRemaining: null };
   }
   const remainRaw = res.headers.get('x-ratelimit-remaining');
   const rateRemaining = remainRaw === null ? null : Number(remainRaw);
@@ -170,8 +170,8 @@ async function apiJson<T>(path: string, pat: string | null): Promise<ApiOk<T> | 
     }
     if (res.status === 403 && rateRemaining === 0) {
       message =
-        '匿名调用的额度用完了（GitHub 限 60 次/小时）。等一小时，' +
-        '或者粘一个 token 进来 —— 有 token 的额度是 5000 次/小时。';
+        '未登录时的请求次数已用完（GitHub 限制 60 次/小时）。请一小时后重试，' +
+        '或保存 GitHub 令牌（5000 次/小时）。';
     }
     return { ok: false, status: res.status, message, rateRemaining };
   }
@@ -246,8 +246,8 @@ export async function ghStatus(opts: GhStatusOptions = {}): Promise<GhStatus> {
       canSeePrivate: false,
       reason:
         me.status === 401
-          ? '存着的 token 被 GitHub 拒绝了（401）—— 过期或被撤销了。删掉重新粘一个。'
-          : `用 token 调 GitHub 失败（${me.status}）。${me.message}`,
+          ? '已保存的令牌被 GitHub 拒绝（401），可能已过期或被撤销。请移除后重新保存。'
+          : `使用令牌访问 GitHub 失败（${me.status}）。${me.message}`,
       hasToken: true,
       rateRemaining: me.rateRemaining,
     };
@@ -263,7 +263,7 @@ export async function ghStatus(opts: GhStatusOptions = {}): Promise<GhStatus> {
       canSeePrivate: false,
       // 这句必须说出来。只列公开仓库时，人会以为自己那个私有项目不见了，
       // 然后去查是不是同步坏了 —— 而真相是这一档本来就看不到。
-      reason: `没装 gh，也没存 token，所以只列 ${login} 的**公开**仓库。私有的看不到。`,
+      reason: `未登录 GitHub CLI 且未保存令牌，仅显示 ${login} 的公开仓库。`,
       hasToken: false,
       rateRemaining: null,
     };
@@ -275,10 +275,9 @@ export async function ghStatus(opts: GhStatusOptions = {}): Promise<GhStatus> {
     login: null,
     canSeePrivate: false,
     reason:
-      '三条路都不通：没装 GitHub CLI（gh）、没存 token、档案里也没填 GitHub 地址。\n' +
-      '  任选一条：装 gh 并 `gh auth login`（最好，凭据不经我们的手）；' +
-      '粘一个细粒度 PAT；或者在档案里填上你的 GitHub 地址（只能看到公开仓库）。\n' +
-      '  都不做也行 —— 手打仓库地址那条路一直都在。',
+      '无法列出 GitHub 仓库：未登录 GitHub CLI、未保存令牌，个人资料中也没有 GitHub 地址。\n' +
+      '  可以登录 GitHub CLI、保存 GitHub 令牌，或在个人资料中填写 GitHub 地址（仅公开仓库）。' +
+      '也可以直接添加本地目录或导入压缩包。',
     hasToken: false,
     rateRemaining: null,
   };
@@ -331,7 +330,7 @@ export async function listMyRepos(limit = 100, opts: GhStatusOptions = {}): Prom
     try {
       return (JSON.parse(r.stdout) as RawRepo[]).map(normalize);
     } catch {
-      throw new Error('gh 返回的不是合法 JSON —— 版本太老？试试 `gh --version`（需要 2.x）');
+      throw new Error('GitHub CLI 返回格式错误，请升级到 2.x 版本');
     }
   }
 
@@ -353,7 +352,7 @@ export async function listMyRepos(limit = 100, opts: GhStatusOptions = {}): Prom
     return r.data.map(normalize);
   }
 
-  throw new Error(st.reason ?? '列不出仓库。');
+  throw new Error(st.reason ?? '无法列出仓库。');
 }
 
 /**

@@ -517,7 +517,7 @@ export function saveDigest(db: Db, d: DailyDigest): DailyDigest {
   };
   const lines = [
     clean.summary,
-    ...clean.weak.map((w) => `薄弱：${w.topic} —— ${w.why}${w.page ? `（[[${w.page}]]）` : ''}`),
+    ...clean.weak.map((w) => `薄弱：${w.topic}（${w.why}）${w.page ? `[[${w.page}]]` : ''}`),
     ...clean.next.map((n) => `明天：${n}`),
   ];
   commitFiles(db, [{ file: kbPaths.log, content: readLog() + logEntry(clean.day, 'practice', `今日练习小结（${clean.attempts} 道）`, lines), note: `kb log practice ${clean.day}` }], () => {

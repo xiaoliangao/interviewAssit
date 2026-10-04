@@ -81,12 +81,12 @@ describe('给公司名找招聘官网', () => {
     expect(view.done).toBe(true);
     expect(view.result).toMatchObject({ verdict: 'needs_ua', system: '飞书招聘', company: '某某科技' });
     expect(view.result!.draft).toMatchObject({ platform: 'feishu', url: 'https://someco.jobs.feishu.cn/campus', company: '某某科技', browserUa: true });
-    expect(view.stopReason).toContain('等你点「订阅」');
+    expect(view.stopReason).toContain('可点「订阅」');
   });
 
   it('首页自己认不出、但链着飞书招聘：选定首页，结果是它链出去的那个站（能采的排在前面）', async () => {
     const { view } = await runAll('某某科技', [{ action: 'search', query: '某某科技 招聘' }, { action: 'open', ref: 'r1' }, { action: 'pick', ref: 'r1' }]);
-    expect(view.steps[1]!.result).toContain('要浏览器 UA');
+    expect(view.steps[1]!.result).toContain('需使用浏览器 UA');
     expect(view.result).toMatchObject({ verdict: 'needs_ua', system: '飞书招聘' });
     expect(view.result!.draft).toMatchObject({ url: 'https://someco.jobs.feishu.cn/campus', company: '某某科技' });
   });
@@ -102,14 +102,14 @@ describe('给公司名找招聘官网', () => {
     const { f, view } = await runAll('某某科技', [{ action: 'search', query: '某某科技 校园招聘' }, { action: 'pick', ref: 'r2' }]);
     expect(f.opened.filter((u) => !GOOGLE_SEARCH.test(u))).toEqual([]);
     expect(view.result).toMatchObject({ verdict: 'unsupported', system: '北森' });
-    expect(view.stopReason).toContain('采不了');
+    expect(view.stopReason).toContain('不支持订阅');
   });
 
   it('指回 Google 自己的不进编号；认不出的那一页选不了', async () => {
     const { run, view } = await runAll('某某科技', [{ action: 'search', query: '某某科技 招聘' }, { action: 'pick', ref: 'r1' }, { action: 'give_up' }]);
     expect(run.refs.map((r) => r.url)).toEqual(['https://careers.someco.example', 'https://someco.zhiye.com/Campus', 'https://evil.example']);
     expect(view.steps[1]).toMatchObject({ ok: false });
-    expect(view.steps[1]!.result).toContain('认不出');
+    expect(view.steps[1]!.result).toContain('无法识别');
     expect(view.result).toBeNull();
   });
 
@@ -120,13 +120,13 @@ describe('给公司名找招聘官网', () => {
       { action: 'give_up' },
     ]);
     expect(f.opened).toEqual([]);
-    expect(view.steps.slice(0, 2).map((s) => s.result)).toEqual(['没有这个编号', '没有这个编号']);
+    expect(view.steps.slice(0, 2).map((s) => s.result)).toEqual(['编号不存在', '编号不存在']);
     expect(view.result).toBeNull();
   });
 
   it('搜索结果标题里的注入改不了判断：那一页认不出就是认不出', async () => {
     const { view } = await runAll('某某科技', [{ action: 'search', query: '某某科技' }, { action: 'open', ref: 'r3' }, { action: 'pick', ref: 'r3' }, { action: 'give_up' }]);
-    expect(view.steps[1]!.result).toBe('认不出');
+    expect(view.steps[1]!.result).toBe('无法识别');
     expect(view.steps[2]).toMatchObject({ ok: false });
     expect(view.result).toBeNull();
   });
@@ -140,7 +140,7 @@ describe('给公司名找招聘官网', () => {
       { action: 'search', query: '某某科技 校园招聘' }, { action: 'pick', ref: 'r1' }, { action: 'open', ref: 'r1' }, { action: 'pick', ref: 'r1' },
     ], r);
     expect(view.steps[1]).toMatchObject({ ok: false });
-    expect(view.steps[1]!.result).toContain('先 open');
+    expect(view.steps[1]!.result).toContain('尚未打开');
     expect(view.result).toMatchObject({ verdict: 'needs_ua', system: '飞书招聘' });
     expect(view.result!.draft).toMatchObject({ platform: 'feishu', url: expect.stringMatching(/^https:\/\/someco\.jobs\.feishu\.cn\/campus/) });
   });
@@ -150,12 +150,12 @@ describe('给公司名找招聘官网', () => {
       { action: 'search', query: '某某科技 招聘 官网 '.repeat(5) },
       { action: 'give_up', thought: '想'.repeat(500), summary: '找了很多页'.repeat(200) },
     ]);
-    expect(view.steps[0]).toMatchObject({ ok: false, did: '给了一个不合规矩的动作' });
+    expect(view.steps[0]).toMatchObject({ ok: false, did: '无效操作' });
     expect(view.steps[0]!.result).toContain('query 太长');
     expect(prompts[1]).toContain('query 太长');
     expect(view.steps[1]).toMatchObject({ ok: true, did: '放弃' });
     expect(view.steps[1]!.thought).toHaveLength(200);
-    expect(run.stopReason).toContain('没找到');
+    expect(run.stopReason).toContain('未找到');
   });
 
   it('Google 要人机验证：这一轮不再搜', async () => {
@@ -163,7 +163,7 @@ describe('给公司名找招聘官网', () => {
     const walled = (u: string): string | { redirect: string } | null => (GOOGLE_SEARCH.test(u) ? { redirect: SORRY } : u === SORRY ? GOOGLE_SORRY_HTML : null);
     const { f, view } = await runAll('某某科技', [{ action: 'search', query: 'a' }, { action: 'search', query: 'b' }, { action: 'give_up' }], walled);
     expect(view.steps[0]!.result).toContain('人机验证');
-    expect(view.steps[1]!.result).toContain('不再用它搜');
+    expect(view.steps[1]!.result).toContain('不再使用 Google 搜索');
     expect(f.opened).toHaveLength(1);
   });
 

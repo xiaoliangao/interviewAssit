@@ -329,7 +329,7 @@ final class MockVoice: ObservableObject {
         mic.collectPreroll = false
         refreshBargeIn()
         if !settings.headphones {
-            hint = "这台机器上面试官的声音只能直接放，回声消除够不着它 —— 他说话时要打断，点「打断」或按回车。戴耳机的话在设置里勾上，就能开口打断。"
+            hint = "回声消除不可用。面试官说话时，可点「打断」或按回车。佩戴耳机时可在语音设置中开启语音打断。"
         }
     }
 
@@ -377,7 +377,7 @@ final class MockVoice: ObservableObject {
             case let .skip(id, text):
                 Task { await self.skipTurn(id, text) }
             case .nudge:
-                hint = "一直没听见你说话。麦克风是不是离得太远，或者被别的应用占着？"
+                hint = "未检测到声音。请检查麦克风是否可用。"
             case .wrapUp:
                 wrapUp()
             }
@@ -403,7 +403,7 @@ final class MockVoice: ObservableObject {
             switch step.stopKind {
             case .no_route?:
                 followUpsOff = step.stopReason
-                hint = "这一场只问计划里的题，不追问：" + (step.stopReason ?? "")
+                hint = "本场不再追问：" + (step.stopReason ?? "")
             case .failed?:
                 hint = step.stopReason
             default:
@@ -443,7 +443,7 @@ final class MockVoice: ObservableObject {
     }
 
     private func failed(_ why: String) {
-        note = "这句没交出去：\(why)。改一下再交，或者直接再交一次。"
+        note = "提交失败：\(why)。可修改后重新提交。"
         apply(machine.handle(.failed))
         draft = machine.base
     }

@@ -128,13 +128,13 @@ describe('入库：所有采集通道汇到同一条路径', () => {
   it('披露少的岗位给出提示 —— 不是岗位差，是你看不清它', () => {
     const r = ingestPosting(db, posting({ jd_text: '招后端，详聊。', salary_raw: '面议' }));
     expect(r.coverage.ratio).toBeLessThan(0.5);
-    expect(r.notes.join()).toContain('置信度低');
+    expect(r.notes.join()).toContain('评分仅供参考');
   });
 
   it('第一次见到的公司名进待确认队列', () => {
     const r = ingestPosting(db, posting());
     expect(r.newCompanyAlias).toBe(true);
-    expect(r.notes.join()).toContain('第一次见到公司');
+    expect(r.notes.join()).toContain('新公司');
   });
 
   it('职能族用于投递去重，不是职位名', () => {
@@ -438,7 +438,7 @@ describe('rubric-review：让忽略原因有消费方', () => {
   it('原因必须是枚举 —— 自由文本会让聚类退化成一堆只有一条的簇', () => {
     const r = ingestPosting(db, posting());
     expect(() => ucJobs.ignore(db, { jobId: r.jobId, reason: '这家 HR 回得太慢了' }))
-      .toThrow(/忽略原因要从这几个里选/);
+      .toThrow(/忽略原因须为以下之一/);
     // 报错要说清能选什么，否则人只能去翻源码
     try {
       ucJobs.ignore(db, { jobId: r.jobId, reason: 'x' });

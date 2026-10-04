@@ -88,16 +88,16 @@ export function agentSetup(db: Db): AgentSetup {
   const sites: AgentSite[] = [
     {
       id: 'web', label: '全网（Google 搜索）', via: 'browser',
-      note: '在 Google 上搜，读搜到的岗位详情页：各家官网、牛客这类公开页面。要登录的招聘站（猎聘、智联、前程无忧、拉勾）不碰；搜到 BOSS 的走 BOSS 的闸门',
+      note: '通过 Google 搜索公开的岗位页面，不访问需要登录的招聘网站',
     },
-    { id: 'boss', label: 'BOSS 直聘', via: 'browser', note: bossOk ? '在内置浏览器里搜、开详情页；要先在浏览器里登录' : '首轮还没放行：先在下面「BOSS 直聘」那一块亲手采一次、在「今日」看过那一条再放行，助手不替你跑首轮' },
-    { id: 'bytedance', label: '字节跳动', via: 'browser', note: '在内置浏览器里开字节的招聘搜索页' },
-    { id: 'tencent', label: '腾讯', via: 'api', note: '腾讯的列表页点不出地址，搜索走公开接口，详情页在浏览器里开' },
+    { id: 'boss', label: 'BOSS 直聘', via: 'browser', note: bossOk ? '在内置浏览器中搜索，需先登录' : '需先手动完成首次采集，并在「今日」确认' },
+    { id: 'bytedance', label: '字节跳动', via: 'browser', note: '在内置浏览器中搜索字节跳动招聘官网' },
+    { id: 'tencent', label: '腾讯', via: 'api', note: '通过公开接口搜索，在内置浏览器中打开详情' },
   ];
   try {
     for (const src of loadSources()) {
       if (src.platform === 'feishu' && src.enabled) {
-        sites.push({ id: `feishu:${src.id}`, label: src.company, via: 'browser', note: '飞书招聘官网，在内置浏览器里搜' });
+        sites.push({ id: `feishu:${src.id}`, label: src.company, via: 'browser', note: '在内置浏览器中搜索该飞书招聘官网' });
       }
     }
   } catch { /* 没有 sources.yaml 也是常态 */ }
@@ -105,8 +105,8 @@ export function agentSetup(db: Db): AgentSetup {
     s.hire ? `找${s.hire}` : '找工作',
     s.cities.length ? `城市：${s.cities.join('、')}` : '',
     s.keywords.length ? `方向：${s.keywords.join('、')}` : '',
-    s.roles.length ? `打分规则里的目标职能：${s.roles.join('、')}` : '',
-    s.stack.length ? `我会的技术：${s.stack.join('、')}` : '',
+    s.roles.length ? `目标职能：${s.roles.join('、')}` : '',
+    s.stack.length ? `技术栈：${s.stack.join('、')}` : '',
   ].filter(Boolean).join('\n');
   return {
     sites,
@@ -220,7 +220,7 @@ export function agentView(run: AgentRun): AgentRunView {
 /** 一步跑到一半时人按了停：在下一个检查点收手，不再开页 */
 class AgentStopped extends Error {}
 
-export function stopAgentRun(run: AgentRun, reason = '你停下了'): AgentRun {
+export function stopAgentRun(run: AgentRun, reason = '已手动停止'): AgentRun {
   if (!run.done) { run.done = true; run.stopReason = reason; }
   return run;
 }
@@ -316,8 +316,8 @@ export async function stepAgentRun(db: Db, run: AgentRun, deps: AgentDeps): Prom
     run.stopReason = reason;
     return run;
   };
-  if (run.collected.length >= run.goal.maxCollect) return finish(`收够了 ${run.goal.maxCollect} 个`);
-  if (run.steps.length >= AGENT_LIMITS.steps) return finish(`走满了 ${AGENT_LIMITS.steps} 步`);
+  if (run.collected.length >= run.goal.maxCollect) return finish(`已收录 ${run.goal.maxCollect} 个`);
+  if (run.steps.length >= AGENT_LIMITS.steps) return finish(`已达到 ${AGENT_LIMITS.steps} 步上限`);
 
   const setup = agentSetup(db).sites;
   let text: string;
@@ -339,15 +339,15 @@ export async function stepAgentRun(db: Db, run: AgentRun, deps: AgentDeps): Prom
   const n = run.steps.length + 1;
   if (!parsed.ok) {
     run.invalid += 1;
-    run.steps.push({ n, thought: '', did: '给了一个不合规矩的动作', result: `没执行：${parsed.why}`, ok: false });
+    run.steps.push({ n, thought: '', did: '无效操作', result: `未执行：${parsed.why}`, ok: false });
     run.lastObservation = `你上一步的输出没有执行（${parsed.why}）。你输出的是：${fence(text, 300)}\n只输出一个合规矩的 JSON 对象。`;
-    return run.invalid >= 3 ? finish(`模型连着三次给的动作都不合规矩（最后一次：${parsed.why}）`) : run;
+    return run.invalid >= 3 ? finish(`AI 连续 3 次返回无效操作（最后一次：${parsed.why}）`) : run;
   }
   run.invalid = 0;
   const a: Action = parsed.value;
 
-  const what = a.action === 'search' ? `在「${a.site}」搜「${a.keyword}」`
-    : a.action === 'finish' ? '结束' : `${{ open: '打开', collect: '收', skip: '跳过' }[a.action]} ${a.ref}`;
+  const what = a.action === 'search' ? `在「${a.site}」搜索「${a.keyword}」`
+    : a.action === 'finish' ? '结束' : `${{ open: '打开', collect: '收录', skip: '跳过' }[a.action]} ${a.ref}`;
   const step = (did: string, result: string, ok = true, obs?: string): AgentRun => {
     run.steps.push({ n, thought: a.thought, did, result, ok });
     run.lastObservation = obs ?? result;
@@ -357,32 +357,32 @@ export async function stepAgentRun(db: Db, run: AgentRun, deps: AgentDeps): Prom
   try {
     switch (a.action) {
       case 'finish':
-        step('结束', a.summary || '这一轮到这里');
-        return finish(a.summary ? `助手说：${a.summary}` : '助手说找完了');
+        step('结束', a.summary || '搜索结束');
+        return finish(a.summary ? `已完成：${a.summary}` : '已完成');
 
       case 'search': {
-        if (!run.goal.sites.includes(a.site)) return step(`想在「${a.site}」搜`, '这个站不在这一轮能用的站里', false);
-        if (run.searches >= AGENT_LIMITS.searches) return step(`想搜「${a.keyword}」`, '这一轮的搜索次数用完了', false);
+        if (!run.goal.sites.includes(a.site)) return step(`在「${a.site}」搜索`, '该站点不在本次搜索范围内', false);
+        if (run.searches >= AGENT_LIMITS.searches) return step(`搜索「${a.keyword}」`, '搜索次数已用完', false);
         run.searches += 1;
         const { found, note } = await search(db, run, a.site, a.keyword, a.city, deps);
         const label = setup.find((x) => x.id === a.site)?.label ?? a.site;
-        const did = `在${label}搜「${a.keyword}」${a.city ? `（${a.city}）` : ''}`;
-        if (found.length === 0) return step(did, note ? `没有能读的岗位页（${note}）` : '没搜到');
+        const did = `在${label}搜索「${a.keyword}」${a.city ? `（${a.city}）` : ''}`;
+        if (found.length === 0) return step(did, note ? `没有可读取的岗位页（${note}）` : '无结果');
         const lines = found.map((c) => `${c.ref} ${c.title}${c.inPool ? '（池里已有）' : ''}${c.meta ? ` — ${c.meta.slice(0, 60)}` : ''}`).join('\n');
-        return step(did, `搜到 ${found.length} 个${note ? `（${note}）` : ''}`, true,
+        return step(did, `找到 ${found.length} 个${note ? `（${note}）` : ''}`, true,
           `在${label}搜到 ${found.length} 个，已加进候选列表${note ? `；${note}` : ''}：\n${lines}`);
       }
 
       case 'open': {
         const c = run.candidates.find((x) => x.ref === a.ref);
-        if (!c) return step(`想打开 ${a.ref}`, '没有这个编号', false);
-        if (c.detail || c.web) return step(`打开「${c.title}」`, '已经读过了', true, observeOf(c));
-        if (c.failed) return step(`想打开「${c.title}」`, `上次就没读出来（${c.failed}），换一条`, false);
+        if (!c) return step(`打开 ${a.ref}`, '编号不存在', false);
+        if (c.detail || c.web) return step(`打开「${c.title}」`, '已读取过', true, observeOf(c));
+        if (c.failed) return step(`打开「${c.title}」`, `上次读取失败（${c.failed}）`, false, `上次读取失败（${c.failed}），换一条`);
         const known = identityOf(c);
         if (known && isDropped(db, known.platform, known.id)) {
-          return step(`想打开「${c.title}」`, '这一条你删过、说过不再收，换一条', false);
+          return step(`打开「${c.title}」`, '已删除并设为不再收录', false, '这一条用户删过、说过不再收，换一条');
         }
-        if (run.opens >= AGENT_LIMITS.opens) return step(`想打开「${c.title}」`, '这一轮能开的详情页用完了', false);
+        if (run.opens >= AGENT_LIMITS.opens) return step(`打开「${c.title}」`, '详情页次数已用完', false);
         // 先记一笔：开页失败（闸门、风控、没渲染出来）那一页也算开过了，同 reserve 的口径
         run.opens += 1;
         try {
@@ -390,42 +390,42 @@ export async function stepAgentRun(db: Db, run: AgentRun, deps: AgentDeps): Prom
         } catch (e) {
           // 闸门（预算、首轮）、人按停、Google 验证不是这一页的毛病，不记在它头上
           if (!(e instanceof AgentStopped || e instanceof GuardBlocked || e instanceof SearchWalled || e instanceof RiskTripped)) {
-            c.failed = (e as Error).message.split('\n')[0]?.slice(0, 80) ?? '读不出';
+            c.failed = (e as Error).message.split('\n')[0]?.slice(0, 80) ?? '读取失败';
           }
           throw e;
         }
         c.status = 'opened';
         // openDetail 往 c 上写了 detail / web；上面那句判断让编译器以为它们还是空的，所以经一个函数再读
         const got = readOf(c);
-        return step(`打开「${c.title}」`, `读到职位描述 ${got.chars} 字${got.noCompany ? '，页面没标公司名' : ''}`, true, observeOf(c));
+        return step(`打开「${c.title}」`, `已读取职位描述 ${got.chars} 字${got.noCompany ? '，页面未注明公司名' : ''}`, true, observeOf(c));
       }
 
       case 'collect': {
         const c = run.candidates.find((x) => x.ref === a.ref);
-        if (!c) return step(`想收 ${a.ref}`, '没有这个编号', false);
-        if (c.status === 'collected') return step(`想收「${c.title}」`, '已经收过了', false);
+        if (!c) return step(`收录 ${a.ref}`, '编号不存在', false);
+        if (c.status === 'collected') return step(`收录「${c.title}」`, '已收录过', false);
         let p = c.detail ?? c.posting;
         if (!p && c.web) {
           const company = a.company?.trim();
-          if (!company) return step(`想收「${c.title}」`, '这一页没标公司名：收的时候要在 company 里写页面上出现的公司名', false);
+          if (!company) return step(`收录「${c.title}」`, '页面未注明公司名', false, '这一页没标公司名：收的时候要在 company 里写页面上出现的公司名');
           if (!onPage(c.web.pageText, company)) {
-            return step(`想收「${c.title}」`, `「${company}」这几个字在这一页上没出现过，不收`, false);
+            return step(`收录「${c.title}」`, `页面上未出现「${company}」，未收录`, false);
           }
           p = webPosting(c, company);
         }
-        if (!p) return step(`想收「${c.title}」`, '还没打开过，只有标题 —— 先 open 再收', false);
+        if (!p) return step(`收录「${c.title}」`, '尚未打开详情页', false, '还没打开过，只有标题：先 open 再收');
         const r = landPosting(db, p);
         c.status = 'collected';
         c.inPool = true;
         run.collected.push({ jobId: r.jobId, title: r.title, company: r.company, finalScore: r.finalScore, why: a.why });
-        const res = `收进岗位池${r.finalScore === null ? '' : ` · ${r.finalScore} 分`}`;
-        step(`收「${r.company} · ${r.title}」`, res, true, `${res}。理由：${a.why}`);
-        return run.collected.length >= run.goal.maxCollect ? finish(`收够了 ${run.goal.maxCollect} 个`) : run;
+        const res = `已加入岗位池${r.finalScore === null ? '' : ` · ${r.finalScore} 分`}`;
+        step(`收录「${r.company} · ${r.title}」`, res, true, `${res}。理由：${a.why}`);
+        return run.collected.length >= run.goal.maxCollect ? finish(`已收录 ${run.goal.maxCollect} 个`) : run;
       }
 
       case 'skip': {
         const c = run.candidates.find((x) => x.ref === a.ref);
-        if (!c) return step(`想跳过 ${a.ref}`, '没有这个编号', false);
+        if (!c) return step(`跳过 ${a.ref}`, '编号不存在', false);
         c.status = 'skipped';
         return step(`跳过「${c.title}」`, a.why || '不符合');
       }
@@ -438,14 +438,14 @@ export async function stepAgentRun(db: Db, run: AgentRun, deps: AgentDeps): Prom
       return step(what, e.message, false);
     }
     if (e instanceof RiskTripped) {
-      step(what, `撞了风控：${e.reason}`, false);
-      return finish('撞了风控，整轮停下、已上锁。去「今日」看过再解锁');
+      step(what, `遇到风控：${e.reason}`, false);
+      return finish('遇到风控验证，已停止并暂停采集。请在「今日」中处理');
     }
     if (e instanceof GuardBlocked) {
       // 预算、首轮：这个站今天不能再开页了。告诉模型，让它换个站或者结束
-      return step(what, `闸门拦下：${e.message.split('\n')[0]}`, false);
+      return step(what, `已拦截：${e.message.split('\n')[0]}`, false);
     }
-    return step(what, `出错了：${(e as Error).message.split('\n')[0]}`, false);
+    return step(what, `出错：${(e as Error).message.split('\n')[0]}`, false);
   }
 }
 
@@ -581,7 +581,7 @@ function addCandidate(run: AgentRun, c: NewCandidate): Candidate | null {
  */
 function bossReady(db: Db): void {
   if (firstRunState(db, 'boss').pending) {
-    throw new GuardBlocked('boss', 'BOSS 的首轮还没放行：先在岗位池「找岗位」那一页亲手采一次、在「今日」看过那一条再放行。助手不替你跑首轮', 'first_run');
+    throw new GuardBlocked('boss', 'BOSS 尚未完成首次采集确认。请先在「找岗位」中手动采集一次，并在「今日」确认', 'first_run');
   }
 }
 
@@ -637,7 +637,7 @@ async function search(
   }
 
   const urls = searchUrlsOf(site, keyword, hire);
-  if (urls.length === 0) throw new Error(`不知道「${site}」的搜索页`);
+  if (urls.length === 0) throw new Error(`不支持在「${site}」搜索`);
   let links: { href: string; text: string }[] = [];
   for (const url of urls) {
     const tabId = await show(run, deps.bridge, url);
@@ -661,7 +661,7 @@ async function search(
 
 /** 全网：在 Google 上搜，按地址（只有跳转的按面包屑）把结果分成能读的几类，其余的跳过并说跳了几条、为什么 */
 async function searchWeb(db: Db, run: AgentRun, query: string, deps: AgentDeps): Promise<{ found: Candidate[]; note: string }> {
-  if (run.blocked.includes('search')) throw new Error('Google 这一轮已经要验证了，不再用它搜');
+  if (run.blocked.includes('search')) throw new Error('Google 要求人机验证，本次不再使用 Google 搜索');
   const page = await searchGoogle(run, deps.bridge, query, deps);
   if (page.risk) throw new SearchWalled();
   const found: Candidate[] = [];
@@ -689,19 +689,19 @@ async function searchWeb(db: Db, run: AgentRun, query: string, deps: AgentDeps):
       if (c) found.push(c);
       continue;
     }
-    if (run.blocked.includes(hostOf(h.url || h.shown))) { skip('这一轮撞过验证的站'); continue; }
+    if (run.blocked.includes(hostOf(h.url || h.shown))) { skip('本次遇到过验证的站点'); continue; }
     const c = addCandidate(run, {
       site: 'web', kind: 'web', url: h.url, via: h.via, shown: h.shown, title: h.title, company: null, meta, posting: null,
       inPool: h.url ? inPool(db, platformFromUrl(h.url), sha256(h.url).slice(0, 16)) : false,
     });
     if (c) found.push(c);
   }
-  const note = [...skipped].map(([why, n]) => `${why} ${n} 条跳过`).join('，');
+  const note = [...skipped].map(([why, n]) => `跳过${why} ${n} 条`).join('，');
   return { found, note };
 }
 
 async function openDetail(db: Db, run: AgentRun, c: Candidate, deps: AgentDeps): Promise<void> {
-  if (!c.url && !c.via) throw new Error('这一条没有详情页地址');
+  if (!c.url && !c.via) throw new Error('缺少详情页地址');
   if (c.kind === 'boss') {
     bossReady(db);
     // 同采集器：BOSS 详情页之间隔一会儿再开。等的这十几秒里人可能按了停 —— 停了就不开
@@ -722,7 +722,7 @@ async function openDetail(db: Db, run: AgentRun, c: Candidate, deps: AgentDeps):
     }
     if (!c.url) {
       const id = /(^|\.)zhipin\.com$/i.test(hostOf(landed)) ? bossDom.jobIdFromUrl(landed) : null;
-      if (!id) throw new Error('跳转没落到 BOSS 的岗位详情页');
+      if (!id) throw new Error('跳转后不是 BOSS 岗位详情页');
       c.url = `https://www.zhipin.com/job_detail/${id}.html`;
       c.inPool = inPool(db, 'boss', id);
     }
@@ -735,9 +735,9 @@ async function openDetail(db: Db, run: AgentRun, c: Candidate, deps: AgentDeps):
 
   if (c.kind === 'portal' || c.kind === 'api') {
     const page = portalPageOf(c.url);
-    if (!page) throw new Error('认不出这一页');
+    if (!page) throw new Error('无法识别该页面');
     const company = c.company ?? companyOf(c.site) ?? portalCompany(page);
-    if (!company) throw new Error('这是飞书招聘建的官网，但不知道是哪一家：先在「网申」那一栏订阅它');
+    if (!company) throw new Error('无法确定该飞书招聘官网所属公司，请先订阅该官网');
     const r = await readPage(run, deps.bridge, c.url, deps);
     c.cities = citiesIn(`${r.portal.meta ?? ''}\n${r.portal.head ?? ''}`);
     // 腾讯的接口已经给过全文：页面读不出来（改版、没渲染完）就用接口那份，不让这一步白走
@@ -756,7 +756,7 @@ async function openDetail(db: Db, run: AgentRun, c: Candidate, deps: AgentDeps):
 
   // 全网搜到的通用页
   const host = hostOf(c.url || c.shown);
-  if (run.blocked.includes(host)) throw new Error('这个站这一轮撞过验证页，不再开');
+  if (run.blocked.includes(host)) throw new Error('该站点本次遇到过验证，不再打开');
   const since = Date.now() - (run.lastOpenAt[host] ?? 0);
   if (since < SAME_HOST_GAP_MS) await (deps.sleep ?? realSleep)(SAME_HOST_GAP_MS - since);
   if (run.done) throw new AgentStopped();
@@ -769,12 +769,12 @@ async function openDetail(db: Db, run: AgentRun, c: Candidate, deps: AgentDeps):
   const { tabId, url: landed } = await follow(run, deps.bridge, c.via, deps);
   const real = landed.replace(/#.*$/, '');
   const k = classifyHit(real);
-  if (k.kind === 'skip') throw new Error(`落地页${k.why === '要登录的招聘站，助手不碰' ? '是要登录的招聘站' : `：${k.why}`}，不读`);
-  if (k.kind === 'boss') throw new Error('跳转落到了 BOSS 上：BOSS 的页要先过它自己的闸门，这一条不读');
-  if (run.blocked.includes(hostOf(real))) throw new Error('这个站这一轮撞过验证页，不再读');
+  if (k.kind === 'skip') throw new Error(`跳转后为${k.why}，未读取`);
+  if (k.kind === 'boss') throw new Error('跳转后为 BOSS 页面，未读取');
+  if (run.blocked.includes(hostOf(real))) throw new Error('该站点本次遇到过验证，未读取');
   if (k.kind === 'portal') {
     const company = portalCompany(k.page);
-    if (!company) throw new Error('这是飞书招聘建的官网，但不知道是哪一家：先在「网申」那一栏订阅它');
+    if (!company) throw new Error('无法确定该飞书招聘官网所属公司，请先订阅该官网');
     const r = await readTab(deps.bridge, tabId, real, deps);
     c.cities = citiesIn(`${r.portal.meta ?? ''}\n${r.portal.head ?? ''}`);
     c.kind = 'portal';
@@ -805,9 +805,9 @@ function readWeb(run: AgentRun, c: Candidate, r: ReadPage): void {
     // 认不出正文时才拿验证页的字样判 —— 认出了正文就不判（JD 里写着「身份验证」的多的是）
     if (looksBlocked(r.title, r.text)) {
       run.blocked.push(hostOf(c.url));
-      throw new Error('这一页要验证或登录，这个站这一轮不再开');
+      throw new Error('页面需要验证或登录，本次不再打开该站点');
     }
-    throw new Error('这一页读不出职位描述（不是岗位详情页，或者正文的写法认不出）');
+    throw new Error('无法读取职位描述（可能不是岗位详情页）');
   }
   const docTitle = (r.title.split(/\s[-–|｜]\s|_/)[0] ?? '').trim();
   const title = [r.portal.h1 ?? '', docTitle, c.title].map((t) => t.trim()).find((t) => t && !isSiteWord(t)) ?? c.title;

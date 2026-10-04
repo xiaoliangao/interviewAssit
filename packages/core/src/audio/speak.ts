@@ -30,8 +30,7 @@ export class NoLocalVoice extends Error {
   constructor(detail: string) {
     super(
       `没有可用的本机语音。${detail}\n\n` +
-        '模拟面试的题面里带着你简历上的内容，所以不接云端 TTS —— ' +
-        '那等于把账本里的主张发出去。没有本机语音时用文字模式，问题一样问。',
+        '模拟面试的题目包含你的简历内容，因此不使用云端语音合成。没有本机语音时请使用文字模式。',
     );
     this.name = 'NoLocalVoice';
   }

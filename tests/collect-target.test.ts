@@ -243,7 +243,7 @@ describe('采集目标', () => {
       const r = await ucIngest.autoTick(db, { fetchImpl: empty.impl });
       expect(r.ran).toEqual([]);
       expect(r.skipped[0]).toMatchObject({ sourceId: 'boss' });
-      expect(r.skipped[0]!.reason).toContain('首轮');
+      expect(r.skipped[0]!.reason).toContain('首次采集');
     });
 
     it('要登录的平台：你正在用应用时让一拍，不把浏览器翻到你眼前', async () => {

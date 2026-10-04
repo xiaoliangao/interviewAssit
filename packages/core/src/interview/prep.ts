@@ -196,8 +196,8 @@ function freeze(db: Db, a: AppRow): FrozenPrepPack {
         )
         .all(a.resume_version_id) as { claimId: string; section: string; text: string }[])
     : [];
-  if (!a.resume_version_id) missing.push('这次投递没记是哪一版简历，简历深挖没有材料');
-  else if (bullets.length === 0) missing.push('那一版简历没挂主张，简历深挖没有材料');
+  if (!a.resume_version_id) missing.push('投递时未记录简历版本，无法准备简历追问');
+  else if (bullets.length === 0) missing.push('该版简历没有关联经历要点，无法准备简历追问');
 
   const claimIds = [...new Set(bullets.map((b) => b.claimId))];
   const claims: FrozenClaim[] = [];
@@ -210,7 +210,7 @@ function freeze(db: Db, a: AppRow): FrozenPrepPack {
       )
       .get(id) as Record<string, unknown> | undefined;
     if (!c) {
-      missing.push(`主张 ${id} 已经不在库里，简历上那一条没有底稿`);
+      missing.push(`经历要点 ${id} 已不存在，简历中对应的条目没有底稿`);
       continue;
     }
     const ev = parse<Record<string, any> | null>(c.code_evidence, null);
@@ -255,25 +255,25 @@ function freeze(db: Db, a: AppRow): FrozenPrepPack {
         .all(wm, ...claims.map((c) => c.id)) as { claim_id: string }[];
       if (changed.length > 0) {
         missing.push(
-          `这几条主张在那版简历生成之后改过：${changed.map((r) => r.claim_id).join('、')}。` +
-            '备战包拍的是生成这一刻的样子，不是投递那一刻的',
+          `以下经历要点在该版简历生成后有修改：${changed.map((r) => r.claim_id).join('、')}。` +
+            '备面资料基于当前内容生成，与投递时可能不同',
         );
       }
     }
   }
 
   const attrs = a.attrs ? parse<StoredAttrs | null>(a.attrs, null) : null;
-  if (!attrs) missing.push('这个岗位的 JD 属性读不出来，「JD 要求的技术」那一类题没有依据');
+  if (!attrs) missing.push('无法读取该岗位的 JD，无法准备「JD 要求的技术」类题目');
 
   let score: FrozenScore | null = null;
   if (!a.score_id) {
-    missing.push('投的时候没打分，「JD 要求但你没写」那一类没有依据');
+    missing.push('投递时未评分，无法准备「JD 要求但简历未体现」类题目');
   } else {
     const s = db.prepare('SELECT id, final_score, trace_json FROM job_scores WHERE id = ?').get(a.score_id) as
       | { id: string; final_score: number; trace_json: string }
       | undefined;
     if (!s) {
-      missing.push('投递时那次打分的记录找不到了');
+      missing.push('找不到投递时的评分记录');
     } else {
       const t = parse<Record<string, any>>(s.trace_json, {});
       score = {
@@ -350,13 +350,13 @@ function pickQuestions(db: Db, claims: FrozenClaim[], attrs: StoredAttrs | null,
         ORDER BY r.last_grade, r.next_review_at, q.id`,
     )
     .all() as QRow[];
-  for (const r of weak) add(r, 'weak', `真实面试里栽过（上次自评 ${r.last_grade} 分）`);
+  for (const r of weak) add(r, 'weak', `真实面试中答得不好（上次自评 ${r.last_grade} 分）`);
 
   if (inPack.size > 0) {
     const rows = db
       .prepare(`${SELECT_Q} WHERE q.claim_id IN (${[...inPack.keys()].map(() => '?').join(',')}) ORDER BY q.collected_at, q.id`)
       .all(...inPack.keys()) as QRow[];
-    for (const r of rows) add(r, 'claim', `挂在主张「${short(inPack.get(r.claim_id!)!.sourceFact)}」上`);
+    for (const r of rows) add(r, 'claim', `关联经历要点「${short(inPack.get(r.claim_id!)!.sourceFact)}」`);
   }
 
   // 技术词：JD 要求的在前，你自己技术栈里的在后。对法用练习那一套（matchTopic），不另起一套
@@ -378,10 +378,10 @@ function pickQuestions(db: Db, claims: FrozenClaim[], attrs: StoredAttrs | null,
     }
   }
 
-  if (out.length === 0) missing.push('题库里没有和这份材料对得上的题：没有挂在这些主张上的、对得上技术栈的、也没有真实面试错题');
+  if (out.length === 0) missing.push('题库中没有与这份资料匹配的题目（无关联经历要点、技术栈或真实面试错题）');
   if (out.length > PREP_MAX_QUESTIONS) {
     missing.push(
-      `对得上的题有 ${out.length} 道，按 真实错题 > 主张 > 技术栈 截到 ${PREP_MAX_QUESTIONS} 道，截掉 ${out.length - PREP_MAX_QUESTIONS} 道`,
+      `匹配的题目共 ${out.length} 道，按「真实面试错题 > 经历要点 > 技术栈」取前 ${PREP_MAX_QUESTIONS} 道，省略 ${out.length - PREP_MAX_QUESTIONS} 道`,
     );
     return out.slice(0, PREP_MAX_QUESTIONS);
   }
@@ -423,8 +423,8 @@ export function createPrepPack(
     const s = db.prepare('SELECT application_id FROM interview_schedules WHERE id = ?').get(input.scheduleId) as
       | { application_id: string }
       | undefined;
-    if (!s) throw new Error(`找不到这一场排期 ${input.scheduleId}`);
-    if (s.application_id !== a.id) throw new Error('这一场排期不是这次投递的');
+    if (!s) throw new Error(`找不到该面试安排 ${input.scheduleId}`);
+    if (s.application_id !== a.id) throw new Error('该面试安排不属于这次投递');
   }
 
   const result = db.transaction((): { id: string; notice: string | null } => {
@@ -458,7 +458,7 @@ export function createPrepPack(
 
 function packRow(db: Db, id: string): PackRow {
   const p = db.prepare('SELECT * FROM prep_packs WHERE id = ?').get(id) as PackRow | undefined;
-  if (!p) throw new Error(`找不到备战包 ${id}`);
+  if (!p) throw new Error(`找不到备面资料 ${id}`);
   return p;
 }
 
@@ -472,14 +472,14 @@ function readFrozen(p: PackRow): FrozenPrepPack {
     body = readArtifact(p.artifact_sha256, 'prep_pack.json').toString('utf8');
   } catch {
     throw new Error(
-      `备战包第 ${p.revision} 版的冻结物丢了（数据目录里找不到那份存档）。` +
-        '不会拿现在的主张拼一份冒充当时的材料 —— 要用就重新生成一版。',
+      `备面资料第 ${p.revision} 版的存档已丢失。` +
+        '不会用当前内容替代当时的资料，请重新生成。',
     );
   }
   try {
     return JSON.parse(body) as FrozenPrepPack;
   } catch {
-    throw new Error(`备战包第 ${p.revision} 版的冻结物读不懂（存档损坏）。重新生成一版。`);
+    throw new Error(`备面资料第 ${p.revision} 版的存档已损坏，请重新生成。`);
   }
 }
 
@@ -532,8 +532,8 @@ function jdChanged(db: Db, applicationId: string): boolean {
 }
 
 const FIELD_LABEL: Record<string, string> = {
-  responsibility_level: '责任等级', verification_status: '核实状态',
-  candidate_wording: '简历措辞', last_verified: '核验日期',
+  responsibility_level: '参与程度', verification_status: '核实状态',
+  candidate_wording: '简历措辞', last_verified: '核实日期',
 };
 
 /**
@@ -556,7 +556,7 @@ function staleOf(db: Db, p: PackRow, fixes: PrepCorrection[]): string[] {
     set.add(FIELD_LABEL[f.field] ?? f.field);
     byClaim.set(f.claimId, set);
   }
-  for (const [claimId, fields] of byClaim) out.push(`主张 ${claimId} 的${[...fields].join('、')}在生成之后改过`);
+  for (const [claimId, fields] of byClaim) out.push(`经历要点 ${claimId} 的${[...fields].join('、')}在生成后有修改`);
 
   // 换简历：这个岗位现在采用的不是包里那一版
   const adopted = db
@@ -568,8 +568,8 @@ function staleOf(db: Db, p: PackRow, fixes: PrepCorrection[]): string[] {
         ORDER BY rv.adopted_at DESC LIMIT 1`,
     )
     .get(p.application_id) as { id: string } | undefined;
-  if (adopted && adopted.id !== p.resume_version_id) out.push('这个岗位现在采用的是另一版简历');
-  if (jdChanged(db, p.application_id)) out.push('这个挂牌后来又采到了一份不同的 JD');
+  if (adopted && adopted.id !== p.resume_version_id) out.push('该岗位当前采用的是另一版简历');
+  if (jdChanged(db, p.application_id)) out.push('该岗位后来采集到了不同的 JD');
   return out;
 }
 

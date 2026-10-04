@@ -129,7 +129,7 @@ describe('反向边：自评只改准备度，账本一字不动', () => {
     expect(r.needsReview).toBe(true);
     expect(fx).toEqual([{
       claimId: 'c1', field: 'readiness', from: 'untested', to: 'failed',
-      reason: '已记为准备不足，去主张账本复核这条要不要改',
+      reason: '已记为未掌握，请在「经历要点」中确认是否需要修改',
     }]);
 
     const after = ledger();
@@ -212,7 +212,7 @@ describe('反向边：自评只改准备度，账本一字不动', () => {
     expect(claimReadiness(db, 'c1').state).toBe('solid');
     expect(claimReadiness(db, 'c1').needsReview).toBe(true);
 
-    expect(() => reviseReadiness(db, { claimId: 'c1', readiness: 'failed', note: '  ' })).toThrow(/为什么/);
+    expect(() => reviseReadiness(db, { claimId: 'c1', readiness: 'failed', note: '  ' })).toThrow(/修改原因/);
     reviseReadiness(db, { claimId: 'c1', readiness: 'failed', note: '事实没错，只是那天没讲好' });
     const r = claimReadiness(db, 'c1');
     expect(r.needsReview).toBe(false);

@@ -88,10 +88,10 @@ final class Dictation {
     /// 这句话会原样显示给人看，所以它得说清下一步做什么
     func unavailableReason() -> String? {
         guard let recognizer else {
-            return "这台机器上没有中文听写。可以改用打字，问题一样问。"
+            return "本机不支持中文听写，可改用文字作答。"
         }
         guard recognizer.isAvailable else {
-            return "中文听写暂时用不了（可能正在下载语言包）。过一会儿再试，或者先改用打字。"
+            return "中文听写暂不可用（可能正在下载语言包），请稍后重试或改用文字作答。"
         }
         guard recognizer.supportsOnDeviceRecognition else {
             return """
@@ -109,13 +109,13 @@ final class Dictation {
     var authorization: String {
         switch SFSpeechRecognizer.authorizationStatus() {
         case .authorized: break
-        case .notDetermined: return "第一次开始时会问你要语音识别和麦克风权限"
-        default: return "语音识别权限没给"
+        case .notDetermined: return "首次开始时会请求语音识别和麦克风权限"
+        default: return "未授予语音识别权限"
         }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized: return "权限已给"
-        case .notDetermined: return "第一次开始时会问你要麦克风权限"
-        default: return "麦克风权限没给"
+        case .authorized: return "已授权"
+        case .notDetermined: return "首次开始时会请求麦克风权限"
+        default: return "未授予麦克风权限"
         }
     }
 
@@ -125,11 +125,11 @@ final class Dictation {
             SFSpeechRecognizer.requestAuthorization { k.resume(returning: $0) }
         }
         guard speech == .authorized else {
-            return "没有语音识别权限。去「系统设置 → 隐私与安全性 → 语音识别」把本应用打开，或者先改用打字。"
+            return "未授予语音识别权限。请在「系统设置 → 隐私与安全性 → 语音识别」中允许本应用，或改用文字作答。"
         }
         let mic = await AVCaptureDevice.requestAccess(for: .audio)
         guard mic else {
-            return "没有麦克风权限。去「系统设置 → 隐私与安全性 → 麦克风」把本应用打开，或者先改用打字。"
+            return "未授予麦克风权限。请在「系统设置 → 隐私与安全性 → 麦克风」中允许本应用，或改用文字作答。"
         }
         return nil
     }
@@ -145,7 +145,7 @@ final class Dictation {
             teardownEngine()
             if let why = build(voiceProcessing: false) {
                 teardownEngine()
-                return "麦克风打不开：\(why)"
+                return "无法打开麦克风：\(why)"
             }
         }
         isOpen = true
@@ -290,7 +290,7 @@ final class Dictation {
         restarts = restarts.filter { now.timeIntervalSince($0) < 5 } + [now]
         if restarts.count > 4 {
             endSegment()
-            onTrouble?("听写接连断了几次，先停一下。点「继续」再试，或者改用打字。")
+            onTrouble?("听写多次中断，已暂停。点「继续」重试，或改用文字作答。")
             return
         }
         feed.detach()?.endAudio()

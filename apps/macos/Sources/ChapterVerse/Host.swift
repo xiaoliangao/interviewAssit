@@ -40,7 +40,7 @@ public struct MacHost: HostCapabilities {
             guard case .string(let p)? = args.first else { throw HostError("host:open-path 参数不对") }
             let ok = await MainActor.run { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
             // 空串表示成功 —— 照搬 shell.openPath 的约定，好让 sidecar 两边一套代码
-            return .string(ok ? "" : "打不开 \(p)")
+            return .string(ok ? "" : "无法打开 \(p)")
 
         case "host:confirm":
             let opts = args.first ?? .null
@@ -126,7 +126,7 @@ enum Panels {
     @MainActor static func confirm(_ opts: JSONValue) -> Int {
         let a = NSAlert()
         a.alertStyle = .warning
-        a.messageText = str(opts, "message") ?? "确认？"
+        a.messageText = str(opts, "message") ?? "确定要继续吗？"
         if let d = str(opts, "detail") { a.informativeText = d }
         a.addButton(withTitle: "取消")
         a.addButton(withTitle: str(opts, "confirmLabel") ?? "确定")

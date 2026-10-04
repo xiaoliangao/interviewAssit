@@ -24,11 +24,11 @@ struct ClaimsPanel: View {
     private static let levels = ["参与", "负责模块", "主导方案或交付", "项目负责人"]
 
     /// 界面上说人话，不印枚举值。含义写进 help，鼠标停一下就能看到
-    private static let visLabel = ["public": "可公开", "private": "私有", "nda": "保密"]
+    private static let visLabel = ["public": "公开", "private": "私有", "nda": "保密"]
     private static let visHint: [String: String] = [
-        "public": "可以发给云端模型",
-        "private": "只走本地模型",
-        "nda": "有保密协议，只走本地模型，简历里也只能用脱敏描述",
+        "public": "可发送给云端模型",
+        "private": "仅发送给允许私有内容的模型服务",
+        "nda": "受保密协议约束：仅使用本地模型，简历中使用脱敏描述",
     ]
 
     private var pending: [ClaimRow] { model.claims.filter { $0.status == "待确认" } }
@@ -37,20 +37,17 @@ struct ClaimsPanel: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: D.between) {
-                PanelHeader(title: "主张账本", summary: summary)
+                PanelHeader(title: "经历要点", summary: summary)
 
                 if model.claims.isEmpty {
-                    Empty(text: "还没有主张。到「代码仓库」接一个仓库，扫出候选之后回这里复核。")
+                    Empty(text: "暂无经历要点。添加代码仓库并扫描后，可在这里确认候选要点。")
                 } else {
                     if !pending.isEmpty { group("待确认", pending) }
-                    if !rest.isEmpty { group("其余", rest) }
+                    if !rest.isEmpty { group("其他", rest) }
                 }
 
-                autoEditsBlock
-
-                Prose(text: "简历里每条 bullet 都从这里来。训练只改备战状态，不改账本；责任等级要改，只能在复核清单里写一句理由改。",
-                      font: D.small)
-                    .foregroundStyle(D.quiet)
+                // 2026-09-30 之前留下的自动修改，一条都没有时整块不摆
+                if !model.autoEdits.isEmpty { autoEditsBlock }
             }
             .panelSurface()
         }
@@ -58,9 +55,9 @@ struct ClaimsPanel: View {
     }
 
     private var summary: String {
-        guard let s = model.claimStats else { return "读取中" }
+        guard let s = model.claimStats else { return "正在读取…" }
         var parts = ["\(Int(s.total)) 条", "可用 \(Int(s.usable))"]
-        if Int(s.noDetails) > 0 { parts.append("缺复核清单 \(Int(s.noDetails))") }
+        if Int(s.noDetails) > 0 { parts.append("核对清单未完成 \(Int(s.noDetails))") }
         return parts.joined(separator: "　")
     }
 
@@ -98,7 +95,7 @@ struct ClaimsPanel: View {
                 HStack(spacing: D.group) {
                     // 历史责任。灰字不是弱化，是「这里改不了」
                     Text(c.level).font(D.small).foregroundStyle(D.quiet)
-                        .help("训练不改它。真实面试没讲清会进复核清单，改要在那里写理由")
+                        .help("参与程度")
                     Text(Self.visLabel[c.visibility] ?? c.visibility)
                         .font(D.small).foregroundStyle(D.quiet)
                         .help(Self.visHint[c.visibility] ?? "")
@@ -107,16 +104,16 @@ struct ClaimsPanel: View {
                     }
                     let blank = c.details.filter { ($0.value ?? "").isEmpty }.count
                     if blank > 0 {
-                        StateWord(text: "复核清单缺 \(blank)", owed: true)
+                        StateWord(text: "核对清单缺 \(blank) 项", owed: true)
                     }
                     if !c.pendingMetrics.isEmpty {
                         // 「待补」是「这份还不能发出去」的信号
-                        StateWord(text: "指标待补 \(c.pendingMetrics.count)", owed: true)
+                        StateWord(text: "\(c.pendingMetrics.count) 项数据待补", owed: true)
                     }
                     readinessWord(c.readiness)
                     // 真实面试没讲清、人还没看过 —— 这是这一栏唯一欠你判断的状态
                     if c.readiness.needsReview {
-                        StateWord(text: "待复核", owed: true)
+                        StateWord(text: "待核对", owed: true)
                     }
                 }
 
@@ -127,7 +124,7 @@ struct ClaimsPanel: View {
 
     @ViewBuilder private func detail(_ c: ClaimRow) -> some View {
         VStack(alignment: .leading, spacing: D.group) {
-            field("简历里这条怎么写", hint: "只能动措辞，动不了责任等级") {
+            field("简历措辞", hint: "只能修改措辞，不能改变参与程度") {
                 VStack(alignment: .leading, spacing: 6) {
                     TextEditor(text: Binding(
                         get: { drafts[c.id] ?? c.wording ?? "" },
@@ -138,15 +135,13 @@ struct ClaimsPanel: View {
                         Button("保存措辞") { Task { await model.setWording(c.id, drafts[c.id] ?? "") } }
                             .controlSize(.small)
                             .disabled((drafts[c.id] ?? c.wording ?? "") == (c.wording ?? ""))
-                        Text("同时写回事实库。那份文件才是真源，库里存的只是索引。")
-                            .font(D.tiny).foregroundStyle(D.faint)
                     }
                 }
             }
 
-            field("边界", hint: "团队成果里，哪部分是你的") {
+            field("个人贡献", hint: "团队成果中属于你的部分") {
                 if c.boundary.isEmpty {
-                    Text("空着。面试官问「这块具体哪部分是你做的」时，你要现编。")
+                    Text("未填写。面试中常会追问你具体负责的部分。")
                         .font(D.small).foregroundStyle(D.vermilion)
                 } else {
                     Prose(text: c.boundary, font: D.small)
@@ -154,7 +149,7 @@ struct ClaimsPanel: View {
             }
 
             if !c.details.isEmpty {
-                field("复核清单", hint: nil) {
+                field("核对清单", hint: nil) {
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(c.details, id: \.key) { d in
                             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
@@ -164,7 +159,7 @@ struct ClaimsPanel: View {
                                 if let v = d.value, !v.isEmpty {
                                     Prose(text: v, font: D.small)
                                 } else {
-                                    Text("还没写").font(D.small).foregroundStyle(D.vermilion)
+                                    Text("未填写").font(D.small).foregroundStyle(D.vermilion)
                                 }
                             }
                         }
@@ -173,7 +168,7 @@ struct ClaimsPanel: View {
             }
 
             if !c.pendingMetrics.isEmpty {
-                Text("指标里还标着「待补」：\(c.pendingMetrics.joined(separator: "、"))。这些数字进简历前要核实，模型不会替你填。")
+                Text("待补充的数据：\(c.pendingMetrics.joined(separator: "、"))。请核实后填写，AI 不会自动补全。")
                     .font(D.small).foregroundStyle(D.vermilion)
                     .frame(maxWidth: D.proseWidth, alignment: .leading)
             }
@@ -182,7 +177,7 @@ struct ClaimsPanel: View {
             }
 
             HStack(spacing: D.inline) {
-                TextField("为什么（记进账本）", text: $note)
+                TextField("备注", text: $note)
                     .textFieldStyle(.paper).frame(maxWidth: 320)
                 if c.status != "已确认" {
                     Button("确认") { Task { await model.setStatus(c.id, "已确认", note) } }
@@ -193,7 +188,7 @@ struct ClaimsPanel: View {
                         .controlSize(.small)
                 }
                 if c.status != "待确认" {
-                    Button("退回待确认") { Task { await model.setStatus(c.id, "待确认", note) } }
+                    Button("改为待确认") { Task { await model.setStatus(c.id, "待确认", note) } }
                         .controlSize(.small)
                 }
             }
@@ -201,7 +196,7 @@ struct ClaimsPanel: View {
             readinessBlock(c)
 
             if !c.events.isEmpty {
-                field("改过的地方", hint: "撤销 = 新增一条反向事件，账本只增不改") {
+                field("修改记录", hint: nil) {
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(c.events.prefix(6), id: \.id) { e in
                             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
@@ -228,35 +223,31 @@ struct ClaimsPanel: View {
     /// **没有「全部撤销」** —— 当年那次降级可能是对的，没有证据不能批量反推
     @ViewBuilder private var autoEditsBlock: some View {
         VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "训练自动改过的记录", count: model.autoEdits.count)
-            if model.autoEdits.isEmpty {
-                Text("没有。训练从 2026-09-30 起不再改账本。")
-                    .font(D.small).foregroundStyle(D.quiet)
-            }
+            SectionHead(text: "历史自动修改", count: model.autoEdits.count)
             ForEach(model.autoEdits, id: \.eventId) { e in
                 LedgerRow(dense: true, leadWidth: 84) {
                     Text(String(e.occurredAt.prefix(10))).font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
                 } content: {
                     VStack(alignment: .leading, spacing: 4) {
                         Prose(text: e.sourceFact, font: D.small)
-                        Text("\(e.field == .responsibility_level ? "责任等级" : "核实状态")：\(e.from ?? "空") → \(e.to ?? "空")"
-                             + "　\(e.source == "real_interview" ? "真实面试" : "模拟面试")")
+                        Text("\(e.field == .responsibility_level ? "参与程度" : "核实状态")：\(e.from ?? "空") → \(e.to ?? "空")"
+                             + " · \(e.source == "real_interview" ? "真实面试" : "模拟面试")")
                             .font(D.small).foregroundStyle(D.quiet)
                         if let r = e.review {
-                            Text("\(r.decision == .reverted ? "已撤销" : "已维持") · \(String(r.reviewedAt.prefix(10)))"
+                            Text("\(r.decision == .reverted ? "已撤销" : "已保留") · \(String(r.reviewedAt.prefix(10)))"
                                  + (r.note.map { "　\($0)" } ?? ""))
                                 .font(D.tiny).foregroundStyle(D.faint)
                         } else {
                             let why = (autoNotes[e.eventId] ?? "").trimmingCharacters(in: .whitespaces)
                             HStack(spacing: D.inline) {
-                                StateWord(text: "没复核", owed: true)
-                                TextField("为什么（记进账本）", text: Binding(
+                                StateWord(text: "待核对", owed: true)
+                                TextField("原因（必填）", text: Binding(
                                     get: { autoNotes[e.eventId] ?? "" },
                                     set: { autoNotes[e.eventId] = $0 }))
                                     .textFieldStyle(.paper).frame(maxWidth: 260)
                                 Button("撤销") { Task { await model.reviewAutoEdit(e.eventId, .reverted, why) } }
                                     .controlSize(.small).disabled(why.isEmpty)
-                                Button("维持") { Task { await model.reviewAutoEdit(e.eventId, .kept, why) } }
+                                Button("保留") { Task { await model.reviewAutoEdit(e.eventId, .kept, why) } }
                                     .controlSize(.small).disabled(why.isEmpty)
                             }
                         }
@@ -273,10 +264,10 @@ struct ClaimsPanel: View {
     @ViewBuilder private func readinessWord(_ r: ClaimReadiness) -> some View {
         switch r.state {
         case .failed, .shaky:
-            StateWord(text: "准备不足", owed: true)
-                .help("上次被问到时没讲清。账本没动 —— 讲不清不等于没做过")
+            StateWord(text: "待加强", owed: true)
+                .help("上次练习时未能讲清楚")
         case .solid:
-            Text("讲得清 · \(String((r.lastTestedAt ?? "").prefix(10)))")
+            Text("已掌握 · \(String((r.lastTestedAt ?? "").prefix(10)))")
                 .font(D.small).foregroundStyle(D.ink)
         case .untested:
             EmptyView()
@@ -290,14 +281,14 @@ struct ClaimsPanel: View {
     @ViewBuilder private func readinessBlock(_ c: ClaimRow) -> some View {
         let r = c.readiness
         let why = note.trimmingCharacters(in: .whitespaces)
-        field("备战状态", hint: "被追问时现在讲不讲得清。训练只改这一栏，账本由你改") {
+        field("掌握程度", hint: "面试被追问时能否讲清楚") {
             VStack(alignment: .leading, spacing: 4) {
                 if r.state == .untested {
-                    Text("还没被问过。").font(D.small).foregroundStyle(D.quiet)
+                    Text("尚未练习。").font(D.small).foregroundStyle(D.quiet)
                 } else {
-                    Text("真实面试　讲得清 \(Int(r.real.solid)) · 不踏实 \(Int(r.real.shaky)) · 没讲清 \(Int(r.real.failed))")
+                    Text("真实面试 · 掌握 \(Int(r.real.solid)) · 一般 \(Int(r.real.shaky)) · 未掌握 \(Int(r.real.failed))")
                         .font(D.small).monospacedDigit()
-                    Text("模拟　　　讲得清 \(Int(r.mock.solid)) · 不踏实 \(Int(r.mock.shaky)) · 没讲清 \(Int(r.mock.failed))")
+                    Text("模拟面试 · 掌握 \(Int(r.mock.solid)) · 一般 \(Int(r.mock.shaky)) · 未掌握 \(Int(r.mock.failed))")
                         .font(D.small).monospacedDigit().foregroundStyle(D.quiet)
                     if let at = r.lastTestedAt {
                         Text("最近一次：\(r.lastSessionLabel.map { "\($0) · " } ?? "")\(String(at.prefix(10)))")
@@ -305,11 +296,11 @@ struct ClaimsPanel: View {
                     }
                 }
                 if r.needsReview {
-                    Prose(text: "真实面试里没讲清。账本要不要改由你看过之后定 —— 讲不清不等于没做过。每个选择都要在上面写一句为什么。",
+                    Prose(text: "真实面试中未能讲清楚。请选择处理方式，并在上方备注中说明原因。",
                           font: D.small)
                         .foregroundStyle(D.vermilion)
                     HStack(spacing: D.inline) {
-                        Button("事实没错，只是没讲好") {
+                        Button("内容无误") {
                             Task { await model.reviseReadiness(c.id, .failed, why) }
                         }
                         .controlSize(.small).disabled(why.isEmpty)
@@ -321,7 +312,7 @@ struct ClaimsPanel: View {
                                 ForEach(lower, id: \.self) { Text($0).tag($0) }
                             }
                             .labelsHidden().frame(width: 130)
-                            Button("降责任等级") {
+                            Button("降低参与程度") {
                                 let to = levelPick[c.id] ?? lower.last!
                                 if let lv = ClaimsSetLevelArg1(rawValue: to) {
                                     Task { await model.resolveReviewByLevel(c.id, lv, why) }
@@ -330,13 +321,13 @@ struct ClaimsPanel: View {
                             .controlSize(.small).disabled(why.isEmpty)
                         }
                         if c.status != "待确认" {
-                            Button("转待确认") { Task { await model.resolveReviewByStatus(c.id, why) } }
+                            Button("改为待确认") { Task { await model.resolveReviewByStatus(c.id, why) } }
                                 .controlSize(.small).disabled(why.isEmpty)
                         }
                     }
                 }
                 if r.state == .failed || r.state == .shaky {
-                    Button("我复习过了，讲得清了") {
+                    Button("标记为已掌握") {
                         Task { await model.reviseReadiness(c.id, .solid, why) }
                     }
                     .controlSize(.small).disabled(why.isEmpty)

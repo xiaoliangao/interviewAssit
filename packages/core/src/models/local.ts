@@ -61,7 +61,7 @@ export const LOCAL_ENGINES: readonly EngineInfo[] = [
 
 export function engineInfo(engine: string): EngineInfo {
   const info = LOCAL_ENGINES.find((e) => e.engine === engine);
-  if (!info) throw new Error(`不认得的本机推理服务：${engine}（只认 Ollama 和 LM Studio）`);
+  if (!info) throw new Error(`不支持的本地模型服务：${engine}（仅支持 Ollama 和 LM Studio）`);
   return info;
 }
 

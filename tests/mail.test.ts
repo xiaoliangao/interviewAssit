@@ -116,7 +116,7 @@ describe('日历：面试事件要带上该复习什么', () => {
     }]);
     expect(ics).toContain('BEGIN:VEVENT');
     expect(ics).toContain('TRIGGER:-PT1H');
-    expect(ics).toContain('2 条主张');
+    expect(ics).toContain('2 条经历要点');
     expect(ics).not.toContain('claim-inv-001');
     // 投递 id 同理：它是本机的一个句柄，没有理由出现在日历云上
     expect(ics).not.toContain('app_1');
