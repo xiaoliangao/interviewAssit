@@ -30,6 +30,7 @@ import type { ExplainRow, MapPreview, MapView, ProposeView, ScanView } from '../
 // 简历生成的返回形状就是 usecase 的返回形状 —— preload 曾手抄一份叫 ResumeResult，
 // 里面的 bullet 又和 core 的 ResumeBullet 同名不同义。不再留第二份。
 import type { GenerateForJobResult } from '../usecases/resume.js';
+import type { TalkStep } from '../interview/followup.js';
 
 /**
  * 外壳 ⟷ core 的调用契约。**这是唯一真源**：main 的 `handle()` 和 preload 的
@@ -177,12 +178,20 @@ export interface IpcProtocol {
   'mock:plan': { params: [input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number; prepPackId?: string | null }]; result: MockPlan };
   'mock:start': { params: [input: { jobId?: string | null; resumeVersionId?: string | null; rounds?: number; prepPackId?: string | null }]; result: { sessionId: string; plan: MockPlan } };
   /**
-   * 存下这一轮的回答，然后追问一句并当场念出来。
+   * 打字模式：存下这一轮的回答，然后追问一句。追不出来就抛，这一轮不落库（等你当场自评）。
    *
-   * 念是在 sidecar 这一侧做的（`say` 就在那儿），所以「你说完 → 听见下一问」
-   * 这段延迟不含任何一次外壳往返。回执回到外壳时，那句话已经在念了
+   * 2026-10-04 起**不在这一侧念**：面试官的声音挪到了外壳（AVSpeechSynthesizer），
+   * 因为回声消除只认和麦克风同一台音频引擎放出来的声音 —— 另一个进程里的 `say`
+   * 对它来说是「房间里有人在说话」，边念边听会自己打断自己（DESIGN §8.5.1）
    */
   'mock:followup': { params: [input: { turnId: string; answer: string }]; result: FollowUpResult };
+  /**
+   * 对话模式：你说完一轮（过了外壳那道倒计时）。能追就追一句，追不了就存下这句话往下走 ——
+   * 和上面那条只差「追不出来时落不落库」，见 core 的 continueTalk
+   */
+  'mock:reply': { params: [input: { turnId: string; answer: string; limit?: number }]; result: TalkStep };
+  /** 只改一轮的回答文字。不写自评、不走反向边 —— 收尾时逐条改转写的错字用 */
+  'mock:save-answer': { params: [input: { turnId: string; answer: string }]; result: boolean };
   /**
    * 把本机模型叫醒。**不等结果，失败也不报错** ——
    * 没配本机模型是一种正常状态，而冷启动那十几秒不该落在第一次追问上
@@ -570,6 +579,8 @@ export const CHANNELS = [
   'mock:plan',
   'mock:start',
   'mock:followup',
+  'mock:reply',
+  'mock:save-answer',
   'mock:warmup',
   'practice:attempt',
   'practice:board',

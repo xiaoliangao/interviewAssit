@@ -150,12 +150,14 @@ pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，23 项，要本机 
 | `--shot <图> [面板]` | 离屏渲染成 PNG。视觉问题读代码看不出来 —— 对比度、一屏挤不挤、哪块文字糊了，只有看图才知道。`CV_APPEARANCE=light\|dark` 指定外观，`CV_SHOT_SIZE=宽x高` 改画布（默认 1180×760，事实库那种长表单要 1700 以上才拍得全 —— **拍不全等于没拍**）。`CV_SHOT_GENERATE=1` 让简历面板先生成一版最终稿再拍（「这一版」那几块只有生成过才画得出来）；`CV_SHOT_PREP=1` 为第一条投递生成（或取回）一版备战包，拍的是那张 sheet —— 两个都是写操作，只对临时数据目录开 |
 | `--gui-check` | **照双击那条路启动**，再问「窗口里到底有没有东西」。和 `--ui-check` 的区别不是查得更细，是**入口不同** —— 后者自己调 `boot()`，所以真启动路径根本不 boot 时它照样全绿。这个坑真出过：窗口开着、面板画着，一条数据都没有。现在它整段跑在 `app.run()` **之后**的一个 Task 里，所以多了一条「主队列活着」；「自动采集排上了」查的是定时器 —— 它在 `boot()` 成功之后才排上，双击那条路没走到那一行就永远不会敲—— 能跑到那一行本身就是证据，还配了一个走 Timer 的 25 秒看门狗（主队列死了的时候只有运行循环自己的东西还能报） |
 | `--web-check` | 内置浏览器（2026-10-03）。开浏览器窗口装一张**内置的合成表单页**，经 sidecar 走 `HostBrowserBridge` 把桥走一遍：snapshot 的数量和 label、填写读回、`<select>` 选中、文件框读回名字和大小、页面世界收到了 input / change、能力 6 项旁听否，再开一次 `https://example.com` 证明 https 能加载。再让 `web:outline` 把那张页的结构大纲落盘（有控件标签、没有填进去的值），再装一张比视口宽 1.6 倍的本地页证明**全览会缩到刚好放下、而且排版视口跟着变宽**（只画小不放宽的 magnification、会让 SVG 图标出毛病的 pageZoom 都过不了这一项），最后开一次 `http://127.0.0.1:1/`（WebKit 自己的端口黑名单当场拒绝，不走网络）证明**打不开的页面会说原因**。全过打印 `WEB-CHECK OK`。**不碰任何招聘网站**。`CV_WEB_SHOT=<图>` 拍下窗口（先试 `screencapture -l`，拍不到就 cacheDisplay + takeSnapshot 合成）；`CV_WEB_PROBE=0` 不开 example.com，`CV_WEB_PROBE=<http(s) 网址>` 改探那个网址 —— 打包后想证明「这台机器开得了 BOSS 首页」就靠这个，只开一次、不登录。`--ui-check` 里那一行「内置浏览器 能力 6 项 · 旁听 否」也是经 sidecar 问回来的。正常启动时 `CV_OPEN_WEB=<网址>` 会顺手把内置浏览器开到那一页（`open --env CV_OPEN_WEB=… ChapterVerse.app` 也行）——给「先登录好再测」用，只开页不采集；从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过 |
+| `--voice-check` | 模拟面试的对话（2026-10-04）。**不开麦、不出声、不起 sidecar**：拿合成的时间线把 `Talk.swift` 的状态机逐条跑（说完 vs 停下来想、倒数里接着说、改字、打断要回声消除证实、咳嗽不算打断、暂停时回执压着、一个字没有不交、噪声下照样收尾、识别器重来字接得上、挑声音的排序），每条变异验过；再把这台机器最好的中文声音合成进内存一次（不放）证明「从麦克风那台引擎出声」走得通。全过打印 `VOICE-CHECK OK`。对话进行中的几屏离屏拍不到，`--shot … mock` 配 `CV_SHOT_TALK=listening\|settling\|thinking\|speaking\|editing\|paused\|tuning\|wrapup` 把画面摆成那一刻（字是写死的示例；`wrapup` 没有答过的块时会给第一题存一段示例回答 —— 写操作，只对临时数据目录开）。**真麦克风、回声消除灵不灵、外放时会不会自己打断自己，只能人测** |
 
 ```bash
 cd apps/macos && swift build
 ./.build/debug/ChapterVerse --ui-check                 # 读回真实数据
 ./.build/debug/ChapterVerse --gui-check                # 真窗口这条路有没有数据
 ./.build/debug/ChapterVerse --web-check                # 内置浏览器：合成表单页上把桥走一遍
+./.build/debug/ChapterVerse --voice-check              # 模拟面试的对话逻辑 + 本机中文声音（不开麦）
 ./.build/debug/ChapterVerse --shot out.png             # 离屏渲染成图（默认岗位池）
 CV_SHOT_SIZE=1180x1700 ./.build/debug/ChapterVerse --shot out.png facts   # 长表单要加高才拍得全
 ./.build/debug/ChapterVerse --shot out.png practice.tracks   # 指定面板；练习底下四栏写成 practice.<栏>
@@ -177,10 +179,10 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。174 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/sidecar/        领域进程。176 个 handler，唯一打开数据库的进程，不认识任何外壳
 apps/macos/          SwiftUI 外壳（唯一的图形外壳）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
-tests/               68 个测试文件，全部在根 tests/ 下，不与源码同目录
+tests/               69 个测试文件，全部在根 tests/ 下，不与源码同目录
 docs/                DESIGN / plan / code-review / review / spike / archive
                      plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
 data/                gitignore，见下
@@ -198,7 +200,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（180 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（182 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -468,6 +470,10 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
   外加「把这一页的结构存给开发者」（`web:outline`：标签 / class / 短文本落到数据目录 `out/`，
   不带正文 —— 网站改版时对着它改 `BOSS_DOM`，不猜、也不拿用户账号跑脚本），
   **没有任何替你点页面按钮的代码**（`tests/protocol.test.ts` 扫源码拦）
+- 模拟面试的对话（2026-10-04）拆成四个文件：`Talk.swift`（纯逻辑：状态机、端点判定、字幕拼接、挑声音，
+  一行音频都没有，`--voice-check` 跑它）、`Dictation.swift`（麦克风 + 本机听写 + 面试官声音的播放节点，
+  同一台引擎）、`InterviewerVoice.swift`（AVSpeechSynthesizer 合成进内存）、`MockVoice.swift`（把三者和
+  sidecar 接起来的 ObservableObject，面板只读它）
 - `Generated/Protocol.swift` —— `pnpm gen:swift` 产出，**不要手改**
 - `Design.swift` —— 视觉系统。整个界面只有墨色和纸色，**唯一的彩色是「朱」，
   而朱只出现在「你还欠一个判断」的地方**。看见红就是还没弄完。
@@ -611,6 +617,7 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | `tests/maintain.test.ts` | 生命周期守门：下架按站算不按日历、粘贴的不下架不过期、保护名单逐项（投递 / 批准 / 待投 / 忽略 / 简历 / 面试 / 录音）、每条指向岗位的外键都在 `JOB_REFERENCES` 里、投递冻结的 JD 文件不回收、首轮没放行的访问记账不删。逐条变异验过 |
 | `tests/collect-target.test.ts` | 采集目标守门：招聘类型进 BOSS 地址、腾讯 / 字节换校招站（断言的是「问了什么」：参数名、项目号、请求头、城市码）、多城市按你列的顺序落、`hire_type` 不被契约丢掉；自动采集首轮不跑、正在用时让一拍、手动刚跑过不重来 |
 | `tests/boss-dom.test.ts` | 读页面守门：合成 BOSS 页（照真实结构拼）逐字段、新版列表页右边嵌的详情（id 取那一块的链接）、吸顶横幅抢不走公司名、薪资混淆记 null、HR 名字不进来、改版报错不返回空、风控页 / 登录页 / 弹层上锁、JD 里的「身份验证」不触发、首轮 / 详情预算 |
+| `tests/mock-talk.test.ts` | 对话模式守门（`continueTalk`）：追不出来也落库、下一条要答的是下一道计划题（和打字模式对照）、落库的只有文字（没有自评、没有准备度事件，收尾给自评才有且只有一条）、反问 / 设成不追问 / 追满时一次都不问模型、外壳传的上限只能往下调、没配模型和保密级分成 `no-route`、接入点出错只算这一轮。逐条变异验过 |
 
 §12.3 还规定了一组纪律测试（路由表里的任务必须有调用方、CLI 声明的 option 必须被 action 读、正文不得出现「还没做 / 暂不支持」、源码不得出现 `.submit(`）—— **这几条仍然只有 DESIGN 里的规定，没有对应测试文件**，`--ui-check` 只覆盖了路径泄漏那一条。`tests/protocol.test.ts` 是这一类里第一个落地的，但它管的是调用契约，不是上面那四条。别把它们当成已有的防线。
 
@@ -651,6 +658,14 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
   不退回服务端识别** —— 理由是这一条自己的：它的承诺是音频不落盘、不出机器，
   和上面录音转写开了逐次确认的云端路径无关，别因为那边开了就把这边也放开。
   别把这条例外扩大到真实面试：那边的音频里有对方的声音
+- **对话模式里「你确认过」= 一道看得见的倒计时（§8.5.1，2026-10-04）。** 模拟面试默认是对话：
+  他问 → 自动开听 → 你停一会儿算说完 → 倒数几秒（默认 3）→ 交给他追问或换题，全程不用点。
+  倒数里接着说就继续听、按 esc 就停下来改字，**倒数走完才交、才落库**；一个字都没有永远不交。
+  自评（唯一的反向边）不随倒数发生，挪到一场结束后的收尾清单逐块给，清单里每一轮的转写还能改
+  （`mock:save-answer` 只改字）。所以对话模式追不出来也落库（`continueTalk`），打字模式照旧不落库。
+  面试官的声音在外壳合成进内存、从**和麦克风同一台引擎**放出来 —— 回声消除只认这个，
+  外放时能不能开口打断就靠它；没证实就不让说话打断，靠回车。打断时补上的那 0.8 秒「预滚」
+  同样只在内存、只喂识别器。规则是纯逻辑（`Talk.swift`），改门槛或顺序先跑 `--voice-check`
 - **转写默认本机，云端逐次可选（§8.5，2026-09-30 改）。** 云端转写要三件事同时成立：
   对某一个接入点单独勾「允许把面试录音发给它」（`accepts_recordings`，只对 openai 协议有意义，
   和 `accepts_private` 是两栏）；每份录音每次转写都显式选云端并再确认一次，没有「不再提示」；
