@@ -70,6 +70,15 @@ extension AppModel {
     }
 }
 
+extension SourceRow {
+    /// 只改「浏览器 UA」和「启用」两项，别的照原样存回去
+    func draft(browserUa ua: Bool, enabled on: Bool) -> SourceDraft {
+        SourceDraft(id: id, platform: SourceDraft_platform(rawValue: platform.rawValue) ?? .api, enabled: on, note: note,
+                    board: board, company: company, adapter: adapter, site: site, keywords: keywords, cities: cities,
+                    pages: pages, browserUa: ua, urls: urls, url: url)
+    }
+}
+
 extension SourceDraft {
     /// 生成的 DTO 全是 let，改一个字段得整个重建
     func with(company c: String?, note n: String?) -> SourceDraft {

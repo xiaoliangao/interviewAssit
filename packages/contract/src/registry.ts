@@ -44,6 +44,8 @@ export const EmployerEntry = z
       .object({
         kind: z.enum(['greenhouse', 'lever', 'ashby', 'feishu', 'moka', 'beisen', 'dayee']),
         token: z.string().optional(),
+        /** 飞书招聘：这家建了哪几个站（index 社招 / campus 校招，逐个打过）。没写的当只有 index */
+        sites: z.array(z.string().regex(/^[a-z0-9-]+$/)).optional(),
       })
       .optional(),
     /** channel=api 时：用哪个自建站适配器 */

@@ -104,8 +104,16 @@ struct SourcesSheet: View {
             // 「这条路缺什么」必须在点采集之前说。以前要登录的那几个平台
             // 是点下去、等一会儿、再收到一句「找不到 agent-browser-cli」
             if !s.needs.isEmpty {
-                Prose(text: s.needs, font: D.tiny).foregroundStyle(D.vermilion)
-                    .padding(.leading, 28)
+                VStack(alignment: .leading, spacing: 6) {
+                    Prose(text: s.needs, font: D.tiny).foregroundStyle(D.vermilion)
+                    // 字节、飞书招聘只认浏览器请求：开关留给人点（这一下就是那次显式选择），但不用再进编辑页找
+                    if Self.needsUa(s) {
+                        Button("开启") { Task { _ = await model.saveSource(s.draft(browserUa: true, enabled: true)) } }
+                            .controlSize(.small).disabled(model.busy)
+                            .help("对该来源使用浏览器 UA，并启用")
+                    }
+                }
+                .padding(.leading, 28)
             }
             if broken, let e = h.lastError {
                 Prose(text: "连续失败 \(Int(h.consecutiveFailures)) 次：\(e)", font: D.tiny)
@@ -127,6 +135,10 @@ struct SourcesSheet: View {
         if let u = s.urls, !u.isEmpty { bits.append("\(u.count) 个页面") }
         if s.browserUa == true { bits.append("浏览器 UA") }
         return bits.joined(separator: "　")
+    }
+
+    static func needsUa(_ s: SourceRow) -> Bool {
+        s.browserUa != true && (s.platform == .feishu || (s.platform == .api && s.adapter == "bytedance"))
     }
 
     static let platformName: [String: String] = [

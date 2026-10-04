@@ -449,6 +449,48 @@ describe('飞书招聘：找实习先去同一租户的 campus 站，那边没�
   });
 });
 
+describe('内置公司表里的飞书招聘官网：不订阅也能让助手去搜', () => {
+  const zhipuList = `<html><head><title>加入北京智谱华章科技有限公司</title></head><body>
+    <a href="/index/position/7600687819618699562/detail"><div>Agent后端开发工程师</div><div>北京 全职 互联网</div></a></body></html>`;
+
+  it('列在搜索范围里、默认不勾；订阅了的租户只列一次（订阅那条为准）', () => {
+    saveSource({ platform: 'feishu', id: 'xp', company: '小鹏汽车', url: 'https://xiaopeng.jobs.feishu.cn/index', browserUa: true, keywords: [], cities: [], pages: 1, enabled: true });
+    const s = ucAgent.agentSetup(db);
+    const ids = s.sites.map((x) => x.id);
+    expect(ids).toEqual(expect.arrayContaining(['feishu:zhipu', 'feishu:lixiang', 'feishu:mthreads', 'feishu:xp']));
+    expect(s.sites.find((x) => x.id === 'feishu:zhipu')?.label).toBe('智谱');
+    expect(s.sites.filter((x) => x.label === '小鹏汽车').map((x) => x.id)).toEqual(['feishu:xp']);
+    expect(s.defaultSites).toContain('feishu:xp');
+    expect(s.defaultSites).not.toContain('feishu:zhipu');
+  });
+
+  it('没有 campus 站的那家，找实习也只搜 index；公司名用表里的', async () => {
+    const rubric = path.join(dir, 'facts', 'rubric', 'v1.yaml');
+    fs.writeFileSync(rubric, fs.readFileSync(rubric, 'utf8').replace(/seeking: 社招/, 'seeking: 实习'));
+    const route = (u: string): string | null => (u.startsWith('https://zhipu-ai.jobs.feishu.cn/index/position?') ? zhipuList : null);
+    const { f, deps } = harness(route, [{ action: 'search', site: 'feishu:zhipu', keyword: '后端' }, { action: 'finish' }]);
+    const run = ucAgent.startAgentRun(goal(['feishu:zhipu']));
+    await runAll(run, deps);
+    expect(f.opened.map((u) => new URL(u).pathname)).toEqual(['/index/position']);
+    expect(run.candidates).toMatchObject([
+      { url: 'https://zhipu-ai.jobs.feishu.cn/index/position/7600687819618699562/detail', title: 'Agent后端开发工程师', company: '智谱' },
+    ]);
+  });
+
+  it('建了 campus 站的那家，找实习先搜 campus', async () => {
+    const rubric = path.join(dir, 'facts', 'rubric', 'v1.yaml');
+    fs.writeFileSync(rubric, fs.readFileSync(rubric, 'utf8').replace(/seeking: 社招/, 'seeking: 实习'));
+    const list = `<html><head><title>加入莉莉丝</title></head><body>
+      <a href="/campus/position/7111111111111111111/detail"><div>游戏服务端开发实习生</div><div>上海 实习</div></a></body></html>`;
+    const route = (u: string): string | null => (u.startsWith('https://lilithgames.jobs.feishu.cn/campus/position?') ? list : null);
+    const { f, deps } = harness(route, [{ action: 'search', site: 'feishu:lilith', keyword: '服务端' }, { action: 'finish' }]);
+    const run = ucAgent.startAgentRun(goal(['feishu:lilith']));
+    await runAll(run, deps);
+    expect(f.opened.map((u) => new URL(u).pathname)).toEqual(['/campus/position']);
+    expect(run.candidates[0]).toMatchObject({ title: '游戏服务端开发实习生', company: '莉莉丝' });
+  });
+});
+
 describe('站点清单与目标', () => {
   it('订阅了的飞书招聘官网也能让助手去搜；BOSS 和官网在前，全网垫底', async () => {
     saveSource({ platform: 'feishu', id: 'xpeng', company: '小鹏汽车', url: 'https://xiaopeng.jobs.feishu.cn/index', browserUa: true, keywords: [], cities: [], pages: 1, enabled: true });

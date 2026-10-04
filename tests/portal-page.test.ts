@@ -27,7 +27,9 @@ import { fakeWebHost } from './web-fakes.js';
 
 const BD_URL = 'https://jobs.bytedance.com/campus/position/7667878785178552629/detail';
 const QQ_URL = 'https://join.qq.com/post_detail.html?postid=1200791473415778304';
-const FS_URL = 'https://zhipu-ai.jobs.feishu.cn/campus/position/7590000000000000001/detail';
+// 内置公司表里没有的租户（智谱那种已登记的会直接认出来，见下面那条）
+const FS_URL = 'https://acme-demo.jobs.feishu.cn/campus/position/7590000000000000001/detail';
+const FS_KNOWN_URL = 'https://zhipu-ai.jobs.feishu.cn/index/position/7590000000000000002/detail';
 
 /** 照字节详情页的结构拼：h1 + 下面一行元信息 + 「职位描述 / 职位要求」两块，右边一栏「相关职位」 */
 const bytedanceHtml = `<html><head><title>XR系统应用开发工程师 - 移动 OS - 字节跳动</title></head><body>
@@ -62,7 +64,7 @@ describe('认哪一页：只按地址里的岗位 id', () => {
       platform: 'tencent', platformJobId: '123', url: 'https://careers.tencent.com/jobdesc.html?postId=123',
     });
     expect(portalPageOf(FS_URL)).toMatchObject({
-      platform: 'feishu', platformJobId: 'zhipu-ai:7590000000000000001', company: null, tenant: 'zhipu-ai', url: FS_URL,
+      platform: 'feishu', platformJobId: 'acme-demo:7590000000000000001', company: null, tenant: 'acme-demo', url: FS_URL,
     });
   });
 
@@ -171,10 +173,17 @@ describe('收进岗位池（web:context / web:ingest-current）', () => {
     expect((db.prepare('SELECT COUNT(*) n FROM jobs').get() as { n: number }).n).toBe(0);
 
     fs.mkdirSync(path.join(dir, 'facts'), { recursive: true });
-    saveSource({ id: 'zhipu', platform: 'feishu', enabled: true, url: 'https://zhipu-ai.jobs.feishu.cn/index', company: '智谱', browserUa: true },
+    saveSource({ id: 'acme', platform: 'feishu', enabled: true, url: 'https://acme-demo.jobs.feishu.cn/index', company: '智谱', browserUa: true },
       path.join(dir, 'facts', 'sources.yaml'));
     const r = await ucWeb.ingestCurrent(db, bridge, tabId);
     expect(r.company).toBe('智谱');
     expect(ucWeb.context(db, FS_URL).job?.postingId).toBe(r.postingId);
+  });
+
+  it('飞书招聘：内置公司表里登记过的租户不订阅也认得', async () => {
+    const html = bytedanceHtml.replace('字节跳动', '智谱');
+    const { bridge, tabId } = await on(html, FS_KNOWN_URL);
+    const r = await ucWeb.ingestCurrent(db, bridge, tabId);
+    expect(r.company).toBe('智谱');
   });
 });

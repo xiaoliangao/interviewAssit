@@ -195,7 +195,7 @@ function fromRegistry(e: EmployerEntry): DetectResult {
     const site = `https://${e.ats.token}.jobs.feishu.cn/index`;
     return needsUa('飞书招聘', e.name, site, {
       ...blank(e.id, 'feishu'), url: site, company: e.name, browserUa: true, note: e.name,
-    }, `${UA_EXPLAIN}${SPLIT_SITES}`);
+    }, `${UA_EXPLAIN}${(e.ats.sites ?? ['campus']).includes('campus') ? SPLIT_SITES : ''}`);
   }
   if (e.ats?.kind === 'moka') return closed('Moka', e.homepage, 'Moka 的岗位接口已加密', e.name);
   if (e.ats?.kind === 'beisen') return closed('北森', e.homepage, '北森的岗位接口需要签名', e.name);

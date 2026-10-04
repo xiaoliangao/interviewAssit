@@ -341,20 +341,9 @@ struct AgentGoalForm: View {
 
     @ViewBuilder private var siteList: some View {
         if let s = setup {
-            // 站点会随订阅的飞书招聘官网变多：排成一行、放不下就折行，不撑成等宽的格子（四个字被拉开一大截）
-            Flow(spacing: 22, lineSpacing: 8) {
-                ForEach(s.sites, id: \.id) { site in
-                    // BOSS 首轮没放行时 core 不把它放进默认勾选：那一页得人自己采、自己看
-                    let locked = site.id == "boss" && !s.defaultSites.contains("boss")
-                    Toggle(isOn: Binding(
-                        get: { sites.contains(site.id) },
-                        set: { on in if on { sites.insert(site.id) } else { sites.remove(site.id) } })) {
-                        Text(site.label).font(D.body).foregroundStyle(locked ? D.faint : D.ink)
-                    }
-                    .toggleStyle(.paper)
-                    .disabled(locked)
-                    .help(site.note)
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                siteRow("招聘平台", s.sites.filter { Self.platformIds.contains($0.id) }, s)
+                siteRow("公司官网", s.sites.filter { !Self.platformIds.contains($0.id) }, s)
             }
             .padding(.top, 2)
             if let boss = s.sites.first(where: { $0.id == "boss" }), !s.defaultSites.contains("boss") {
@@ -367,6 +356,47 @@ struct AgentGoalForm: View {
         } else {
             Text("正在读取…").font(D.small).foregroundStyle(D.faint)
         }
+    }
+
+    private static let platformIds: Set<String> = ["boss", "web"]
+    /// 勾过、取消过的站记在本机（每个站一项，没表过态的按 core 的默认）：新订阅的官网照旧默认勾上
+    private static let choicesKey = "agent.siteChoices"
+
+    private func siteRow(_ title: String, _ list: [AgentSite], _ s: AgentSetup) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+            Text(title).font(D.tiny).foregroundStyle(D.faint).frame(width: 56, alignment: .leading)
+            // 公司会随订阅变多：一行放不下就折行，不撑成等宽的格子（四个字被拉开一大截）
+            Flow(spacing: 20, lineSpacing: 8) {
+                ForEach(list, id: \.id) { site in
+                    // BOSS 首轮没放行时 core 不把它放进默认勾选：那一页得人自己采、自己看
+                    let locked = site.id == "boss" && !s.defaultSites.contains("boss")
+                    Toggle(isOn: Binding(
+                        get: { sites.contains(site.id) },
+                        set: { on in choose(site.id, on) })) {
+                        Text(site.label).font(D.body).foregroundStyle(locked ? D.faint : D.ink)
+                    }
+                    .toggleStyle(.paper)
+                    .disabled(locked)
+                    .help(site.note)
+                }
+            }
+        }
+    }
+
+    private func choose(_ id: String, _ on: Bool) {
+        if on { sites.insert(id) } else { sites.remove(id) }
+        var choices = UserDefaults.standard.dictionary(forKey: Self.choicesKey) as? [String: Bool] ?? [:]
+        choices[id] = on
+        UserDefaults.standard.set(choices, forKey: Self.choicesKey)
+    }
+
+    private func initialSites(_ s: AgentSetup) -> Set<String> {
+        let choices = UserDefaults.standard.dictionary(forKey: Self.choicesKey) as? [String: Bool] ?? [:]
+        let bossLocked = !s.defaultSites.contains("boss")
+        return Set(s.sites.map(\.id).filter { id in
+            if id == "boss" && bossLocked { return false }
+            return choices[id] ?? s.defaultSites.contains(id)
+        })
     }
 
     /// 点之前就说：缺模型去哪配、开始之后在哪看它干活、它不会做什么
@@ -388,7 +418,7 @@ struct AgentGoalForm: View {
         do {
             let s = try await model.client.agentSetup()
             setup = s
-            if sites.isEmpty { sites = Set(s.defaultSites) }
+            if sites.isEmpty { sites = initialSites(s) }
         } catch { problem = error.localizedDescription }
         gate = try? await model.client.providersGate(.collect_agent, .private)
     }

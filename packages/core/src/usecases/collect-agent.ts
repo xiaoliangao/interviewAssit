@@ -6,6 +6,7 @@ import { collectTencent, parseFeishuUrl } from '../collectors/cn-portals.js';
 import { bossDom, bossMatcher, knownCities } from '../collectors/matchers.js';
 import { ldToPosting } from '../collectors/platforms.js';
 import { hireOf, isSiteWord, parsePortalDetail, portalPageOf, type PortalPage } from '../collectors/portal-page.js';
+import { loadRegistry } from '../collectors/registry.js';
 import { loadSources } from '../collectors/run.js';
 import { classifyHit, classifySearchHit, looksBlocked } from '../collectors/web-search.js';
 import { orgName } from '../collectors/_shared/jsonld.js';
@@ -96,20 +97,20 @@ export function agentSetup(db: Db): AgentSetup {
     { id: 'bytedance', label: '字节跳动', via: 'browser', note: '在内置浏览器中搜索字节跳动招聘官网' },
     { id: 'tencent', label: '腾讯', via: 'api', note: '通过公开接口搜索，在内置浏览器中打开详情' },
   ];
-  try {
-    for (const src of loadSources()) {
-      if (src.platform === 'feishu' && src.enabled) {
-        sites.push({ id: `feishu:${src.id}`, label: src.company, via: 'browser', note: '在内置浏览器中搜索该飞书招聘官网' });
-      }
-    }
-  } catch { /* 没有 sources.yaml 也是常态 */ }
+  const feishu = feishuSites();
+  for (const f of feishu) {
+    sites.push({ id: f.id, label: f.company, via: 'browser', note: `在内置浏览器中搜索${f.company}的飞书招聘官网` });
+  }
   sites.push({
     id: 'web', label: '全网（Google 搜索）', via: 'browser',
     note: '通过 Google 搜索公开的岗位页面，不访问需要登录的招聘网站',
   });
   return {
     sites,
-    defaultSites: sites.filter((x) => x.id !== 'boss' || bossOk).map((x) => x.id),
+    // 内置公司表里的那几家不默认勾：一次搜十几家，十次搜索的额度一家一次都不够。订阅了的照旧勾上
+    defaultSites: sites
+      .filter((x) => (x.id !== 'boss' || bossOk) && !feishu.some((f) => f.id === x.id && !f.subscribed))
+      .map((x) => x.id),
     preferences: [s.roles.length ? '目标职能' : '', s.stack.length ? '技术栈' : ''].filter(Boolean),
   };
 }
@@ -558,24 +559,65 @@ export const LIST_LINKS_JS = `(() => {
 function searchUrlsOf(site: AgentSiteId, keyword: string, hire?: SeekingKind): string[] {
   const kw = encodeURIComponent(keyword);
   if (site === 'bytedance') return [`https://jobs.bytedance.com/${hire === '社招' ? 'experienced' : 'campus'}/position?keywords=${kw}&current=1&limit=20`];
-  if (site.startsWith('feishu:')) {
-    const src = loadSources().find((s) => s.platform === 'feishu' && `feishu:${s.id}` === site);
-    const f = src && src.platform === 'feishu' ? parseFeishuUrl(src.url) : null;
-    if (!f) return [];
-    const paths = (hire === '实习' || hire === '校招') && f.sitePath !== 'campus' ? ['campus', f.sitePath] : [f.sitePath];
-    return paths.map((p) => `${f.origin}/${p}/position?keywords=${kw}`);
-  }
-  return [];
+  const f = feishuSites().find((x) => x.id === site);
+  if (!f) return [];
+  const wantCampus = (hire === '实习' || hire === '校招') && f.sitePath !== 'campus' && f.campus !== false;
+  return (wantCampus ? ['campus', f.sitePath] : [f.sitePath]).map((p) => `${f.origin}/${p}/position?keywords=${kw}`);
 }
 
 function companyOf(site: AgentSiteId): string | null {
   if (site === 'bytedance') return '字节跳动';
   if (site === 'tencent') return '腾讯';
-  if (site.startsWith('feishu:')) {
-    const src = loadSources().find((s) => s.platform === 'feishu' && `feishu:${s.id}` === site);
-    return src && src.platform === 'feishu' ? src.company : null;
+  return feishuSites().find((x) => x.id === site)?.company ?? null;
+}
+
+interface FeishuSite {
+  id: AgentSiteId;
+  company: string;
+  origin: string;
+  sitePath: string;
+  /** 这家有没有 campus 站：内置公司表里逐个打过（true / false）；订阅的不知道（null），找实习时先试一下 */
+  campus: boolean | null;
+  subscribed: boolean;
+}
+
+/**
+ * 能让助手去搜的飞书招聘官网：订阅了的 + 内置公司表里认得的（用飞书招聘建站、页面上是真链接的那几家）。
+ * 同一个租户只列一次，订阅的优先 —— 订阅时人给的公司名、选的站（index / campus）以人为准
+ */
+function feishuSites(): FeishuSite[] {
+  const out: FeishuSite[] = [];
+  const tenants = new Set<string>();
+  let registry: ReturnType<typeof loadRegistry> = [];
+  try { registry = loadRegistry(); } catch { /* 注册表坏了只是少几家可选，不挡助手 */ }
+  const tokenOf = (e: (typeof registry)[number]) => (e.ats?.kind === 'feishu' ? e.ats.token?.toLowerCase() : undefined);
+  const campusOf = (tenant: string): boolean | null => {
+    const e = registry.find((x) => tokenOf(x) === tenant);
+    return e ? (e.ats?.sites ?? []).includes('campus') : null;
+  };
+  try {
+    for (const s of loadSources()) {
+      if (s.platform !== 'feishu' || !s.enabled) continue;
+      const f = parseFeishuUrl(s.url);
+      if (!f) continue;
+      tenants.add(f.tenant);
+      out.push({ id: `feishu:${s.id}`, company: s.company, origin: f.origin, sitePath: f.sitePath, campus: campusOf(f.tenant), subscribed: true });
+    }
+  } catch { /* 没有 sources.yaml 也是常态 */ }
+  {
+    for (const e of registry) {
+      const token = tokenOf(e);
+      if (!token || tenants.has(token)) continue;
+      tenants.add(token);
+      // 订阅的 id 是人起的，碰巧和表里的 id 一样也不能并成一个站
+      const id = out.some((x) => x.id === `feishu:${e.id}`) ? `feishu:reg-${e.id}` : `feishu:${e.id}`;
+      out.push({
+        id, company: e.name, origin: `https://${token}.jobs.feishu.cn`, sitePath: 'index',
+        campus: campusOf(token), subscribed: false,
+      });
+    }
   }
-  return null;
+  return out;
 }
 
 function inPool(db: Db, platform: string, id: string): boolean {
