@@ -3,6 +3,7 @@ import YAML from 'yaml';
 import { SourcesFile, type JobSource } from '@assit/contract';
 import type { Db } from '../db/index.js';
 import { ingestPosting, type IngestOptions } from '../jobs/ingest.js';
+import { isDropped } from '../jobs/manage.js';
 import { paths } from '../util/paths.js';
 import { collect, type CollectOptions } from './platforms.js';
 
@@ -73,6 +74,11 @@ export async function runSource(
     base.fetched = r.fetched;
     base.rejected = r.rejected;
     for (const p of r.postings) {
+      // 你删过、说过别再收的：不收回来。记进 rejected，这一轮采到几条、为什么少了几条说得清
+      if (isDropped(db, p.platform, p.platform_job_id)) {
+        base.rejected.push({ reason: '你删过、说过不再收', sample: p.title });
+        continue;
+      }
       const ing = ingestPosting(db, p, { extraTech: opts.extraTech });
       base.ingested += 1;
       if (ing.outcome === 'new_job') base.newJobs += 1;

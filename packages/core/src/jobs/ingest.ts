@@ -1,4 +1,4 @@
-import type { Posting } from '@assit/contract';
+import type { Posting, SeekingKind } from '@assit/contract';
 import { putArtifact, readArtifact } from '../artifacts.js';
 import type { Db } from '../db/index.js';
 import { identityKey, normalizeTitle, resolveCompany, salaryConflict } from '../dedup/index.js';
@@ -325,6 +325,8 @@ export interface PasteInput {
   company?: string;
   city?: string;
   salaryRaw?: string;
+  /** 手动录入时人写明的招聘类型 —— 打分看它，不靠从 JD 里猜 */
+  hire?: SeekingKind;
   jdText: string;
 }
 
@@ -352,7 +354,7 @@ export function pastedPosting(input: PasteInput): Posting {
     salary_months: null,
     jd_text: input.jdText,
     apply_channel: platform === 'paste' ? 'unknown' : 'external',
-    attrs: {},
+    attrs: input.hire ? { hire_type: { value: input.hire, confidence: 'user_provided', source: '手动录入时写明' } } : {},
     collected_by: 'paste@1',
     collected_at: new Date().toISOString(),
   };

@@ -38,6 +38,12 @@ final class AppModel: ObservableObject {
     private var navFoldedForBrowser = false
     /// 收起来的那几堆。默认全展开 —— 一进来就看见岗位，而不是看见一排文件夹
     @Published var collapsed: Set<String> = []
+    /// 岗位池的「管理」模式：每行前面出一个勾，底下一条「删除选中的」。平时不出 —— 每行多一个框，
+    /// 而一天里删东西的时候远少于看岗位的时候
+    @Published var poolManaging = false {
+        didSet { if !poolManaging { poolChecked = [] } }
+    }
+    @Published var poolChecked: Set<String> = []
     @Published var sources: [SourceRow] = []
     /// 采集目标：招聘类型和城市（rubric 里那两项）、关键词、自动采集的节奏
     @Published var collectTarget: CollectTargetView?
@@ -854,12 +860,16 @@ struct JobsColumn: View {
     @State private var collecting = false
     @State private var subscribing = false
     @State private var asking = false
+    @State private var deleting = false
 
     var body: some View {
         VStack(spacing: 0) {
             if model.poolBrowser { compactHead } else { fullHead }
             Divider().overlay(D.rule)
             GroupedJobList(model: model, selected: $selected)
+            if model.poolManaging && !model.poolBrowser {
+                PoolManageBar(model: model) { deleting = true }
+            }
         }
         .background(D.paper)
         // 右边是浏览器的时候，点一个岗位就是要看它的页面。等详情回来再开 —— 地址在详情里
@@ -873,11 +883,21 @@ struct JobsColumn: View {
             selected = nil
             model.detail = nil
         }
-        .paperSheet(isPresented: $pasting) { PasteJobSheet(model: model, open: $pasting) }
+        .paperSheet(isPresented: $pasting) { ManualJobSheet(model: model, open: $pasting, selected: $selected) }
+        .paperSheet(isPresented: $deleting) { DeleteJobsSheet(model: model, jobs: checkedJobs, open: $deleting) }
+        // 换栏之后选中的那些不在眼前了：不带着它们去删
+        .onChange(of: model.poolSource) { _ in model.poolChecked = [] }
         .paperSheet(isPresented: $reviewing) { ReviewSheet(model: model, open: $reviewing) }
         .paperSheet(isPresented: $collecting) { SourcesSheet(model: model, open: $collecting) }
         .paperSheet(isPresented: $subscribing) { PortalSheet(model: model, open: $subscribing) }
         .paperSheet(isPresented: $asking) { AgentCollectSheet(model: model, open: $asking) }
+    }
+
+    /// 勾中的岗位（按列表里的先后），给删除确认摆名字
+    private var checkedJobs: [(id: String, title: String, company: String)] {
+        model.jobGroups.flatMap { g in
+            g.jobs.filter { model.poolChecked.contains($0.jobId) }.map { (id: $0.jobId, title: $0.title, company: $0.company) }
+        }
     }
 
     /// 浏览器那一侧的抬头：220 宽里只放「回去」、两栏和这一栏的采集钮。
@@ -937,7 +957,10 @@ struct JobsColumn: View {
                         .foregroundStyle(D.faint)
                 }
                 Spacer(minLength: D.inline)
-                Button("粘贴岗位") { pasting = true }
+                // 320 宽的这一栏里「手动录入」四个字会折成两行（差一点点），写成两个字
+                Button("录入") { pasting = true }
+                    .fixedSize()
+                    .help("手动录入岗位：填表或按模板，链接、公司、职位、薪资、JD，一次能录好几条")
                 AgentEntry(model: model) { asking = true }.fixedSize()
                 collectButton
             }
@@ -965,6 +988,8 @@ struct JobsColumn: View {
                 options: [(.portal, "网申 \(model.poolCount(.portal))"), (.boss, "BOSS \(model.poolCount(.boss))")],
                 font: D.small, selectedFont: .system(size: 12, weight: .medium))
             Spacer(minLength: D.inline)
+            Button(model.poolManaging ? "完成" : "管理") { model.poolManaging.toggle() }
+                .help("勾选岗位、批量删除")
             Button("口径复盘") {
                 reviewing = true
                 Task { await model.loadReview() }
@@ -1013,9 +1038,19 @@ struct GroupedJobList: View {
                 Section {
                     if !model.collapsed.contains(g.key) {
                         ForEach(g.jobs, id: \.jobId) { j in
-                            // 每行不用再重复公司名 —— 抬头已经说了
-                            JobRowView(job: j, showCompany: false)
-                                .tag(j.jobId)
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                if model.poolManaging && !model.poolBrowser {
+                                    Toggle("", isOn: Binding(
+                                        get: { model.poolChecked.contains(j.jobId) },
+                                        set: { on in
+                                            if on { model.poolChecked.insert(j.jobId) } else { model.poolChecked.remove(j.jobId) }
+                                        }))
+                                        .labelsHidden().toggleStyle(.paper)
+                                }
+                                // 每行不用再重复公司名 —— 抬头已经说了
+                                JobRowView(job: j, showCompany: false)
+                            }
+                            .tag(j.jobId)
                         }
                     }
                 } header: {
@@ -1163,40 +1198,6 @@ struct ReviewSheet: View {
     }
 }
 
-/// 在招聘网站复制 JD，贴进来。
-///
-/// 公司、职位、城市都从 JD 正文里解析，不让人再填一遍 —— 填两遍就会出现
-/// 「人填的和 JD 里写的不一致」，而去重用的 identity_key 认的是解析结果
-struct PasteJobSheet: View {
-    @ObservedObject var model: AppModel
-    @Binding var open: Bool
-    @State private var text = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: D.group) {
-            Text("粘贴岗位").font(D.sectionTitle)
-            Text("在招聘网站上复制整段 JD 贴进来。公司、职位、城市从正文解析，不用你再填一遍。")
-                .font(D.small).foregroundStyle(D.quiet)
-            TextEditor(text: $text)
-                .font(.callout).frame(minWidth: 520, minHeight: 300)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
-            HStack {
-                Text("\(text.count) 字").font(D.small).monospacedDigit().foregroundStyle(D.faint)
-                Spacer()
-                Button("取消") { open = false }
-                Button("入库") {
-                    let t = text
-                    open = false
-                    Task { await model.pasteJob(t) }
-                }
-                .buttonStyle(.ink)
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).count < 20)
-            }
-        }
-        .padding(16)
-    }
-}
-
 struct DetailPane: View {
     @ObservedObject var model: AppModel
     var body: some View {
@@ -1250,6 +1251,15 @@ struct ShotView: View {
             case .jobs where subTab == "agent":
                 // 「让助手采」也是一张 sheet，同上
                 AgentCollectSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
+            case .jobs where subTab == "manual":
+                // 手动录入的 sheet，同上
+                // sheet 在真界面里由 paperSheet 给纸底；摆进截图得自己给，不然深色外观下字是白底白字
+                ManualJobSheet(model: model, open: .constant(true), selected: $selected)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(D.paper)
+            case .jobs where subTab == "delete":
+                DeleteJobsSheet(model: model, jobs: model.jobGroups.flatMap { $0.jobs }.prefix(3).map { (id: $0.jobId, title: $0.title, company: $0.company) },
+                                open: .constant(true))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(D.paper)
             case .jobs where subTab == "browser" || subTab == "web" || subTab == "agentlog":
                 // 右边换成浏览器（`jobs.browser` 在 BOSS 栏，`jobs.web` 在网申栏）
                 JobsColumn(model: model, selected: $selected).frame(width: SidebarView.width)
@@ -1324,6 +1334,7 @@ struct JobDetailView: View {
     let detail: JobDetail
     @ObservedObject var model: AppModel
     @State private var ignoring = false
+    @State private var deleting = false
     @State private var reason: JobsIgnoreArg1 = .技术栈不对口
     @State private var note = ""
 
@@ -1350,6 +1361,9 @@ struct JobDetailView: View {
                                     .controlSize(.small)
                             }
                             Button("不投这个") { ignoring = true }.controlSize(.small)
+                            Button("删除", role: .destructive) { deleting = true }
+                                .controlSize(.small)
+                                .help("从岗位池里删掉（投过、生成过简历、挂着面试的删不掉）")
                         }
                     }
                 }
@@ -1360,6 +1374,9 @@ struct JobDetailView: View {
         }
         .background(D.paper)
         .paperSheet(isPresented: $ignoring) { ignoreSheet }
+        .paperSheet(isPresented: $deleting) {
+            DeleteJobsSheet(model: model, jobs: [(id: detail.jobId, title: detail.title, company: detail.company)], open: $deleting)
+        }
     }
 
     /// 忽略一个岗位。
@@ -1714,14 +1731,21 @@ func runUICheck() async -> Int32 {
         out.append("档案仍合 schema  " + (errs.isEmpty ? "✓" : "✗ \(errs.count) 个错误：" + errs.prefix(2).map { "\($0.where ?? "") \($0.message)" }.joined(separator: "；")))
         if !errs.isEmpty { return done(1) }
 
-        // 粘贴岗位：把 JD 弄进来的最短路径，不依赖采集器
-        let n0 = await model.jobs.count
-        await model.pasteJob("后端开发工程师\n某某科技 · 杭州 · 25-40K\n岗位职责：负责订单系统的设计与开发，参与高并发场景下的性能优化。\n任职要求：本科及以上学历，3 年以上 Go 或 Java 经验，熟悉 MySQL 与 Redis。")
-        let n1 = await model.jobs.count
-        // 同一份 JD 再贴一次会被 identity_key 合并 —— 那是去重在工作，不是失败。
-        // 所以这里只要求「至少有一个岗位」，不要求计数增加
-        out.append("粘贴入库      岗位 \(n0) → \(n1)" + (n1 >= 1 ? "  ✓" : "  ✗ 没进去"))
-        if n1 < 1 { return done(1) }
+        // 手动录入 → 删除（2026-10-04 岗位池的管理）：把岗位弄进来的最短路径，不依赖采集器；
+        // 再删掉它，证明删得掉、删完池子里真没了。按模板认一遍再录，走的是界面上「按模板」那条路
+        let tplText = "职位：后端开发工程师\n公司：自检科技\n城市：杭州\n薪资：25-40K·14薪\n招聘类型：社招\nJD：\n岗位职责：负责订单系统的设计与开发，参与高并发场景下的性能优化。\n任职要求：本科及以上学历，3 年以上 Go 或 Java 经验，熟悉 MySQL 与 Redis。"
+        let parsed = await model.parseManualJobs(tplText)
+        out.append("模板认题      " + (parsed?.jobs.count == 1 && parsed?.problems.isEmpty == true ? "1 条  ✓" : "✗ \(parsed?.problems.joined(separator: "；") ?? "没认出来")"))
+        guard let pj = parsed?.jobs, pj.count == 1 else { return done(1) }
+        let added = await model.addManualJobs(pj)
+        let newId = added?.added.first?.jobId
+        let inPool = await model.jobs.contains { $0.jobId == newId }
+        out.append("手动录入      " + (newId != nil && inPool ? "进池子、\(added?.added.first?.finalScore.map { "\(Int($0)) 分" } ?? "没打上分")  ✓" : "✗ 没进去"))
+        guard let newId, inPool else { return done(1) }
+        let del = await model.deleteJobs([newId], forget: false)
+        let gone = await !model.jobs.contains { $0.jobId == newId }
+        out.append("删除岗位      " + (del?.deleted.count == 1 && gone ? "✓" : "✗ \(del?.kept.first?.why ?? "还在池子里")"))
+        if !gone { return done(1) }
 
         // 练习的写路径：录一道题 → 把它排进队列 → 自评 → 看它算没算数。
         // 「读得到题库」证明不了这条 —— 自评要写进复习表，
@@ -1814,6 +1838,11 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
         if let d = model.detail, !model.jobGroups.contains(where: { $0.jobs.contains { $0.jobId == d.jobId } }) {
             model.detail = nil
         }
+    }
+    // 管理模式：每行前面的勾和底下那一条。勾上前两个，看得出勾中是什么样（不删、不写库）
+    if panel == .jobs, subTab == "manage" {
+        model.poolManaging = true
+        model.poolChecked = Set(model.jobGroups.flatMap { $0.jobs.map(\.jobId) }.prefix(2))
     }
     // 助手跑到一半时右栏的进度。真跑一轮要模型和网络，这里摆一份写死的示例（不进库、不开页）
     if panel == .jobs, subTab == "agentlog" { model.agent = AgentRunView.shotSample }

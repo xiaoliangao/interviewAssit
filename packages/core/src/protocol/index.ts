@@ -27,6 +27,9 @@ import type { AutoTickResult, CollectTargetView } from '../usecases/ingest.js';
 import type { DetectResult } from '../collectors/detect.js';
 import type { AgentGoal, AgentRunView, AgentSetup } from '../usecases/collect-agent.js';
 import type { FindSiteView } from '../usecases/find-site.js';
+import type { DeleteJobsResult } from '../jobs/manage.js';
+import type { ManualJob } from '../jobs/manual.js';
+import type { ManualAddResult } from '../usecases/jobs.js';
 // usecases/index.ts 用的是 `export * as ucClaims` 命名空间导出，
 // 裸名字在 core 根上取不到 —— 直接连源模块，省掉一层限定名噪音。
 import type { IgnoreReason, ResponsibilityLevel, Visibility } from '@assit/contract';
@@ -179,6 +182,11 @@ export interface IpcProtocol {
   /** 每周复盘：你的 rubric 和真实偏好差在哪。高分却被忽略 / 低分却投了 / 忽略原因分布 */
   'jobs:review': { params: [opts: { highThreshold?: number; lowThreshold?: number }]; result: RubricReview };
   'jobs:unignore': { params: [jobId: string]; result: boolean };
+  // 岗位池的管理（2026-10-04）：删（可选「以后别再收」）、按模板手动录入
+  'jobs:delete': { params: [jobIds: string[], forget: boolean]; result: DeleteJobsResult };
+  'jobs:manual-template': { params: []; result: { template: string; example: string } };
+  'jobs:parse-manual': { params: [text: string]; result: { jobs: ManualJob[]; problems: string[] } };
+  'jobs:add-manual': { params: [jobs: ManualJob[]]; result: ManualAddResult };
 
   // ── mail ────────────────────────────────────────────────────
   'mail:attach': { params: [proposal: EventProposal, applicationId: string]; result: boolean };
@@ -645,6 +653,10 @@ export const CHANNELS = [
   'jobs:query',
   'jobs:review',
   'jobs:unignore',
+  'jobs:delete',
+  'jobs:manual-template',
+  'jobs:parse-manual',
+  'jobs:add-manual',
   'kb:apply',
   'kb:discard',
   'kb:import-folder',

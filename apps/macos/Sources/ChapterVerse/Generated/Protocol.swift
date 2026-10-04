@@ -1066,6 +1066,44 @@ public struct DailySet_short: Codable, Sendable {
     }
 }
 
+public struct DeleteJobsResult: Codable, Sendable {
+    public let deleted: [DeleteJobsResult_deletedItem]
+    public let kept: [DeleteJobsResult_keptItem]
+    public let forgotten: Double
+
+    public init(deleted: [DeleteJobsResult_deletedItem], kept: [DeleteJobsResult_keptItem], forgotten: Double) {
+        self.deleted = deleted
+        self.kept = kept
+        self.forgotten = forgotten
+    }
+}
+
+public struct DeleteJobsResult_deletedItem: Codable, Sendable {
+    public let jobId: String
+    public let title: String
+    public let company: String
+
+    public init(jobId: String, title: String, company: String) {
+        self.jobId = jobId
+        self.title = title
+        self.company = company
+    }
+}
+
+public struct DeleteJobsResult_keptItem: Codable, Sendable {
+    public let jobId: String
+    public let title: String
+    public let company: String
+    public let why: String
+
+    public init(jobId: String, title: String, company: String, why: String) {
+        self.jobId = jobId
+        self.title = title
+        self.company = company
+        self.why = why
+    }
+}
+
 public struct DetectResult: Codable, Sendable {
     public let verdict: DetectResult_verdict
     public let system: String?
@@ -2623,6 +2661,26 @@ public enum JobsIgnoreArg1: String, Codable, Sendable, CaseIterable {
     case 其它 = "其它"
 }
 
+public struct JobsManualTemplateResult: Codable, Sendable {
+    public let template: String
+    public let example: String
+
+    public init(template: String, example: String) {
+        self.template = template
+        self.example = example
+    }
+}
+
+public struct JobsParseManualResult: Codable, Sendable {
+    public let jobs: [ManualJob]
+    public let problems: [String]
+
+    public init(jobs: [ManualJob], problems: [String]) {
+        self.jobs = jobs
+        self.problems = problems
+    }
+}
+
 public struct JobsPasteArg0: Codable, Sendable {
     public let jdText: String
     public let url: String?
@@ -3351,6 +3409,69 @@ public struct MaintenanceReport: Codable, Sendable {
         self.artifactsDeleted = artifactsDeleted
         self.vacuumed = vacuumed
     }
+}
+
+public struct ManualAddResult: Codable, Sendable {
+    public let added: [ManualAddResult_addedItem]
+    public let failed: [ManualAddResult_failedItem]
+
+    public init(added: [ManualAddResult_addedItem], failed: [ManualAddResult_failedItem]) {
+        self.added = added
+        self.failed = failed
+    }
+}
+
+public struct ManualAddResult_addedItem: Codable, Sendable {
+    public let jobId: String
+    public let title: String
+    public let company: String
+    public let outcome: String
+    public let finalScore: Double?
+
+    public init(jobId: String, title: String, company: String, outcome: String, finalScore: Double? = nil) {
+        self.jobId = jobId
+        self.title = title
+        self.company = company
+        self.outcome = outcome
+        self.finalScore = finalScore
+    }
+}
+
+public struct ManualAddResult_failedItem: Codable, Sendable {
+    public let title: String
+    public let why: String
+
+    public init(title: String, why: String) {
+        self.title = title
+        self.why = why
+    }
+}
+
+public struct ManualJob: Codable, Sendable {
+    public let title: String
+    public let company: String
+    public let city: String?
+    public let salary: String?
+    public let hire: ManualJob_hire?
+    public let url: String?
+    public let jd: String
+
+    public init(title: String, company: String, city: String? = nil, salary: String? = nil, hire: ManualJob_hire? = nil, url: String? = nil, jd: String) {
+        self.title = title
+        self.company = company
+        self.city = city
+        self.salary = salary
+        self.hire = hire
+        self.url = url
+        self.jd = jd
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ManualJob_hire: String, Codable, Sendable, CaseIterable {
+    case 实习 = "实习"
+    case 校招 = "校招"
+    case 社招 = "社招"
 }
 
 public struct MdLlmQuestion: Codable, Sendable {
@@ -6584,6 +6705,21 @@ public extension SidecarClient {
         return try await call("iv:writeup", args)
     }
 
+    /// `jobs:add-manual`
+    public func jobsAddManual(_ a0: [ManualJob]) async throws -> ManualAddResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("jobs:add-manual", args)
+    }
+
+    /// `jobs:delete`
+    public func jobsDelete(_ a0: [String], _ a1: Bool) async throws -> DeleteJobsResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("jobs:delete", args)
+    }
+
     /// `jobs:detail`
     public func jobsDetail(_ a0: String) async throws -> JobDetail? {
         var args: [JSONValue] = []
@@ -6613,6 +6749,19 @@ public extension SidecarClient {
         args.append(try JSONValue(a2))
         args.append(try JSONValue(a3))
         return try await call("jobs:ignore", args)
+    }
+
+    /// `jobs:manual-template`
+    public func jobsManualTemplate() async throws -> JobsManualTemplateResult {
+        let args: [JSONValue] = []
+        return try await call("jobs:manual-template", args)
+    }
+
+    /// `jobs:parse-manual`
+    public func jobsParseManual(_ a0: String) async throws -> JobsParseManualResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("jobs:parse-manual", args)
     }
 
     /// `jobs:paste`

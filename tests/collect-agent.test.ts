@@ -6,6 +6,7 @@ import {
   HostBrowserBridge,
   artifactPath,
   blessFirstRun,
+  deleteJobs,
   lockState,
   openDb,
   reserve,
@@ -363,6 +364,36 @@ describe('BOSS：闸门照旧', () => {
     expect(run.stopReason).toBe('你停下了');
     expect(f.opened.filter((u) => u.includes('/job_detail/'))).toEqual([]);
     expect(lockState(db, 'boss').locked).toBe(false);
+  });
+});
+
+describe('你删过、说过不再收的', () => {
+  it('助手开都不开（不花额度），硬要收也收不进来', async () => {
+    const fetchImpl = (async (input: string | URL) => {
+      if (String(input).includes('/Query?')) {
+        return new Response(JSON.stringify({ Code: 200, Data: { Count: 1, Posts: [
+          { PostId: '1888', RecruitPostName: '后台开发工程师', LocationName: '杭州', PostURL: 'http://careers.tencent.com/jobdesc.html?postId=1888', Responsibility: '负责微信支付后台' },
+        ] } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ Data: { Responsibility: '负责微信支付后台服务的设计与开发，保障高并发下的稳定性。', Requirement: '熟悉 Go 或 C++。' } }), { status: 200 });
+    }) as typeof fetch;
+    const first = harness(() => null, [{ action: 'search', site: 'tencent', keyword: '后台' }, { action: 'collect', ref: 'c1', why: '后台' }], { fetchImpl });
+    const v1 = await runAll(ucAgent.startAgentRun(goal(['tencent'], 1)), first.deps);
+    deleteJobs(db, [v1.collected[0]!.jobId], { forget: true });
+
+    const again = harness(() => null, [
+      { action: 'search', site: 'tencent', keyword: '后台' },
+      { action: 'open', ref: 'c1' },
+      { action: 'collect', ref: 'c1', why: '后台' },
+      { action: 'finish' },
+    ], { fetchImpl });
+    const run = ucAgent.startAgentRun(goal(['tencent']));
+    const v = await runAll(run, again.deps);
+    expect(v.steps[1]).toMatchObject({ ok: false, result: '这一条你删过、说过不再收，换一条' });
+    expect(v.budget.opens).toBe(0);
+    expect(v.steps[2]).toMatchObject({ ok: false });
+    expect(v.steps[2]!.result).toContain('你删过');
+    expect(v.collected).toEqual([]);
   });
 });
 

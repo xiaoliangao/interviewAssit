@@ -182,6 +182,11 @@ import {
   practiceBoard,
   practiceQueue,
   probeProvider,
+  deleteJobs,
+  MANUAL_TEMPLATE,
+  MANUAL_EXAMPLE,
+  parseManualJobs,
+  type ManualJob,
   readProviderConfig,
   readProviderKey,
   normalizeBaseUrl,
@@ -340,6 +345,11 @@ export function registerHandlers(): void {
     ucJobs.unignore(getDb(), jobId);
     return true;
   });
+
+  on('jobs:delete', (jobIds: string[], forget: boolean) => deleteJobs(getDb(), jobIds, { forget }));
+  on('jobs:manual-template', () => ({ template: MANUAL_TEMPLATE, example: MANUAL_EXAMPLE }));
+  on('jobs:parse-manual', (text: string) => parseManualJobs(text));
+  on('jobs:add-manual', (jobs: ManualJob[]) => ucJobs.addManualJobs(getDb(), jobs));
   on('jobs:review', (opts: { highThreshold?: number; lowThreshold?: number }) =>
     ucJobs.review(getDb(), opts ?? {}));
 

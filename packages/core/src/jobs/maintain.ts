@@ -178,6 +178,8 @@ export function maintainPool(db: Db, opts: { now?: Date; force?: boolean } = {})
       `DELETE FROM model_cache WHERE created_at < datetime(@now, '-60 days')`,
       `DELETE FROM model_usage WHERE occurred_at < datetime(@now, '-365 days')`,
       `DELETE FROM file_ops WHERE status = 'completed' AND settled_at < datetime(@now, '-30 days')`,
+      // 「删过、别再收」记一年：站内 id 一年后还冒出来的极少，而这张表不该只增不减
+      `DELETE FROM postings_dropped WHERE dropped_at < datetime(@now, '-365 days')`,
     ];
     for (const sql of logs) report.logsPruned += db.prepare(sql).run({ now: nowSql }).changes;
 

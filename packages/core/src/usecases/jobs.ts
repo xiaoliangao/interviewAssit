@@ -5,6 +5,9 @@ import { ignoreJob, rubricReview, type RubricReview } from '../scoring/review.js
 import { loadRubric } from '../scoring/rubric.js';
 import { scoreAllJobs, type ScoredJob } from '../scoring/run.js';
 import { unignoreJob } from '../jobs/query.js';
+import { pastedPosting } from '../jobs/ingest.js';
+import { checkManualJob, type ManualJob } from '../jobs/manual.js';
+import { landPosting } from './web.js';
 
 /**
  * 忽略一个岗位，并把当时的分数一起记下来。
@@ -62,4 +65,32 @@ export function review(
   opts: { highThreshold?: number; lowThreshold?: number } = {},
 ): RubricReview {
   return rubricReview(db, currentProfileVersion(), loadRubric().version, opts);
+}
+
+export interface ManualAddResult {
+  added: { jobId: string; title: string; company: string; outcome: string; finalScore: number | null }[];
+  failed: { title: string; why: string }[];
+}
+
+/**
+ * 手动录入（表单或模板，`jobs/manual.ts`）。一条一条进，一条坏了不连累别的；进完当场打分 ——
+ * 人录完一条想立刻看到它值不值得投，而不是再去点一次「打分」。
+ * 这是你亲手录的，删过时说的「别再收」作废（`revive`）
+ */
+export function addManualJobs(db: Db, jobs: ManualJob[]): ManualAddResult {
+  const out: ManualAddResult = { added: [], failed: [] };
+  for (const j of jobs) {
+    const bad = checkManualJob(j);
+    if (bad) { out.failed.push({ title: j.title || '（没有职位名）', why: bad }); continue; }
+    try {
+      const r = landPosting(db, pastedPosting({
+        jdText: j.jd.trim(), title: j.title.trim(), company: j.company.trim(),
+        city: j.city, salaryRaw: j.salary, url: j.url?.trim() || undefined, hire: j.hire,
+      }), { revive: true });
+      out.added.push({ jobId: r.jobId, title: r.title, company: r.company, outcome: r.outcome, finalScore: r.finalScore });
+    } catch (e) {
+      out.failed.push({ title: j.title, why: (e as Error).message.split('\n')[0] ?? '入库失败' });
+    }
+  }
+  return out;
 }

@@ -12,6 +12,7 @@ import { orgName } from '../collectors/_shared/jsonld.js';
 import type { Db } from '../db/index.js';
 import { GuardBlocked, firstRunState, record, reserve, trip } from '../guard/index.js';
 import { platformFromUrl, roleLabel } from '../jobs/ingest.js';
+import { isDropped } from '../jobs/manage.js';
 import { complete, type CompleteOptions } from '../models/complete.js';
 import { loadRubric } from '../scoring/rubric.js';
 import { newId, sha256 } from '../util/hash.js';
@@ -377,6 +378,10 @@ export async function stepAgentRun(db: Db, run: AgentRun, deps: AgentDeps): Prom
         if (!c) return step(`想打开 ${a.ref}`, '没有这个编号', false);
         if (c.detail || c.web) return step(`打开「${c.title}」`, '已经读过了', true, observeOf(c));
         if (c.failed) return step(`想打开「${c.title}」`, `上次就没读出来（${c.failed}），换一条`, false);
+        const known = identityOf(c);
+        if (known && isDropped(db, known.platform, known.id)) {
+          return step(`想打开「${c.title}」`, '这一条你删过、说过不再收，换一条', false);
+        }
         if (run.opens >= AGENT_LIMITS.opens) return step(`想打开「${c.title}」`, '这一轮能开的详情页用完了', false);
         // 先记一笔：开页失败（闸门、风控、没渲染出来）那一页也算开过了，同 reserve 的口径
         run.opens += 1;
@@ -452,6 +457,17 @@ function citiesIn(text: string): string[] {
     .sort((a, b) => a.at - b.at)
     .map((x) => x.k)
     .filter((k, i, all) => !all.some((o, j) => j < i && o.includes(k)));
+}
+
+/** 开之前就知道是哪个站的哪一条的（BOSS 详情页、官网三家、接口给过的），用来查「删过没」 */
+function identityOf(c: Candidate): { platform: string; id: string } | null {
+  if (c.posting) return { platform: c.posting.platform, id: c.posting.platform_job_id };
+  if (c.kind === 'boss' && c.url) {
+    const id = bossDom.jobIdFromUrl(c.url);
+    return id ? { platform: 'boss', id } : null;
+  }
+  const page = c.url ? portalPageOf(c.url) : null;
+  return page ? { platform: page.platform, id: page.platformJobId } : null;
 }
 
 function readOf(c: Candidate): { chars: number; noCompany: boolean } {
