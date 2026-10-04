@@ -165,7 +165,7 @@ CV_SHOT_SIZE=1180x1700 ./.build/debug/ChapterVerse --shot out.png facts   # 长�
 ./.build/debug/ChapterVerse --shot out.png practice.tracks   # 指定面板；练习底下四栏写成 practice.<栏>
 CV_SHOT_TEMPLATE=tex-deedy ./.build/debug/ChapterVerse --shot out.png resume.template   # 模板右边那一栏（就地预览）；resume.import 拍导入那张 sheet
 ./.build/debug/ChapterVerse --shot out.png jobs.sources      # 采集源面板（岗位池上的 sheet，离屏拍不到 sheet，所以单独摆）
-./.build/debug/ChapterVerse --shot out.png jobs.boss         # 岗位池 BOSS 那一栏；jobs.browser 右边换成浏览器，jobs.subscribe 拍官网订阅那张 sheet
+./.build/debug/ChapterVerse --shot out.png jobs.boss         # 岗位池 BOSS 那一栏；jobs.browser / jobs.web 是 BOSS 栏 / 网申栏右边换成浏览器，jobs.subscribe 拍官网订阅那张 sheet
 CV_WRITE_CHECK=1 ASSIT_DATA_DIR=<临时目录> ./.build/debug/ChapterVerse --ui-check   # 连写路径一起验
 ```
 
@@ -404,9 +404,12 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 （`boss`，或贴进来的 `zhipin.com` 链接，见 `BOSS_PLATFORMS`）进 BOSS，挂在别处的进网申，
 同一个岗位两边都挂着就两栏都有。只看活着的挂牌：BOSS 那条下架了，它就不在 BOSS 栏。
 
-**内置浏览器不再单独占一个面板**，收在 BOSS 那一栏右边（「详情 | 浏览器」切换）：登录、看它采、
-在页面里打招呼都在那里；点「采 BOSS」时右边自动换成浏览器。sidecar 开页时 `BrowserPanel.show`
-也是切到这一栏。左边还有一列岗位，默认窗口里放不下「网页 480 + 右侧栏 240」时右侧栏不摆
+**内置浏览器不再单独占一个面板**，收在岗位池右边，两栏都有（「详情 | 浏览器」切换）：网申在官网上填表，
+BOSS 在页面里登录、看它采、打招呼。浏览器那一侧点左边的岗位就是开它的页面（BOSS 栏开 BOSS 的、网申栏开官网的，
+`pageURL`）；详情里的「在 BOSS 上打开」「在官网上打开」也开在这里，不开系统浏览器（2026-10-04 用户要求）。
+点「采 BOSS」时右边自动换成浏览器；sidecar 开页时 `BrowserPanel.show` 切到 BOSS 栏，人点开的不换栏。
+浏览器侧栏认官网页靠挂牌地址（`usecases/web.ts` 的 `postingByUrl`，只比几种写法：结尾斜杠、`#` 片段），
+认出来照样给池里那条、投过没、冷却和「记录这次投递」；从这里「收录」仍只认 BOSS。左边还有一列岗位，默认窗口里放不下「网页 480 + 右侧栏 240」时右侧栏不摆
 （工具条上那颗钮禁掉并说为什么），收起目录或拉宽窗口就回来。
 
 **网申那一栏靠订阅官网**。官网没有统一的订阅机制（没有 RSS、没有能接进来的提醒），所谓订阅 =
@@ -526,7 +529,7 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
   这里一个选择器都不写。数据存 `WKWebsiteDataStore.default()`（和 Safari / Chrome 分开，
   要在这里单独登录），UA 用本机 Safari 的版本号、不冒充 Chrome；网站弹文件框时默认停在采用中的简历
 - `BrowserWindow.swift` —— 内置浏览器（`BrowserView`，左网页、右侧栏；2026-10-03 从独立窗口
-  收进主窗口，2026-10-04 再收进岗位池 BOSS 那一栏右边、不再单独占一个面板）、`BrowserPanel.show` 切到那一栏并把主窗口叫出来、
+  收进主窗口，2026-10-04 再收进岗位池右边、两栏都有，不再单独占一个面板）、`BrowserPanel.show` 切到那一栏并把主窗口叫出来、
   `--web-check`。**工具条住在标题栏那一带**（2026-10-04，和红绿灯同一行，控件中线对齐红绿灯；
   标签条在它下面，当前那一签的墨线压在网页上沿那道分隔线上），右侧栏也从窗口上沿排、「这一页」坐在同一行 ——
   做法是外层 GeometryReader 量安全区（标题栏高、横向位置），里层 `ignoresSafeArea` 从上沿排；量的那层必须在外面，

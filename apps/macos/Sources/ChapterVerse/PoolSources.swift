@@ -87,6 +87,25 @@ func sourceName(_ s: SourceRow) -> String {
     return s.id
 }
 
+// MARK: - 右边看什么
+
+/// 详情还是内置浏览器。两栏都有：网申在官网上填表，BOSS 在页面里登录、看它采、打招呼。
+/// 浏览器那一侧点左边的岗位就是开它的页面（JobsColumn 里接）
+struct PaneSwitch: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        TextTabs(
+            selection: Binding(get: { model.poolBrowser }, set: { on in
+                model.poolBrowser = on
+                if on { model.fillEmptyBrowser() }
+            }),
+            options: [(false, "详情"), (true, "浏览器")],
+            font: D.tiny, selectedFont: .system(size: 11, weight: .medium))
+            .fixedSize()
+    }
+}
+
 // MARK: - 网申那一栏的来路
 
 struct PortalStrip: View {
@@ -95,10 +114,11 @@ struct PortalStrip: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: D.inline) {
-            Text(line).font(D.tiny).foregroundStyle(D.faint).lineLimit(2)
+            Text(line).font(D.tiny).foregroundStyle(D.faint).lineLimit(3)
             Spacer(minLength: D.inline)
             Button(model.portalSources.isEmpty ? "订阅一家" : "管理订阅", action: subscribe)
                 .buttonStyle(.note)
+            PaneSwitch(model: model)
         }
     }
 
@@ -106,9 +126,9 @@ struct PortalStrip: View {
         let subs = model.portalSources
         guard !subs.isEmpty else { return "还没订阅官网。填公司名或招聘页网址，认得出的就能订阅。" }
         let on = subs.filter(\.enabled).count
-        var bits = ["订阅了 \(on) 家官网" + (on < subs.count ? "（\(subs.count - on) 家停着）" : "")]
+        var bits = ["订阅 \(on) 家官网" + (on < subs.count ? "（\(subs.count - on) 家停着）" : "")]
         if let t = model.collectTarget, t.everyHours > 0 {
-            bits.append("每 \(Int(t.everyHours)) 小时查一次")
+            bits.append("每 \(Int(t.everyHours)) 小时查")
             if let n = t.nextAutoAt { bits.append("下次 " + Words.clock(n)) }
         } else {
             bits.append("只在你点「查一遍」时查")
@@ -136,15 +156,7 @@ struct BossStrip: View {
             } else {
                 Button("加上 BOSS") { Task { await model.addBossSource() } }.buttonStyle(.note)
             }
-            // 右边看什么。浏览器不再是单独的面板 —— 登录、看它采、在页面里打招呼，都在这里
-            TextTabs(
-                selection: Binding(get: { model.poolBrowser }, set: { on in
-                    model.poolBrowser = on
-                    if on { model.openBossHome() }
-                }),
-                options: [(false, "详情"), (true, "浏览器")],
-                font: D.tiny, selectedFont: .system(size: 11, weight: .medium))
-                .fixedSize()
+            PaneSwitch(model: model)
         }
     }
 

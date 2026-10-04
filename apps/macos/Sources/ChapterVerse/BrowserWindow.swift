@@ -17,13 +17,15 @@ enum BrowserPanel {
         WebHost.shared.present = { background in show(model, activate: !background) }
     }
 
-    /// 切到岗位池 BOSS 那一栏、右边换成浏览器，并把主窗口叫出来。activate = 切到前台；不切时只是摆到前面，不抢焦点。
-    /// 浏览器不再单独占一个面板（2026-10-04 用户要求）：它只在 BOSS 那一栏里用。
+    /// 切到岗位池、右边换成浏览器，并把主窗口叫出来。activate = 切到前台；不切时只是摆到前面，不抢焦点。
+    /// 浏览器不再单独占一个面板（2026-10-04 用户要求）：它在岗位池右边，两栏都有 ——
+    /// 网申在官网上填表，BOSS 在页面里打招呼。source 给了就顺手换到那一栏：sidecar 开页只为采 BOSS，
+    /// 所以默认是 BOSS；人从详情里点开一页时传 nil，留在原来那一栏。
     /// 返回主窗口：自检拍它用
     @MainActor @discardableResult
-    static func show(_ model: AppModel, activate: Bool = true) -> NSWindow {
+    static func show(_ model: AppModel, activate: Bool = true, source: JobFilter_source? = .boss) -> NSWindow {
         let w = MainWindow.current ?? openMainWindow(model)
-        model.poolSource = .boss
+        if let source { model.poolSource = source }
         model.poolBrowser = true
         model.jumpTo = .jobs
         if activate {
@@ -37,18 +39,36 @@ enum BrowserPanel {
 }
 
 extension AppModel {
-    /// 「在 BOSS 上打开」：选中的岗位有 BOSS 地址就开它，没有就开 BOSS 首页。
-    /// 已经有标签页、又没选岗位时只把浏览器换出来 —— 连点几下不该攒出一排同样的首页
+    /// 在内置浏览器里开一页，右边换成浏览器，不换栏。已经开着这一页就切过去 —— 连点几下不该攒出一排一样的
+    func openInBrowser(_ url: String) {
+        BrowserPanel.show(self, source: nil)
+        if let t = WebHost.shared.tabs.first(where: { $0.url == url }) { WebHost.shared.select(t.id) }
+        else { WebHost.shared.userOpen(url, newTab: true) }
+    }
+
+    /// 「打开 BOSS」：选中的岗位有 BOSS 地址就开它，没有就开 BOSS 首页（已经有页面时只把浏览器换出来）
     func openBrowser() {
-        let wanted = detail?.urls.first(where: { $0.contains("zhipin.com") })
-        BrowserPanel.show(self)
-        if let u = wanted {
-            // 已经开着这一页就切过去，不再攒一张一样的
-            if let t = WebHost.shared.tabs.first(where: { $0.url == u }) { WebHost.shared.select(t.id) }
-            else { WebHost.shared.userOpen(u, newTab: true) }
-        } else if WebHost.shared.tabs.isEmpty {
-            WebHost.shared.userOpen("https://www.zhipin.com/", newTab: true)
+        if let u = detail?.urls.first(where: { $0.contains("zhipin.com") }) {
+            openInBrowser(u)
+        } else {
+            BrowserPanel.show(self)
+            openBossHome()
         }
+    }
+
+    /// 这个岗位在当前那一栏该开哪一页：BOSS 栏开 BOSS 的，网申栏开官网的；没有对应的就开随便哪个能开的
+    func pageURL(_ d: JobDetail) -> String? {
+        let http = d.urls.filter { $0.hasPrefix("http") }
+        let boss = http.filter { $0.contains("zhipin.com") }
+        let other = http.filter { !$0.contains("zhipin.com") }
+        return (poolSource == .boss ? boss.first ?? other.first : other.first ?? boss.first)
+    }
+
+    /// 换到浏览器时一页都没开：BOSS 那一栏开首页；网申那一栏开选中岗位的官网页，没选就空着（地址栏能输）
+    func fillEmptyBrowser() {
+        guard WebHost.shared.tabs.isEmpty else { return }
+        if poolSource == .boss { openBossHome() }
+        else if let d = detail, let u = pageURL(d) { WebHost.shared.userOpen(u, newTab: true) }
     }
 }
 
@@ -102,7 +122,14 @@ struct BrowserView: View {
                 if !web.tabs.isEmpty { TabStrip(web: web) }
                 Divider().overlay(D.rule)
                 if web.currentId == nil {
-                    BrowserEmpty { web.userOpen("https://www.zhipin.com/", newTab: true) }
+                    // 网申那一栏开的是官网页：有选中的岗位就给它的那一页，不往 BOSS 上引
+                    if model.poolSource == .portal {
+                        BrowserEmpty(lead: "点左边的一个岗位，这里就打开它在官网上的那一页；也可以在上面的地址栏输入网址。",
+                                     action: model.detail.flatMap { model.pageURL($0) }.map { u in ("打开「\(model.detail?.title ?? "")」的官网页", { model.openInBrowser(u) }) })
+                    } else {
+                        BrowserEmpty(lead: "在上面的地址栏输入网址，或者从 BOSS 直聘开始。",
+                                     action: ("打开 BOSS 直聘", { web.userOpen("https://www.zhipin.com/", newTab: true) }))
+                    }
                 } else if let e = web.currentError {
                     LoadFailure(error: e, retry: { web.reload() })
                 } else {
@@ -168,18 +195,22 @@ private struct SidebarGrip: View {
 
 /// 还没有打开的页面。和别的面板一样是一页校样：宋体标题、墨线、一句请你动手的话
 struct BrowserEmpty: View {
-    let openBoss: () -> Void
+    let lead: String
+    /// 那颗主按钮：字和动作。没有可开的就不摆
+    var action: (String, () -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: D.between) {
             PanelHeader(title: "内置浏览器", summary: "还没有打开的页面")
             VStack(alignment: .leading, spacing: D.group) {
-                Prose(text: "在上面的地址栏输入网址，或者从 BOSS 直聘开始。")
+                Prose(text: lead)
                 // 第一次进来最容易卡住的就是这一步：在 Chrome 里登录过，到这里却是未登录
                 Prose(text: "这里的登录和 Safari、Chrome 是分开的，要在这里单独登录一次；之后会一直记着。",
                       font: D.small).foregroundStyle(D.quiet)
             }
-            Button("打开 BOSS 直聘", action: openBoss).buttonStyle(.ink)
+            if let (label, run) = action {
+                Button(label, action: run).buttonStyle(.ink)
+            }
         }
         .panelSurface()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -621,7 +652,7 @@ struct PageVerdict: View {
     @ViewBuilder private var verdict: some View {
         if let c = ctx {
             if c.site == nil {
-                state("不是认得的招聘站", note: "收录现在只认 BOSS 直聘的岗位详情页。")
+                state("池里没有这一页", note: "从这里收录只认 BOSS 直聘的岗位详情页。官网上的岗位靠岗位池「网申」那一栏的订阅进来，从那里点「在官网上打开」，这里就认得。")
             } else if c.platformJobId == nil {
                 state("\(c.siteLabel ?? "") · 不是岗位详情页", note: "点进一个岗位、看到完整的职位描述之后，这里才能收录。")
             } else if let j = c.job {

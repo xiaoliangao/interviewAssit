@@ -142,13 +142,40 @@ export function context(db: Db, url: string, pageJobId: string | null = null): W
     url, site: m?.site ?? null, siteLabel: m?.label ?? null, platformJobId,
     job: null, applied: null, cooldown: null, resume: null,
   };
-  if (!m || !platformJobId) return { ...base, resume: uploadDefault(db, null) };
+  if (!m) {
+    // 官网页没有读页面模式，按挂牌的地址认：网申那一栏点「在官网上打开」开的就是这个地址。
+    // 认出来照样给池里那条、投过没、冷却和「记录这次投递」—— 官网的投递也在这里点完回来记
+    const p = postingByUrl(db, url);
+    if (!p) return { ...base, resume: uploadDefault(db, null) };
+    // 官网接口给的就是 JD 全文；侧栏「用这一页补全」只对 BOSS 的读页面模式有意义
+    return withJob(db, { ...base, site: p.platform, siteLabel: '官网', platformJobId: p.platformJobId }, p, true);
+  }
+  if (!platformJobId) return { ...base, resume: uploadDefault(db, null) };
 
   const posting = db
     .prepare('SELECT id, job_id jobId, collected_by collectedBy FROM postings WHERE platform = ? AND platform_job_id = ?')
     .get(m.site, platformJobId) as { id: string; jobId: string; collectedBy: string | null } | undefined;
   if (!posting) return { ...base, resume: uploadDefault(db, null) };
+  return withJob(db, base, posting, (posting.collectedBy ?? '').endsWith('+detail'));
+}
 
+/**
+ * 按地址找挂牌。页面加载后地址常多一个结尾斜杠或少一段 #，所以比几种写法 ——
+ * 只比写法，不比「像不像」：认错一页比认不出更糟，侧栏会把别家的分数和投递记录摆在这一页旁边
+ */
+function postingByUrl(db: Db, url: string): { id: string; jobId: string; platform: string; platformJobId: string } | null {
+  if (!url.startsWith('http')) return null;
+  const bare = url.split('#')[0]!;
+  const forms = [...new Set([url, bare, bare.replace(/\/+$/, ''), bare.endsWith('/') ? bare : `${bare}/`])];
+  const r = db.prepare(
+    `SELECT id, job_id jobId, platform, platform_job_id platformJobId FROM postings
+      WHERE url IN (${forms.map(() => '?').join(',')}) AND platform NOT IN ('boss', 'paste')
+      ORDER BY collected_at DESC LIMIT 1`,
+  ).get(...forms) as { id: string; jobId: string; platform: string; platformJobId: string } | undefined;
+  return r ?? null;
+}
+
+function withJob(db: Db, base: WebPageContext, posting: { id: string; jobId: string }, hasFullJd: boolean): WebPageContext {
   const pre = preflight(db, { jobId: posting.jobId, postingId: posting.id });
   const v = versionsOrNull();
   const d = v ? jobDetail(db, v, posting.jobId) : null;
@@ -162,7 +189,7 @@ export function context(db: Db, url: string, pageJobId: string | null = null): W
       finalScore: d?.finalScore ?? null,
       cappedBy: d?.cappedBy ?? null,
       unknownDims: d?.unknownDims ?? [],
-      hasFullJd: (posting.collectedBy ?? '').endsWith('+detail'),
+      hasFullJd,
     },
     applied: pre.alreadyApplied,
     cooldown: { blocked: pre.cooldown.blocked, reason: pre.cooldown.reason, daysAgo: pre.cooldown.daysAgo ?? null },

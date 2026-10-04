@@ -17,6 +17,7 @@ import {
   ucWeb,
   type Db,
 } from '@assit/core';
+import { Posting } from '@assit/contract';
 import { recordApp } from './helpers.js';
 import { stubPage } from './dom-stub.js';
 import {
@@ -62,6 +63,26 @@ async function browserOn(html: string, url: string): Promise<{ bridge: HostBrows
 describe('web:context', () => {
   it('不认得的站：site 是 null', () => {
     expect(ucWeb.context(db, 'https://example.com/')).toMatchObject({ site: null, platformJobId: null, job: null });
+  });
+
+  it('官网页按挂牌地址认：结尾斜杠、#片段不影响；别的地址、BOSS 挂牌的地址不冒认', () => {
+    const url = 'https://careers.tencent.com/jobdesc.html?postId=123';
+    const r = ingestPosting(db, Posting.parse({
+      platform: 'tencent', platform_job_id: '123', url, company_name: '腾讯', title: '后台开发', city: '深圳',
+      jd_text: '岗位职责\n写服务\n任职要求\n熟悉 Go', apply_channel: 'form', collected_by: 'tencent@1',
+      collected_at: new Date().toISOString(),
+    }));
+    for (const u of [url, `${url}#apply`, `${url}/`]) {
+      expect(ucWeb.context(db, u)).toMatchObject({
+        site: 'tencent', siteLabel: '官网', platformJobId: '123',
+        job: { jobId: r.jobId, postingId: r.postingId, company: '腾讯', hasFullJd: true },
+        applied: null,
+      });
+    }
+    expect(ucWeb.context(db, 'https://careers.tencent.com/jobdesc.html?postId=124').job).toBeNull();
+
+    recordApp(db, { postingId: r.postingId, channel: 'form', resumePdf: Buffer.from('%PDF'), confirmedByUser: true });
+    expect(ucWeb.context(db, url).applied).not.toBeNull();
   });
 
   it('BOSS 的列表页认得站、不是岗位详情；详情页认出 id，池里没有就是 null', () => {

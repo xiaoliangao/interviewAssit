@@ -19,8 +19,8 @@ final class AppModel: ObservableObject {
     @Published var poolSource: JobFilter_source = .portal {
         didSet { if oldValue != poolSource { Task { await loadGroups() } } }
     }
-    /// BOSS 那一栏右边放浏览器还是岗位详情。浏览器不再单独占一个面板（2026-10-04 用户要求）：
-    /// 它只在 BOSS 那一栏里用 —— 采集时翻出来看它在翻哪一页，投递时在里面打招呼
+    /// 岗位池右边放浏览器还是岗位详情。浏览器不再单独占一个面板（2026-10-04 用户要求）：
+    /// 它在岗位池右边，两栏都有 —— 网申在官网上填表，BOSS 采集时看它翻哪一页、投递时在里面打招呼
     @Published var poolBrowser = false
     /// 收起来的那几堆。默认全展开 —— 一进来就看见岗位，而不是看见一排文件夹
     @Published var collapsed: Set<String> = []
@@ -798,7 +798,7 @@ struct JobsPanel: View {
             // 一列岗位用不了 600 宽，而网页和详情都缺宽度
             JobsColumn(model: model, selected: $selected)
                 .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
-            if model.poolSource == .boss && model.poolBrowser {
+            if model.poolBrowser {
                 // 页面活在 WebHost 里，换回详情再换回来原样还在
                 BrowserView(model: model, web: WebHost.shared)
                     .frame(minWidth: BrowserSidebar.webMinWidth)
@@ -860,6 +860,11 @@ struct JobsColumn: View {
             GroupedJobList(model: model, selected: $selected)
         }
         .background(D.paper)
+        // 右边是浏览器的时候，点一个岗位就是要看它的页面。等详情回来再开 —— 地址在详情里
+        .onChange(of: model.detail?.jobId) { id in
+            guard model.poolBrowser, let id, id == selected, let d = model.detail, let u = model.pageURL(d) else { return }
+            model.openInBrowser(u)
+        }
         // 换栏、忽略之后，选中的那个不在列表里了：右边别还摆着它 —— 看着像是这一栏里的
         .onReceive(model.$jobGroups) { groups in
             guard let sel = selected, !groups.contains(where: { $0.jobs.contains { $0.jobId == sel } }) else { return }
@@ -1166,8 +1171,8 @@ struct ShotView: View {
                 SourcesSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
             case .jobs where subTab == "subscribe":
                 PortalSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
-            case .jobs where subTab == "browser":
-                // BOSS 那一栏右边换成浏览器（`--shot <图> jobs.browser`）
+            case .jobs where subTab == "browser" || subTab == "web":
+                // 右边换成浏览器（`jobs.browser` 在 BOSS 栏，`jobs.web` 在网申栏）
                 JobsColumn(model: model, selected: $selected).frame(width: 320)
                 Divider()
                 BrowserView(model: model, web: WebHost.shared).frame(maxWidth: .infinity)
@@ -1262,11 +1267,10 @@ struct JobDetailView: View {
                         }
                     } else {
                         HStack(spacing: D.inline) {
-                            // 投递在网站上由你亲手完成：BOSS 的在内置浏览器里打招呼，官网的去官网填表
-                            if detail.urls.contains(where: { $0.contains("zhipin.com") }) {
-                                Button("在 BOSS 上打开") { model.openBrowser() }.controlSize(.small)
-                            } else if let u = detail.urls.first(where: { $0.hasPrefix("http") }), let url = URL(string: u) {
-                                Button("去官网看看") { NSWorkspace.shared.open(url) }.controlSize(.small)
+                            // 投递在网站上由你亲手完成，都在内置浏览器里：BOSS 的打招呼，官网的填表
+                            if let u = model.pageURL(detail) {
+                                Button(u.contains("zhipin.com") ? "在 BOSS 上打开" : "在官网上打开") { model.openInBrowser(u) }
+                                    .controlSize(.small)
                             }
                             Button("不投这个") { ignoring = true }.controlSize(.small)
                         }
@@ -1699,9 +1703,10 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     // 而空屏证明不了那一屏长什么样
     if panel == .mock, let s = model.sessions.first { await model.openSession(s) }
     // 岗位池的 BOSS 那一栏：`jobs.boss` 右边是详情，`jobs.browser` 右边是浏览器
-    if panel == .jobs, subTab == "boss" || subTab == "browser" {
-        model.poolSource = .boss
-        model.poolBrowser = subTab == "browser"
+    // `jobs.web` 是网申那一栏右边换成浏览器
+    if panel == .jobs, ["boss", "browser", "web"].contains(subTab) {
+        model.poolSource = subTab == "web" ? .portal : .boss
+        model.poolBrowser = subTab != "boss"
         await model.loadGroups()
         // 预选的是网申那一栏的第一个；真界面换栏时会清掉它，这里同样不摆
         if let d = model.detail, !model.jobGroups.contains(where: { $0.jobs.contains { $0.jobId == d.jobId } }) {
