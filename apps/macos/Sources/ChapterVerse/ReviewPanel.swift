@@ -69,7 +69,7 @@ struct ReviewPanel: View {
             .panelSurface()
         }
         .background(D.paper)
-        .sheet(isPresented: $creating) { newSessionSheet }
+        .paperSheet(isPresented: $creating) { newSessionSheet }
     }
 
     private var summary: String {
@@ -384,7 +384,7 @@ struct RecordingsView: View {
             // 云端菜单要知道哪些接入点声明过可以处理录音
             if model.settings == nil { await model.loadSettings() }
         }
-        .sheet(item: $extracting) { r in
+        .paperSheet(item: $extracting) { r in
             TranscriptSheet(model: model, recording: r, onSaved: showSession)
         }
         .alert(asking.map { "发给「\(name($0.provider))」转写？" } ?? "",

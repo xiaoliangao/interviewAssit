@@ -591,7 +591,7 @@ struct ContentView: View {
             }
         }
         // 备战包从三个面板都能打开，所以 sheet 挂在这一层
-        .sheet(item: $model.prepPack) { v in PrepSheet(model: model, view: v) }
+        .paperSheet(item: $model.prepPack) { v in PrepSheet(model: model, view: v) }
     }
 }
 
@@ -754,65 +754,88 @@ struct SidebarView: View {
 struct JobsPanel: View {
     @ObservedObject var model: AppModel
     @Binding var selected: String?
+
+    var body: some View {
+        HSplitView {
+            JobsColumn(model: model, selected: $selected)
+                .frame(minWidth: 320, idealWidth: 360)
+            DetailPane(model: model).frame(minWidth: 360)
+        }
+    }
+}
+
+/// 岗位池左边那一栏：抬头、分法、列表。
+///
+/// 单独成一个视图是为了截图能装**同一块**内容。以前截图只装了下面的列表，
+/// 于是用户嫌「挤成两行」的那排按钮，偏偏是截图里唯一看不见的东西。
+///
+/// 抬头两行各管一件事：第一行是「往池子里添岗位」的两颗按钮；第二行左边是看法，
+/// 右边是三件低频的事，写成旁注 —— 在那儿、找得到，不和上面两颗争视线。
+/// 五颗按钮挤在 320 宽里的时候，它们在一屏上的分量和岗位本身一样重
+struct JobsColumn: View {
+    @ObservedObject var model: AppModel
+    @Binding var selected: String?
     @State private var pasting = false
     @State private var reviewing = false
     @State private var collecting = false
 
     var body: some View {
-        HSplitView {
-            VStack(spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
+        VStack(spacing: 0) {
+            HStack(spacing: D.inline) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("岗位池").font(D.sectionTitle)
                     Text("\(model.jobs.count)").font(D.small).monospacedDigit()
                         .foregroundStyle(D.faint)
-                    Spacer()
-                    Button("口径复盘") {
-                        reviewing = true
-                        Task { await model.loadReview() }
-                    }
-                    .controlSize(.small)
-                    Button("粘贴岗位") { pasting = true }
-                        .controlSize(.small)
-                    // 选中的岗位有 BOSS 地址就开它，没有就开 BOSS 首页（BrowserWindow.swift）
-                    Button("内置浏览器") { model.openBrowser() }
-                        .controlSize(.small)
                 }
-                .padding(.horizontal, D.group).padding(.vertical, D.inline)
-                Divider().overlay(D.rule)
-                grouping
-                Divider().overlay(D.rule)
-                GroupedJobList(model: model, selected: $selected)
+                Spacer(minLength: D.inline)
+                Button("粘贴岗位") { pasting = true }
+                Button(model.busy ? "采集中…" : "采一遍") { Task { await model.collect() } }
+                    .disabled(model.busy)
             }
-            .background(D.paper)
-            .frame(minWidth: 320, idealWidth: 360)
-
-            DetailPane(model: model).frame(minWidth: 360)
+            .controlSize(.small)
+            .padding(.horizontal, D.group).padding(.top, D.group).padding(.bottom, D.inline)
+            grouping
+            Divider().overlay(D.rule)
+            GroupedJobList(model: model, selected: $selected)
         }
-        .sheet(isPresented: $pasting) { PasteJobSheet(model: model, open: $pasting) }
-        .sheet(isPresented: $reviewing) { ReviewSheet(model: model, open: $reviewing) }
-        .sheet(isPresented: $collecting) { SourcesSheet(model: model, open: $collecting) }
+        .background(D.paper)
+        .paperSheet(isPresented: $pasting) { PasteJobSheet(model: model, open: $pasting) }
+        .paperSheet(isPresented: $reviewing) { ReviewSheet(model: model, open: $reviewing) }
+        .paperSheet(isPresented: $collecting) { SourcesSheet(model: model, open: $collecting) }
     }
 
-    /// 分法切换 + 采集入口。
+    /// 分法切换 + 三件低频的事。
     ///
     /// 两种分法各自回答一个问题，不是同一个问题的两种皮肤：
     /// 按公司答「哪家有好岗位」，按渠道答「今天这批要花多久」——
     /// 打招呼 30 秒一个，网申 15 分钟一张表，混在一起排不出今天的日程。
     @ViewBuilder private var grouping: some View {
-        HStack(spacing: D.inline) {
-            Picker("", selection: Binding(
-                get: { model.groupBy },
-                set: { model.groupBy = $0 })) {
-                Text("按公司").tag(JobsGroupedArg1.company)
-                Text("按渠道").tag(JobsGroupedArg1.channel)
+        let broken = model.today?.brokenSources.count ?? 0
+        HStack(spacing: D.group) {
+            TextTabs(
+                selection: Binding(get: { model.groupBy }, set: { model.groupBy = $0 }),
+                options: [(.company, "按公司"), (.channel, "按渠道")],
+                font: D.small, selectedFont: .system(size: 12, weight: .medium))
+            Spacer(minLength: D.inline)
+            Button("内置浏览器") { model.openBrowser() }
+                .help("选中的岗位有 BOSS 地址就开它，没有就开 BOSS 首页")
+            Button("口径复盘") {
+                reviewing = true
+                Task { await model.loadReview() }
             }
-            .pickerStyle(.segmented).labelsHidden().frame(width: 150)
-            Spacer()
-            Button("采集源") { collecting = true }.controlSize(.small)
-            Button(model.busy ? "采集中…" : "采一遍") { Task { await model.collect() } }
-                .controlSize(.small).disabled(model.busy)
+            .help("打分规则和你的真实取舍差在哪")
+            // 采集源排在最后，正好落在「采一遍」底下。源坏了要在看岗位池的时候撞见 ——
+            // 降成旁注之后它不再显眼，所以坏了几个用朱写在旁边（同侧栏「源异常」）
+            Button { collecting = true } label: {
+                HStack(spacing: 3) {
+                    Text("采集源")
+                    if broken > 0 { Text("\(broken)").monospacedDigit().foregroundStyle(D.vermilion) }
+                }
+            }
+            .help(broken > 0 ? "有 \(broken) 个源出了问题" : "配了哪几个源、跑得怎么样")
         }
-        .padding(.horizontal, D.group).padding(.vertical, 6)
+        .buttonStyle(.note)
+        .padding(.horizontal, D.group).padding(.top, 2).padding(.bottom, D.group)
     }
 }
 
@@ -1065,9 +1088,9 @@ struct ShotView: View {
                 // 采集源是岗位池上的一张 sheet，sheet 离屏拍不到 —— 直接把它的内容摆进来
                 SourcesSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
             case .jobs:
-                // 用的就是真界面那个列表控件，不再在这里另抄一份 ——
-                // 抄的那份漂移了，截图就再也拍不出真实的样子（已经发生过）
-                GroupedJobList(model: model, selected: $selected).frame(width: 320)
+                // 用的就是真界面那一栏（抬头 + 列表），不再在这里另抄一份 ——
+                // 抄的那份漂移了，截图就再也拍不出真实的样子（已经发生过两次）
+                JobsColumn(model: model, selected: $selected).frame(width: 320)
                 Divider()
                 DetailPane(model: model).frame(maxWidth: .infinity)
             case .claims:
@@ -1223,7 +1246,7 @@ struct JobDetailView: View {
             .panelSurface()
         }
         .background(D.paper)
-        .sheet(isPresented: $ignoring) { ignoreSheet }
+        .paperSheet(isPresented: $ignoring) { ignoreSheet }
     }
 
     /// 忽略一个岗位。
@@ -1571,7 +1594,7 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     if model.needsSetup {
         return await shoot(SetupView(model: model), size: size, to: path, model: model)
     }
-    let view = NSHostingView(rootView: ShotView(
+    let view = paperHost(ShotView(
         model: model, selected: first, panel: panel, subTab: subTab))
     view.frame = NSRect(origin: .zero, size: size)
     let win = ShotWindow(contentRect: view.frame,
@@ -1639,7 +1662,7 @@ func applyAppearance(_ win: NSWindow) {
 /// 和上面走的是同一条路：真窗口 + cacheDisplay，不用 ImageRenderer
 @MainActor
 func shoot<V: View>(_ root: V, size: NSSize, to path: String, model: AppModel) async -> Int32 {
-    let view = NSHostingView(rootView: root)
+    let view = paperHost(root)
     view.frame = NSRect(origin: .zero, size: size)
     let win = ShotWindow(contentRect: view.frame,
                          styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -1743,7 +1766,7 @@ func openMainWindow(_ model: AppModel) -> NSWindow {
     // CV_APPEARANCE=light|dark：真窗口也认，不只 --shot 认。内置浏览器的网页是另一个进程画的，
     // 离屏截图拍不到它 —— 要看两种外观下网页和侧栏摆在一起的样子，只能拍真窗口。没设就跟系统
     applyAppearance(w)
-    w.contentView = NSHostingView(rootView: ContentView(model: model))
+    w.contentView = paperHost(ContentView(model: model))
     w.center()
     // 记住上次的大小和位置。没存过时 center() 的结果就是初值
     w.setFrameAutosaveName("main")

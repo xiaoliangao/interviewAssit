@@ -301,6 +301,79 @@ extension ButtonStyle where Self == InkButtonStyle {
     static var ink: InkButtonStyle { .init() }
 }
 
+/// 纸色按钮：主操作以外的按钮，全 App 的默认样式。
+///
+/// 纸上一道细墨线围出的框，墨字、不加粗。尺寸和墨色按钮一模一样 ——「取消」挨着「入库」时
+/// 一样高、一样圆角，差别只在一个实心、一个空心，层级一眼就分开了。
+/// 不用系统默认的 bordered：那是一枚白底灰边的胶囊，贴在暖纸上像从别的 App 剪下来的
+/// （用户原话「这几个按钮和 app 风格不兼容」）。
+///
+/// 删除这类操作**不上朱**：朱只留给「还欠一个判断」，红的删除钮会让整页看着像没弄完。
+/// 危险靠位置（排在一行最后）和确认框说；这里只让字退成灰、悬停才回到墨色 ——
+/// 它在那儿，但不是你常按的那一颗
+struct PaperButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PaperButtonBody(configuration: configuration)
+    }
+}
+
+private struct PaperButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var size
+    @State private var hover = false
+
+    var body: some View {
+        let small = size == .small || size == .mini
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        let quietRole = configuration.role == .destructive && !hover
+        configuration.label
+            .font(.system(size: small ? 12 : 13))
+            .foregroundStyle(!enabled ? D.faint : (quietRole ? D.quiet : D.ink))
+            .padding(.horizontal, small ? 10 : 14)
+            .padding(.vertical, small ? 3 : 5)
+            .background(shape.fill(D.ink.opacity(
+                !enabled ? 0 : configuration.isPressed ? 0.09 : hover ? 0.045 : 0)))
+            // 线画在框里面（strokeBorder），不然空心钮比实心钮胖一圈，并排时对不齐。
+            // 禁用时线几乎退没 —— 只把字调灰的话，它和危险操作那颗灰字钮长得一样
+            .overlay(shape.strokeBorder(D.ink.opacity(
+                !enabled ? 0.08 : hover ? 0.34 : 0.2), lineWidth: 1))
+            .contentShape(Rectangle())
+            .onHover { hover = $0 }
+    }
+}
+
+extension ButtonStyle where Self == PaperButtonStyle {
+    static var paper: PaperButtonStyle { .init() }
+}
+
+/// 一排文字页签：选中的加粗、底下一道墨线，没选中的是灰字。
+///
+/// 不用系统的分段控件：它和系统按钮是同一种白底胶囊。也不用填色表示选中 ——
+/// 填色是留给「还欠一个判断」的（练习面板顶上那排页签是同一个长相）
+struct TextTabs<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(value: Value, label: String)]
+    var font: Font = D.body
+    var selectedFont: Font = D.bodyEmph
+
+    var body: some View {
+        HStack(spacing: D.group) {
+            ForEach(options, id: \.value) { o in
+                let on = o.value == selection
+                Button { selection = o.value } label: {
+                    Text(o.label).font(on ? selectedFont : font)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(on ? D.ink : D.quiet)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(on ? D.ink : .clear).frame(height: 1).offset(y: 4)
+                }
+            }
+        }
+    }
+}
+
 /// 图标按钮：工具条上那种只有一个图形的按钮。
 ///
 /// 图形压成灰，禁用时再退一档，悬停时才回到墨色。不用系统的 `.borderless`：
@@ -407,6 +480,37 @@ extension View {
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(D.rule))
     }
+
+    /// 弹出一张 sheet，带上这套界面的纸和按钮。**所有 sheet 都走这里，不直接写 `.sheet`。**
+    ///
+    /// sheet 是另一棵视图树：根上设的 `.buttonStyle` 进不去（macOS 27 SDK 上验过），
+    /// 不补的话主窗口里是纸色按钮，一弹出来又变回系统胶囊；底色也一样，回到系统的灰白。
+    /// 每个调用点各挂一次会漏 —— 下一张新 sheet 不会记得 ——
+    /// 所以收成一个入口，`tests/shell-style.test.ts` 拦裸 `.sheet(`
+    func paperSheet<Content: View>(
+        isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        sheet(isPresented: isPresented) { content().onPaper() }
+    }
+
+    func paperSheet<Item: Identifiable, Content: View>(
+        item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content
+    ) -> some View {
+        sheet(item: item) { content($0).onPaper() }
+    }
+
+    fileprivate func onPaper() -> some View {
+        buttonStyle(.paper).background(D.paper)
+    }
+}
+
+/// 装一棵 SwiftUI 视图树进 AppKit。**主窗口、截图都走这里，不直接 `NSHostingView(`。**
+///
+/// 按钮的默认样式只能从树根往下传，树根有几个就得设几次 —— 截图要是漏了，
+/// 拍出来的就是系统按钮，对着它调出来的界面和真窗口不是一个东西
+@MainActor
+func paperHost<V: View>(_ root: V) -> NSHostingView<some View> {
+    NSHostingView(rootView: root.buttonStyle(.paper))
 }
 
 // MARK: - 表单字段

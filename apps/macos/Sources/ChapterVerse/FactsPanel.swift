@@ -340,7 +340,7 @@ struct FactsPanel: View {
                 Button(role: .destructive) { model.removeRecord(kind, index) } label: {
                     Image(systemName: "trash")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.icon)
                 .help("删掉这一条")
             }
             FormGrid {

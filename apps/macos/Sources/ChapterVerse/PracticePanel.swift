@@ -46,7 +46,7 @@ struct PracticePanel: View {
             else { outline }
         }
         .background(D.paper)
-        .sheet(item: $sheet) { s in
+        .paperSheet(item: $sheet) { s in
             switch s {
             case .add(let topic):
                 AddQuestionSheet(model: model, topic: topic) { sheet = nil }

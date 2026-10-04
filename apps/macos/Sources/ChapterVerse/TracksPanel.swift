@@ -44,7 +44,7 @@ struct TracksView: View {
                 designButton
             }
         }
-        .sheet(isPresented: $designing) {
+        .paperSheet(isPresented: $designing) {
             DesignTrackSheet(model: model) { designing = false }
         }
     }
@@ -88,7 +88,7 @@ struct TracksView: View {
                 HStack(spacing: D.inline) {
                     Text("这条是从你的 Markdown 设计出来的。")
                         .font(D.small).foregroundStyle(D.quiet)
-                    Button("删掉这条路线") { confirmDelete = true }.controlSize(.small)
+                    Button("删掉这条路线", role: .destructive) { confirmDelete = true }.controlSize(.small)
                 }
                 .confirmationDialog("删掉「\(cur.label)」这条路线？",
                                     isPresented: $confirmDelete, titleVisibility: .visible) {

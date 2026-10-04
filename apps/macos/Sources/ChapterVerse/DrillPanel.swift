@@ -29,7 +29,7 @@ struct DrillView: View {
             claimHistory
             byTopic
         }
-        .sheet(isPresented: $adding) {
+        .paperSheet(isPresented: $adding) {
             // 题库里的题可以不属于任何提纲分类，所以这里的主题是填的不是选的
             AddQuestionSheet(model: model, topic: "") { adding = false }
         }

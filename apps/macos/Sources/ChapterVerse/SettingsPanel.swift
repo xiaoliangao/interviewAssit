@@ -130,7 +130,7 @@ struct SettingsPanel: View {
                       font: D.tiny).foregroundStyle(D.faint)
             }
         }
-        .sheet(item: $editing) { p in providerSheet(p) }
+        .paperSheet(item: $editing) { p in providerSheet(p) }
     }
 
     private func vis(_ v: String) -> String {
