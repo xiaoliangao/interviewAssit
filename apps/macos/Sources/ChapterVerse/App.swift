@@ -838,28 +838,23 @@ struct JobsPanel: View {
                 BrowserView(model: model, web: WebHost.shared)
                     .frame(minWidth: BrowserSidebar.webMinWidth)
             } else {
-                DetailPane(model: model).frame(minWidth: 360)
+                DetailPane(model: model, selected: $selected).frame(minWidth: 360)
             }
         }
     }
 }
 
-/// 岗位池左边那一栏：抬头、两栏、这一栏的来路、列表。
+/// 岗位池左边那一栏：两行抬头、列表。
 ///
 /// 单独成一个视图是为了截图能装**同一块**内容。以前截图只装了下面的列表，
 /// 于是用户嫌「挤成两行」的那排按钮，偏偏是截图里唯一看不见的东西。
 ///
-/// 抬头一行是「往池子里添岗位」：粘贴，加上这一栏自己的那一颗（网申「查一遍」、BOSS「采 BOSS」）。
-/// 第二行左边是两栏，右边是两件低频的事，写成旁注。第三行回答「这一栏的岗位从哪来、现在怎么样」——
-/// 网申是订阅了几家官网、下次什么时候查；BOSS 是那个源能不能跑、右边看浏览器还是看详情
+/// 这一栏只管「看岗位」。把岗位弄进来的那些事（让助手找、订阅官网、采 BOSS、录入、采集源、口径复盘）
+/// 2026-10-04 全搬去了右边的岗位池首页（`PoolHome`）—— 以前挤在这 320 宽的抬头里一共四行、十来个钮，
+/// 用户说「信息密度太大」，而右边最宽的地方只摆着一句「选一个岗位」。抬头上留一颗「找岗位」回首页
 struct JobsColumn: View {
     @ObservedObject var model: AppModel
     @Binding var selected: String?
-    @State private var pasting = false
-    @State private var reviewing = false
-    @State private var collecting = false
-    @State private var subscribing = false
-    @State private var asking = false
     @State private var deleting = false
 
     var body: some View {
@@ -883,14 +878,9 @@ struct JobsColumn: View {
             selected = nil
             model.detail = nil
         }
-        .paperSheet(isPresented: $pasting) { ManualJobSheet(model: model, open: $pasting, selected: $selected) }
         .paperSheet(isPresented: $deleting) { DeleteJobsSheet(model: model, jobs: checkedJobs, open: $deleting) }
         // 换栏之后选中的那些不在眼前了：不带着它们去删
         .onChange(of: model.poolSource) { _ in model.poolChecked = [] }
-        .paperSheet(isPresented: $reviewing) { ReviewSheet(model: model, open: $reviewing) }
-        .paperSheet(isPresented: $collecting) { SourcesSheet(model: model, open: $collecting) }
-        .paperSheet(isPresented: $subscribing) { PortalSheet(model: model, open: $subscribing) }
-        .paperSheet(isPresented: $asking) { AgentCollectSheet(model: model, open: $asking) }
     }
 
     /// 勾中的岗位（按列表里的先后），给删除确认摆名字
@@ -900,8 +890,15 @@ struct JobsColumn: View {
         }
     }
 
+    /// 回首页：右边换回首页（目标、订阅、BOSS、录入都在那儿）
+    private func goHome() {
+        selected = nil
+        model.detail = nil
+        model.poolBrowser = false
+    }
+
     /// 浏览器那一侧的抬头：220 宽里只放「回去」、两栏和这一栏的采集钮。
-    /// 粘贴、口径复盘、采集源、订阅这些低频的事回到详情那一侧再做 —— 挤进来每一样都只剩半个字
+    /// 粘贴、口径复盘、采集源、订阅这些低频的事回到首页再做 —— 挤进来每一样都只剩半个字
     private var compactHead: some View {
         VStack(alignment: .leading, spacing: D.inline) {
             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
@@ -916,7 +913,7 @@ struct JobsColumn: View {
                 }
                 .controlSize(.small)
                 // 不挂 esc：按键等价先于网页拿到按键，网页里按 esc 关个弹层就会把人踢出浏览器
-                .help("回到岗位详情，目录也放出来")
+                .help(selected == nil ? "回到岗位池首页，目录也放出来" : "回到岗位详情，目录也放出来")
                 Spacer(minLength: D.inline)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text("岗位池").font(D.bodyEmph)
@@ -924,14 +921,19 @@ struct JobsColumn: View {
                 }
             }
             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
-                TextTabs(
-                    selection: Binding(get: { model.poolSource }, set: { model.poolSource = $0 }),
-                    options: [(.portal, "网申 \(model.poolCount(.portal))"), (.boss, "BOSS \(model.poolCount(.boss))")],
-                    font: D.small, selectedFont: .system(size: 12, weight: .medium))
+                tabs
                 Spacer(minLength: 4)
                 collectButton.controlSize(.small)
             }
-            AgentEntry(model: model) { asking = true }.controlSize(.small)
+            if let a = model.agent, !a.done {
+                HStack(spacing: D.inline) {
+                    Button("助手 · 第 \(Int(a.budget.steps)) 步 · 收了 \(Int(a.budget.collected)) 个") { model.agentPane = true }
+                        .help("看助手每一步干了什么")
+                    Spacer(minLength: 4)
+                    Button("停") { Task { await model.stopAgent() } }
+                }
+                .buttonStyle(.note)
+            }
         }
         .padding(.horizontal, D.group).padding(.top, D.group).padding(.bottom, D.group)
     }
@@ -949,63 +951,48 @@ struct JobsColumn: View {
         }
     }
 
-    @ViewBuilder private var fullHead: some View {
-            HStack(spacing: D.inline) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("岗位池").font(D.sectionTitle)
-                    Text("\(model.jobs.count)").font(D.small).monospacedDigit()
-                        .foregroundStyle(D.faint)
-                }
-                Spacer(minLength: D.inline)
-                // 320 宽的这一栏里「手动录入」四个字会折成两行（差一点点），写成两个字
-                Button("录入") { pasting = true }
-                    .fixedSize()
-                    .help("手动录入岗位：填表或按模板，链接、公司、职位、薪资、JD，一次能录好几条")
-                AgentEntry(model: model) { asking = true }.fixedSize()
-                collectButton
-            }
-            .controlSize(.small)
-            .padding(.horizontal, D.group).padding(.top, D.group).padding(.bottom, D.inline)
-            tabs
-            Group {
-                switch model.poolSource {
-                case .portal: PortalStrip(model: model) { subscribing = true }
-                case .boss: BossStrip(model: model)
-                }
-            }
-            .padding(.horizontal, D.group).padding(.bottom, D.group)
+    /// 两栏不是同一批岗位的两种排法：网申的岗位来自你订阅的官网、投的时候填一张表；
+    /// BOSS 的岗位是内置浏览器在页面上读到的、投的时候在页面里打招呼
+    private var tabs: some View {
+        TextTabs(
+            selection: Binding(get: { model.poolSource }, set: { model.poolSource = $0 }),
+            options: [(.portal, "网申 \(model.poolCount(.portal))"), (.boss, "BOSS \(model.poolCount(.boss))")],
+            font: D.small, selectedFont: .system(size: 12, weight: .medium))
     }
 
-    /// 两栏 + 两件低频的事。
-    ///
-    /// 两栏不是同一批岗位的两种排法：网申的岗位来自你订阅的官网、投的时候填一张表；
-    /// BOSS 的岗位是内置浏览器在页面上读到的、投的时候在页面里打招呼。
-    @ViewBuilder private var tabs: some View {
-        let broken = model.today?.brokenSources.count ?? 0
-        HStack(spacing: D.group) {
-            TextTabs(
-                selection: Binding(get: { model.poolSource }, set: { model.poolSource = $0 }),
-                options: [(.portal, "网申 \(model.poolCount(.portal))"), (.boss, "BOSS \(model.poolCount(.boss))")],
-                font: D.small, selectedFont: .system(size: 12, weight: .medium))
-            Spacer(minLength: D.inline)
-            Button(model.poolManaging ? "完成" : "管理") { model.poolManaging.toggle() }
-                .help("勾选岗位、批量删除")
-            Button("口径复盘") {
-                reviewing = true
-                Task { await model.loadReview() }
-            }
-            .help("打分规则和你的真实取舍差在哪")
-            // 源坏了要在看岗位池的时候撞见 —— 降成旁注之后它不再显眼，所以坏了几个用朱写在旁边（同侧栏「源异常」）
-            Button { collecting = true } label: {
-                HStack(spacing: 3) {
-                    Text("采集源")
-                    if broken > 0 { Text("\(broken)").monospacedDigit().foregroundStyle(D.vermilion) }
+    /// 两行：岗位池几个 + 回首页；两栏 + 管理。助手跑着的时候「找岗位」换成它的进度
+    private var fullHead: some View {
+        VStack(alignment: .leading, spacing: D.inline) {
+            HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("岗位池").font(D.sectionTitle)
+                    Text("\(model.jobs.count)").font(D.small).monospacedDigit().foregroundStyle(D.faint)
+                }
+                Spacer(minLength: D.inline)
+                if let a = model.agent, !a.done {
+                    Button("助手在找 · 收了 \(Int(a.budget.collected)) 个") {
+                        model.poolBrowser = true
+                        model.agentPane = true
+                    }
+                    .buttonStyle(.note)
+                    .help("看助手每一步干了什么")
+                } else {
+                    Button("找岗位") { goHome() }
+                        .controlSize(.small)
+                        .fixedSize()
+                        .disabled(selected == nil && model.detail == nil)
+                        .help("回岗位池首页：让助手找、订阅官网、采 BOSS、自己录")
                 }
             }
-            .help(broken > 0 ? "有 \(broken) 个源出了问题" : "全部采集源、采集目标和自动采集的节奏")
+            HStack(alignment: .firstTextBaseline, spacing: D.group) {
+                tabs
+                Spacer(minLength: D.inline)
+                Button(model.poolManaging ? "完成" : "管理") { model.poolManaging.toggle() }
+                    .buttonStyle(.note)
+                    .help("勾选岗位、批量删除")
+            }
         }
-        .buttonStyle(.note)
-        .padding(.horizontal, D.group).padding(.top, 2).padding(.bottom, D.inline)
+        .padding(.horizontal, D.group).padding(.top, D.group).padding(.bottom, D.inline + 2)
     }
 }
 
@@ -1021,8 +1008,8 @@ struct GroupedJobList: View {
         if model.jobGroups.isEmpty {
             // 空的那一栏要说岗位从哪来，不然看着像坏了
             Text(model.poolSource == .boss
-                 ? "BOSS 这一栏还没有岗位。在浏览器里登录 BOSS，再点「采 BOSS」；或者在 BOSS 上看到一个，收进来。"
-                 : "网申这一栏还没有岗位。订阅几家官网再点「查一遍」，或者把一份 JD 粘贴进来。")
+                 ? "BOSS 这一栏还没有岗位。在「找岗位」那一页点「打开 BOSS」登录，再「采 BOSS」；或者在 BOSS 上看到一个，收进来。"
+                 : "网申这一栏还没有岗位。在「找岗位」那一页让助手找、订阅几家官网，或者自己录一条。")
                 .font(D.small).foregroundStyle(D.quiet)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(D.group)
@@ -1200,6 +1187,7 @@ struct ReviewSheet: View {
 
 struct DetailPane: View {
     @ObservedObject var model: AppModel
+    @Binding var selected: String?
     var body: some View {
         content
             // 必须显式给底色。不给的话底是透明的，而文字用的是当前外观下的
@@ -1211,17 +1199,10 @@ struct DetailPane: View {
     @ViewBuilder private var content: some View {
         if let d = model.detail {
             JobDetailView(detail: d, model: model)
-        } else if let f = model.failure {
-            // 出错要说清楚发生了什么，不摆一张脸
-            VStack(alignment: .leading, spacing: D.inline) {
-                Text("没能读到数据").font(D.sectionTitle)
-                Prose(text: f, font: D.small).foregroundStyle(D.quiet)
-            }
-            .panelSurface()
         } else {
-            Text("选一个岗位，看它每一项分数的依据。")
-                .font(D.body).foregroundStyle(D.quiet)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // 没选岗位的时候不摆空白：摆岗位池首页（怎么用、让助手找、订阅、BOSS、录入）。
+            // 读数据出的错也在那一页顶上说 —— 以前这里整页换成「没能读到数据」，连助手的目标都写不了
+            PoolHome(model: model, selected: $selected)
         }
     }
 }
@@ -1248,9 +1229,6 @@ struct ShotView: View {
                 SourcesSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
             case .jobs where subTab == "subscribe":
                 PortalSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
-            case .jobs where subTab == "agent":
-                // 「让助手采」也是一张 sheet，同上
-                AgentCollectSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
             case .jobs where subTab == "manual":
                 // 手动录入的 sheet，同上
                 // sheet 在真界面里由 paperSheet 给纸底；摆进截图得自己给，不然深色外观下字是白底白字
@@ -1270,7 +1248,7 @@ struct ShotView: View {
                 // 抄的那份漂移了，截图就再也拍不出真实的样子（已经发生过两次）
                 JobsColumn(model: model, selected: $selected).frame(width: 320)
                 Divider()
-                DetailPane(model: model).frame(maxWidth: .infinity)
+                DetailPane(model: model, selected: $selected).frame(maxWidth: .infinity)
             case .claims:
                 ClaimsPanel(model: model, expandFirst: true).frame(maxWidth: .infinity)
             case .facts:
@@ -1314,9 +1292,10 @@ struct JobRowView: View {
                     if let c = job.city, !c.isEmpty {
                         Text(c).font(D.small).foregroundStyle(D.faint)
                     }
-                    // 「没披露」和「评了低分」是两回事，不能长一样
+                    // 「没披露」和「评了低分」是两回事，不能长一样。但它不是你欠的判断 ——
+                    // 以前每行都上朱，一列下来满屏红点，真正等你放行、解锁的那几处反倒不显眼
                     if !job.unknownDims.isEmpty {
-                        StateWord(text: "未披露 \(job.unknownDims.count)", owed: true)
+                        StateWord(text: "未披露 \(job.unknownDims.count)", owed: false)
                     }
                 }
                 .lineLimit(1)
@@ -1839,6 +1818,8 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
             model.detail = nil
         }
     }
+    // 岗位池首页（没选岗位时右边那一页）。`jobs.agent` 是它的旧名（「让助手采」以前是一张 sheet）
+    if panel == .jobs, ["home", "agent"].contains(subTab) { model.detail = nil }
     // 管理模式：每行前面的勾和底下那一条。勾上前两个，看得出勾中是什么样（不删、不写库）
     if panel == .jobs, subTab == "manage" {
         model.poolManaging = true
@@ -1930,8 +1911,9 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     if model.needsSetup {
         return await shoot(SetupView(model: model), size: size, to: path, model: model)
     }
+    let home = panel == .jobs && ["home", "agent"].contains(subTab)
     let view = paperHost(ShotView(
-        model: model, selected: first, panel: panel, subTab: subTab))
+        model: model, selected: home ? nil : first, panel: panel, subTab: subTab))
     view.frame = NSRect(origin: .zero, size: size)
     let win = ShotWindow(contentRect: view.frame,
                          styleMask: [.titled, .resizable], backing: .buffered, defer: false)

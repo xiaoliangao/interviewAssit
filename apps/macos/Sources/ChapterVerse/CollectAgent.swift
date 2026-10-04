@@ -134,137 +134,6 @@ struct FindSiteLog: View {
     }
 }
 
-// MARK: - 开一轮
-
-struct AgentCollectSheet: View {
-    @ObservedObject var model: AppModel
-    @Binding var open: Bool
-
-    @State private var setup: AgentSetup?
-    @State private var brief = ""
-    @State private var sites: Set<String> = []
-    @State private var maxCollect = 8
-    @State private var gate: ModelGate?
-    @State private var problem: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PanelHeader(title: "让助手采",
-                        summary: "助手在内置浏览器里替你搜、读岗位页，挑合你目标的收进岗位池。它只搜、只读、只收：不点页面上的任何按钮，不打招呼，不投递。每一步都摆在浏览器右边，随时能停。") {
-                Button("关掉") { open = false }
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: D.between - D.inline) {
-                    goalField
-                    siteList
-                    limits
-                }
-                .padding(.top, D.between)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Divider().overlay(D.rule)
-            footer.padding(.top, D.group)
-        }
-        .padding(16)
-        .frame(width: 600, height: 640)
-        .task { await load() }
-    }
-
-    private var goalField: some View {
-        VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "找什么")
-            FieldEditor(text: $brief, height: 132)
-            Text("先照采集目标和打分规则拼了一份。写成人话就行：方向、城市、招聘类型、不要什么。这段字会交给模型。")
-                .font(D.tiny).foregroundStyle(D.faint).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder private var siteList: some View {
-        VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "去哪儿找")
-            if let s = setup {
-                ForEach(s.sites, id: \.id) { site in
-                    // BOSS 首轮没放行时 core 不把它放进默认勾选：那一页得人自己采、自己看
-                    let locked = site.id == "boss" && !s.defaultSites.contains("boss")
-                    HStack(alignment: .top, spacing: D.inline) {
-                        Toggle("", isOn: Binding(
-                            get: { sites.contains(site.id) },
-                            set: { on in if on { sites.insert(site.id) } else { sites.remove(site.id) } }))
-                            .labelsHidden().toggleStyle(.paper)
-                            .disabled(locked)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(site.label).font(D.bodyEmph).foregroundStyle(locked ? D.faint : D.ink)
-                            Text(site.note).font(D.tiny).foregroundStyle(D.faint)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-            } else if let p = problem {
-                Prose(text: p, font: D.small).foregroundStyle(D.vermilion)
-            } else {
-                Text("读取中…").font(D.small).foregroundStyle(D.faint)
-            }
-        }
-    }
-
-    private var limits: some View {
-        VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "收几个")
-            HStack(spacing: D.inline) {
-                Text("这一轮最多收").font(D.small).foregroundStyle(D.quiet)
-                FieldPicker(selection: $maxCollect, options: [3, 5, 8, 12, 20], title: { "\($0) 个" })
-                    .frame(width: 90)
-            }
-            Text("一轮最多走 40 步、开 15 个详情页、搜 10 次。BOSS 的详情页之间隔 10–25 秒，和采集一样；撞上验证页整轮停下、上锁。")
-                .font(D.tiny).foregroundStyle(D.faint).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var footer: some View {
-        HStack(alignment: .center, spacing: D.inline) {
-            VStack(alignment: .leading, spacing: 4) {
-                if let g = gate, !g.ok {
-                    // 点之前就说缺什么：「没有接入点」和「敏感级不够」是两句话（同知识库）
-                    Prose(text: g.message ?? "现在没有能用的模型接入点。", font: D.tiny).foregroundStyle(D.quiet)
-                    Button("去设置") {
-                        open = false
-                        model.jumpTo = .settings
-                    }
-                    .buttonStyle(.note)
-                } else if let f = model.failure {
-                    Prose(text: f, font: D.tiny).foregroundStyle(D.vermilion)
-                } else if let p = gate?.provider {
-                    Text("交给 \(p)。目标和读到的岗位按「私有」处理，到不了只收公开内容的接入点。")
-                        .font(D.tiny).foregroundStyle(D.faint).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: D.inline)
-            Button("开始") { Task { await start() } }
-                .buttonStyle(.ink)
-                .disabled(gate?.ok != true || sites.isEmpty || model.agentRunning || model.busy
-                          || brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-    }
-
-    private func load() async {
-        model.failure = nil
-        do {
-            let s = try await model.client.agentSetup()
-            setup = s
-            if brief.isEmpty { brief = s.defaultBrief }
-            if sites.isEmpty { sites = Set(s.defaultSites) }
-        } catch { problem = error.localizedDescription }
-        gate = try? await model.client.providersGate(.collect_agent, .private)
-    }
-
-    private func start() async {
-        guard let s = setup else { return }
-        let goal = AgentGoal(brief: brief, sites: s.sites.map(\.id).filter(sites.contains), maxCollect: Double(maxCollect))
-        await model.startAgent(goal)
-        if model.failure == nil { open = false }
-    }
-}
-
 // MARK: - 进度（浏览器右栏）
 
 /// 一轮的进度。最新的一步排在最上面 —— 跑着的时候眼睛该在「它正在干什么」，不该自己往下滚
@@ -318,6 +187,10 @@ struct AgentLog: View {
             }
             Text("第 \(Int(b.steps)) / \(Int(b.stepsMax)) 步 · 开了 \(Int(b.opens)) / \(Int(b.opensMax)) 页 · 收了 \(Int(b.collected)) / \(Int(b.collectMax)) 个")
                 .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
+            // 目标摆在进度底下：看着它干活时要能对照「我让它找的是什么」
+            Text("目标：" + run.goal.brief).font(D.tiny).foregroundStyle(D.quiet).lineLimit(4)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(run.goal.brief)
             if let p = run.provider {
                 Text("用的是 \(p)").font(D.tiny).foregroundStyle(D.faint)
             }
@@ -385,31 +258,6 @@ struct AgentLog: View {
                     .buttonStyle(.ink)
                 Text("已经收进来的留着。").font(D.tiny).foregroundStyle(D.faint)
             }
-        }
-    }
-}
-
-/// 岗位池那一栏抬头上的入口。跑着的时候变成一行进度 + 停，回到详情那一侧也看得见它还在跑
-struct AgentEntry: View {
-    @ObservedObject var model: AppModel
-    let ask: () -> Void
-
-    var body: some View {
-        if let a = model.agent, !a.done {
-            HStack(spacing: D.inline) {
-                Button("助手在采 · 第 \(Int(a.budget.steps)) 步 · 收了 \(Int(a.budget.collected)) 个") {
-                    model.poolBrowser = true
-                    model.agentPane = true
-                }
-                .buttonStyle(.note)
-                .help("看助手每一步干了什么")
-                Spacer(minLength: 4)
-                Button("停") { Task { await model.stopAgent() } }.buttonStyle(.note)
-            }
-        } else {
-            Button("让助手采…", action: ask)
-                .disabled(model.busy)
-                .help("让模型在内置浏览器里替你搜、读岗位页，挑合你目标的收进来。不点页面按钮，不投递")
         }
     }
 }

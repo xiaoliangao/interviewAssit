@@ -149,7 +149,7 @@ struct SourcesSheet: View {
                         Text(b.engine).font(D.tiny).foregroundStyle(D.faint)
                     }
                 }
-                Prose(text: "要登录的平台在 App 自带的浏览器里采：先在岗位池「BOSS」那一栏把右边切到「浏览器」、在那里登录一次（和你的 Safari、Chrome 是分开的）。「采一遍」会打开搜索页、让页面自己往下翻，这里只读页面上已经显示出来的岗位，不替你发任何请求、不点任何按钮。即便如此它仍有平台风险：串行、限频、遇验证码即停，不绕过。",
+                Prose(text: "要登录的平台在 App 自带的浏览器里采：先在岗位池「找岗位」那一页、BOSS 那一块点「打开 BOSS」、在那里登录一次（和你的 Safari、Chrome 是分开的）。「采一遍」会打开搜索页、让页面自己往下翻，这里只读页面上已经显示出来的岗位，不替你发任何请求、不点任何按钮。即便如此它仍有平台风险：串行、限频、遇验证码即停，不绕过。",
                       font: D.tiny).foregroundStyle(D.faint)
                 Button("打开 BOSS") { open = false; model.openBrowser() }
                     .controlSize(.small)

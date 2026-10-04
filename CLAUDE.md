@@ -166,7 +166,7 @@ CV_SHOT_SIZE=1180x1700 ./.build/debug/ChapterVerse --shot out.png facts   # 长�
 ./.build/debug/ChapterVerse --shot out.png practice.tracks   # 指定面板；练习底下四栏写成 practice.<栏>
 CV_SHOT_TEMPLATE=tex-deedy ./.build/debug/ChapterVerse --shot out.png resume.template   # 模板右边那一栏（就地预览）；resume.import 拍导入那张 sheet
 ./.build/debug/ChapterVerse --shot out.png jobs.sources      # 采集源面板（岗位池上的 sheet，离屏拍不到 sheet，所以单独摆）
-./.build/debug/ChapterVerse --shot out.png jobs.agent        # 「让助手采」那张 sheet；jobs.agentlog 是浏览器右栏里跑到一半的进度（写死的示例，不进库）
+./.build/debug/ChapterVerse --shot out.png jobs.home         # 岗位池首页（没选岗位时右边那一页，助手的目标在这里写；旧名 jobs.agent）；jobs.agentlog 是浏览器右栏里跑到一半的进度（写死的示例，不进库）
 ./.build/debug/ChapterVerse --shot out.png jobs.boss         # 岗位池 BOSS 那一栏；jobs.browser / jobs.web 是 BOSS 栏 / 网申栏右边换成浏览器，jobs.subscribe 拍官网订阅那张 sheet
 CV_WRITE_CHECK=1 ASSIT_DATA_DIR=<临时目录> ./.build/debug/ChapterVerse --ui-check   # 连写路径一起验
 ```
@@ -409,7 +409,16 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 （`boss`，或贴进来的 `zhipin.com` 链接，见 `BOSS_PLATFORMS`）进 BOSS，挂在别处的进网申，
 同一个岗位两边都挂着就两栏都有。只看活着的挂牌：BOSS 那条下架了，它就不在 BOSS 栏。
 
-**内置浏览器不再单独占一个面板**，收在岗位池右边，两栏都有（「详情 | 浏览器」切换）：网申在官网上填表，
+**左边那一栏只管看岗位，怎么把岗位弄进来在右边的首页**（`PoolHome.swift`，2026-10-04 用户：「中间信息密度太大」
+「最开始右边的空白不美观」「怎么让 agent 去采集…也没有设置目标的地方」）。栏头只剩两行：岗位池 N +「找岗位」（回首页；
+助手跑着时换成它的进度）、两栏 +「管理」。没选岗位时右边不再是一句「选一个岗位」，而是首页：怎么用（四步）、
+**让助手找**（目标、去哪儿找、收几个就地写，`AgentGoalForm`；以前那张 sheet 删了）、订阅官网（状态 + 管理订阅 / 现在查一遍）、
+BOSS（一句话说能不能采、卡在哪 + 打开 BOSS / 采 BOSS）、自己录（录入 / 打开浏览器），底下旁注口径复盘、采集源。
+读数据的错也写在首页顶上，不整页换掉 —— 不然连目标都写不了。列表行的「未披露 N」退成灰字：它不是你欠的判断，
+每行都上朱会把真正等你放行、解锁的那几处淹掉。
+
+**内置浏览器不再单独占一个面板**，收在岗位池右边，两栏都有（没有切换钮：首页的「打开 BOSS」「打开浏览器」、
+详情里「在…上打开」、助手开始找、点「采 BOSS」时换过去，左上「‹ 返回」回来）：网申在官网上填表，
 BOSS 在页面里登录、看它采、打招呼。浏览器那一侧点左边的岗位就是开它的页面（BOSS 栏开 BOSS 的、网申栏开官网的，
 `pageURL`）；详情里的「在 BOSS 上打开」「在官网上打开」也开在这里，不开系统浏览器（2026-10-04 用户要求）。
 **开浏览器时排成三栏：岗位池 | 网页 | 这个岗位的详情**（用户要求）—— 左边的目录自己收起来（换回详情时放出来，
@@ -527,7 +536,7 @@ id 和接口采集同一种写法，所以手收的和订阅采到的是同一�
 ### 采集助手：模型在内置浏览器里挑岗位（2026-10-04）
 
 plan S5.6「内置动作助手」的第一个落地，只管采集。`usecases/collect-agent.ts`（`ucAgent`），
-四条通道 `agent:setup / start / step / stop`；外壳是岗位池抬头的「让助手采」+ 浏览器右栏的进度（`CollectAgent.swift`）。
+四条通道 `agent:setup / start / step / stop`；外壳是岗位池首页上的「让助手找」（目标就地写，`PoolHome.swift` 的 `AgentGoalForm`）+ 浏览器右栏的进度（`CollectAgent.swift`，顶上照着目标）。
 用户的原话是「让 app 里的 agent llm 操作内置浏览器完成目标职位的采集（从网申、BOSS 上）」。
 
 **模型每一步只能从五个动作里挑一个**：`search(site, keyword, city?)` / `open(ref)` / `collect(ref, why)` /

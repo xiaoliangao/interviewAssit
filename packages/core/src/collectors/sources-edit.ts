@@ -194,7 +194,7 @@ function needsOf(d: SourceDraft): string {
     if (!m?.dom) {
       return `内置浏览器还读不了${m?.label ?? d.site ?? '这个平台'}的页面，现在只有 BOSS 能采。这个平台的岗位先手动粘贴`;
     }
-    return `要先在内置浏览器里登录${m.label}（岗位池「BOSS」那一栏，右边切到「浏览器」）`;
+    return `要先在内置浏览器里登录${m.label}（岗位池「找岗位」那一页，BOSS 那一块点「打开 BOSS」）`;
   }
   if (d.platform === 'api' && d.adapter === 'bytedance' && !d.browserUa) {
     return '字节的接口对非浏览器 UA 直接返回 405 —— 要采就得打开「用浏览器 UA」';
