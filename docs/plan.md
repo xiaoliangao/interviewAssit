@@ -282,9 +282,17 @@ facts 是可编辑事实真源，但**不是唯一不可重建数据**。SQLite 
 
 验收有断言：「用户确认时间戳不冒充同意证明」「格式读不了时存档仍成功」「采样率存 0」「音频删后转写仍读得回」原有断言都还在。新增的：`tests/audio.test.ts`「没有本机引擎、也没指定云端时抛 NoLocalEngine —— 不会自己去找一个声明过的接入点」（配置和 key 全齐，一次请求都不发）、「指定的接入点没声明可以处理录音 → 拒绝」、云端请求形状与 `transcribed_via`、`--prompt` / `--initial_prompt` / `--vad_filter`、引擎状态的 hint 不提云端；`tests/from-transcript.test.ts` 11 条，其中「挂上的主张一个字没变」同时断言 `verdict` 为空、库里和文件里 `responsibility_level` / `verification_status` 未变、`claim_events` 没多一条 —— 这是「不触发 session.ts 反向边」的证明。变异验过：塞一句本机不在就找云端的兜底、去掉 `accepts_recordings` 检查、去掉 `--prompt`、`importTurns` 改调 `recordAnswer`（事务内会被 `setClaimField` 的外层事务闸挡住而抛错；挪到事务外则 `verdict` 与 `responsibility_level` 两条断言各自会红）、切问答的敏感级改成 nda / public、任务名改错，都红。
 
+**S3.3（2026-10-04）：本机转写不用下几个 GB。** 用户问「录音转写需要空间太大了，有什么其他方案」。比较了系统语音识别、SenseVoice-Small、whisper 量化 / 小模型（DESIGN §8.5.2 有表），选系统语音识别：模型由系统管理、不占应用空间、什么都不用装。做法：
+
+- `apps/macos/Sources/cv-transcribe/`：Swift 小工具，三条后端 SpeechTranscriber → DictationTranscriber → SFSpeechRecognizer（都只在本机），按逐词时间戳切句；`status` / `transcribe` / `install` 三个命令，stdout 一行 JSON。外壳用 `ASSIT_TRANSCRIBE_BIN` 把自己旁边那份指给 sidecar，打包脚本把它放进 `Contents/MacOS`
+- core：引擎多一种 `apple-speech`，排在用户自己装的 whisper 后面；`EngineStatus` 加 `space`（「由系统管理，不占应用空间」/ whisper 模型实际大小）和 `canInstallSystemModel`；新通道 `rec:install-engine`（只在点了按钮后让系统下载长音频模型），CLI `assit transcribe-engine [--install]`
+- 录音存原件：非 WAV 不再导入时转 WAV，用 ffprobe / 系统自带 afinfo 读时长；转写（本机和云端）时才临时转 16kHz WAV（ffmpeg 或系统自带 afconvert），用完就删。顺带修了一个旧毛病：44.1kHz 的 WAV 原样交给 whisper.cpp 会被拒，现在一样先转
+
+验收：`tests/transcribe-engine.test.ts` 20 条（引擎顺序、显示与占用、没引擎时的指引不提云端、假工具子进程的参数和错误码、临时 WAV 用完即删、存原件、afinfo / ffprobe 解析），7 处变异全红。真机：合成的 55 秒中文两人对话（`say` 生成）经听写模型 2.6 秒转完、按问答切成 6 段；20 分钟 44.1kHz 双声道 m4a 41 秒转完。SpeechTranscriber 的中文模型这台机器上没下，**那条后端没在真机上跑过**；SFSpeechRecognizer 那条只在 macOS 13–25 上会被选到，也没跑过。
+
 还缺：
 - 说话人分离不在本机做（要 pyannote 一类的 Python 环境，给朋友用不现实），问答切分放在文本层 + 人审
-- 零安装路线（`SFSpeechURLRecognitionRequest` + on-device，第七项反向能力 `host:transcribe-file`）记下没做，等 S5.7 分发再评
+- ~~零安装路线（`SFSpeechURLRecognitionRequest` + on-device，第七项反向能力 `host:transcribe-file`）记下没做，等 S5.7 分发再评~~ 2026-10-04 做了，但**不是反向能力**：随 App 带一个命令行小工具 `cv-transcribe`，core 像调 whisper 一样调它（见下）
 - recording↔application 的关联仍靠录音挂岗位间接得到；「不在真实面试实时给答案」没有代码路径可测，是设计上不做
 - `importTurns` 的 `claimId` 只在 core 里可选，界面上还不能在切问答时挂主张
 

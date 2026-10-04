@@ -149,6 +149,8 @@ final class AppModel: ObservableObject {
     @Published var recordings: [RecordingRow] = []
     /// 本机转写引擎的状态。以前只有点了转写、失败了才知道装没装
     @Published var recEngine: EngineStatus?
+    /// 系统转写模型正在下。可能要几分钟，单独一个标志，不占着 busy 让别的按钮都灰掉
+    @Published var installingModel = false
     @Published var transcript: SavedTranscript?
     var practiceTimer: Task<Void, Never>?
     /// 生成简历要跑模板、可能还要调模型和排 PDF，不是一瞬间的事。
@@ -198,6 +200,14 @@ final class AppModel: ObservableObject {
     /// 裸二进制（`swift build` 出来那个）的 `Bundle.main.resourceURL` 指向
     /// 可执行文件所在目录，那里没有这个文件，所以同一个判断对两边都成立
     static func launchPlan() -> Launch? {
+        // 本机转写的小工具（cv-transcribe）和外壳的可执行文件放在一起 —— .app 里是 Contents/MacOS，
+        // 开发期是 .build/debug，两种布局同一个判断。告诉 core 它在哪，core 才能像调 whisper 一样调它
+        var transcribe: [String: String] = [:]
+        if let tool = Bundle.main.executableURL?.absoluteURL.deletingLastPathComponent()
+            .appendingPathComponent("cv-transcribe"),
+           FileManager.default.isExecutableFile(atPath: tool.path) {
+            transcribe["ASSIT_TRANSCRIBE_BIN"] = tool.path
+        }
         if let res = Bundle.main.resourceURL {
             let script = res.appendingPathComponent("sidecar/sidecar.js")
             let node = res.appendingPathComponent("node")
@@ -211,7 +221,7 @@ final class AppModel: ObservableObject {
                             res.appendingPathComponent("sidecar/better_sqlite3.node").path,
                         "ASSIT_REGISTRY_DIR":
                             res.appendingPathComponent("vendor/employer-registry").path,
-                    ],
+                    ].merging(transcribe) { a, _ in a },
                     packaged: true)
             }
         }
@@ -222,7 +232,7 @@ final class AppModel: ObservableObject {
         return Launch(
             node: tsx,
             script: root.appendingPathComponent("apps/sidecar/src/index.ts"),
-            cwd: root, packaged: false)
+            cwd: root, env: transcribe, packaged: false)
     }
 
     func boot() async {
@@ -1431,7 +1441,10 @@ func runUICheck() async -> Int32 {
         + " · 音频已删 \(await model.recordings.filter { !$0.fileExists }.count)")
     // 只印引擎名，不印 hint —— 没装时那段是安装指引，里面有命令
     await model.loadSettings()
-    out.append("转写引擎      " + (await model.recEngine.map { $0.label ?? "本机没装" } ?? "(没读到)")
+    out.append("转写引擎      " + (await model.recEngine.map { e in
+            (e.label ?? "本机没装") + (e.space.map { " · \($0)" } ?? "")
+                + (e.canInstallSystemModel ? " · 系统转写模型可下载" : "")
+        } ?? "(没读到)")
         + " · 声明过可转写录音的接入点 \(await model.settings?.providers.filter { $0.acceptsRecordings == true }.count ?? 0) 个")
     // 备战包：按投递一条条问。真实数据没有投递时是 0，照样要走得通
     var packs = 0, stalePacks = 0

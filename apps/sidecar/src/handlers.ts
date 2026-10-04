@@ -122,6 +122,7 @@ import {
   latestPrepPackForJob,
   setPrepNote,
   engineStatus,
+  installSystemModel,
   redactTranscript,
   extractTurns,
   importTurns,
@@ -372,6 +373,11 @@ export function registerHandlers(): void {
   on('rec:transcribe', (id: string, via?: { cloud: string }) =>
     transcribeRecording(getDb(), id, { via: via?.cloud ? { cloud: via.cloud } : 'local' }));
   on('rec:engine', () => engineStatus());
+  // 下的是 Apple 的模型，不碰录音；可能要几分钟，期间别的调用照常走（子进程是异步的）
+  on('rec:install-engine', async () => {
+    await installSystemModel();
+    return engineStatus();
+  });
   // 录音 → 面经。两处人审在外壳里；这里的每一步都只做它那一件事
   on('rec:redact', (id: string) => redactTranscript(getDb(), id));
   on('rec:extract-turns', (input: { recordingId: string; redactedText: string }) =>

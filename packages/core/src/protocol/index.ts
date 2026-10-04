@@ -241,6 +241,11 @@ export interface IpcProtocol {
     params: [input: { label?: string; jobId?: string | null; recordedAt?: string }];
     result: ImportedRecording | null;
   };
+  /**
+   * 让系统下载那个为长录音做的中文识别模型（macOS 26+，由系统管理、不占应用空间）。
+   * 只在用户点了之后才调 —— 转写本身从不触发下载。返回下完之后的引擎状态
+   */
+  'rec:install-engine': { params: []; result: EngineStatus };
   'rec:keep': { params: [id: string, keep: boolean]; result: boolean };
   'rec:link-job': { params: [id: string, jobId: string | null]; result: boolean };
   'rec:list': { params: []; result: RecordingRow[] };
@@ -596,6 +601,7 @@ export const CHANNELS = [
   'rec:extract-turns',
   'rec:import-turns',
   'rec:import',
+  'rec:install-engine',
   'rec:keep',
   'rec:link-job',
   'rec:list',

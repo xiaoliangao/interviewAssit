@@ -72,7 +72,7 @@ async function transcribed(jobId: string | null = 'job-t', name = '一面.wav'):
   const f = path.join(src, name);
   fs.writeFileSync(f, wav());
   const id = importRecording(db, {
-    file: f, jobId, label: '一面', consentConfirmedAt: new Date().toISOString(), which: () => null,
+    file: f, jobId, label: '一面', consentConfirmedAt: new Date().toISOString(), probe: () => null,
   }).id;
   await transcribeRecording(db, id, {
     engine: { engine: 'whisper-cpp', bin: '/fake/whisper', model: '/fake/m.bin' },
@@ -115,7 +115,7 @@ describe('第一步：确定性脱敏，给人审的稿子', () => {
   it('没转写过的录音明说，不给一段空稿', () => {
     const f = path.join(src, 'x.wav');
     fs.writeFileSync(f, wav());
-    const id = importRecording(db, { file: f, consentConfirmedAt: new Date().toISOString(), which: () => null }).id;
+    const id = importRecording(db, { file: f, consentConfirmedAt: new Date().toISOString(), probe: () => null }).id;
     expect(() => redactTranscript(db, id)).toThrow(/还没转写/);
   });
 });

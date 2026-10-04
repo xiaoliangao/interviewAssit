@@ -136,9 +136,8 @@ extension AppModel {
             if r.needsConversion {
                 toast = r.note ?? "存档了，但这个格式本机转写引擎读不了"
             } else {
-                toast = "已存档"
-                    + (r.transcodedFrom.map { "（从 \($0) 转码）" } ?? "")
-                    + (r.deduped ? "，和之前那份是同一个文件" : "")
+                // 存的是原件，不再转码 —— 转写时才临时转一份 WAV，用完就删
+                toast = "已存档" + (r.deduped ? "，和之前那份是同一个文件" : "")
             }
         } catch { failure = error.localizedDescription }
     }
@@ -152,10 +151,24 @@ extension AppModel {
         do {
             let r = try await client.recTranscribe(id, cloud.map { RecTranscribeArg1(cloud: $0.id) })
             await loadRecordings()
-            let place = r.engine == .cloud
-                ? "云端 \(cloud.map { $0.label.isEmpty ? $0.id : $0.label } ?? "")"
-                : "\(r.engine.rawValue)，本机"
+            let place: String
+            switch r.engine {
+            case .cloud: place = "云端 \(cloud.map { $0.label.isEmpty ? $0.id : $0.label } ?? "")"
+            case .apple_speech: place = "系统语音识别，本机"
+            default: place = "\(r.engine.rawValue)，本机"
+            }
             toast = "转写完成：\(Int(r.chars)) 字，\(Int(r.segments)) 段（\(place)）"
+        } catch { failure = error.localizedDescription }
+    }
+
+    /// 让系统下载它那个为长录音做的中文识别模型。只在点了按钮之后才走 ——
+    /// 下的是 Apple 的模型、由系统管理，不碰任何一份录音
+    func installTranscribeModel() async {
+        installingModel = true
+        defer { installingModel = false }
+        do {
+            recEngine = try await client.recInstallEngine()
+            toast = "系统转写模型下好了" + (recEngine?.label.map { "：\($0)" } ?? "")
         } catch { failure = error.localizedDescription }
     }
 

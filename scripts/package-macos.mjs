@@ -133,6 +133,10 @@ console.log('③ 拼 .app…');
 fs.mkdirSync(macOS, { recursive: true });
 copyInto(path.join(built, 'ChapterVerse'), path.join(macOS, 'ChapterVerse'));
 fs.chmodSync(path.join(macOS, 'ChapterVerse'), 0o755);
+// 本机转写的小工具（系统语音识别）。放在外壳旁边：外壳按「自己旁边那份」指给 core，
+// 开发期的 .build/debug 也是这个布局。少了它转写会退回去找 whisper —— 不报错，只是突然要用户装几个 GB
+copyInto(path.join(built, 'cv-transcribe'), path.join(macOS, 'cv-transcribe'));
+fs.chmodSync(path.join(macOS, 'cv-transcribe'), 0o755);
 
 // 带上跑这个脚本的那个 node —— 和下面那份 .node 的 ABI 必须是一对
 copyInto(process.execPath, path.join(resources, 'node'));
@@ -204,6 +208,7 @@ console.log(`
 打好了：${path.relative(process.cwd(), appDir)}   共 ${size(mb(appDir))}
 
   外壳        ${size(mb(path.join(macOS, 'ChapterVerse')))}
+  转写工具    ${size(mb(path.join(macOS, 'cv-transcribe')))}   识别模型由系统管理，不在包里
   node        ${size(mb(path.join(resources, 'node')))}   ${nodeVersion}
   sidecar.js  ${size(mb(path.join(resources, 'sidecar/sidecar.js')))}
   原生绑定    ${size(mb(path.join(resources, 'sidecar/better_sqlite3.node')))}
