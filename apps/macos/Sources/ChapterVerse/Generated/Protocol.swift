@@ -6,6 +6,46 @@
 
 import Foundation
 
+public struct AcceptQuizItem: Codable, Sendable {
+    public let page: String
+    public let question: String
+    public let quote: String
+    public let kind: AcceptQuizItem_kind
+    public let difficulty: AcceptQuizItem_difficulty?
+
+    public init(page: String, question: String, quote: String, kind: AcceptQuizItem_kind, difficulty: AcceptQuizItem_difficulty? = nil) {
+        self.page = page
+        self.question = question
+        self.quote = quote
+        self.kind = kind
+        self.difficulty = difficulty
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum AcceptQuizItem_difficulty: String, Codable, Sendable, CaseIterable {
+    case easy = "easy"
+    case medium = "medium"
+    case hard = "hard"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum AcceptQuizItem_kind: String, Codable, Sendable, CaseIterable {
+    case concept = "concept"
+    case algorithm = "algorithm"
+    case coding = "coding"
+}
+
+public struct AddRawResult: Codable, Sendable {
+    public let raw: KbRawRow
+    public let deduped: Bool
+
+    public init(raw: KbRawRow, deduped: Bool) {
+        self.raw = raw
+        self.deduped = deduped
+    }
+}
+
 public struct AppContext: Codable, Sendable {
     public let dataDir: String
     public let dbPath: String
@@ -755,6 +795,179 @@ public struct CooldownHit: Codable, Sendable {
     }
 }
 
+public struct DailyAcceptArg0: Codable, Sendable {
+    public let items: [AcceptQuizItem]
+    public let toToday: Bool?
+
+    public init(items: [AcceptQuizItem], toToday: Bool? = nil) {
+        self.items = items
+        self.toToday = toToday
+    }
+}
+
+public struct DailyAcceptResult: Codable, Sendable {
+    public let added: Double
+    public let duplicates: Double
+    public let rejected: Double
+    public let ids: [String]
+
+    public init(added: Double, duplicates: Double, rejected: Double, ids: [String]) {
+        self.added = added
+        self.duplicates = duplicates
+        self.rejected = rejected
+        self.ids = ids
+    }
+}
+
+public struct DailyDigest: Codable, Sendable {
+    public let day: String
+    public let summary: String
+    public let weak: [DailyDigest_weakItem]
+    public let next: [String]
+    public let provider: String
+    public let visibility: DailyDigest_visibility
+    public let attempts: Double
+
+    public init(day: String, summary: String, weak: [DailyDigest_weakItem], next: [String], provider: String, visibility: DailyDigest_visibility, attempts: Double) {
+        self.day = day
+        self.summary = summary
+        self.weak = weak
+        self.next = next
+        self.provider = provider
+        self.visibility = visibility
+        self.attempts = attempts
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DailyDigest_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
+public struct DailyDigest_weakItem: Codable, Sendable {
+    public let topic: String
+    public let why: String
+    public let page: String?
+
+    public init(topic: String, why: String, page: String? = nil) {
+        self.topic = topic
+        self.why = why
+        self.page = page
+    }
+}
+
+public struct DailyItem: Codable, Sendable {
+    public let questionId: String
+    public let seq: Double
+    public let reason: DailyItem_reason
+    public let content: String
+    public let topic: String?
+    public let kind: DailyItem_kind
+    public let kbPage: String?
+    public let kbTitle: String?
+    public let sourceRef: String
+    public let done: Bool
+    public let grade: Double?
+
+    public init(questionId: String, seq: Double, reason: DailyItem_reason, content: String, topic: String? = nil, kind: DailyItem_kind, kbPage: String? = nil, kbTitle: String? = nil, sourceRef: String, done: Bool, grade: Double? = nil) {
+        self.questionId = questionId
+        self.seq = seq
+        self.reason = reason
+        self.content = content
+        self.topic = topic
+        self.kind = kind
+        self.kbPage = kbPage
+        self.kbTitle = kbTitle
+        self.sourceRef = sourceRef
+        self.done = done
+        self.grade = grade
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DailyItem_kind: String, Codable, Sendable, CaseIterable {
+    case concept = "concept"
+    case algorithm = "algorithm"
+    case coding = "coding"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DailyItem_reason: String, Codable, Sendable, CaseIterable {
+    case weak = "weak"
+    case due = "due"
+    case fresh = "fresh"
+    case kb_new = "kb_new"
+}
+
+public struct DailyQuizArg0: Codable, Sendable {
+    public let kind: DailyQuizArg0_kind
+    public let count: Double
+    public let slugs: [String]?
+
+    public init(kind: DailyQuizArg0_kind, count: Double, slugs: [String]? = nil) {
+        self.kind = kind
+        self.count = count
+        self.slugs = slugs
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DailyQuizArg0_kind: String, Codable, Sendable, CaseIterable {
+    case concept = "concept"
+    case algorithm = "algorithm"
+    case coding = "coding"
+}
+
+public struct DailySet: Codable, Sendable {
+    public let day: String
+    public let conceptTarget: Double
+    public let algorithmTarget: Double
+    public let items: [DailyItem]
+    public let short: DailySet_short
+    public let done: Double
+    public let digest: DailyDigest?
+
+    public init(day: String, conceptTarget: Double, algorithmTarget: Double, items: [DailyItem], short: DailySet_short, done: Double, digest: DailyDigest? = nil) {
+        self.day = day
+        self.conceptTarget = conceptTarget
+        self.algorithmTarget = algorithmTarget
+        self.items = items
+        self.short = short
+        self.done = done
+        self.digest = digest
+    }
+}
+
+public struct DailySet_short: Codable, Sendable {
+    public let concept: Double
+    public let algorithm: Double
+
+    public init(concept: Double, algorithm: Double) {
+        self.concept = concept
+        self.algorithm = algorithm
+    }
+}
+
+public struct DiffLine: Codable, Sendable {
+    public let op: DiffLine_op
+    public let text: String
+
+    public init(op: DiffLine_op, text: String) {
+        self.op = op
+        self.text = text
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DiffLine_op: String, Codable, Sendable, CaseIterable {
+    case gap = "gap"
+    case same = "same"
+    case add = "add"
+    case del = "del"
+}
+
 public struct DomainView: Codable, Sendable {
     public let id: String
     public let name: String
@@ -1003,6 +1216,44 @@ public struct DrillImportMdArg0: Codable, Sendable {
     }
 }
 
+public struct DrillImportMdLlmArg0: Codable, Sendable {
+    public let items: [DrillImportMdLlmArg0_itemsItem]
+    public let kind: String?
+    public let fromRealInterview: Bool?
+
+    public init(items: [DrillImportMdLlmArg0_itemsItem], kind: String? = nil, fromRealInterview: Bool? = nil) {
+        self.items = items
+        self.kind = kind
+        self.fromRealInterview = fromRealInterview
+    }
+}
+
+public struct DrillImportMdLlmArg0_itemsItem: Codable, Sendable {
+    public let content: String
+    public let quote: String
+    public let answer: String?
+    public let topic: String?
+
+    public init(content: String, quote: String, answer: String? = nil, topic: String? = nil) {
+        self.content = content
+        self.quote = quote
+        self.answer = answer
+        self.topic = topic
+    }
+}
+
+public struct DrillImportMdLlmResult: Codable, Sendable {
+    public let added: Double
+    public let skippedDuplicates: Double
+    public let rejected: Double
+
+    public init(added: Double, skippedDuplicates: Double, rejected: Double) {
+        self.added = added
+        self.skippedDuplicates = skippedDuplicates
+        self.rejected = rejected
+    }
+}
+
 public struct DrillImportMdResult: Codable, Sendable {
     public let added: Double
     public let skippedDuplicates: Double
@@ -1012,6 +1263,14 @@ public struct DrillImportMdResult: Codable, Sendable {
         self.added = added
         self.skippedDuplicates = skippedDuplicates
         self.sourceRef = sourceRef
+    }
+}
+
+public struct DrillParseMdLlmArg0: Codable, Sendable {
+    public let `public`: Bool?
+
+    public init(`public`: Bool? = nil) {
+        self.`public` = `public`
     }
 }
 
@@ -1837,6 +2096,38 @@ public struct ImportedRecording: Codable, Sendable {
     }
 }
 
+public struct ImportFolderResult: Codable, Sendable {
+    public let added: Double
+    public let deduped: Double
+    public let skipped: [ImportFolderResult_skippedItem]
+
+    public init(added: Double, deduped: Double, skipped: [ImportFolderResult_skippedItem]) {
+        self.added = added
+        self.deduped = deduped
+        self.skipped = skipped
+    }
+}
+
+public struct ImportFolderResult_skippedItem: Codable, Sendable {
+    public let name: String
+    public let reason: String
+
+    public init(name: String, reason: String) {
+        self.name = name
+        self.reason = reason
+    }
+}
+
+public struct IngestDrop: Codable, Sendable {
+    public let reason: String
+    public let text: String
+
+    public init(reason: String, text: String) {
+        self.reason = reason
+        self.text = text
+    }
+}
+
 public struct IvAbsorbedResultItem: Codable, Sendable {
     public let turnId: String
     public let questionId: String?
@@ -2186,6 +2477,522 @@ public struct JobsReviewArg0: Codable, Sendable {
     }
 }
 
+public struct KbApplyResult: Codable, Sendable {
+    public let written: [KbApplyResult_writtenItem]
+
+    public init(written: [KbApplyResult_writtenItem]) {
+        self.written = written
+    }
+}
+
+public struct KbApplyResult_writtenItem: Codable, Sendable {
+    public let slug: String
+    public let title: String
+    public let action: KbApplyResult_writtenItem_action
+
+    public init(slug: String, title: String, action: KbApplyResult_writtenItem_action) {
+        self.slug = slug
+        self.title = title
+        self.action = action
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbApplyResult_writtenItem_action: String, Codable, Sendable, CaseIterable {
+    case create = "create"
+    case update = "update"
+}
+
+public struct KbBlock: Codable, Sendable {
+    public let kind: KbBlock_kind
+    public let level: Double?
+    public let text: String?
+    public let items: [String]?
+    public let ordered: Bool?
+
+    public init(kind: KbBlock_kind, level: Double? = nil, text: String? = nil, items: [String]? = nil, ordered: Bool? = nil) {
+        self.kind = kind
+        self.level = level
+        self.text = text
+        self.items = items
+        self.ordered = ordered
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbBlock_kind: String, Codable, Sendable, CaseIterable {
+    case code = "code"
+    case heading = "heading"
+    case para = "para"
+    case list = "list"
+    case quote = "quote"
+    case rule = "rule"
+}
+
+public struct KbImportPageQuestionsArg0: Codable, Sendable {
+    public let slug: String?
+    public let ids: [String]?
+
+    public init(slug: String? = nil, ids: [String]? = nil) {
+        self.slug = slug
+        self.ids = ids
+    }
+}
+
+public struct KbImportPageQuestionsResult: Codable, Sendable {
+    public let added: Double
+    public let skippedDuplicates: Double
+    public let withAnswer: Double
+
+    public init(added: Double, skippedDuplicates: Double, withAnswer: Double) {
+        self.added = added
+        self.skippedDuplicates = skippedDuplicates
+        self.withAnswer = withAnswer
+    }
+}
+
+public struct KbLint: Codable, Sendable {
+    public let brokenLinks: [KbLint_brokenLinksItem]
+    public let orphans: [String]
+    public let noSources: [String]
+    public let rawPending: [String]
+
+    public init(brokenLinks: [KbLint_brokenLinksItem], orphans: [String], noSources: [String], rawPending: [String]) {
+        self.brokenLinks = brokenLinks
+        self.orphans = orphans
+        self.noSources = noSources
+        self.rawPending = rawPending
+    }
+}
+
+public struct KbLint_brokenLinksItem: Codable, Sendable {
+    public let from: String
+    public let to: String
+
+    public init(from: String, to: String) {
+        self.from = from
+        self.to = to
+    }
+}
+
+public struct KbOverview: Codable, Sendable {
+    public let ready: Bool
+    public let categories: [String]
+    public let pages: [KbPageRow]
+    public let raws: [KbRawState]
+    public let pending: [KbProposalRow]
+    public let lint: KbLint
+    public let recentLog: [String]
+    public let embeddedQuestions: Double
+
+    public init(ready: Bool, categories: [String], pages: [KbPageRow], raws: [KbRawState], pending: [KbProposalRow], lint: KbLint, recentLog: [String], embeddedQuestions: Double) {
+        self.ready = ready
+        self.categories = categories
+        self.pages = pages
+        self.raws = raws
+        self.pending = pending
+        self.lint = lint
+        self.recentLog = recentLog
+        self.embeddedQuestions = embeddedQuestions
+    }
+}
+
+public struct KbPageQuestion: Codable, Sendable {
+    public let id: String
+    public let content: String
+    public let kind: String
+    public let due: Bool
+    public let repetitions: Double
+    public let lastGrade: Double?
+    public let nextReviewAt: String
+
+    public init(id: String, content: String, kind: String, due: Bool, repetitions: Double, lastGrade: Double? = nil, nextReviewAt: String) {
+        self.id = id
+        self.content = content
+        self.kind = kind
+        self.due = due
+        self.repetitions = repetitions
+        self.lastGrade = lastGrade
+        self.nextReviewAt = nextReviewAt
+    }
+}
+
+public struct KbPageRow: Codable, Sendable {
+    public let slug: String
+    public let title: String
+    public let category: String?
+    public let summary: String?
+    public let visibility: KbPageRow_visibility
+    public let sources: [String]
+    public let links: [String]
+    public let sha256: String
+    public let updatedAt: String
+
+    public init(slug: String, title: String, category: String? = nil, summary: String? = nil, visibility: KbPageRow_visibility, sources: [String], links: [String], sha256: String, updatedAt: String) {
+        self.slug = slug
+        self.title = title
+        self.category = category
+        self.summary = summary
+        self.visibility = visibility
+        self.sources = sources
+        self.links = links
+        self.sha256 = sha256
+        self.updatedAt = updatedAt
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbPageRow_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
+public struct KbPageView: Codable, Sendable {
+    public let slug: String
+    public let title: String
+    public let category: String?
+    public let summary: String?
+    public let visibility: KbPageView_visibility
+    public let updated: String?
+    public let blocks: [KbBlock]
+    public let sources: [KbPageView_sourcesItem]
+    public let backlinks: [KbPageView_backlinksItem]
+    public let questions: [KbPageQuestion]
+    public let interview: [KbPageView_interviewItem]
+    public let embedded: [VaultQuestion]
+
+    public init(slug: String, title: String, category: String? = nil, summary: String? = nil, visibility: KbPageView_visibility, updated: String? = nil, blocks: [KbBlock], sources: [KbPageView_sourcesItem], backlinks: [KbPageView_backlinksItem], questions: [KbPageQuestion], interview: [KbPageView_interviewItem], embedded: [VaultQuestion]) {
+        self.slug = slug
+        self.title = title
+        self.category = category
+        self.summary = summary
+        self.visibility = visibility
+        self.updated = updated
+        self.blocks = blocks
+        self.sources = sources
+        self.backlinks = backlinks
+        self.questions = questions
+        self.interview = interview
+        self.embedded = embedded
+    }
+}
+
+public struct KbPageView_backlinksItem: Codable, Sendable {
+    public let slug: String
+    public let title: String
+
+    public init(slug: String, title: String) {
+        self.slug = slug
+        self.title = title
+    }
+}
+
+public struct KbPageView_interviewItem: Codable, Sendable {
+    public let session: String
+    public let question: String
+    public let verdict: String?
+
+    public init(session: String, question: String, verdict: String? = nil) {
+        self.session = session
+        self.question = question
+        self.verdict = verdict
+    }
+}
+
+public struct KbPageView_sourcesItem: Codable, Sendable {
+    public let file: String
+    public let name: String
+    public let rawId: String?
+    public let quotes: [String]
+
+    public init(file: String, name: String, rawId: String? = nil, quotes: [String]) {
+        self.file = file
+        self.name = name
+        self.rawId = rawId
+        self.quotes = quotes
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbPageView_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
+public struct KbProposalOpView: Codable, Sendable {
+    public let before: String?
+    public let diff: [DiffLine]
+    public let action: KbProposalOpView_action
+    public let slug: String
+    public let title: String
+    public let category: String
+    public let summary: String
+    public let body: String
+    public let quotes: [String]
+    public let reason: String
+    public let baseSha: String?
+    public let shrinks: Bool
+    public let missingLinks: [String]
+
+    public init(before: String? = nil, diff: [DiffLine], action: KbProposalOpView_action, slug: String, title: String, category: String, summary: String, body: String, quotes: [String], reason: String, baseSha: String? = nil, shrinks: Bool, missingLinks: [String]) {
+        self.before = before
+        self.diff = diff
+        self.action = action
+        self.slug = slug
+        self.title = title
+        self.category = category
+        self.summary = summary
+        self.body = body
+        self.quotes = quotes
+        self.reason = reason
+        self.baseSha = baseSha
+        self.shrinks = shrinks
+        self.missingLinks = missingLinks
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbProposalOpView_action: String, Codable, Sendable, CaseIterable {
+    case create = "create"
+    case update = "update"
+}
+
+public struct KbProposalRow: Codable, Sendable {
+    public let id: String
+    public let rawId: String?
+    public let rawName: String?
+    public let status: String
+    public let summary: String?
+    public let ops: Double
+    public let createdAt: String
+
+    public init(id: String, rawId: String? = nil, rawName: String? = nil, status: String, summary: String? = nil, ops: Double, createdAt: String) {
+        self.id = id
+        self.rawId = rawId
+        self.rawName = rawName
+        self.status = status
+        self.summary = summary
+        self.ops = ops
+        self.createdAt = createdAt
+    }
+}
+
+public struct KbProposalView: Codable, Sendable {
+    public let id: String
+    public let rawId: String?
+    public let rawName: String?
+    public let status: KbProposalView_status
+    public let provider: String?
+    public let model: String?
+    public let visibility: KbProposalView_visibility
+    public let summary: String?
+    public let createdAt: String
+    public let ops: [KbProposalOpView]
+    public let dropped: [IngestDrop]
+    public let applied: [String]
+
+    public init(id: String, rawId: String? = nil, rawName: String? = nil, status: KbProposalView_status, provider: String? = nil, model: String? = nil, visibility: KbProposalView_visibility, summary: String? = nil, createdAt: String, ops: [KbProposalOpView], dropped: [IngestDrop], applied: [String]) {
+        self.id = id
+        self.rawId = rawId
+        self.rawName = rawName
+        self.status = status
+        self.provider = provider
+        self.model = model
+        self.visibility = visibility
+        self.summary = summary
+        self.createdAt = createdAt
+        self.ops = ops
+        self.dropped = dropped
+        self.applied = applied
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbProposalView_status: String, Codable, Sendable, CaseIterable {
+    case pending = "pending"
+    case applied = "applied"
+    case discarded = "discarded"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbProposalView_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
+public struct KbQuizProposal: Codable, Sendable {
+    public let page: String
+    public let pageTitle: String
+    public let question: String
+    public let quote: String
+    public let kind: KbQuizProposal_kind
+    public let difficulty: KbQuizProposal_difficulty?
+    public let duplicate: Bool
+
+    public init(page: String, pageTitle: String, question: String, quote: String, kind: KbQuizProposal_kind, difficulty: KbQuizProposal_difficulty? = nil, duplicate: Bool) {
+        self.page = page
+        self.pageTitle = pageTitle
+        self.question = question
+        self.quote = quote
+        self.kind = kind
+        self.difficulty = difficulty
+        self.duplicate = duplicate
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbQuizProposal_difficulty: String, Codable, Sendable, CaseIterable {
+    case easy = "easy"
+    case medium = "medium"
+    case hard = "hard"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbQuizProposal_kind: String, Codable, Sendable, CaseIterable {
+    case concept = "concept"
+    case algorithm = "algorithm"
+    case coding = "coding"
+}
+
+public struct KbQuizResult: Codable, Sendable {
+    public let proposals: [KbQuizProposal]
+    public let dropped: [KbQuizResult_droppedItem]
+    public let pages: [KbQuizResult_pagesItem]
+    public let provider: String
+    public let visibility: KbQuizResult_visibility
+
+    public init(proposals: [KbQuizProposal], dropped: [KbQuizResult_droppedItem], pages: [KbQuizResult_pagesItem], provider: String, visibility: KbQuizResult_visibility) {
+        self.proposals = proposals
+        self.dropped = dropped
+        self.pages = pages
+        self.provider = provider
+        self.visibility = visibility
+    }
+}
+
+public struct KbQuizResult_droppedItem: Codable, Sendable {
+    public let reason: String
+    public let text: String
+
+    public init(reason: String, text: String) {
+        self.reason = reason
+        self.text = text
+    }
+}
+
+public struct KbQuizResult_pagesItem: Codable, Sendable {
+    public let slug: String
+    public let title: String
+
+    public init(slug: String, title: String) {
+        self.slug = slug
+        self.title = title
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbQuizResult_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
+public struct KbRawRow: Codable, Sendable {
+    public let id: String
+    public let file: String
+    public let name: String
+    public let sha256: String
+    public let bytes: Double
+    public let visibility: KbRawRow_visibility
+    public let addedAt: String
+    public let ingestedAt: String?
+
+    public init(id: String, file: String, name: String, sha256: String, bytes: Double, visibility: KbRawRow_visibility, addedAt: String, ingestedAt: String? = nil) {
+        self.id = id
+        self.file = file
+        self.name = name
+        self.sha256 = sha256
+        self.bytes = bytes
+        self.visibility = visibility
+        self.addedAt = addedAt
+        self.ingestedAt = ingestedAt
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbRawRow_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
+public struct KbRawState: Codable, Sendable {
+    public let pendingProposal: String?
+    public let id: String
+    public let file: String
+    public let name: String
+    public let sha256: String
+    public let bytes: Double
+    public let visibility: KbRawState_visibility
+    public let addedAt: String
+    public let ingestedAt: String?
+
+    public init(pendingProposal: String? = nil, id: String, file: String, name: String, sha256: String, bytes: Double, visibility: KbRawState_visibility, addedAt: String, ingestedAt: String? = nil) {
+        self.pendingProposal = pendingProposal
+        self.id = id
+        self.file = file
+        self.name = name
+        self.sha256 = sha256
+        self.bytes = bytes
+        self.visibility = visibility
+        self.addedAt = addedAt
+        self.ingestedAt = ingestedAt
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbRawState_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
+public struct KbRawView: Codable, Sendable {
+    public let raw: KbRawRow
+    public let text: String
+    public let truncated: Bool
+    public let proposals: [KbProposalRow]
+    public let pages: [KbRawView_pagesItem]
+
+    public init(raw: KbRawRow, text: String, truncated: Bool, proposals: [KbProposalRow], pages: [KbRawView_pagesItem]) {
+        self.raw = raw
+        self.text = text
+        self.truncated = truncated
+        self.proposals = proposals
+        self.pages = pages
+    }
+}
+
+public struct KbRawView_pagesItem: Codable, Sendable {
+    public let slug: String
+    public let title: String
+
+    public init(slug: String, title: String) {
+        self.slug = slug
+        self.title = title
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbSetVisibilityArg1: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
 public struct LatexProbe: Codable, Sendable {
     public let engine: LatexProbe_engine?
     public let reason: String?
@@ -2317,6 +3124,59 @@ public struct MaintenanceReport: Codable, Sendable {
         self.artifactsDeleted = artifactsDeleted
         self.vacuumed = vacuumed
     }
+}
+
+public struct MdLlmQuestion: Codable, Sendable {
+    public let id: String
+    public let content: String
+    public let answer: String?
+    public let topic: String?
+    public let quote: String
+    public let line: Double
+    public let duplicate: Bool
+
+    public init(id: String, content: String, answer: String? = nil, topic: String? = nil, quote: String, line: Double, duplicate: Bool) {
+        self.id = id
+        self.content = content
+        self.answer = answer
+        self.topic = topic
+        self.quote = quote
+        self.line = line
+        self.duplicate = duplicate
+    }
+}
+
+public struct MdLlmResult: Codable, Sendable {
+    public let file: String
+    public let questions: [MdLlmQuestion]
+    public let dropped: [MdLlmResult_droppedItem]
+    public let provider: String
+    public let visibility: MdLlmResult_visibility
+
+    public init(file: String, questions: [MdLlmQuestion], dropped: [MdLlmResult_droppedItem], provider: String, visibility: MdLlmResult_visibility) {
+        self.file = file
+        self.questions = questions
+        self.dropped = dropped
+        self.provider = provider
+        self.visibility = visibility
+    }
+}
+
+public struct MdLlmResult_droppedItem: Codable, Sendable {
+    public let reason: String
+    public let text: String
+
+    public init(reason: String, text: String) {
+        self.reason = reason
+        self.text = text
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum MdLlmResult_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
 }
 
 public struct MdParseResult: Codable, Sendable {
@@ -2469,6 +3329,53 @@ public struct MockStartResult: Codable, Sendable {
         self.sessionId = sessionId
         self.plan = plan
     }
+}
+
+public struct ModelGate: Codable, Sendable {
+    public let task: ModelGate_task
+    public let visibility: ModelGate_visibility
+    public let ok: Bool
+    public let reason: ModelGate_reason?
+    public let message: String?
+    public let provider: String?
+
+    public init(task: ModelGate_task, visibility: ModelGate_visibility, ok: Bool, reason: ModelGate_reason? = nil, message: String? = nil, provider: String? = nil) {
+        self.task = task
+        self.visibility = visibility
+        self.ok = ok
+        self.reason = reason
+        self.message = message
+        self.provider = provider
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ModelGate_reason: String, Codable, Sendable, CaseIterable {
+    case none = "none"
+    case privacy = "privacy"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ModelGate_task: String, Codable, Sendable, CaseIterable {
+    case code_analysis = "code_analysis"
+    case code_map = "code_map"
+    case resume_rewrite = "resume_rewrite"
+    case jd_extract = "jd_extract"
+    case interview_chat = "interview_chat"
+    case question_answer = "question_answer"
+    case email_classify = "email_classify"
+    case transcript_extract = "transcript_extract"
+    case kb_ingest = "kb_ingest"
+    case kb_quiz = "kb_quiz"
+    case practice_digest = "practice_digest"
+    case md_extract = "md_extract"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ModelGate_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
 }
 
 public struct ModuleRow: Codable, Sendable {
@@ -2629,8 +3536,9 @@ public struct PracticeItem: Codable, Sendable {
     public let due: Bool
     public let attempts: Double
     public let lastGrade: Double?
+    public let kbPage: String?
 
-    public init(id: String, content: String, topic: String? = nil, kind: String, difficulty: String? = nil, url: String? = nil, sourceType: String, sourceRef: String, credibility: String, answerStandard: String? = nil, answerMine: String? = nil, origin: String? = nil, repetitions: Double, nextReviewAt: String, due: Bool, attempts: Double, lastGrade: Double? = nil) {
+    public init(id: String, content: String, topic: String? = nil, kind: String, difficulty: String? = nil, url: String? = nil, sourceType: String, sourceRef: String, credibility: String, answerStandard: String? = nil, answerMine: String? = nil, origin: String? = nil, repetitions: Double, nextReviewAt: String, due: Bool, attempts: Double, lastGrade: Double? = nil, kbPage: String? = nil) {
         self.id = id
         self.content = content
         self.topic = topic
@@ -2648,6 +3556,7 @@ public struct PracticeItem: Codable, Sendable {
         self.due = due
         self.attempts = attempts
         self.lastGrade = lastGrade
+        self.kbPage = kbPage
     }
 }
 
@@ -2657,13 +3566,15 @@ public struct PracticeQuery: Codable, Sendable {
     public let difficulty: String?
     public let weakOnly: Bool?
     public let limit: Double?
+    public let ids: [String]?
 
-    public init(kind: PracticeQuery_kind, topic: String? = nil, difficulty: String? = nil, weakOnly: Bool? = nil, limit: Double? = nil) {
+    public init(kind: PracticeQuery_kind, topic: String? = nil, difficulty: String? = nil, weakOnly: Bool? = nil, limit: Double? = nil, ids: [String]? = nil) {
         self.kind = kind
         self.topic = topic
         self.difficulty = difficulty
         self.weakOnly = weakOnly
         self.limit = limit
+        self.ids = ids
     }
 }
 
@@ -2900,6 +3811,29 @@ public struct ProposeView_skippedItem: Codable, Sendable {
         self.module = module
         self.reason = reason
     }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ProvidersGateArg0: String, Codable, Sendable, CaseIterable {
+    case code_analysis = "code_analysis"
+    case code_map = "code_map"
+    case resume_rewrite = "resume_rewrite"
+    case jd_extract = "jd_extract"
+    case interview_chat = "interview_chat"
+    case question_answer = "question_answer"
+    case email_classify = "email_classify"
+    case transcript_extract = "transcript_extract"
+    case kb_ingest = "kb_ingest"
+    case kb_quiz = "kb_quiz"
+    case practice_digest = "practice_digest"
+    case md_extract = "md_extract"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ProvidersGateArg1: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
 }
 
 public struct ProvidersModelsResult: Codable, Sendable {
@@ -4176,8 +5110,9 @@ public struct TopicCoverage: Codable, Sendable {
     public let weak: Double
     public let real: Double
     public let lastPracticedAt: String?
+    public let kbPages: Double
 
-    public init(topic: String, points: [String], total: Double, due: Double, solid: Double, weak: Double, real: Double, lastPracticedAt: String? = nil) {
+    public init(topic: String, points: [String], total: Double, due: Double, solid: Double, weak: Double, real: Double, lastPracticedAt: String? = nil, kbPages: Double) {
         self.topic = topic
         self.points = points
         self.total = total
@@ -4186,6 +5121,7 @@ public struct TopicCoverage: Codable, Sendable {
         self.weak = weak
         self.real = real
         self.lastPracticedAt = lastPracticedAt
+        self.kbPages = kbPages
     }
 }
 
@@ -4546,72 +5482,6 @@ public enum TurnRow_visibility: String, Codable, Sendable, CaseIterable {
     case nda = "nda"
 }
 
-public struct VaultConfigResult: Codable, Sendable {
-    public let version: Double
-    public let root: String
-    public let include: [String]
-    public let marker: String
-
-    public init(version: Double, root: String, include: [String], marker: String) {
-        self.version = version
-        self.root = root
-        self.include = include
-        self.marker = marker
-    }
-}
-
-public struct VaultImportArg0: Codable, Sendable {
-    public let ids: [String]?
-
-    public init(ids: [String]? = nil) {
-        self.ids = ids
-    }
-}
-
-public struct VaultImportResult: Codable, Sendable {
-    public let added: Double
-    public let skippedDuplicates: Double
-    public let withAnswer: Double
-
-    public init(added: Double, skippedDuplicates: Double, withAnswer: Double) {
-        self.added = added
-        self.skippedDuplicates = skippedDuplicates
-        self.withAnswer = withAnswer
-    }
-}
-
-public struct VaultNote: Codable, Sendable {
-    public let file: String
-    public let title: String
-    public let mastery: String?
-    public let tags: [String]
-    public let sources: [String]
-    public let questions: Double
-
-    public init(file: String, title: String, mastery: String? = nil, tags: [String], sources: [String], questions: Double) {
-        self.file = file
-        self.title = title
-        self.mastery = mastery
-        self.tags = tags
-        self.sources = sources
-        self.questions = questions
-    }
-}
-
-public struct VaultPickResult: Codable, Sendable {
-    public let version: Double
-    public let root: String
-    public let include: [String]
-    public let marker: String
-
-    public init(version: Double, root: String, include: [String], marker: String) {
-        self.version = version
-        self.root = root
-        self.include = include
-        self.marker = marker
-    }
-}
-
 public struct VaultQuestion: Codable, Sendable {
     public let id: String
     public let content: String
@@ -4619,70 +5489,18 @@ public struct VaultQuestion: Codable, Sendable {
     public let topic: String
     public let file: String
     public let line: Double
+    public let kbPage: String?
     public let duplicate: Bool
 
-    public init(id: String, content: String, answer: String? = nil, topic: String, file: String, line: Double, duplicate: Bool) {
+    public init(id: String, content: String, answer: String? = nil, topic: String, file: String, line: Double, kbPage: String? = nil, duplicate: Bool) {
         self.id = id
         self.content = content
         self.answer = answer
         self.topic = topic
         self.file = file
         self.line = line
+        self.kbPage = kbPage
         self.duplicate = duplicate
-    }
-}
-
-public struct VaultSaveArg0: Codable, Sendable {
-    public let root: String
-    public let include: [String]?
-    public let marker: String?
-
-    public init(root: String, include: [String]? = nil, marker: String? = nil) {
-        self.root = root
-        self.include = include
-        self.marker = marker
-    }
-}
-
-public struct VaultSaveResult: Codable, Sendable {
-    public let version: Double
-    public let root: String
-    public let include: [String]
-    public let marker: String
-
-    public init(version: Double, root: String, include: [String], marker: String) {
-        self.version = version
-        self.root = root
-        self.include = include
-        self.marker = marker
-    }
-}
-
-public struct VaultScan: Codable, Sendable {
-    public let root: String
-    public let filesSeen: Double
-    public let filesWithQuestions: Double
-    public let notes: [VaultNote]
-    public let questions: [VaultQuestion]
-    public let skipped: [VaultScan_skippedItem]
-
-    public init(root: String, filesSeen: Double, filesWithQuestions: Double, notes: [VaultNote], questions: [VaultQuestion], skipped: [VaultScan_skippedItem]) {
-        self.root = root
-        self.filesSeen = filesSeen
-        self.filesWithQuestions = filesWithQuestions
-        self.notes = notes
-        self.questions = questions
-        self.skipped = skipped
-    }
-}
-
-public struct VaultScan_skippedItem: Codable, Sendable {
-    public let reason: String
-    public let count: Double
-
-    public init(reason: String, count: Double) {
-        self.reason = reason
-        self.count = count
     }
 }
 
@@ -5124,6 +5942,39 @@ public extension SidecarClient {
         return try await call("claims:undo", args)
     }
 
+    /// `daily:accept`
+    public func dailyAccept(_ a0: DailyAcceptArg0) async throws -> DailyAcceptResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("daily:accept", args)
+    }
+
+    /// `daily:digest`
+    public func dailyDigest() async throws -> DailyDigest {
+        let args: [JSONValue] = []
+        return try await call("daily:digest", args)
+    }
+
+    /// `daily:get`
+    public func dailyGet() async throws -> DailySet {
+        let args: [JSONValue] = []
+        return try await call("daily:get", args)
+    }
+
+    /// `daily:quiz`
+    public func dailyQuiz(_ a0: DailyQuizArg0) async throws -> KbQuizResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("daily:quiz", args)
+    }
+
+    /// `daily:save-digest`
+    public func dailySaveDigest(_ a0: DailyDigest) async throws -> DailyDigest {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("daily:save-digest", args)
+    }
+
     /// `drill:accept-expanded`
     public func drillAcceptExpanded(_ a0: DrillAcceptExpandedArg0) async throws -> DrillAcceptExpandedResult {
         var args: [JSONValue] = []
@@ -5177,6 +6028,20 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("drill:import-md", args)
+    }
+
+    /// `drill:import-md-llm`
+    public func drillImportMdLlm(_ a0: DrillImportMdLlmArg0) async throws -> DrillImportMdLlmResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("drill:import-md-llm", args)
+    }
+
+    /// `drill:parse-md-llm`
+    public func drillParseMdLlm(_ a0: DrillParseMdLlmArg0) async throws -> MdLlmResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("drill:parse-md-llm", args)
     }
 
     /// `drill:pick-md`
@@ -5392,6 +6257,82 @@ public extension SidecarClient {
         return try await call("jobs:unignore", args)
     }
 
+    /// `kb:apply`
+    public func kbApply(_ a0: String, _ a1: [String]) async throws -> KbApplyResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("kb:apply", args)
+    }
+
+    /// `kb:discard`
+    public func kbDiscard(_ a0: String) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("kb:discard", args)
+    }
+
+    /// `kb:import-folder`
+    public func kbImportFolder() async throws -> ImportFolderResult? {
+        let args: [JSONValue] = []
+        return try await call("kb:import-folder", args)
+    }
+
+    /// `kb:import-page-questions`
+    public func kbImportPageQuestions(_ a0: KbImportPageQuestionsArg0) async throws -> KbImportPageQuestionsResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("kb:import-page-questions", args)
+    }
+
+    /// `kb:overview`
+    public func kbOverview() async throws -> KbOverview {
+        let args: [JSONValue] = []
+        return try await call("kb:overview", args)
+    }
+
+    /// `kb:page`
+    public func kbPage(_ a0: String) async throws -> KbPageView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("kb:page", args)
+    }
+
+    /// `kb:proposal`
+    public func kbProposal(_ a0: String) async throws -> KbProposalView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("kb:proposal", args)
+    }
+
+    /// `kb:propose`
+    public func kbPropose(_ a0: String) async throws -> KbProposalView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("kb:propose", args)
+    }
+
+    /// `kb:raw`
+    public func kbRaw(_ a0: String) async throws -> KbRawView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("kb:raw", args)
+    }
+
+    /// `kb:set-visibility`
+    public func kbSetVisibility(_ a0: String, _ a1: KbSetVisibilityArg1) async throws -> KbRawRow {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("kb:set-visibility", args)
+    }
+
+    /// `kb:upload`
+    public func kbUpload() async throws -> AddRawResult? {
+        let args: [JSONValue] = []
+        return try await call("kb:upload", args)
+    }
+
     /// `mail:forget`
     public func mailForget() async throws -> Bool {
         let args: [JSONValue] = []
@@ -5507,6 +6448,14 @@ public extension SidecarClient {
         args.append(try JSONValue(a0))
         args.append(try JSONValue(a1))
         return try await call("prep:note", args)
+    }
+
+    /// `providers:gate`
+    public func providersGate(_ a0: ProvidersGateArg0, _ a1: ProvidersGateArg1) async throws -> ModelGate {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("providers:gate", args)
     }
 
     /// `providers:models`
@@ -5977,44 +6926,6 @@ public extension SidecarClient {
     public func ttsVoices() async throws -> TtsVoicesResult {
         let args: [JSONValue] = []
         return try await call("tts:voices", args)
-    }
-
-    /// `vault:config`
-    public func vaultConfig() async throws -> VaultConfigResult? {
-        let args: [JSONValue] = []
-        return try await call("vault:config", args)
-    }
-
-    /// `vault:forget`
-    public func vaultForget() async throws -> Bool {
-        let args: [JSONValue] = []
-        return try await call("vault:forget", args)
-    }
-
-    /// `vault:import`
-    public func vaultImport(_ a0: VaultImportArg0) async throws -> VaultImportResult {
-        var args: [JSONValue] = []
-        args.append(try JSONValue(a0))
-        return try await call("vault:import", args)
-    }
-
-    /// `vault:pick`
-    public func vaultPick() async throws -> VaultPickResult? {
-        let args: [JSONValue] = []
-        return try await call("vault:pick", args)
-    }
-
-    /// `vault:save`
-    public func vaultSave(_ a0: VaultSaveArg0) async throws -> VaultSaveResult {
-        var args: [JSONValue] = []
-        args.append(try JSONValue(a0))
-        return try await call("vault:save", args)
-    }
-
-    /// `vault:scan`
-    public func vaultScan() async throws -> VaultScan? {
-        let args: [JSONValue] = []
-        return try await call("vault:scan", args)
     }
 
     /// `web:capabilities`

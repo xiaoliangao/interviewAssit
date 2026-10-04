@@ -96,6 +96,13 @@ export const DEFAULT_ROUTES: Record<Task, { provider: string; fallback: string[]
   // 不进 LOCAL_FIRST：输入是人审过的脱敏稿（private），用户配的云端接入点排前面 ——
   // 「接自己的 API key 就能用」正是这一步要的
   transcript_extract: { provider: 'local:ollama', fallback: [] },
+  // 知识库与练习这四个同上：载荷默认 private（你上传的资料、你的自评和卡点），
+  // 用户配的云端接入点排前面 —— 前提是那个接入点打开了「允许处理私有内容」，
+  // 否则路由层跳过它；全都跳过就是 PrivacyBlocked，不会降级成发出去
+  kb_ingest: { provider: 'local:ollama', fallback: [] },
+  kb_quiz: { provider: 'local:ollama', fallback: [] },
+  practice_digest: { provider: 'local:ollama', fallback: [] },
+  md_extract: { provider: 'local:ollama', fallback: [] },
 };
 
 /** 这两个任务的载荷天然可能是私有代码或私人邮件，本机接入点优先。 */

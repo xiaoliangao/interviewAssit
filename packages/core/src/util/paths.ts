@@ -105,10 +105,13 @@ export const paths = {
   /** 模型接入点配置。不含 key —— key 在系统钥匙串。 */
   get providers() { return path.join(dataDir(), 'config', 'providers.yaml'); },
   /**
-   * 个人知识库（Obsidian 之类）接在哪。只记路径和扫描规则，不复制内容 ——
-   * 知识库是用户自己维护的，CV 只读它。
+   * App 内维护的知识库（DESIGN §9.7）：raw/ 原件、wiki/ 页面、RULES.md、index.md、log.md。
+   *
+   * 2026-10-04 之前这里是 `vault` —— 指向用户自己 Obsidian 目录的一份只读配置。
+   * 用户改了方向：知识库在 App 里维护，不再看外面的目录。和 facts/ 一样是不可重建的私人数据，
+   * 所以进备份（backup.ts 的 ROOTS）
    */
-  get vault() { return path.join(dataDir(), 'config', 'vault.yaml'); },
+  get kb() { return path.join(dataDir(), 'kb'); },
   get registry() { return registryDir(); },
 };
 

@@ -21,11 +21,20 @@ export type Task =
   | 'question_answer'
   | 'email_classify'
   /** 把人审过的脱敏转写稿切成问答（interview/from-transcript.ts）。载荷是 private，不是 nda */
-  | 'transcript_extract';
+  | 'transcript_extract'
+  /** 把一份上传的资料整理成知识库页面的提案（kb/ingest.ts）。人逐页勾过才写 */
+  | 'kb_ingest'
+  /** 按知识库页面出练习题（drill/daily.ts）。每道题必须指回一页、带一句页面原文 */
+  | 'kb_quiz'
+  /** 每日练习做完之后的小结（drill/daily.ts）。只给人看，不改排期 */
+  | 'practice_digest'
+  /** 让模型从一份 Markdown 里认题（drill/import-md-llm.ts）。题和答案都必须是原文子串 */
+  | 'md_extract';
 
 export const ALL_TASKS: Task[] = [
   'code_analysis', 'code_map', 'resume_rewrite', 'jd_extract',
   'interview_chat', 'question_answer', 'email_classify', 'transcript_extract',
+  'kb_ingest', 'kb_quiz', 'practice_digest', 'md_extract',
 ];
 
 /**

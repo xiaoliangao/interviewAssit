@@ -5,11 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   BadVault,
   addQuestion,
-  forgetVault,
   importVaultQuestions,
+  kbScanConfig,
   openDb,
-  readVaultConfig,
-  saveVaultConfig,
   scanVault,
   splitInterviewBlock,
   type Db,
@@ -268,27 +266,38 @@ describe('导进题库', () => {
   });
 });
 
-// ── 配置 ────────────────────────────────────────────────────────────────
+// ── 知识库那条路（2026-10-04：不再接外面的 Obsidian，扫 App 自己的 kb/wiki）──────
 
-describe('配置', () => {
-  it('存下来读得回，~ 展开成绝对路径', () => {
-    expect(readVaultConfig()).toBeNull();
-    const saved = saveVaultConfig(cfg({ marker: '考点' }));
-    expect(saved.root).toBe(path.resolve(vault));
-    expect(readVaultConfig()?.marker).toBe('考点');
-    forgetVault();
-    expect(readVaultConfig()).toBeNull();
+describe('知识库页面里写好的题', () => {
+  function page(slug: string, body: string): void {
+    const p = path.join(dir, 'kb', 'wiki', `${slug}.md`);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, body, 'utf8');
+  }
+
+  it('扫的是数据目录里的 kb/wiki；分类当 topic、题挂回页面 —— 练习面板才对得上提纲', () => {
+    page('tcp-handshake', [
+      '---', 'title: TCP 三次握手', 'category: 计算机网络', '---', '',
+      '## 面试怎么问', '', '> **面试**：「为什么是三次握手？」→ 防止已失效的连接请求被服务端误收。',
+    ].join('\n'));
+    const s = scanVault(db, kbScanConfig());
+    expect(s.questions).toHaveLength(1);
+    expect(s.questions[0]).toMatchObject({ topic: '计算机网络', kbPage: 'tcp-handshake' });
+    const r = importVaultQuestions(db, kbScanConfig(), { kbPage: 'tcp-handshake' });
+    expect(r).toMatchObject({ added: 1, withAnswer: 1 });
+    expect(db.prepare('SELECT topic, kb_page FROM questions').get())
+      .toEqual({ topic: '计算机网络', kb_page: 'tcp-handshake' });
   });
 
-  it('目录不在就当场报错，不存一个指不到东西的配置', () => {
-    expect(() => saveVaultConfig(cfg({ root: path.join(vault, '没有这个') }))).toThrow(BadVault);
-    expect(readVaultConfig()).toBeNull();
+  it('只收指定那一页的', () => {
+    page('a', '> **面试**：「A 页的题是什么？」→ 甲');
+    page('b', '> **面试**：「B 页的题是什么？」→ 乙');
+    const r = importVaultQuestions(db, kbScanConfig(), { kbPage: 'b' });
+    expect(r.added).toBe(1);
+    expect(db.prepare('SELECT kb_page FROM questions').all()).toEqual([{ kb_page: 'b' }]);
   });
 
-  it('配置坏了要抛，不能静默当成「没配过」', () => {
-    saveVaultConfig(cfg());
-    const f = path.join(dir, 'config', 'vault.yaml');
-    fs.writeFileSync(f, 'version: 1\nroot: 42\ninclude: 不是数组\n', 'utf8');
-    expect(() => readVaultConfig()).toThrow(/知识库配置读不了/);
+  it('知识库还没建起来时说清楚，不是一句空结果', () => {
+    expect(() => scanVault(db, kbScanConfig())).toThrow(BadVault);
   });
 });

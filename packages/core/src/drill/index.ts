@@ -51,6 +51,8 @@ export interface AddQuestionInput {
   answerStandardRefs?: string[];
   answerMine?: string;
   answerMineClaimIds?: string[];
+  /** 出自知识库的哪一页（slug）。出过的题按它挂回页面（DESIGN §9.7） */
+  kbPage?: string | null;
 }
 
 export class MissingSource extends Error {
@@ -106,8 +108,8 @@ export function addQuestion(db: Db, input: AddQuestionInput): AddQuestionResult 
     `INSERT INTO questions
        (id, content, topic, kind, difficulty, url, source_type, source_ref, credibility, informant, claim_id,
         answer_standard, answer_standard_refs, answer_mine, answer_mine_claim_ids, applies_to,
-        derived_from, from_turn_id)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        derived_from, from_turn_id, kb_page)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     id, input.content.trim(), input.topic ?? null,
     input.kind ?? 'concept', input.difficulty ?? null, input.url?.trim() || null,
@@ -120,6 +122,7 @@ export function addQuestion(db: Db, input: AddQuestionInput): AddQuestionResult 
     input.appliesTo?.length ? JSON.stringify(input.appliesTo) : null,
     input.derivedFrom ?? null,
     input.fromTurnId ?? null,
+    input.kbPage ?? null,
   );
 
   const origin = input.sourceType === 'real_interview' ? 'real_interview'
@@ -312,3 +315,5 @@ export * from './expand.js';
 export * from './import-md.js';
 export * from './vault.js';
 export * from './md-track.js';
+export * from './import-md-llm.js';
+export * from './daily.js';
