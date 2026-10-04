@@ -162,6 +162,7 @@ import {
   removeSource,
   setSourceEnabled,
   probeBridge,
+  detectCareerSite,
   syncFacts,
   addTurn,
   analyzeSession,
@@ -357,6 +358,7 @@ export function registerHandlers(): void {
     return listSources(getDb());
   });
   on('sources:bridge', () => probeBridge());
+  on('sources:detect', (input: string) => detectCareerSite(input));
 
   // ── 内置浏览器（DESIGN §4.2 ⑤）────────────────────────────────────────
   //

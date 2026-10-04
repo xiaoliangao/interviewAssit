@@ -44,7 +44,7 @@ export function collectableEntries(entries: EmployerEntry[]): EmployerEntry[] {
   return entries.filter(
     (e) =>
       (e.channel === 'api' && e.adapter && (e.status === 'ok' || e.status === 'needs_browser_ua')) ||
-      (e.channel === 'ats' && e.ats?.token && e.ats.kind !== 'feishu' && e.ats.kind !== 'moka' &&
+      (e.channel === 'ats' && e.ats?.token && e.ats.kind !== 'moka' &&
         e.ats.kind !== 'beisen' && e.ats.kind !== 'dayee'),
   );
 }
@@ -85,6 +85,14 @@ export function registryToSources(
       if (e.ats.kind === 'greenhouse') out.push({ platform: 'greenhouse', id: e.id, board: t, enabled: true, note: e.name });
       else if (e.ats.kind === 'lever') out.push({ platform: 'lever', id: e.id, company: t, enabled: true, note: e.name });
       else if (e.ats.kind === 'ashby') out.push({ platform: 'ashby', id: e.id, board: t, enabled: true, note: e.name });
+      // 飞书招聘的 token 是租户名；对非浏览器 UA 返回 405，所以这一类注册表条目本身就意味着要开
+      else if (e.ats.kind === 'feishu') {
+        out.push({
+          platform: 'feishu', id: e.id, url: `https://${t}.jobs.feishu.cn/index`, company: e.name,
+          keywords: opts.keywords ?? [], cities: opts.cities ?? [], pages: opts.pages ?? 3,
+          browser_ua: true, enabled: true, note: e.name,
+        });
+      }
     }
   }
   return out;

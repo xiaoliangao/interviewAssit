@@ -26,10 +26,10 @@ export function loadSources(file = paths.sources): JobSource[] {
 /**
  * 把采集目标套到一个源上：源自己写了关键词 / 城市的以源为准，没写的用目标里的。
  *
- * 只有 api 和 cdp 两类有搜索词；ATS 是「这家公司全部岗位」，没有可套的东西。
+ * 只有 api、feishu、cdp 有搜索词；ATS 是「这家公司全部岗位」，没有可套的东西。
  */
 export function applyTarget(source: JobSource, target: { keywords: string[]; cities: string[] }): JobSource {
-  if (source.platform !== 'api' && source.platform !== 'cdp') return source;
+  if (source.platform !== 'api' && source.platform !== 'cdp' && source.platform !== 'feishu') return source;
   return {
     ...source,
     keywords: source.keywords.length ? source.keywords : target.keywords,

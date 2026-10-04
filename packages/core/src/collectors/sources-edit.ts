@@ -7,6 +7,7 @@ import { ensureDir, paths } from '../util/paths.js';
 import { writeFileAtomic } from '../util/atomic.js';
 import { loadSources, sourceHealth, type SourceHealth } from './run.js';
 import { AgentBrowserCliBridge } from './bridge/index.js';
+import { parseFeishuUrl } from './cn-portals.js';
 import { SITE_MATCHERS } from './cdp-run.js';
 import type { CdpSite } from './cdp.js';
 
@@ -40,7 +41,7 @@ import type { CdpSite } from './cdp.js';
  */
 export interface SourceDraft {
   id: string;
-  platform: 'greenhouse' | 'lever' | 'ashby' | 'api' | 'cdp' | 'jsonld';
+  platform: 'greenhouse' | 'lever' | 'ashby' | 'api' | 'cdp' | 'jsonld' | 'feishu';
   enabled: boolean;
   note?: string | null;
   /** greenhouse / ashby */
@@ -58,6 +59,8 @@ export interface SourceDraft {
   browserUa?: boolean;
   /** jsonld：一批页面地址 */
   urls?: string[];
+  /** feishu：官网地址（租户和站点路径都从它取） */
+  url?: string | null;
 }
 
 export interface SourceRow extends SourceDraft {
@@ -92,6 +95,9 @@ function toDraft(s: JobSource): SourceDraft {
       return { ...base, site: s.site, keywords: s.keywords, cities: s.cities };
     case 'jsonld':
       return { ...base, urls: s.urls, company: s.company ?? null };
+    case 'feishu':
+      return { ...base, url: s.url, company: s.company, keywords: s.keywords, cities: s.cities,
+               pages: s.pages, browserUa: s.browser_ua };
   }
 }
 
@@ -156,6 +162,17 @@ function toYamlObject(d: SourceDraft): Record<string, unknown> {
       put(o, 'company', d.company);
       break;
     }
+    case 'feishu': {
+      const url = need(d.url, '要给飞书招聘的官网地址');
+      if (!parseFeishuUrl(url)) throw new BadSource(`这不是飞书招聘的官网地址：${url}（应当形如 https://<公司>.jobs.feishu.cn/index）`);
+      o['url'] = url;
+      o['company'] = need(d.company, '要给公司名 —— 飞书招聘的接口不返回它');
+      put(o, 'keywords', d.keywords);
+      put(o, 'cities', d.cities);
+      o['pages'] = Math.min(50, Math.max(1, d.pages ?? 3));
+      if (d.browserUa) o['browser_ua'] = true;
+      break;
+    }
   }
   return o;
 }
@@ -177,10 +194,13 @@ function needsOf(d: SourceDraft): string {
     if (!m?.dom) {
       return `内置浏览器还读不了${m?.label ?? d.site ?? '这个平台'}的页面，现在只有 BOSS 能采。这个平台的岗位先手动粘贴`;
     }
-    return `要先在内置浏览器里登录${m.label}（岗位池上方「内置浏览器」）`;
+    return `要先在内置浏览器里登录${m.label}（岗位池「BOSS」那一栏，右边切到「浏览器」）`;
   }
   if (d.platform === 'api' && d.adapter === 'bytedance' && !d.browserUa) {
     return '字节的接口对非浏览器 UA 直接返回 405 —— 要采就得打开「用浏览器 UA」';
+  }
+  if (d.platform === 'feishu' && !d.browserUa) {
+    return '飞书招聘的接口对非浏览器 UA 直接返回 405 —— 要采就得打开「用浏览器 UA」';
   }
   return '';
 }
@@ -206,7 +226,7 @@ export function listSources(db: Db): SourceRow[] {
 const EMPTY_FILE = `# 岗位采集源。三类，风险递增。
 #
 #   ATS（greenhouse / lever / ashby / jsonld）  公开无登录，零风险
-#   api                                        大厂自建招聘站的公开接口，零风险
+#   api / feishu                               大厂自建站、飞书招聘官网的公开接口，零风险
 #   cdp                                        要登录的平台（BOSS / 51job / 猎聘 / 智联）
 #                                              接管你自己的浏览器被动旁听，有平台风险
 #

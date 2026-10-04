@@ -464,6 +464,126 @@ export async function collectBytedance(opts: PortalOptions = {}): Promise<Collec
   return { postings, rejected, fetched };
 }
 
+// ── 飞书招聘（一个适配器覆盖所有用它建官网的公司）──────────────────────────
+//
+// 字节自己的招聘站就是飞书招聘，所以接口一模一样：同一个 search/job/posts，同样要浏览器 UA。
+// 差别只在三处：域名是 <租户>.jobs.feishu.cn；「站点路径」（website-path 头）是官网地址里
+// 第一段（智谱是 index；有的公司校招另开一个 campus）；城市在 city_list 里而不是 city_info。
+// 招聘类型的码（字节的 202 / 201）各租户不一样，所以按招聘类型筛在本地做，看每条自己的 recruit_type。
+
+export interface FeishuSite {
+  origin: string;
+  tenant: string;
+  sitePath: string;
+}
+
+/** 认不出来返回 null。只认 *.jobs.feishu.cn —— 别的域名就算长得像也不是这套接口 */
+export function parseFeishuUrl(url: string): FeishuSite | null {
+  let u: URL;
+  try { u = new URL(url); } catch { return null; }
+  const m = u.hostname.match(/^([a-z0-9-]+)\.jobs\.feishu\.cn$/i);
+  if (!m) return null;
+  const first = u.pathname.split('/').filter(Boolean)[0];
+  return { origin: `https://${u.hostname}`, tenant: m[1]!.toLowerCase(), sitePath: first || 'index' };
+}
+
+interface FeishuPost extends BdPost {
+  city_list?: ({ name?: string } | null)[] | null;
+}
+
+export async function collectFeishu(
+  site: { url: string; company: string },
+  opts: PortalOptions = {},
+): Promise<CollectResult> {
+  const f = parseFeishuUrl(site.url);
+  if (!f) throw new Error(`${site.url} 不是飞书招聘的官网地址（应当形如 https://<公司>.jobs.feishu.cn/index）`);
+  if (!opts.browserUa) throw new BrowserUaRequired(site.company);
+
+  const keywords = opts.keywords?.length ? opts.keywords : [''];
+  const pages = opts.pages ?? 3;
+  const limit = opts.limit ?? 200;
+  const pageSize = 50;
+  const interval = opts.intervalMs ?? 700;
+
+  const postings: Posting[] = [];
+  const rejected: CollectResult['rejected'] = [];
+  const seen = new Set<string>();
+  let fetched = 0;
+
+  outer: for (const kw of keywords) {
+    for (let page = 0; page < pages; page++) {
+      const data = await fetchJson<{ code?: number; message?: string; data?: { job_post_list?: FeishuPost[] } }>(
+        `${f.origin}/api/v1/search/job/posts`,
+        {
+          ...net(opts),
+          method: 'POST',
+          body: JSON.stringify({ keyword: kw, limit: pageSize, offset: page * pageSize }),
+          headers: { 'website-path': f.sitePath, referer: `${f.origin}/${f.sitePath}/position` },
+        },
+      );
+      if (data.code !== 0) {
+        // -9000003 site not exist：站点路径不对。说人话，别让人对着一个错误码猜
+        rejected.push({
+          reason: data.code === -9000003
+            ? `${site.company} 的官网上没有「${f.sitePath}」这个站，换一个官网地址（社招 / 校招常是两个站）`
+            : `${site.company} 返回 code=${data.code}：${data.message ?? ''}`,
+        });
+        break;
+      }
+      const posts = data.data?.job_post_list ?? [];
+      fetched += posts.length;
+      if (posts.length === 0) break;
+
+      for (const p of posts) {
+        if (seen.has(p.id)) continue;
+        seen.add(p.id);
+        const hire = bdHireType(p);
+        // 只在岗位自己说了类型、而且和你要的对不上时才跳过 —— 没说的留着，交给打分去判
+        if (opts.hire && hire && hire !== opts.hire) continue;
+        const listed = [
+          ...(p.city_list ?? []).map((c) => c?.name ?? ''),
+          p.city_info?.name ?? '',
+        ].filter(Boolean);
+        if (opts.cities?.length && !listed.some((c) => opts.cities!.some((w) => c.includes(w)))) continue;
+
+        const jd = [
+          p.description?.trim() && `岗位职责\n${p.description.trim()}`,
+          p.requirement?.trim() && `任职要求\n${p.requirement.trim()}`,
+        ].filter(Boolean).join('\n\n');
+        if (!jd) {
+          rejected.push({ reason: `${site.company} ${p.id} 没有 JD 正文` });
+          continue;
+        }
+        push(
+          {
+            platform: 'feishu',
+            // 岗位 id 只在一个租户里唯一；带上租户，两家公司撞号也不会被当成同一个挂牌
+            platform_job_id: `${f.tenant}:${p.id}`,
+            url: `${f.origin}/${f.sitePath}/position/${p.id}/detail`,
+            company_name: site.company,
+            title: [p.title, p.sub_title].filter(Boolean).join(' · '),
+            city: pickCity(listed, opts.cities),
+            salary_raw: null, salary_min_yuan: null, salary_max_yuan: null, salary_months: null,
+            jd_text: jd,
+            apply_channel: 'form',
+            attrs: hire ? { hire_type: { value: hire, confidence: 'explicit_jd' } } : {},
+            collected_by: 'feishu@1',
+            collected_at: now(),
+          },
+          postings,
+          rejected,
+          `${site.company} ${p.id}`,
+        );
+        if (postings.length >= limit) break outer;
+      }
+      opts.onProgress?.(postings.length, limit);
+      if (posts.length < pageSize) break;
+      await sleep(interval);
+    }
+  }
+  return { postings, rejected, fetched };
+}
+
 function bdHireType(p: BdPost): SeekingKind | null {
   const name = p.recruit_type?.name ?? '';
   const parent = p.recruit_type?.parent?.name ?? '';

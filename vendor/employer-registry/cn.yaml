@@ -96,5 +96,7 @@ employers:
   - { id: shein,        name: SHEIN,      homepage: https://careers.shein.com }
   # nio / xpeng 的招聘站跑在 *.jobs.feishu.cn 上 —— 域名本身就是证据，不用猜。
   # 写一个 feishu 适配器能一次覆盖这一整类，优先级高于再写一个自建站适配器。
-  - { id: nio,    name: 蔚来,     homepage: https://nio.jobs.feishu.cn,      ats: { kind: feishu, token: nio } }
-  - { id: xpeng,  name: 小鹏汽车, homepage: https://xiaopeng.jobs.feishu.cn, ats: { kind: feishu, token: xiaopeng } }
+  # 2026-10-04 feishu 适配器写好后实打过一次（蔚来社招 24 条、小鹏社招 47 条 / 校招 18 条），
+  # 都要浏览器 UA。verified_at 留给 doctor 回写
+  - { id: nio,    name: 蔚来,     homepage: https://nio.jobs.feishu.cn,      channel: ats, ats: { kind: feishu, token: nio },      status: needs_browser_ua }
+  - { id: xpeng,  name: 小鹏汽车, homepage: https://xiaopeng.jobs.feishu.cn, channel: ats, ats: { kind: feishu, token: xiaopeng }, status: needs_browser_ua }

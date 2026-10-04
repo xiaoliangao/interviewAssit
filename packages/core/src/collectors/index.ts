@@ -5,6 +5,7 @@ export * from './cdp.js';
 export * from './cdp-run.js';
 export * from './matchers.js';
 export * from './cn-portals.js';
+export * from './detect.js';
 export * from './doctor.js';
 export * from './platforms.js';
 export * from './registry.js';

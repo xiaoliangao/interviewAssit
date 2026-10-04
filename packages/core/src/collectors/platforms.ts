@@ -1,7 +1,7 @@
 import { Posting, type JobSource, type SeekingKind } from '@assit/contract';
 import { fetchJson, fetchText, serialMap, type FetchOptions } from './_shared/http.js';
 import type { BrowserBridge } from './bridge/types.js';
-import { PORTAL_ADAPTERS } from './cn-portals.js';
+import { PORTAL_ADAPTERS, collectFeishu } from './cn-portals.js';
 import {
   htmlToText,
   ldMonthlySalary,
@@ -319,6 +319,12 @@ export function collect(source: JobSource, opts: CollectOptions = {}): Promise<C
         browserUa: source.browser_ua,
         hire: opts.hire,
       });
+    case 'feishu':
+      return collectFeishu(
+        { url: source.url, company: source.company },
+        { ...opts, keywords: source.keywords, cities: source.cities, pages: source.pages,
+          browserUa: source.browser_ua, hire: opts.hire },
+      );
     case 'cdp': {
       if (!opts.db) {
         throw new Error(

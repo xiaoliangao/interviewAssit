@@ -124,7 +124,7 @@ struct SourcesSheet: View {
         if let a = s.adapter, !a.isEmpty { bits.append(a) }
         if let site = s.site, !site.isEmpty { bits.append(site) }
         if let k = s.keywords, !k.isEmpty { bits.append(k.joined(separator: "、")) }
-        else if s.platform == .api || s.platform == .cdp { bits.append("关键词和城市跟随采集目标") }
+        else if s.platform == .api || s.platform == .cdp || s.platform == .feishu { bits.append("关键词和城市跟随采集目标") }
         if let u = s.urls, !u.isEmpty { bits.append("\(u.count) 个页面") }
         if s.browserUa == true { bits.append("浏览器 UA") }
         return bits.joined(separator: "　")
@@ -132,7 +132,7 @@ struct SourcesSheet: View {
 
     static let platformName: [String: String] = [
         "greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby",
-        "api": "自建招聘站", "cdp": "要登录的平台", "jsonld": "标准 JobPosting 页面",
+        "api": "自建招聘站", "cdp": "要登录的平台", "jsonld": "标准 JobPosting 页面", "feishu": "飞书招聘",
     ]
 
     // MARK: 内置浏览器
@@ -149,9 +149,9 @@ struct SourcesSheet: View {
                         Text(b.engine).font(D.tiny).foregroundStyle(D.faint)
                     }
                 }
-                Prose(text: "要登录的平台在 App 自带的浏览器里采：先在那里登录一次（和你的 Safari、Chrome 是分开的）。「采一遍」会打开搜索页、让页面自己往下翻，这里只读页面上已经显示出来的岗位，不替你发任何请求、不点任何按钮。即便如此它仍有平台风险：串行、限频、遇验证码即停，不绕过。",
+                Prose(text: "要登录的平台在 App 自带的浏览器里采：先在岗位池「BOSS」那一栏把右边切到「浏览器」、在那里登录一次（和你的 Safari、Chrome 是分开的）。「采一遍」会打开搜索页、让页面自己往下翻，这里只读页面上已经显示出来的岗位，不替你发任何请求、不点任何按钮。即便如此它仍有平台风险：串行、限频、遇验证码即停，不绕过。",
                       font: D.tiny).foregroundStyle(D.faint)
-                Button("打开内置浏览器") { model.openBrowser() }
+                Button("打开 BOSS") { open = false; model.openBrowser() }
                     .controlSize(.small)
             }
             .padding(.top, D.inline)
@@ -182,6 +182,7 @@ struct SourceEditor: View, Identifiable {
     @State private var keywords: String
     @State private var cities: String
     @State private var urls: String
+    @State private var url: String
 
     /// `nil` = 新建。改已有的那一条时 id 不让动 —— 改 id 等于删一条加一条，
     /// 而那会把它跑过的历史（collector_runs 按 source_id 记）丢在一边
@@ -201,6 +202,7 @@ struct SourceEditor: View, Identifiable {
         _keywords = State(initialValue: (row?.keywords ?? []).joined(separator: ", "))
         _cities = State(initialValue: (row?.cities ?? []).joined(separator: ", "))
         _urls = State(initialValue: (row?.urls ?? []).joined(separator: "\n"))
+        _url = State(initialValue: row?.url ?? "")
     }
 
     private var isNew: Bool { id == "＋" }
@@ -287,6 +289,26 @@ struct SourceEditor: View, Identifiable {
                 }
             }
             keywordRow
+        case .feishu:
+            GridRow {
+                field("官网地址", 12) {
+                    TextField("https://<公司>.jobs.feishu.cn/index", text: $url).textFieldStyle(.paper)
+                }
+            }
+            GridRow {
+                field("公司名", 4) {
+                    TextField("接口不报公司名", text: $company).textFieldStyle(.paper)
+                }
+                field("翻几页", 3) {
+                    TextField("3", text: $pages).textFieldStyle(.paper)
+                }
+                field(" ", 5) {
+                    Toggle(isOn: $browserUa) { Text("用浏览器 UA").font(D.body) }
+                        .toggleStyle(.paper)
+                        .frame(height: D.fieldHeight)
+                }
+            }
+            keywordRow
         case .jsonld:
             GridRow {
                 field("页面地址（一行一个）", 12) {
@@ -315,6 +337,8 @@ struct SourceEditor: View, Identifiable {
 
     private var hint: String {
         switch platform {
+        case .feishu:
+            return "飞书招聘建的官网（蔚来、小鹏这一类）共用一套公开接口，但它对非浏览器 UA 返回 405 —— 不打开上面那个开关就采不到。社招和校招常是两个站，地址里的 /index 和 /campus。更省事的是在岗位池「网申」那一栏点「订阅一家」，贴网址让它自己认。"
         case .api where adapter == "bytedance":
             return "字节的接口对非浏览器 UA 直接返回 405 —— 不打开上面那个开关就采不到。默认不打开是因为「UA 如实声明自己是个本地求职工具」是这个项目的一条原则，改它该是你的一次明确决定。"
         case .cdp:
@@ -349,7 +373,7 @@ struct SourceEditor: View, Identifiable {
             board: board, company: company, adapter: adapter, site: site,
             keywords: Self.list(keywords), cities: Self.list(cities),
             pages: Double(Int(pages) ?? 3), browserUa: browserUa,
-            urls: Self.list(urls))
+            urls: Self.list(urls), url: url)
     }
 }
 

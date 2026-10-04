@@ -78,6 +78,24 @@ export const JobSource = z.discriminatedUnion('platform', [
     note: z.string().optional(),
   }),
   z.object({
+    platform: z.literal('feishu'),
+    id: z.string().min(1),
+    /**
+     * 飞书招聘的官网地址，例如 https://zhipu-ai.jobs.feishu.cn/index 。
+     * 租户和「站点路径」（index / campus …）都从这里取 —— 同一家公司社招和校招常是两个站
+     */
+    url: z.string().url(),
+    /** 接口不返回公司名，订阅时由人给 */
+    company: z.string().min(1),
+    keywords: z.array(z.string()).default([]),
+    cities: z.array(z.string()).default([]),
+    pages: z.number().int().min(1).max(50).default(3),
+    /** 同字节：飞书招聘的接口对非浏览器 UA 返回 405。理由见 api 那一支的 browser_ua */
+    browser_ua: z.boolean().default(false),
+    enabled: z.boolean().default(true),
+    note: z.string().optional(),
+  }),
+  z.object({
     platform: z.literal('jsonld'),
     id: z.string().min(1),
     /** 任何输出 schema.org JobPosting 的页面：Moka、北森、大厂自建站都算 */

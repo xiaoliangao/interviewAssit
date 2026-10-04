@@ -11,12 +11,17 @@ final class AppModel: ObservableObject {
     @Published var context: AppContext?
     @Published var today: TodaySummary?
     @Published var jobs: [JobRow] = []
-    /// 岗位池的分堆。和 `jobs` 是同一批岗位的两种看法，不是两份数据 ——
-    /// 分组在 core 里算（排序规则只该有一处实现），外壳只负责展开收起
+    /// 岗位池当前那一栏按公司分的堆。分组在 core 里算（排序规则只该有一处实现），外壳只负责展开收起
     @Published var jobGroups: [JobGroup] = []
-    @Published var groupBy: JobsGroupedArg1 = .company {
-        didSet { Task { await loadGroups() } }
+    /// 岗位池的两栏：网申（官网、飞书招聘、贴进来的）和 BOSS。按挂牌分，同一个岗位两边都挂着就两栏都有。
+    /// 以前是「按公司 / 按渠道」两种分法 —— 实际上渠道就是这两类，而两类的「怎么来、怎么投」完全不同：
+    /// 网申靠订阅官网、填表投；BOSS 靠内置浏览器采、在页面里打招呼
+    @Published var poolSource: JobFilter_source = .portal {
+        didSet { if oldValue != poolSource { Task { await loadGroups() } } }
     }
+    /// BOSS 那一栏右边放浏览器还是岗位详情。浏览器不再单独占一个面板（2026-10-04 用户要求）：
+    /// 它只在 BOSS 那一栏里用 —— 采集时翻出来看它在翻哪一页，投递时在里面打招呼
+    @Published var poolBrowser = false
     /// 收起来的那几堆。默认全展开 —— 一进来就看见岗位，而不是看见一排文件夹
     @Published var collapsed: Set<String> = []
     @Published var sources: [SourceRow] = []
@@ -294,7 +299,9 @@ final class AppModel: ObservableObject {
         context = try await client.appContext()
         today = try await client.todayGet(nil)
         jobs = try await client.jobsQuery(JobFilter(limit: 200))
-        jobGroups = try await client.jobsGrouped(JobFilter(limit: 200), groupBy)
+        // 两栏底下那一行要看源：订阅了几家官网、BOSS 那个源能不能跑
+        sources = try await client.sourcesList()
+        jobGroups = try await client.jobsGrouped(JobFilter(limit: 200, source: poolSource), .company)
         claims = try await client.claimsList()
         claimStats = try await client.claimsStats()
         autoEdits = try await client.claimsAutoEdits()
@@ -449,9 +456,9 @@ final class AppModel: ObservableObject {
         catch { failure = error.localizedDescription }
     }
 
-    /// 换分法只重算分堆，不重拉岗位 —— 是同一批岗位的另一种看法
+    /// 换栏只重算分堆，不重拉别的
     func loadGroups() async {
-        do { jobGroups = try await client.jobsGrouped(JobFilter(limit: 200), groupBy) }
+        do { jobGroups = try await client.jobsGrouped(JobFilter(limit: 200, source: poolSource), .company) }
         catch { failure = error.localizedDescription }
     }
 
@@ -521,13 +528,12 @@ final class AppModel: ObservableObject {
 }
 
 enum Panel: String, CaseIterable, Identifiable {
-    case today, jobs, browser, apply, claims, facts, resume, repos, practice, kb, mock, review, settings
+    case today, jobs, apply, claims, facts, resume, repos, practice, kb, mock, review, settings
     var id: String { rawValue }
     var title: String {
         switch self {
         case .today: return "今日"
         case .jobs: return "岗位池"
-        case .browser: return "内置浏览器"
         case .claims: return "主张账本"
         case .facts: return "事实库"
         case .resume: return "简历"
@@ -544,7 +550,6 @@ enum Panel: String, CaseIterable, Identifiable {
         switch self {
         case .today: return "sun.horizon"
         case .jobs: return "tray.full"
-        case .browser: return "globe"
         case .claims: return "checkmark.seal"
         case .facts: return "person.text.rectangle"
         case .resume: return "doc.richtext"
@@ -592,7 +597,6 @@ struct ContentView: View {
             switch panel {
             case .today: TodayPanel(model: model, panel: $panel)
             case .jobs: JobsPanel(model: model, selected: $selected)
-            case .browser: BrowserView(model: model, web: WebHost.shared)
             case .claims: ClaimsPanel(model: model)
             case .facts: FactsPanel(model: model)
             case .resume: ResumePanel(model: model)
@@ -701,10 +705,8 @@ struct SidebarView: View {
             }
             // 分组照文档的分法：按你在哪个阶段用它，不按功能相似度
             Section("投递") {
+                // 内置浏览器不单独占一行（2026-10-04）：它收在岗位池 BOSS 那一栏里
                 row(.jobs, count: model.jobs.count)
-                // 浏览器是主窗口里的一个面板，不是另一扇窗（2026-10-03 用户要求「一个窗口内完成」）。
-                // 页面本身活在 WebHost 里，切走再切回来原样还在
-                row(.browser, count: nil)
                 row(.apply, count: model.pipeline.count,
                     owed: model.pipeline.reduce(0) { $0 + Int($1.unconfirmedEvents) })
                 row(.facts, count: nil)
@@ -784,7 +786,7 @@ struct SidebarView: View {
     }
 }
 
-/// 岗位池：左边一列表，右边详情。
+/// 岗位池：左边一列表，右边详情 —— BOSS 那一栏右边也可以换成内置浏览器。
 /// 不用 NavigationSplitView 再套一层 —— 它的 detail 列是懒创建的，截图拍不到
 struct JobsPanel: View {
     @ObservedObject var model: AppModel
@@ -792,27 +794,36 @@ struct JobsPanel: View {
 
     var body: some View {
         HSplitView {
+            // 封个顶：HSplitView 不太理 idealWidth，不封的话列表和右边对半分 ——
+            // 一列岗位用不了 600 宽，而网页和详情都缺宽度
             JobsColumn(model: model, selected: $selected)
-                .frame(minWidth: 320, idealWidth: 360)
-            DetailPane(model: model).frame(minWidth: 360)
+                .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
+            if model.poolSource == .boss && model.poolBrowser {
+                // 页面活在 WebHost 里，换回详情再换回来原样还在
+                BrowserView(model: model, web: WebHost.shared)
+                    .frame(minWidth: BrowserSidebar.webMinWidth)
+            } else {
+                DetailPane(model: model).frame(minWidth: 360)
+            }
         }
     }
 }
 
-/// 岗位池左边那一栏：抬头、分法、列表。
+/// 岗位池左边那一栏：抬头、两栏、这一栏的来路、列表。
 ///
 /// 单独成一个视图是为了截图能装**同一块**内容。以前截图只装了下面的列表，
 /// 于是用户嫌「挤成两行」的那排按钮，偏偏是截图里唯一看不见的东西。
 ///
-/// 抬头两行各管一件事：第一行是「往池子里添岗位」的两颗按钮；第二行左边是看法，
-/// 右边是三件低频的事，写成旁注 —— 在那儿、找得到，不和上面两颗争视线。
-/// 五颗按钮挤在 320 宽里的时候，它们在一屏上的分量和岗位本身一样重
+/// 抬头一行是「往池子里添岗位」：粘贴，加上这一栏自己的那一颗（网申「查一遍」、BOSS「采 BOSS」）。
+/// 第二行左边是两栏，右边是两件低频的事，写成旁注。第三行回答「这一栏的岗位从哪来、现在怎么样」——
+/// 网申是订阅了几家官网、下次什么时候查；BOSS 是那个源能不能跑、右边看浏览器还是看详情
 struct JobsColumn: View {
     @ObservedObject var model: AppModel
     @Binding var selected: String?
     @State private var pasting = false
     @State private var reviewing = false
     @State private var collecting = false
+    @State private var subscribing = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -824,53 +835,71 @@ struct JobsColumn: View {
                 }
                 Spacer(minLength: D.inline)
                 Button("粘贴岗位") { pasting = true }
-                Button(model.busy ? "采集中…" : "采一遍") { Task { await model.collect() } }
-                    .disabled(model.busy)
+                switch model.poolSource {
+                case .portal:
+                    Button(model.busy ? "采集中…" : "查一遍") { Task { await model.collectPortals() } }
+                        .disabled(model.busy || model.portalSources.isEmpty)
+                        .help(model.portalSources.isEmpty ? "还没订阅官网" : "把订阅的官网都查一遍")
+                case .boss:
+                    Button(model.busy ? "采集中…" : "采 BOSS") { Task { await model.collectBoss() } }
+                        .disabled(model.busy || model.bossSource?.enabled != true)
+                        .help("在内置浏览器里打开 BOSS 的搜索页，读页面上显示出来的岗位")
+                }
             }
             .controlSize(.small)
             .padding(.horizontal, D.group).padding(.top, D.group).padding(.bottom, D.inline)
-            grouping
+            tabs
+            Group {
+                switch model.poolSource {
+                case .portal: PortalStrip(model: model) { subscribing = true }
+                case .boss: BossStrip(model: model)
+                }
+            }
+            .padding(.horizontal, D.group).padding(.bottom, D.group)
             Divider().overlay(D.rule)
             GroupedJobList(model: model, selected: $selected)
         }
         .background(D.paper)
+        // 换栏、忽略之后，选中的那个不在列表里了：右边别还摆着它 —— 看着像是这一栏里的
+        .onReceive(model.$jobGroups) { groups in
+            guard let sel = selected, !groups.contains(where: { $0.jobs.contains { $0.jobId == sel } }) else { return }
+            selected = nil
+            model.detail = nil
+        }
         .paperSheet(isPresented: $pasting) { PasteJobSheet(model: model, open: $pasting) }
         .paperSheet(isPresented: $reviewing) { ReviewSheet(model: model, open: $reviewing) }
         .paperSheet(isPresented: $collecting) { SourcesSheet(model: model, open: $collecting) }
+        .paperSheet(isPresented: $subscribing) { PortalSheet(model: model, open: $subscribing) }
     }
 
-    /// 分法切换 + 三件低频的事。
+    /// 两栏 + 两件低频的事。
     ///
-    /// 两种分法各自回答一个问题，不是同一个问题的两种皮肤：
-    /// 按公司答「哪家有好岗位」，按渠道答「今天这批要花多久」——
-    /// 打招呼 30 秒一个，网申 15 分钟一张表，混在一起排不出今天的日程。
-    @ViewBuilder private var grouping: some View {
+    /// 两栏不是同一批岗位的两种排法：网申的岗位来自你订阅的官网、投的时候填一张表；
+    /// BOSS 的岗位是内置浏览器在页面上读到的、投的时候在页面里打招呼。
+    @ViewBuilder private var tabs: some View {
         let broken = model.today?.brokenSources.count ?? 0
         HStack(spacing: D.group) {
             TextTabs(
-                selection: Binding(get: { model.groupBy }, set: { model.groupBy = $0 }),
-                options: [(.company, "按公司"), (.channel, "按渠道")],
+                selection: Binding(get: { model.poolSource }, set: { model.poolSource = $0 }),
+                options: [(.portal, "网申 \(model.poolCount(.portal))"), (.boss, "BOSS \(model.poolCount(.boss))")],
                 font: D.small, selectedFont: .system(size: 12, weight: .medium))
             Spacer(minLength: D.inline)
-            Button("内置浏览器") { model.openBrowser() }
-                .help("选中的岗位有 BOSS 地址就开它，没有就开 BOSS 首页")
             Button("口径复盘") {
                 reviewing = true
                 Task { await model.loadReview() }
             }
             .help("打分规则和你的真实取舍差在哪")
-            // 采集源排在最后，正好落在「采一遍」底下。源坏了要在看岗位池的时候撞见 ——
-            // 降成旁注之后它不再显眼，所以坏了几个用朱写在旁边（同侧栏「源异常」）
+            // 源坏了要在看岗位池的时候撞见 —— 降成旁注之后它不再显眼，所以坏了几个用朱写在旁边（同侧栏「源异常」）
             Button { collecting = true } label: {
                 HStack(spacing: 3) {
                     Text("采集源")
                     if broken > 0 { Text("\(broken)").monospacedDigit().foregroundStyle(D.vermilion) }
                 }
             }
-            .help(broken > 0 ? "有 \(broken) 个源出了问题" : "配了哪几个源、跑得怎么样")
+            .help(broken > 0 ? "有 \(broken) 个源出了问题" : "全部采集源、采集目标和自动采集的节奏")
         }
         .buttonStyle(.note)
-        .padding(.horizontal, D.group).padding(.top, 2).padding(.bottom, D.group)
+        .padding(.horizontal, D.group).padding(.top, 2).padding(.bottom, D.inline)
     }
 }
 
@@ -883,13 +912,28 @@ struct GroupedJobList: View {
     @Binding var selected: String?
 
     var body: some View {
+        if model.jobGroups.isEmpty {
+            // 空的那一栏要说岗位从哪来，不然看着像坏了
+            Text(model.poolSource == .boss
+                 ? "BOSS 这一栏还没有岗位。在浏览器里登录 BOSS，再点「采 BOSS」；或者在 BOSS 上看到一个，收进来。"
+                 : "网申这一栏还没有岗位。订阅几家官网再点「查一遍」，或者把一份 JD 粘贴进来。")
+                .font(D.small).foregroundStyle(D.quiet)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(D.group)
+                .background(D.paper)
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         List(selection: $selected) {
             ForEach(model.jobGroups, id: \.key) { g in
                 Section {
                     if !model.collapsed.contains(g.key) {
                         ForEach(g.jobs, id: \.jobId) { j in
-                            // 按公司分的时候每行不用再重复公司名 —— 抬头已经说了
-                            JobRowView(job: j, showCompany: model.groupBy == .channel)
+                            // 每行不用再重复公司名 —— 抬头已经说了
+                            JobRowView(job: j, showCompany: false)
                                 .tag(j.jobId)
                         }
                     }
@@ -1117,11 +1161,16 @@ struct ShotView: View {
             switch panel {
             case .today:
                 TodayPanel(model: model, panel: .constant(.today)).frame(maxWidth: .infinity)
-            case .browser:
-                BrowserView(model: model, web: WebHost.shared).frame(maxWidth: .infinity)
             case .jobs where subTab == "sources":
                 // 采集源是岗位池上的一张 sheet，sheet 离屏拍不到 —— 直接把它的内容摆进来
                 SourcesSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
+            case .jobs where subTab == "subscribe":
+                PortalSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
+            case .jobs where subTab == "browser":
+                // BOSS 那一栏右边换成浏览器（`--shot <图> jobs.browser`）
+                JobsColumn(model: model, selected: $selected).frame(width: 320)
+                Divider()
+                BrowserView(model: model, web: WebHost.shared).frame(maxWidth: .infinity)
             case .jobs:
                 // 用的就是真界面那一栏（抬头 + 列表），不再在这里另抄一份 ——
                 // 抄的那份漂移了，截图就再也拍不出真实的样子（已经发生过两次）
@@ -1212,7 +1261,15 @@ struct JobDetailView: View {
                                 .controlSize(.small)
                         }
                     } else {
-                        Button("不投这个") { ignoring = true }.controlSize(.small)
+                        HStack(spacing: D.inline) {
+                            // 投递在网站上由你亲手完成：BOSS 的在内置浏览器里打招呼，官网的去官网填表
+                            if detail.urls.contains(where: { $0.contains("zhipin.com") }) {
+                                Button("在 BOSS 上打开") { model.openBrowser() }.controlSize(.small)
+                            } else if let u = detail.urls.first(where: { $0.hasPrefix("http") }), let url = URL(string: u) {
+                                Button("去官网看看") { NSWorkspace.shared.open(url) }.controlSize(.small)
+                            }
+                            Button("不投这个") { ignoring = true }.controlSize(.small)
+                        }
                     }
                 }
 
@@ -1641,6 +1698,16 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     // 而会话是点开才载的。和上面预选一个岗位同理：不预开就只能拍到一张空屏，
     // 而空屏证明不了那一屏长什么样
     if panel == .mock, let s = model.sessions.first { await model.openSession(s) }
+    // 岗位池的 BOSS 那一栏：`jobs.boss` 右边是详情，`jobs.browser` 右边是浏览器
+    if panel == .jobs, subTab == "boss" || subTab == "browser" {
+        model.poolSource = .boss
+        model.poolBrowser = subTab == "browser"
+        await model.loadGroups()
+        // 预选的是网申那一栏的第一个；真界面换栏时会清掉它，这里同样不摆
+        if let d = model.detail, !model.jobGroups.contains(where: { $0.jobs.contains { $0.jobId == d.jobId } }) {
+            model.detail = nil
+        }
+    }
     // 对话进行中的那几屏离屏拍不到（不开麦），CV_SHOT_TALK=<listening|settling|thinking|speaking|editing|paused|idle|wrapup>
     // 把画面摆成那一刻；字是写死的示例，不进库
     if panel == .mock, let p = ProcessInfo.processInfo.environment["CV_SHOT_TALK"] {

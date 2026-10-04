@@ -165,6 +165,7 @@ CV_SHOT_SIZE=1180x1700 ./.build/debug/ChapterVerse --shot out.png facts   # 长�
 ./.build/debug/ChapterVerse --shot out.png practice.tracks   # 指定面板；练习底下四栏写成 practice.<栏>
 CV_SHOT_TEMPLATE=tex-deedy ./.build/debug/ChapterVerse --shot out.png resume.template   # 模板右边那一栏（就地预览）；resume.import 拍导入那张 sheet
 ./.build/debug/ChapterVerse --shot out.png jobs.sources      # 采集源面板（岗位池上的 sheet，离屏拍不到 sheet，所以单独摆）
+./.build/debug/ChapterVerse --shot out.png jobs.boss         # 岗位池 BOSS 那一栏；jobs.browser 右边换成浏览器，jobs.subscribe 拍官网订阅那张 sheet
 CV_WRITE_CHECK=1 ASSIT_DATA_DIR=<临时目录> ./.build/debug/ChapterVerse --ui-check   # 连写路径一起验
 ```
 
@@ -182,10 +183,10 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。192 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/sidecar/        领域进程。193 个 handler，唯一打开数据库的进程，不认识任何外壳
 apps/macos/          SwiftUI 外壳（唯一的图形外壳）+ cv-transcribe（本机转写的命令行小工具）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
-tests/               75 个测试文件，全部在根 tests/ 下，不与源码同目录
+tests/               76 个测试文件，全部在根 tests/ 下，不与源码同目录
 docs/                DESIGN / plan / code-review / review / spike / archive
                      plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
 data/                gitignore，见下
@@ -203,7 +204,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（198 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（199 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -395,13 +396,36 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 
 **仓库的可见级是能改的，而且它决定能用哪些模型。** 从 GitHub 拉的会带上真实可见性（public 的就是 `public`），接本地目录和压缩包默认按 `private` 算 —— 我们无从知道那份代码能不能外传。代码仓库面板里每行有一个选择器可以改。
 
-### 岗位池的分堆与采集源
+### 岗位池的两栏、分堆与采集源
 
-**分堆在 core 里算**（`jobs/query.ts` 的 `groupJobs`），外壳只管展开收起。两种分法
-各回答一个问题，不是同一个问题的两种皮肤：
+**岗位池分两栏：网申和 BOSS**（2026-10-04，用户要求）。两栏不是同一批岗位的两种排法 ——
+网申的岗位来自你订阅的官网、投的时候去官网填表；BOSS 的岗位是内置浏览器在页面上读到的、
+投的时候在页面里打招呼。**按挂牌分，不按岗位分**（`JobFilter.source`）：挂在 BOSS 上的
+（`boss`，或贴进来的 `zhipin.com` 链接，见 `BOSS_PLATFORMS`）进 BOSS，挂在别处的进网申，
+同一个岗位两边都挂着就两栏都有。只看活着的挂牌：BOSS 那条下架了，它就不在 BOSS 栏。
 
-- **按公司** —— 哪家有好岗位。一家有 1 个 85 分的，比一家有 20 个 40 分的值得先看
-- **按渠道** —— 今天这批要花多久。打招呼 30 秒一个，网申 15 分钟一张表
+**内置浏览器不再单独占一个面板**，收在 BOSS 那一栏右边（「详情 | 浏览器」切换）：登录、看它采、
+在页面里打招呼都在那里；点「采 BOSS」时右边自动换成浏览器。sidecar 开页时 `BrowserPanel.show`
+也是切到这一栏。左边还有一列岗位，默认窗口里放不下「网页 480 + 右侧栏 240」时右侧栏不摆
+（工具条上那颗钮禁掉并说为什么），收起目录或拉宽窗口就回来。
+
+**网申那一栏靠订阅官网**。官网没有统一的订阅机制（没有 RSS、没有能接进来的提醒），所谓订阅 =
+认出它跑在什么招聘系统上、存成一个采集源、跟着自动采集一起查。认的那一步是 `sources:detect`
+（`collectors/detect.ts`，只读）：先看域名（腾讯 / 字节 / `*.jobs.feishu.cn` / Greenhouse / Lever / Ashby；
+`mokahr.com`、`zhiye.com` 直接说采不了），再查注册表，最后才用**诚实 UA** 打一次那张页面找 JSON-LD 或
+嵌着的飞书招聘地址。认不出就说看到了什么，不猜；加密的说「不逆向」并指去 BOSS。
+要浏览器 UA 的（字节、飞书招聘）草稿里已经打开，订阅那一下就是那次显式选择 —— 按钮上写着「用浏览器 UA」。
+网申栏的「查一遍」逐个跑非 cdp 的源，不顺手触发 BOSS（那要翻浏览器、有首轮闸门）。
+
+**飞书招聘一个适配器覆盖一整类官网**（`collectFeishu`，`platform: feishu`）。字节自己的站就是它，
+所以接口一样：`POST <租户>.jobs.feishu.cn/api/v1/search/job/posts`，请求头 `website-path` 是官网地址第一段
+（`index` / `campus`，**社招和校招常是两个站**），对非浏览器 UA 返回 405。城市在 `city_list`；
+招聘类型的码各租户不一样，所以按招聘类型筛在本地做、看每条自己的 `recruit_type`，**没写类型的留着**。
+接口不返回公司名，订阅时由人给（注册表认得租户就自动带上）。`platform_job_id` 带租户前缀 —— 岗位 id 只在一个租户里唯一。
+
+**分堆在 core 里算**（`jobs/query.ts` 的 `groupJobs`），外壳只管展开收起。两栏里都按公司分堆 ——
+哪家有好岗位：一家有 1 个 85 分的，比一家有 20 个 40 分的值得先看。core 还留着按渠道分（CLI 用），
+外壳不再提供 —— 渠道实际上就是这两栏。
 
 只分一层。早先是渠道 → 公司 → 岗位两层，那在 320 像素宽的列表里两层展开之后
 一屏放不下三个岗位。
@@ -416,11 +440,11 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 而那是一次用户没要求过的删除。落盘前按契约校验整份文件，别让一次编辑把它
 写成下次读不回来的样子。
 
-调用面走扁平的 `SourceDraft`，收窄成 `JobSource` 那个六选一 union 在 core 里做 ——
+调用面走扁平的 `SourceDraft`，收窄成 `JobSource` 那个七选一 union 在 core 里做 ——
 让 union 原样过去，Swift 生成器会产出一个没法填的类型。
 
 **`sources.yaml` 的 `platform` 和 `postings.platform` 不是一回事。** 前者是
-「哪种采集器」（api / greenhouse / cdp），后者是「哪个站」（tencent / boss / paste）。
+「哪种采集器」（api / feishu / greenhouse / cdp），后者是「哪个站」（tencent / feishu / boss / paste）。
 健康度里「带进来多少个岗位」取自 `collector_runs` 累计的 `new_jobs` ——
 那是每次跑完当场记下的事实；早先拿 platform 去 LIKE，于是一个用 api 采集器
 抓腾讯的源永远匹配不上自己抓回来的岗位，界面上写着 0，池子里躺着 30 个。
@@ -501,9 +525,9 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
   `WKContentWorld.defaultClient` 里跑**（和页面共享 DOM、不共享 JS 全局）；脚本全是 core 给的，
   这里一个选择器都不写。数据存 `WKWebsiteDataStore.default()`（和 Safari / Chrome 分开，
   要在这里单独登录），UA 用本机 Safari 的版本号、不冒充 Chrome；网站弹文件框时默认停在采用中的简历
-- `BrowserWindow.swift` —— 内置浏览器**面板**（`Panel.browser`，左网页、右侧栏；2026-10-03 从独立窗口
-  收进主窗口，用户要求「一个窗口内完成」）、`BrowserPanel.show` 切面板并把主窗口叫出来、岗位池「内置浏览器」
-  入口、`--web-check`。**工具条住在标题栏那一带**（2026-10-04，和红绿灯同一行，控件中线对齐红绿灯；
+- `BrowserWindow.swift` —— 内置浏览器（`BrowserView`，左网页、右侧栏；2026-10-03 从独立窗口
+  收进主窗口，2026-10-04 再收进岗位池 BOSS 那一栏右边、不再单独占一个面板）、`BrowserPanel.show` 切到那一栏并把主窗口叫出来、
+  `--web-check`。**工具条住在标题栏那一带**（2026-10-04，和红绿灯同一行，控件中线对齐红绿灯；
   标签条在它下面，当前那一签的墨线压在网页上沿那道分隔线上），右侧栏也从窗口上沿排、「这一页」坐在同一行 ——
   做法是外层 GeometryReader 量安全区（标题栏高、横向位置），里层 `ignoresSafeArea` 从上沿排；量的那层必须在外面，
   不让安全区的那层读到的是 0。只动这一个面板，别的面板照旧让出标题栏。目录收起时按窗口自己缩放钮的右缘让位

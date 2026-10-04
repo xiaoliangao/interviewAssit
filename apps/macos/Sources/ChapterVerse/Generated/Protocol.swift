@@ -950,6 +950,32 @@ public struct DailySet_short: Codable, Sendable {
     }
 }
 
+public struct DetectResult: Codable, Sendable {
+    public let verdict: DetectResult_verdict
+    public let system: String?
+    public let company: String?
+    public let explain: String
+    public let draft: SourceDraft?
+    public let homepage: String?
+
+    public init(verdict: DetectResult_verdict, system: String? = nil, company: String? = nil, explain: String, draft: SourceDraft? = nil, homepage: String? = nil) {
+        self.verdict = verdict
+        self.system = system
+        self.company = company
+        self.explain = explain
+        self.draft = draft
+        self.homepage = homepage
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum DetectResult_verdict: String, Codable, Sendable, CaseIterable {
+    case unknown = "unknown"
+    case ready = "ready"
+    case needs_ua = "needs_ua"
+    case unsupported = "unsupported"
+}
+
 public struct DiffLine: Codable, Sendable {
     public let op: DiffLine_op
     public let text: String
@@ -2337,8 +2363,9 @@ public struct JobFilter: Codable, Sendable {
     public let offset: Double?
     public let firstSeenSince: String?
     public let includeStale: Bool?
+    public let source: JobFilter_source?
 
-    public init(minScore: Double? = nil, minCoverage: Double? = nil, roleFamilies: [String]? = nil, platforms: [String]? = nil, search: String? = nil, includeIgnored: Bool? = nil, hideHardGaps: Bool? = nil, limit: Double? = nil, offset: Double? = nil, firstSeenSince: String? = nil, includeStale: Bool? = nil) {
+    public init(minScore: Double? = nil, minCoverage: Double? = nil, roleFamilies: [String]? = nil, platforms: [String]? = nil, search: String? = nil, includeIgnored: Bool? = nil, hideHardGaps: Bool? = nil, limit: Double? = nil, offset: Double? = nil, firstSeenSince: String? = nil, includeStale: Bool? = nil, source: JobFilter_source? = nil) {
         self.minScore = minScore
         self.minCoverage = minCoverage
         self.roleFamilies = roleFamilies
@@ -2350,7 +2377,14 @@ public struct JobFilter: Codable, Sendable {
         self.offset = offset
         self.firstSeenSince = firstSeenSince
         self.includeStale = includeStale
+        self.source = source
     }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum JobFilter_source: String, Codable, Sendable, CaseIterable {
+    case portal = "portal"
+    case boss = "boss"
 }
 
 public struct JobGroup: Codable, Sendable {
@@ -4861,8 +4895,9 @@ public struct SourceDraft: Codable, Sendable {
     public let pages: Double?
     public let browserUa: Bool?
     public let urls: [String]?
+    public let url: String?
 
-    public init(id: String, platform: SourceDraft_platform, enabled: Bool, note: String? = nil, board: String? = nil, company: String? = nil, adapter: String? = nil, site: String? = nil, keywords: [String]? = nil, cities: [String]? = nil, pages: Double? = nil, browserUa: Bool? = nil, urls: [String]? = nil) {
+    public init(id: String, platform: SourceDraft_platform, enabled: Bool, note: String? = nil, board: String? = nil, company: String? = nil, adapter: String? = nil, site: String? = nil, keywords: [String]? = nil, cities: [String]? = nil, pages: Double? = nil, browserUa: Bool? = nil, urls: [String]? = nil, url: String? = nil) {
         self.id = id
         self.platform = platform
         self.enabled = enabled
@@ -4876,6 +4911,7 @@ public struct SourceDraft: Codable, Sendable {
         self.pages = pages
         self.browserUa = browserUa
         self.urls = urls
+        self.url = url
     }
 }
 
@@ -4887,6 +4923,7 @@ public enum SourceDraft_platform: String, Codable, Sendable, CaseIterable {
     case ashby = "ashby"
     case cdp = "cdp"
     case jsonld = "jsonld"
+    case feishu = "feishu"
 }
 
 public struct SourceHealth: Codable, Sendable {
@@ -4925,8 +4962,9 @@ public struct SourceRow: Codable, Sendable {
     public let pages: Double?
     public let browserUa: Bool?
     public let urls: [String]?
+    public let url: String?
 
-    public init(health: SourceHealth, needs: String, id: String, platform: SourceRow_platform, enabled: Bool, note: String? = nil, board: String? = nil, company: String? = nil, adapter: String? = nil, site: String? = nil, keywords: [String]? = nil, cities: [String]? = nil, pages: Double? = nil, browserUa: Bool? = nil, urls: [String]? = nil) {
+    public init(health: SourceHealth, needs: String, id: String, platform: SourceRow_platform, enabled: Bool, note: String? = nil, board: String? = nil, company: String? = nil, adapter: String? = nil, site: String? = nil, keywords: [String]? = nil, cities: [String]? = nil, pages: Double? = nil, browserUa: Bool? = nil, urls: [String]? = nil, url: String? = nil) {
         self.health = health
         self.needs = needs
         self.id = id
@@ -4942,6 +4980,7 @@ public struct SourceRow: Codable, Sendable {
         self.pages = pages
         self.browserUa = browserUa
         self.urls = urls
+        self.url = url
     }
 }
 
@@ -4953,6 +4992,7 @@ public enum SourceRow_platform: String, Codable, Sendable, CaseIterable {
     case ashby = "ashby"
     case cdp = "cdp"
     case jsonld = "jsonld"
+    case feishu = "feishu"
 }
 
 public struct SourceRunResult: Codable, Sendable {
@@ -6994,6 +7034,13 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("sources:collect", args)
+    }
+
+    /// `sources:detect`
+    public func sourcesDetect(_ a0: String) async throws -> DetectResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("sources:detect", args)
     }
 
     /// `sources:enable`

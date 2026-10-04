@@ -54,7 +54,16 @@ export interface JobFilter {
   firstSeenSince?: string;
   /** 默认不显示下架的：再采集时一直没再见到它，多半已经关了 */
   includeStale?: boolean;
+  /**
+   * 岗位池的两栏：boss 是挂在 BOSS 上的，portal（网申）是挂在任何别处的 —— 官网、飞书招聘、
+   * 贴进来的。按挂牌算，不按岗位算：同一个岗位两边都挂着，两栏里都有它，各自的「怎么投」不一样
+   */
+  source?: 'portal' | 'boss';
 }
+
+/** 算 BOSS 的挂牌：采集来的是 boss，贴进来的带链接时是那个链接的域名 */
+export const BOSS_PLATFORMS = ['boss', 'zhipin.com'] as const;
+const BOSS_IN = BOSS_PLATFORMS.map((p) => `'${p}'`).join(',');
 
 interface Versions {
   profileVersion: string;
@@ -148,6 +157,13 @@ export function queryJobs(db: Db, v: Versions, filter: JobFilter = {}): JobRow[]
       }))`,
     );
     filter.platforms.forEach((p, i) => (params[`pf${i}`] = p));
+  }
+  if (filter.source) {
+    where.push(
+      `EXISTS (SELECT 1 FROM postings ps WHERE ps.job_id = j.id AND ps.platform ${
+        filter.source === 'boss' ? 'IN' : 'NOT IN'
+      } (${BOSS_IN})${filter.includeStale ? '' : ' AND ps.is_active = 1'})`,
+    );
   }
   if (filter.hideHardGaps) {
     where.push(`json_extract(COALESCE(s.trace_json,'{}'), '$.hard_gaps') IN ('[]','')`);

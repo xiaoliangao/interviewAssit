@@ -24,6 +24,7 @@ import type { WebCapabilities, WebUploadFile, WebUploadReadBack } from '../web/t
 import type { WebCheckReport } from '../web/selfcheck.js';
 import type { WebIngestResult, WebOutlineResult, WebPageContext } from '../usecases/web.js';
 import type { AutoTickResult, CollectTargetView } from '../usecases/ingest.js';
+import type { DetectResult } from '../collectors/detect.js';
 // usecases/index.ts 用的是 `export * as ucClaims` 命名空间导出，
 // 裸名字在 core 根上取不到 —— 直接连源模块，省掉一层限定名噪音。
 import type { IgnoreReason, ResponsibilityLevel, Visibility } from '@assit/contract';
@@ -350,6 +351,11 @@ export interface IpcProtocol {
   'sources:enable': { params: [id: string, on: boolean]; result: SourceRow[] };
   /** 要登录的那几个平台走浏览器桥。桥不在是常态不是故障，所以单独问一次 */
   'sources:bridge': { params: []; result: BridgeStatus };
+  /**
+   * 订阅官网的第一步：公司名或招聘页网址 → 它跑在什么上面、采不采得了、存成什么样的源。
+   * 只读，不写 sources.yaml —— 订阅那一下仍走 sources:save
+   */
+  'sources:detect': { params: [input: string]; result: DetectResult };
   // 采集目标：招聘类型和城市在 rubric 里（打分也看它们），关键词和节奏在 sources.yaml
   'sources:target': { params: []; result: CollectTargetView };
   'sources:save-target': {
@@ -717,6 +723,7 @@ export const CHANNELS = [
   'shell:reveal',
   'sources:auto-tick',
   'sources:bridge',
+  'sources:detect',
   'sources:collect',
   'sources:enable',
   'sources:health',

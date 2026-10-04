@@ -17,12 +17,15 @@ enum BrowserPanel {
         WebHost.shared.present = { background in show(model, activate: !background) }
     }
 
-    /// 切到浏览器面板，并把主窗口叫出来。activate = 切到前台；不切时只是摆到前面，不抢焦点。
+    /// 切到岗位池 BOSS 那一栏、右边换成浏览器，并把主窗口叫出来。activate = 切到前台；不切时只是摆到前面，不抢焦点。
+    /// 浏览器不再单独占一个面板（2026-10-04 用户要求）：它只在 BOSS 那一栏里用。
     /// 返回主窗口：自检拍它用
     @MainActor @discardableResult
     static func show(_ model: AppModel, activate: Bool = true) -> NSWindow {
         let w = MainWindow.current ?? openMainWindow(model)
-        model.jumpTo = .browser
+        model.poolSource = .boss
+        model.poolBrowser = true
+        model.jumpTo = .jobs
         if activate {
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -34,12 +37,15 @@ enum BrowserPanel {
 }
 
 extension AppModel {
-    /// 岗位池工具条上的「内置浏览器」：选中的岗位有 BOSS 地址就开它，没有就开 BOSS 首页。
-    /// 已经有标签页、又没选岗位时只把窗口叫出来 —— 连点几下不该攒出一排同样的首页
+    /// 「在 BOSS 上打开」：选中的岗位有 BOSS 地址就开它，没有就开 BOSS 首页。
+    /// 已经有标签页、又没选岗位时只把浏览器换出来 —— 连点几下不该攒出一排同样的首页
     func openBrowser() {
+        let wanted = detail?.urls.first(where: { $0.contains("zhipin.com") })
         BrowserPanel.show(self)
-        if let u = detail?.urls.first(where: { $0.contains("zhipin.com") }) {
-            WebHost.shared.userOpen(u, newTab: true)
+        if let u = wanted {
+            // 已经开着这一页就切过去，不再攒一张一样的
+            if let t = WebHost.shared.tabs.first(where: { $0.url == u }) { WebHost.shared.select(t.id) }
+            else { WebHost.shared.userOpen(u, newTab: true) }
         } else if WebHost.shared.tabs.isEmpty {
             WebHost.shared.userOpen("https://www.zhipin.com/", newTab: true)
         }
@@ -67,8 +73,11 @@ struct BrowserView: View {
             let x = outer.frame(in: .global).minX
             GeometryReader { geo in
                 // 量一次可用宽度：侧栏再宽也得给网页留够地方，不然窗口窄的时候整块内容会被挤出视口
+                // 放进岗位池之后左边还有一列岗位，默认窗口里剩不下「网页 480 + 侧栏 240」——
+                // 放不下就不摆侧栏，不然整块内容会被挤出视口（两头各切掉一截）
                 content(range: BrowserSidebar.widthRange(total: geo.size.width), band: band,
-                        lead: Self.clearLights(band: band, x: x))
+                        lead: Self.clearLights(band: band, x: x),
+                        fits: geo.size.width >= BrowserSidebar.webMinWidth + BrowserSidebar.widthRange(total: 0).lowerBound + 1)
                     .frame(width: geo.size.width, height: geo.size.height)
             }
             .ignoresSafeArea(.container, edges: .top)
@@ -84,10 +93,10 @@ struct BrowserView: View {
         return sv.convert(b.frame, to: nil).maxX + D.group - x
     }
 
-    private func content(range: ClosedRange<CGFloat>, band: CGFloat, lead: CGFloat) -> some View {
+    private func content(range: ClosedRange<CGFloat>, band: CGFloat, lead: CGFloat, fits: Bool) -> some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                BrowserToolbar(web: web, sidebarShown: $sidebarShown, band: band, lead: lead,
+                BrowserToolbar(web: web, sidebarShown: $sidebarShown, sidebarFits: fits, band: band, lead: lead,
                                collapseNav: { model.sidebarCollapsed.toggle() })
                 // 一个标签都没有时不留一条空的标签栏 —— 空栏看着像少画了什么
                 if !web.tabs.isEmpty { TabStrip(web: web) }
@@ -101,7 +110,7 @@ struct BrowserView: View {
                 }
             }
             .frame(minWidth: BrowserSidebar.webMinWidth)
-            if sidebarShown {
+            if sidebarShown && fits {
                 Divider().overlay(D.rule)
                 BrowserSidebar(model: model, web: web, band: band)
                     .frame(width: min(max(CGFloat(sidebarWidth), range.lowerBound), range.upperBound))
@@ -281,6 +290,8 @@ private struct TabItem: View {
 struct BrowserToolbar: View {
     @ObservedObject var web: WebHost
     @Binding var sidebarShown: Bool
+    /// 这么宽摆不摆得下右侧栏。摆不下时那颗钮按了也不会出来，所以禁掉、说清楚为什么
+    var sidebarFits = true
     /// 标题栏那一带的高度。工具条就排在这一带里，控件的中线和红绿灯对齐；0 = 没有标题栏（截图窗口）
     var band: CGFloat = 0
     /// 左端至少从这里开始（目录收起时给红绿灯让位，见 BrowserView.clearLights）
@@ -324,7 +335,9 @@ struct BrowserToolbar: View {
             }
             .help(web.fitToWidth ? "全览：整页缩到刚好放下。点一下回到 1:1" : "1:1 原大。点一下整页缩到刚好放下")
             Button { sidebarShown.toggle() } label: { Image(systemName: "sidebar.right") }
-                .help(sidebarShown ? "收起右边的侧栏" : "展开右边的侧栏")
+                .disabled(!sidebarFits)
+                .help(!sidebarFits ? "这么宽放不下右边的侧栏 —— 收起左边的目录（⌃⌘S）或者把窗口拉宽"
+                      : sidebarShown ? "收起右边的侧栏" : "展开右边的侧栏")
         }
         .buttonStyle(.icon)
         .padding(.leading, max(D.inline, lead)).padding(.trailing, D.inline)
