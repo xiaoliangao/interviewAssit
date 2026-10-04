@@ -48,8 +48,8 @@ struct TemplateGallery: View {
         }
         // 切「示例 / 我的」就重新要一遍；进面板时也要一遍（命中缓存的很快）
         .task(id: model.previewSource) { await model.loadTemplatePreviews() }
-        .sheet(item: $opened) { o in TemplatePreviewSheet(model: model, template: o.template) }
-        .sheet(isPresented: $importing) { TemplateImportSheet(model: model, open: $importing) }
+        .paperSheet(item: $opened) { o in TemplatePreviewSheet(model: model, template: o.template) }
+        .paperSheet(isPresented: $importing) { TemplateImportSheet(model: model, open: $importing) }
     }
 }
 
