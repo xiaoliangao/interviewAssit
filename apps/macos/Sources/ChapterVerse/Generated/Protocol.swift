@@ -2210,6 +2210,56 @@ public struct LatexProbe_engine: Codable, Sendable {
     }
 }
 
+public struct LocalChoice: Codable, Sendable {
+    public let id: String
+    public let model: String
+    public let enabled: Bool
+    public let missing: Bool
+
+    public init(id: String, model: String, enabled: Bool, missing: Bool) {
+        self.id = id
+        self.model = model
+        self.enabled = enabled
+        self.missing = missing
+    }
+}
+
+public struct LocalEngineView: Codable, Sendable {
+    public let engine: LocalEngineView_engine
+    public let label: String
+    public let running: Bool
+    public let models: [String]
+    public let site: String
+    public let chosen: LocalChoice?
+
+    public init(engine: LocalEngineView_engine, label: String, running: Bool, models: [String], site: String, chosen: LocalChoice? = nil) {
+        self.engine = engine
+        self.label = label
+        self.running = running
+        self.models = models
+        self.site = site
+        self.chosen = chosen
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum LocalEngineView_engine: String, Codable, Sendable, CaseIterable {
+    case ollama = "ollama"
+    case lmstudio = "lmstudio"
+}
+
+public struct LocalInferenceView: Codable, Sendable {
+    public let engines: [LocalEngineView]
+    public let others: [String]
+    public let configured: Bool
+
+    public init(engines: [LocalEngineView], others: [String], configured: Bool) {
+        self.engines = engines
+        self.others = others
+        self.configured = configured
+    }
+}
+
 public struct MailAccountRow: Codable, Sendable {
     public let user: String
     public let host: String
@@ -2909,6 +2959,22 @@ public struct ProvidersModelsResult: Codable, Sendable {
     public init(models: [String], note: String) {
         self.models = models
         self.note = note
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ProvidersUseLocalArg0: String, Codable, Sendable, CaseIterable {
+    case ollama = "ollama"
+    case lmstudio = "lmstudio"
+}
+
+public struct ProvidersUseLocalResult: Codable, Sendable {
+    public let id: String
+    public let model: String
+
+    public init(id: String, model: String) {
+        self.id = id
+        self.model = model
     }
 }
 
@@ -3799,31 +3865,17 @@ public enum SessionRow_kind: String, Codable, Sendable, CaseIterable {
 
 public struct SettingsView: Codable, Sendable {
     public let providers: [ProviderView]
-    public let builtins: [SettingsView_builtinsItem]
+    public let local: LocalInferenceView
     public let configError: String?
     public let keychain: SettingsView_keychain
     public let dbPath: String
 
-    public init(providers: [ProviderView], builtins: [SettingsView_builtinsItem], configError: String? = nil, keychain: SettingsView_keychain, dbPath: String) {
+    public init(providers: [ProviderView], local: LocalInferenceView, configError: String? = nil, keychain: SettingsView_keychain, dbPath: String) {
         self.providers = providers
-        self.builtins = builtins
+        self.local = local
         self.configError = configError
         self.keychain = keychain
         self.dbPath = dbPath
-    }
-}
-
-public struct SettingsView_builtinsItem: Codable, Sendable {
-    public let id: String
-    public let kind: String
-    public let model: String
-    public let available: Bool
-
-    public init(id: String, kind: String, model: String, available: Bool) {
-        self.id = id
-        self.kind = kind
-        self.model = model
-        self.available = available
     }
 }
 
@@ -5536,6 +5588,14 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("providers:test", args)
+    }
+
+    /// `providers:use-local`
+    public func providersUseLocal(_ a0: ProvidersUseLocalArg0, _ a1: String) async throws -> ProvidersUseLocalResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("providers:use-local", args)
     }
 
     /// `queue:add`

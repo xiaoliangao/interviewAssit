@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 设置：只放真配置，不放运营数据。
 ///
-/// 这一页只有「配模型接入点」「连邮箱」「备份」三件需要动手的事。
+/// 这一页只有「配模型接入点」「选本机推理」「连邮箱」「备份」四件需要动手的事。
 /// 解释性的东西放回各自的面板 —— 早先这页铺着任务路由表和隐私约束清单，
 /// 全都只能看不能改，结果是唯一需要动手的那件事淹在解释文字里。
 ///
@@ -21,6 +21,7 @@ struct SettingsPanel: View {
             VStack(alignment: .leading, spacing: D.between) {
                 PanelHeader(title: "设置", summary: summary)
                 providersBox
+                if let l = model.settings?.local { LocalInferenceBox(model: model, local: l) }
                 mailBox
                 backupBox
             }
@@ -84,7 +85,8 @@ struct SettingsPanel: View {
                             }
                             if p.hasKey == true, let h = p.keyHint {
                                 Text("key …\(h)").font(D.tiny).foregroundStyle(D.faint)
-                            } else {
+                            } else if p.loopback != true {
+                                // 本机服务默认不校验 key，那一行上朱就是在催人做一件不用做的事
                                 StateWord(text: "没填 key", owed: true)
                             }
                             // 地址够了但身份没填 —— 这是最容易被误会成「已经是本地了」的状态
@@ -105,28 +107,8 @@ struct SettingsPanel: View {
                     Divider().overlay(D.rule)
                 }
 
-                if !s.builtins.isEmpty {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("这台机器上自带的").font(D.small).foregroundStyle(D.quiet)
-                        ForEach(s.builtins.indices, id: \.self) { i in
-                            let b = s.builtins[i]
-                            HStack(spacing: D.inline) {
-                                Text(b.id).font(D.tiny)
-                                Text(b.model).font(D.tiny).foregroundStyle(D.faint)
-                                // 「没装」要上朱：侧栏那个朱色徽标说的就是这件事，
-                                // 页面里对应那一行却是灰的，两边对不上
-                                if b.available {
-                                    Text("可用").font(D.tiny).foregroundStyle(D.faint)
-                                } else {
-                                    StateWord(text: "没装", owed: true)
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // 这条不是提示，是这个系统的隐私模型
-                Prose(text: "云端接入点默认只处理可公开的内容。私有代码和面试回答要对某个接入点单独打开；面试录音另有一栏，勾了之后每次转写还要再确认一遍；保密级的只走本机模型 —— 没配本机模型时它们会被拦下，那是正确行为。",
+                Prose(text: "云端接入点默认只处理可公开的内容。私有代码和面试回答要对某个接入点单独打开；面试录音另有一栏，勾了之后每次转写还要再确认一遍；保密级的永远不发给云端，只走下面的本机推理。",
                       font: D.tiny).foregroundStyle(D.faint)
             }
         }

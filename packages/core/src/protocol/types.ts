@@ -1,5 +1,5 @@
 import type {
-  FieldRequest, Finding, ProfileDraft, ReadingRef, RubricDraft, TrackExercise,
+  FieldRequest, Finding, LocalInferenceView, ProfileDraft, ReadingRef, RubricDraft, TrackExercise,
 } from '../index.js';
 
 /**
@@ -128,7 +128,11 @@ export interface ProviderView {
 
 export interface SettingsView {
   providers: ProviderView[];
-  builtins: { id: string; kind: string; model: string; available: boolean }[];
+  /**
+   * 本机推理：这台机器上开着哪家、各有哪些模型、你选了哪个。
+   * 以前这里是 `builtins` —— 一个写死模型名的内置接入点，没装时也照样列着
+   */
+  local: LocalInferenceView;
   configError: string | null;
   keychain: 'macos-security' | 'libsecret' | 'none';
   /** 只用来给「在访达中显示」这个按钮用，不往界面上印 */

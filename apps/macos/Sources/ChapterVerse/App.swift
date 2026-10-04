@@ -1320,6 +1320,18 @@ func runUICheck() async -> Int32 {
     out.append("数据目录      \(ctx.dataDir)")
     out.append("档案版本      \(ctx.profileVersion) · rubric \(ctx.rubricVersion ?? "(未配置)")")
     out.append("今日          新增 \(Int(today.newToday))，未打分 \(Int(today.unscored))，异常源 \(today.brokenSources.count)")
+    // 本机推理是读设置那一跳里现探的。打出结论 + 每一家的状态，
+    // 好对得上设置页那一节画的是不是同一件事（以前那里列着一个写死模型名的内置接入点）
+    if let l = await model.settings?.local {
+        let rows = l.engines.map { e in
+            "\(e.label) " + (e.running ? "开着 \(e.models.count) 个模型" : "没开")
+                + (e.chosen.map { " · 选了 \($0.model)" + ($0.missing ? "（已不在）" : "") } ?? "")
+        }
+        out.append("本机推理      " + (l.configured ? "已选" : "没选") + " · " + rows.joined(separator: " · ")
+            + (l.others.isEmpty ? "" : " · 手动加的 \(l.others.count) 个"))
+    } else {
+        out.append("本机推理      ✗ 没读到")
+    }
     let jobs = await model.jobs
     out.append("岗位池        \(jobs.count) 行")
     for j in jobs.prefix(3) {

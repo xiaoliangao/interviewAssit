@@ -1,7 +1,7 @@
 import type {
   ApplicationProvenance, AttemptResult, BackupCounts, AttemptRow, BossCopy, ClaimDrillStat, ClaimFieldChange,
   EngineStatus, ExtractedTurns, ImportedRecording, RedactedTranscript, SavedTranscript, TranscribeRecordingResult,
-  ConnectionTest, DrillBoard, DueQuestion, EventProposal, ExpandResult,
+  ConnectionTest, DetectableEngine, DrillBoard, DueQuestion, EventProposal, ExpandResult,
   FollowUpResult, FunnelBucket, GhRepo, GhStatus, GroupBy, JobDetail, JobFilter, JobGroup, JobRow, MailAccountRow,
   MailScanResult, MailStatus, MdParseResult, MockPlan, PipelineRow,
   PracticeBoard, PracticeItem, PracticeQuery, Preflight, ProfileDraft, QuestionKind,
@@ -200,6 +200,8 @@ export interface IpcProtocol {
   'providers:remove': { params: [id: string]; result: boolean };
   'providers:save': { params: [p: ProviderView, key: string | null]; result: boolean };
   'providers:test': { params: [p: ProviderView]; result: ConnectionTest };
+  /** 用本机这一家的这个模型。只收现探到的模型名；写进 providers.yaml 并带上引擎声明 */
+  'providers:use-local': { params: [engine: DetectableEngine, model: string]; result: { id: string; model: string } };
 
   // ── prep ────────────────────────────────────────────────────
   /**
@@ -579,6 +581,7 @@ export const CHANNELS = [
   'providers:remove',
   'providers:save',
   'providers:test',
+  'providers:use-local',
   'prep:create',
   'prep:for-job',
   'prep:get',

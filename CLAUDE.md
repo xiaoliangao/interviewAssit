@@ -177,10 +177,10 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。174 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/sidecar/        领域进程。175 个 handler，唯一打开数据库的进程，不认识任何外壳
 apps/macos/          SwiftUI 外壳（唯一的图形外壳）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
-tests/               68 个测试文件，全部在根 tests/ 下，不与源码同目录
+tests/               69 个测试文件，全部在根 tests/ 下，不与源码同目录
 docs/                DESIGN / plan / code-review / review / spike / archive
                      plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
 data/                gitignore，见下
@@ -198,7 +198,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（180 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（181 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -289,7 +289,7 @@ plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**�
 | `ASSIT_REGISTRY_DIR` | 雇主注册表目录（`util/paths.ts`）。打包后指向 resources，开发时指 `vendor/employer-registry` |
 | `ASSIT_SQLITE_NATIVE_BINDING` | 指定 better-sqlite3 的 `.node`。现在只有 Node ABI 那一份，这个口子留给将来换宿主 |
 | `ASSIT_SMOKE_OUT` / `ASSIT_GUI_LOG` | 把自检结果写进文件 —— macOS 上 `.app` 的 stdout 不一定回到终端 |
-| `ASSIT_WHISPER_MODEL` / `ASSIT_OLLAMA_MODEL` | 本地转写与本地模型的型号覆盖 |
+| `ASSIT_WHISPER_MODEL` | 本地转写的型号覆盖 |
 
 ### 个人知识库：只读的素材源
 
@@ -329,7 +329,16 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 
 `max_visibility` 硬编码，设置页不提供放开的开关：`api:*` / `cli:*` 只能到 `public`，`local:*` 可到 `nda`。**`cli:*` 不是「本地」** —— 那些 CLI 照样把内容发到各自云端。
 
-`router.ts` 的两种失败必须分开：`PrivacyBlocked`（有候选但都扛不住这个敏感级 → 去配本地模型）vs `NoProviderAvailable`（压根没有可用的 → 去配 key）。降级链里不合格的 provider 是**跳过**，不是「降级到弱模型」；全都不满足就硬失败。**没配本地模型时私有仓库解析硬失败是正确行为，不是故障。**
+`router.ts` 的两种失败必须分开：`PrivacyBlocked`（有候选但都扛不住这个敏感级 → 去配本地模型）vs `NoProviderAvailable`（压根没有可用的 → 去配 key）。降级链里不合格的 provider 是**跳过**，不是「降级到弱模型」；全都不满足就硬失败。**没配本地模型时私有仓库解析硬失败是正确行为，不是故障。** 保密级的 `NoProviderAvailable` 不说「去配 key」—— 配云端 key 救不了 nda，它指向设置里的「本机推理」；两种错误都带 `localDown`（链上选过、但此刻连不上的本机接入点），好把「没装」和「装了没开」说成两句话。
+
+**本机推理没有内置接入点（2026-10-04）。** 以前 `registry.ts` 里写死一个 `local:ollama`、模型 `qwen2.5-coder:7b`（可被 `ASSIT_OLLAMA_MODEL` 覆盖），所有任务的默认路由都指着它。机器上什么都没装时，设置页照样列着「local:ollama　qwen2.5-coder:7b　没装」—— 像一个配好了却坏掉的接入点，还点名了一个用户从没选过的模型，用户因此问「我本机有 qwen 吗」。现在：
+
+- **注册表里只有你配过的东西**，空配置就是空注册表、空路由表（`routesWithConfig` 返回 `{}`，任务不在表里 = `NoProviderAvailable`）。`DEFAULT_PROVIDERS` / `DEFAULT_ROUTES` 已删，任务清单看 `ALL_TASKS`
+- `models/local.ts` 探两家默认端口：Ollama 的 `127.0.0.1:11434/api/tags`、LM Studio 的 `127.0.0.1:1234/v1/models`。**只认这一家自己的返回形状**（端口上随便什么回了 200 不算），嵌入模型按名字筛掉（挑了它第一次生成就失败）。探测在 `settings:read` 里跑，**从不写配置、从不替人挑模型**
+- 人在那一行亲手挑了模型才写进 `providers.yaml`（`providers:use-local`，写之前现探一次、只收此刻真有的模型名）：`protocol: openai`、回环地址、`local_engine` 同时写上 —— 那一下点击就是「引擎声明」，系统照样证实不了端口后面不是中转。两家都走 OpenAI 兼容口，原来那个走 Ollama 原生 `/api/chat` 的 provider 删了
+- 改过端口的 Ollama、vLLM、llama.cpp 不猜，走「加一个接入点」手填回环地址并声明引擎
+- 本机接入点的 `isAvailable` 现在真去问一下 `/models`（任何 HTTP 回应都算开着）。以前一律回 true，Ollama 没开时路由照样选中它，报出来的是一句 `fetch failed`
+- **`ASSIT_OLLAMA_MODEL` / `OLLAMA_HOST` 不再读。** 理由同当年删 `api:anthropic`：环境变量是看不见的配置 —— 双击打开的 .app 读不到你 shell 里的变量，同一份配置在终端和应用里是两个答案，而设置页上什么都看不出来。CLI 用 `assit providers --use-local <ollama|lmstudio> --model <名字>` 选
 
 手动配的接入点只有 `openai` / `anthropic` 两种协议；key 进系统钥匙串（account 为 `model:<id>`），钥匙串不可用时**拒绝保存，不退化成写文件**。敏感级由**地址和声明的引擎身份共同决定**，两个都要：
 
@@ -611,7 +620,8 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | 文件 | 断言 |
 |---|---|
 | `tests/guard.test.ts` | 渲染守门：待确认 claim 的最终 PDF 抛错；待补指标渲染成占位符；「参与」的 bullet 不含「主导/负责/Owner/led」 |
-| `tests/router.test.ts` | 路由守门：`private` 载荷在只有 `api:*`/`cli:*` 时抛 `PrivacyBlocked`；降级链跳过而非降级；「没配 key」和「敏感级不够」是两种可区分的错误 |
+| `tests/router.test.ts` | 路由守门：`private` 载荷在只有 `api:*`/`cli:*` 时抛 `PrivacyBlocked`；降级链跳过而非降级；「没配 key」和「敏感级不够」是两种可区分的错误；空配置下没有任何内置接入点 |
+| `tests/local-inference.test.ts` | 本机推理守门（假 fetch、假钥匙串，不连任何端口）：没装 / 只有 Ollama / 只有 LM Studio / 两家都有；探测只碰 127.0.0.1、不写配置、不替人挑；选了模型才进路由并能处理 nda；没装说「去装」、装了没开说「连不上」；没声明引擎的回环地址到不了 nda。逐条变异验过 |
 | `tests/dedup.test.ts` | 去重守门：同岗位不同平台合并；同公司不同 `role_family` 放行；90 天内同 key 告警 |
 | `tests/redact.test.ts` | 脱敏守门：输入含 `AKIA…` / 内网 IP / 连接串 / 私钥块，断言输出不含 |
 | `tests/protocol.test.ts` | 契约守门：协议里每个通道都有实现、纯外壳通道没被 sidecar 也接一遍、反向能力外壳都给了、sidecar 不认识外壳、Swift 生成物没漂移 |
@@ -666,7 +676,7 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
   和 `accepts_private` 是两栏）；每份录音每次转写都显式选云端并再确认一次，没有「不再提示」；
   走哪里转的写进 `interview_recordings.transcribed_via`。**它永远不是本机失败后的自动兜底** ——
   本机引擎不在时报安装指引，不问「要不要试试云端」。`transcribe` 不经 `complete()` 路由，
-  所以别把它加进 `Task` / `DEFAULT_ROUTES`（§12.3「路由表里的任务必须有调用方」会名不副实）
+  所以别把它加进 `Task` / `ALL_TASKS`（§12.3「路由表里的任务必须有调用方」会名不副实）
 - 借用第三方代码前先核许可，并在 `vendor/THIRD_PARTY_NOTICES.md` 记一笔（来源、commit、许可、用在哪、借了什么）。BossHunter 是 PolyForm Noncommercial，**只读架构不碰代码**
 
 ## 写代码时
