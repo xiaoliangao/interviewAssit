@@ -99,22 +99,16 @@ final class AppModel: ObservableObject {
     /// 这一题写到一半的答案。和接入点草稿、事件类型一样放在这里 ——
     /// 听写要往里追加文字，而面板里的 @State 外面够不着
     @Published var mockAnswer = ""
-    // 「开口说」（Dictation.swift）。音频不落盘，进库的只有你确认过的文字
-    @Published var dictating = false
-    /// 正在说的那一段，逐字回显。它是过程不是结果 —— 定稿才追加进答案
-    @Published var dictationPartial = ""
-    /// 听写为什么用不了，或者刚才出了什么岔子。一句人话，上朱
-    @Published var dictationNote: String?
-    /// 念题的同时听着（你一开口就停念）。**只有回声消除真的开起来了才敢开** ——
-    /// 否则外放时面试官的声音会被听成你在说话，每念一句就自己打断自己
-    @Published var canBargeIn = false
-    /// 他正在想下一问。单独一个标记而不是复用 `busy` —— `busy` 会禁掉一整片按钮，
+    /// 他正在想下一问（打字模式）。单独一个标记而不是复用 `busy` —— `busy` 会禁掉一整片按钮，
     /// 而这半秒里「停」和「开口说」恰恰必须还能点
     @Published var thinking = false
     /// 追不下去的原因（追满了 / 没问出像样的 / 本机模型没起来）。
     /// 这三种都不是故障，是「该你给个自评了」，所以不走红色的 failure
     @Published var followUpNote: String?
-    let dictation = Dictation()
+    /// 模拟面试的声音和对话（MockVoice.swift）。音频不落盘，进库的只有文字
+    lazy var voice = MockVoice(model: self)
+    /// 这一场停在「逐块过一遍」上：对话模式下点了结束，或者说完了收尾那句
+    @Published var mockWrapUp = false
 
     /// 还没回答的那一问。计划里的题和追问在这里没有区别 —— 都是等你开口的一轮
     var pendingTurn: TurnRow? { turns.first { $0.answer == nil } }
@@ -1517,6 +1511,12 @@ func runUICheck() async -> Int32 {
     out.append("面经          \(await model.sessions.count) 场"
         + " · 答砸过 \(await model.sessions.filter { $0.failed > 0 }.count) 场"
         + " · 改过准备度 \(await model.sessions.filter { $0.readinessChanges > 0 }.count) 场")
+    // 模拟面试的声音：只读状态，不弹权限框、不开麦
+    out.append(await MainActor.run { () -> String in
+        let zh = InterviewerVoice.installed(refresh: true)
+        return "模拟面试语音  听写 " + (Dictation().unavailableReason() == nil ? "本机可用" : "用不了")
+            + " · 中文声音 \(zh.count) 个" + (zh.first.map { "，最好的 \($0.name)（\($0.qualityWord)）" } ?? "")
+    })
 
     // 写路径：默认不跑。它会真的改账本和 claims 文件，
     // 只在显式开了 CV_WRITE_CHECK 的临时数据目录里验
@@ -1641,6 +1641,19 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     // 而会话是点开才载的。和上面预选一个岗位同理：不预开就只能拍到一张空屏，
     // 而空屏证明不了那一屏长什么样
     if panel == .mock, let s = model.sessions.first { await model.openSession(s) }
+    // 对话进行中的那几屏离屏拍不到（不开麦），CV_SHOT_TALK=<listening|settling|thinking|speaking|editing|paused|idle|wrapup>
+    // 把画面摆成那一刻；字是写死的示例，不进库
+    if panel == .mock, let p = ProcessInfo.processInfo.environment["CV_SHOT_TALK"] {
+        if p == "wrapup" {
+            // 收尾清单要有答过的块才画得出来。没有就给第一题存一段示例回答 ——
+            // 写操作，只对临时数据目录开（同 CV_SHOT_GENERATE）
+            if !model.turns.contains(where: { $0.answer != nil }), let t = model.pendingTurn, let s = model.session {
+                _ = try? await model.client.mockSaveAnswer(.init(turnId: t.id, answer: "（示例）我现在大三，做过两个后端项目，主要负责订单和库存。"))
+                model.turns = (try? await model.client.ivTurns(s.id)) ?? model.turns
+            }
+            model.mockWrapUp = true
+        } else { model.voice.stage(p) }
+    }
     // 投递管线：展开第一条，时间线那块（含备战包那一行）才画得出来
     if panel == .apply, let a = model.pipeline.first { await model.openApplication(a.id) }
     // 导入 Markdown 是 sheet：`practice.import` 把它（让模型认题那一栏）直接摆出来拍
@@ -1998,6 +2011,13 @@ struct Main {
         if args.contains("--ui-check") {
             app.setActivationPolicy(.accessory)
             Task { @MainActor in exit(await runUICheck()) }
+            app.run()
+            return
+        }
+        // 模拟面试的对话逻辑 + 本机中文声音。不开麦、不出声、不起 sidecar（VoiceCheck.swift）
+        if args.contains("--voice-check") {
+            app.setActivationPolicy(.accessory)
+            Task { @MainActor in exit(await runVoiceCheck()) }
             app.run()
             return
         }

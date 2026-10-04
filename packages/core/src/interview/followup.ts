@@ -1,5 +1,5 @@
 import type { Db } from '../db/index.js';
-import { complete } from '../models/index.js';
+import { complete, NoProviderAvailable, PrivacyBlocked } from '../models/index.js';
 import { route, type RouterOptions } from '../models/router.js';
 import { addTurn } from './session.js';
 
@@ -290,5 +290,102 @@ export async function warmUpInterviewModel(db: Db, opts: RouterOptions = {}): Pr
     return true;
   } catch {
     return false;
+  }
+}
+
+// ── 对话模式（DESIGN §8.5.1 · 2026-10-04）────────────────────────────────
+
+/** 对话模式里说完一轮之后，接下来怎么走 */
+export interface TalkStep {
+  /** 追出来的下一问。null = 这一块到此为止，按计划问下一题 */
+  followUp: FollowUpResult | null;
+  /**
+   * 为什么不追了（followUp 不为 null 时是 null）。分类是给外壳用的：
+   * `no-route` 说的是「这一场都追不了」（没配模型 / 敏感级够不着），后面几块就别再问了；
+   * 其余几种只关于这一块
+   */
+  stopKind: 'limit' | 'closer' | 'nothing' | 'no-route' | 'failed' | null;
+  /** 一句人话，界面原样显示 */
+  stopReason: string | null;
+}
+
+export interface TalkInput {
+  turnId: string;
+  /** 这一轮的回答。已经过了外壳那道看得见的倒计时 —— 是你确认过的 */
+  answer: string;
+  /** 这一场每块最多追几轮。只能往下调：超过 FOLLOWUP_LIMIT 按 FOLLOWUP_LIMIT 算 */
+  limit?: number;
+}
+
+/**
+ * 这一轮是不是在反问那一块里。
+ *
+ * 出题时反问永远排在最后（mock.ts），所以「这一场最后一道计划题」就是它。
+ * 只认模拟面试 —— 真实面试是你事后记的，最后一道是什么都有可能
+ */
+function isCloser(db: Db, sessionId: string, rootId: string): boolean {
+  const r = db
+    .prepare(
+      `SELECT s.kind,
+              (SELECT t.id FROM interview_turns t
+                WHERE t.session_id = s.id AND t.parent_turn_id IS NULL
+                ORDER BY t.seq DESC LIMIT 1) AS last
+         FROM interview_sessions s WHERE s.id = ?`,
+    )
+    .get(sessionId) as { kind: string; last: string | null } | undefined;
+  return r?.kind === 'mock' && r.last === rootId;
+}
+
+/**
+ * 对话模式里你说完了一轮：存下这句话，能追就追一句，追不了就往下走。
+ *
+ * 追问本身走的还是 `followUp` —— 同一个提示词、同一个敏感级、同一个「先问出来再落库」。
+ * 和打字模式只差一件事：**追不出来的时候这一轮也落库。**
+ *
+ * 打字模式下追不出来就不落库，是为了让这一块留在眼前等你当场自评（见 followUp）。
+ * 对话模式的自评挪到了一场结束之后逐块给（§8.5.1）：这一块不会从你眼前消失，
+ * 它出现在收尾那张清单上。而这句话已经过了那道倒计时，是你确认过的 ——
+ * 不存的话，它会和这一块一起被下一题顶掉，收尾时你看到的是一块没有回答的题。
+ *
+ * 落库的只有文字：不写自评，不走反向边（`saveAnswerText`）。
+ * 反向边只在收尾时你亲手给出自评的那一下走一次。
+ */
+export async function continueTalk(
+  db: Db,
+  input: TalkInput,
+  opts: RouterOptions = {},
+): Promise<TalkStep> {
+  const turn = loadTurn(db, input.turnId);
+  const answer = input.answer.trim();
+  if (!answer) throw new NothingToFollowUp('这一轮还没有回答。');
+  const limit = Math.max(0, Math.min(FOLLOWUP_LIMIT, Math.floor(input.limit ?? FOLLOWUP_LIMIT)));
+  const rootId = turn.parent_turn_id ?? turn.id;
+
+  const stop = (kind: NonNullable<TalkStep['stopKind']>, reason: string): TalkStep => {
+    saveAnswerText(db, turn.id, answer);
+    return { followUp: null, stopKind: kind, stopReason: reason };
+  };
+
+  // 反问那一题是你在问他。追问它等于让模型替公司回答「团队多大、做什么业务」——
+  // 它不知道，编出来的东西练了也没用
+  if (isCloser(db, turn.session_id, rootId)) return stop('closer', '反问这一题不追问。');
+  // 先数再问：到了上限就不该再花一次模型调用，哪怕它会被 followUp 拦下来
+  const asked = turnThread(db, turn.id).length - 1;
+  if (asked >= limit) {
+    return stop('limit', limit === 0 ? '这一场设成了只问计划里的题，不追问。' : `这一块追了 ${asked} 轮，够了。`);
+  }
+  try {
+    const f = await followUp(db, { turnId: turn.id, answer }, { ...opts, limit });
+    return { followUp: f, stopKind: null, stopReason: null };
+  } catch (e) {
+    if (e instanceof FollowUpExhausted) return stop('limit', `这一块追了 ${limit} 轮，够了。`);
+    if (e instanceof NothingToFollowUp) return stop('nothing', '这一轮没追出像样的问题，按计划问下一题。');
+    // 这两种说的是「这一场都追不了」，原文就是出路（去开哪个开关、配什么），原样给
+    if (e instanceof PrivacyBlocked || e instanceof NoProviderAvailable) {
+      return stop('no-route', e.message);
+    }
+    // 网络断了、接入点超时：只关于这一轮，下一块还会再试。人正对着麦克风等下一句，
+    // 一个红框把整场对话卡住，不如一句「按计划往下问」
+    return stop('failed', `这一轮没追成（${e instanceof Error ? e.message : String(e)}），按计划问下一题。`);
   }
 }
