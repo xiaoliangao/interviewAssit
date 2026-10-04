@@ -269,6 +269,30 @@ describe('整理：提案 → 人勾 → 写', () => {
     expect(db.prepare("SELECT COUNT(*) n FROM artifacts WHERE kind = 'kb_page'").get()).toEqual({ n: 1 });
   });
 
+  it('没把全文交给模型的页不许改：资料没提到它，或者它长到只给了摘要', async () => {
+    const raw = addRawFile(db, file('net.md', NOTE)).raw;
+    {
+      const { opts } = scripted(JSON.stringify({ ops: [createOp()] }));
+      applyIngest(db, (await proposeIngest(db, raw.id, opts)).id, ['tcp-handshake']);
+    }
+    const quote = 'HTTP/2 用二进制分帧，一个连接上多路复用。';
+    const upd = { action: 'update', slug: 'tcp-handshake', title: 'TCP 三次握手', category: '计算机网络', body: '改写。', quotes: [quote] };
+    // ① 资料里压根没提到这一页：它不会被交给模型
+    const other = addRawFile(db, file('h2.md', `# HTTP/2\n${quote}\n服务端推送已经很少用了。`)).raw;
+    const a = await proposeIngest(db, other.id, scripted(JSON.stringify({ ops: [upd] })).opts);
+    expect(a.ops).toEqual([]);
+    expect(a.dropped[0]!.reason).toMatch(/没有把全文交给模型/);
+    // ② 提到了，但这一页太长，只给了摘要
+    const f = path.join(kbPaths.wiki, 'tcp-handshake.md');
+    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('三次握手防止失效的连接请求被误收。', `三次握手防止失效的连接请求被误收。\n\n${'很长的一段正文。'.repeat(600)}`));
+    const mention = addRawFile(db, file('h2b.md', `# HTTP/2 与 TCP 三次握手\n${quote}`)).raw;
+    const { opts, calls } = scripted(JSON.stringify({ ops: [upd] }));
+    const b = await proposeIngest(db, mention.id, opts);
+    expect(calls[0]!.prompt).toContain('太长，这次只给目录里的摘要');
+    expect(b.ops).toEqual([]);
+    expect(b.dropped[0]!.reason).toMatch(/没有把全文交给模型/);
+  });
+
   it('提案之后页面被人改过：这一页不写，要重新整理', async () => {
     const raw = addRawFile(db, file('net.md', NOTE)).raw;
     {
