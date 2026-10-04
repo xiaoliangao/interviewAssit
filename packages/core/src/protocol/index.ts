@@ -9,9 +9,12 @@ import type {
   ReverseEdgeEffect, RubricDraft, SaveResult, SavedWriteup, ScheduleRevision, ScheduleRow,
   BridgeStatus, ScreenResult, ScreenRow, SessionRow, SourceDraft, SourceHealth,
   SourceRow, SourceRunResult, SyncReport,
-  PdfResult, PrepPackRow, PrepPackView, TimelineEntry, TodaySummary, TrackView, TurnRow, VaultConfig, VaultScan,
+  PdfResult, PrepPackRow, PrepPackView, TimelineEntry, TodaySummary, TrackView, TurnRow,
   VersionBullet, VersionDiff,
+  AcceptQuizItem, AddRawResult, DailyDigest, DailySet, ImportFolderResult, KbApplyResult, KbProposalView, KbQuizResult,
+  KbRawRow, MdLlmResult, ModelGate, Task,
 } from '../index.js';
+import type { KbOverview, KbPageView, KbRawView } from '../usecases/kb.js';
 import type {
   AppContext, AppSnapshot, DomainView, Facets, FactsView, GuardRow, LatexProbe, ProviderView,
   RepoSession, SettingsView, TrackStageView,
@@ -23,7 +26,7 @@ import type { WebIngestResult, WebOutlineResult, WebPageContext } from '../useca
 import type { AutoTickResult, CollectTargetView } from '../usecases/ingest.js';
 // usecases/index.ts 用的是 `export * as ucClaims` 命名空间导出，
 // 裸名字在 core 根上取不到 —— 直接连源模块，省掉一层限定名噪音。
-import type { IgnoreReason, ResponsibilityLevel } from '@assit/contract';
+import type { IgnoreReason, ResponsibilityLevel, Visibility } from '@assit/contract';
 import type { RubricReview } from '../scoring/review.js';
 import type { AutoEditRow, ClaimRow, ClaimStats } from '../usecases/claims.js';
 import type { ExplainRow, MapPreview, MapView, ProposeView, ScanView } from '../usecases/repomap.js';
@@ -124,6 +127,13 @@ export interface IpcProtocol {
   'drill:grade': { params: [id: string, grade: number]; result: { dueInDays: number; nextReviewAt: string } };
   'drill:import-md': { params: [input: { lines?: number[]; kind?: string; fromRealInterview?: boolean }]; result: { added: number; skippedDuplicates: number; sourceRef: string } };
   'drill:pick-md': { params: []; result: MdParseResult | null };
+  /**
+   * 让模型认题。每道题必须带原文依据。`pick` 时先弹选文件 —— 走这条路的往往正是
+   * 确定性解析一条都认不出的那种笔记，drill:pick-md 会在那一步就报「没认出任何题目」。
+   * 选文件时取消返回 null
+   */
+  'drill:parse-md-llm': { params: [input: { public?: boolean; pick?: boolean }]; result: MdLlmResult | null };
+  'drill:import-md-llm': { params: [input: { items: { content: string; quote: string; answer?: string | null; topic?: string | null }[]; kind?: string; fromRealInterview?: boolean }]; result: { added: number; skippedDuplicates: number; rejected: number } };
 
   // ── facts ───────────────────────────────────────────────────
   'facts:ensure': { params: [which: string[]]; result: { created: number } };
@@ -205,6 +215,8 @@ export interface IpcProtocol {
   'practice:queue': { params: [q: PracticeQuery]; result: PracticeItem[] };
 
   // ── providers ───────────────────────────────────────────────
+  /** 这一步现在走不走得通（按真实路由判，不发生成请求）。按钮在点之前就说缺什么 */
+  'providers:gate': { params: [task: Task, visibility: Visibility]; result: ModelGate };
   'providers:models': { params: [p: ProviderView]; result: { models: string[]; note: string } };
   'providers:remove': { params: [id: string]; result: boolean };
   'providers:save': { params: [p: ProviderView, key: string | null]; result: boolean };
@@ -378,15 +390,37 @@ export interface IpcProtocol {
   'tts:stop': { params: []; result: boolean };
   'tts:voices': { params: []; result: { available: boolean; voices: { id: string; label: string }[] } };
 
-  // ── vault ───────────────────────────────────────────────────
-  // 个人知识库（Obsidian 之类）。**只读** —— 这里没有任何往回写的通道，
-  // 而这不是「暂时还没做」：知识库是用户自己维护的，CV 不动它。
-  'vault:config': { params: []; result: VaultConfig | null };
-  'vault:pick': { params: []; result: VaultConfig | null };
-  'vault:save': { params: [cfg: { root: string; include?: string[]; marker?: string }]; result: VaultConfig };
-  'vault:forget': { params: []; result: boolean };
-  'vault:scan': { params: []; result: VaultScan | null };
-  'vault:import': { params: [input: { ids?: string[] }]; result: { added: number; skippedDuplicates: number; withAnswer: number } };
+  // ── kb ──────────────────────────────────────────────────────
+  // App 内维护的知识库（DESIGN §9.7，2026-10-04）。原来这里是 `vault:*` ——
+  // 只读用户自己的 Obsidian 目录；用户改了方向，知识库在 App 里维护。
+  // **模型产出落到文件只有一条路：`kb:apply`**，而它只写人勾中的那几页
+  'kb:overview': { params: []; result: KbOverview };
+  'kb:page': { params: [slug: string]; result: KbPageView };
+  'kb:raw': { params: [rawId: string]; result: KbRawView };
+  /** 选文件 → 收进 raw/。选文件在这一侧弹（host:pick-file），外壳没有「读任意本地文件」的通道 */
+  'kb:upload': { params: []; result: AddRawResult | null };
+  /** 从一个文件夹一次性收一批原件（搬家用）。只拷进 raw/，之后不再看那个文件夹 */
+  'kb:import-folder': { params: []; result: ImportFolderResult | null };
+  'kb:set-visibility': { params: [rawId: string, visibility: Visibility]; result: KbRawRow };
+  /** 让模型提出整理方案。不写任何文件 */
+  'kb:propose': { params: [rawId: string]; result: KbProposalView };
+  'kb:proposal': { params: [id: string]; result: KbProposalView };
+  'kb:apply': { params: [id: string, slugs: string[]]; result: KbApplyResult };
+  'kb:discard': { params: [id: string]; result: boolean };
+  /** 页面里写好的面试题收进题库（不经模型）。slug 为空 = 整个知识库 */
+  'kb:import-page-questions': { params: [input: { slug?: string | null; ids?: string[] | null }]; result: { added: number; skippedDuplicates: number; withAnswer: number } };
+
+  // ── daily ───────────────────────────────────────────────────
+  // 每日练习：一份定量的清单。排期仍是那一张 reviews
+  'daily:get': { params: []; result: DailySet };
+  /** 按知识库页面出题。产出是提案，不入库 */
+  'daily:quiz': { params: [input: { kind: QuestionKind; count: number; slugs?: string[] | null }]; result: KbQuizResult };
+  /** 收下勾中的题；toToday 时同时放进今天这一组 */
+  'daily:accept': { params: [input: { items: AcceptQuizItem[]; toToday?: boolean }]; result: { added: number; duplicates: number; rejected: number; ids: string[] } };
+  /** 模型的当日小结。只给人看，不存 */
+  'daily:digest': { params: []; result: DailyDigest };
+  /** 人点了「存下」才写：daily_sets + 知识库 log.md */
+  'daily:save-digest': { params: [digest: DailyDigest]; result: DailyDigest };
 
   // ── web ─────────────────────────────────────────────────────
   // 内置浏览器（DESIGN §4.2 ⑤）。sidecar 经 `host:web-*` 反过来用外壳的浏览器 ——
@@ -543,6 +577,11 @@ export const CHANNELS = [
   'claims:undo',
   'dialog:pick-dir',
   'dialog:pick-file',
+  'daily:accept',
+  'daily:digest',
+  'daily:get',
+  'daily:quiz',
+  'daily:save-digest',
   'drill:accept-expanded',
   'drill:add',
   'drill:board',
@@ -551,6 +590,8 @@ export const CHANNELS = [
   'drill:expand',
   'drill:grade',
   'drill:import-md',
+  'drill:import-md-llm',
+  'drill:parse-md-llm',
   'drill:pick-md',
   'facts:ensure',
   'facts:field-status',
@@ -581,6 +622,17 @@ export const CHANNELS = [
   'jobs:query',
   'jobs:review',
   'jobs:unignore',
+  'kb:apply',
+  'kb:discard',
+  'kb:import-folder',
+  'kb:import-page-questions',
+  'kb:overview',
+  'kb:page',
+  'kb:proposal',
+  'kb:propose',
+  'kb:raw',
+  'kb:set-visibility',
+  'kb:upload',
   'mail:attach',
   'mail:forget',
   'mail:save',
@@ -596,6 +648,7 @@ export const CHANNELS = [
   'practice:board',
   'practice:history',
   'practice:queue',
+  'providers:gate',
   'providers:models',
   'providers:remove',
   'providers:save',
@@ -688,12 +741,6 @@ export const CHANNELS = [
   'tts:speak',
   'tts:stop',
   'tts:voices',
-  'vault:config',
-  'vault:forget',
-  'vault:import',
-  'vault:pick',
-  'vault:save',
-  'vault:scan',
   'web:capabilities',
   'web:check',
   'web:context',

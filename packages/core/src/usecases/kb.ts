@@ -1,0 +1,164 @@
+import type { Visibility } from '@assit/contract';
+import type { Db } from '../db/index.js';
+import { importVaultQuestions, kbScanConfig, scanVault, type VaultQuestion } from '../drill/vault.js';
+import { proposalRows, readRawText, type KbProposalRow } from '../kb/ingest.js';
+import { categoriesFrom, kbExists, readRules } from '../kb/layout.js';
+import { lintKb, type KbLint } from '../kb/lint.js';
+import { pageRows, rawRows, readPage, recentLog, syncKb, type KbPageRow, type KbRawRow } from '../kb/pages.js';
+import { renderBlocks, type KbBlock } from '../kb/render.js';
+
+/**
+ * 知识库面板要的几张视图（DESIGN §9.7）。
+ *
+ * 放在 usecases 是因为它们横跨好几张表 —— 页面索引、原件、提案、题库、复习表、面经 ——
+ * 外壳不该知道这些 SQL。每张视图读之前先 `syncKb`：你在外面改了一页，打开面板就该看到
+ */
+
+export interface KbRawState extends KbRawRow {
+  /** 有一份提案等你看 */
+  pendingProposal: string | null;
+}
+
+export interface KbOverview {
+  /** 知识库建起来了没有。没有时面板只显示「上传第一份资料」 */
+  ready: boolean;
+  categories: string[];
+  pages: KbPageRow[];
+  raws: KbRawState[];
+  pending: KbProposalRow[];
+  lint: KbLint;
+  /** log.md 最近几条的标题行 */
+  recentLog: string[];
+  /** 页面里已经写好、还没进题库的面试题（不用模型就能收的那种） */
+  embeddedQuestions: number;
+}
+
+function embedded(db: Db, slug?: string): VaultQuestion[] {
+  if (!kbExists()) return [];
+  const scan = scanVault(db, kbScanConfig());
+  return scan.questions.filter((q) => q.kbPage && (!slug || q.kbPage === slug));
+}
+
+export function overview(db: Db): KbOverview {
+  const ready = kbExists();
+  if (ready) syncKb(db);
+  const pending = ready ? proposalRows(db, { status: 'pending' }) : [];
+  const pendingByRaw = new Map(pending.filter((p) => p.rawId).map((p) => [p.rawId!, p.id]));
+  return {
+    ready,
+    categories: categoriesFrom(readRules()),
+    pages: ready ? pageRows(db) : [],
+    raws: ready ? rawRows(db).map((r) => ({ ...r, pendingProposal: pendingByRaw.get(r.id) ?? null })) : [],
+    pending,
+    lint: ready ? lintKb(db) : { brokenLinks: [], orphans: [], noSources: [], rawPending: [] },
+    recentLog: ready ? recentLog() : [],
+    embeddedQuestions: embedded(db).filter((q) => !q.duplicate).length,
+  };
+}
+
+export interface KbPageQuestion {
+  id: string;
+  content: string;
+  kind: string;
+  due: boolean;
+  repetitions: number;
+  lastGrade: number | null;
+  nextReviewAt: string;
+}
+
+export interface KbPageView {
+  slug: string;
+  title: string;
+  category: string | null;
+  summary: string | null;
+  visibility: Visibility;
+  updated: string | null;
+  blocks: KbBlock[];
+  sources: { file: string; name: string; rawId: string | null; quotes: string[] }[];
+  backlinks: { slug: string; title: string }[];
+  /** 这一页出过的题，带复习状态 —— 复习记录只有一份，在 reviews 里 */
+  questions: KbPageQuestion[];
+  /** 面经里问过这一块的（按标题命中）。只给题面和你当时的自评 */
+  interview: { session: string; question: string; verdict: string | null }[];
+  /** 页面里写好、还没进题库的面试题 */
+  embedded: VaultQuestion[];
+}
+
+export function page(db: Db, slug: string, now = new Date()): KbPageView {
+  syncKb(db);
+  const p = readPage(slug);
+  if (!p) throw new Error('这一页还没有。');
+  const rows = pageRows(db);
+  const row = rows.find((r) => r.slug === slug);
+  const titles = new Map(rows.map((r) => [r.slug, r.title]));
+  const raws = new Map(rawRows(db).map((r) => [r.file, r]));
+  const iso = now.toISOString();
+  const questions = (db.prepare(
+    `SELECT q.id, q.content, q.kind, r.repetitions, r.last_grade, r.next_review_at
+       FROM questions q JOIN reviews r ON r.question_id = q.id WHERE q.kb_page = ? ORDER BY q.collected_at`,
+  ).all(slug) as any[]).map((q) => ({
+    id: q.id, content: q.content, kind: q.kind, due: q.next_review_at <= iso,
+    repetitions: q.repetitions, lastGrade: q.last_grade, nextReviewAt: q.next_review_at,
+  }));
+  const title = p.front.title;
+  const interview = [...title].length >= 2
+    ? (db.prepare(
+      `SELECT s.label session, t.question, t.verdict FROM interview_turns t JOIN interview_sessions s ON s.id = t.session_id
+        WHERE instr(lower(t.question), lower(?)) > 0 ORDER BY t.created_at DESC LIMIT 10`,
+    ).all(title) as { session: string; question: string; verdict: string | null }[])
+    : [];
+  const sourceFiles = [...new Set([...p.front.sources, ...p.quotes.map((q) => q.raw)])];
+  return {
+    slug,
+    title,
+    category: p.front.category,
+    summary: p.front.summary,
+    visibility: row?.visibility ?? p.front.visibility,
+    updated: p.front.updated,
+    blocks: renderBlocks(p.body, (s) => titles.get(s) ?? null),
+    sources: sourceFiles.map((f) => ({
+      file: f,
+      name: raws.get(f)?.name ?? f.replace(/^raw\//, ''),
+      rawId: raws.get(f)?.id ?? null,
+      quotes: p.quotes.filter((q) => q.raw === f).map((q) => q.text),
+    })),
+    backlinks: rows.filter((r) => r.slug !== slug && r.links.includes(slug)).map((r) => ({ slug: r.slug, title: r.title })),
+    questions,
+    interview,
+    embedded: embedded(db, slug),
+  };
+}
+
+export interface KbRawView {
+  raw: KbRawRow;
+  /** 原件正文。太长的截掉尾巴，界面上说明 */
+  text: string;
+  truncated: boolean;
+  proposals: KbProposalRow[];
+  /** 从这份原件整理出来的页面 */
+  pages: { slug: string; title: string }[];
+}
+
+const MAX_RAW_VIEW = 100_000;
+
+export function raw(db: Db, rawId: string): KbRawView {
+  syncKb(db);
+  const { raw: r, text } = readRawText(db, rawId);
+  return {
+    raw: r,
+    text: text.length > MAX_RAW_VIEW ? text.slice(0, MAX_RAW_VIEW) : text,
+    truncated: text.length > MAX_RAW_VIEW,
+    proposals: proposalRows(db, { rawId }),
+    pages: pageRows(db).filter((p) => p.sources.includes(r.file)).map((p) => ({ slug: p.slug, title: p.title })),
+  };
+}
+
+/**
+ * 把页面里写好的面试题收进题库。不经过模型 —— 题和答案是页面结构切出来的（drill/vault.ts）。
+ * 只给 slug 就收这一页的全部新题；什么都不给就收整个知识库的
+ */
+export function importPageQuestions(db: Db, input: { slug?: string; ids?: string[] }): { added: number; skippedDuplicates: number; withAnswer: number } {
+  if (!kbExists()) return { added: 0, skippedDuplicates: 0, withAnswer: 0 };
+  return importVaultQuestions(db, kbScanConfig(), { kbPage: input.slug, ids: input.ids });
+}
+

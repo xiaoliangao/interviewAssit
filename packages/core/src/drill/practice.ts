@@ -63,6 +63,11 @@ export interface TopicCoverage {
   /** 其中来自真实面试的 —— 这一块被真的考过几次 */
   real: number;
   lastPracticedAt: string | null;
+  /**
+   * 知识库里归在这一块的页面数（DESIGN §9.7：知识库的默认分类就是这份提纲）。
+   * 「一道题都没有，但知识库里有 3 页」是能立刻行动的 —— 从那几页出题
+   */
+  kbPages: number;
 }
 
 export interface PracticeBoard {
@@ -101,8 +106,9 @@ function loadRows(db: Db, kind: QuestionKind): QRow[] {
     .all(kind) as QRow[];
 }
 
-function summarize(topic: string, points: string[], rows: QRow[], now: string): TopicCoverage {
+function summarize(topic: string, points: string[], rows: QRow[], now: string, kbPages = 0): TopicCoverage {
   return {
+    kbPages,
     topic,
     points,
     total: rows.length,
@@ -124,11 +130,15 @@ export function practiceBoard(
   const rows = loadRows(db, kind);
   const outline = syllabusFor(kind, roles);
 
+  const pagesBy = new Map(
+    (db.prepare('SELECT category, COUNT(*) n FROM kb_pages GROUP BY category').all() as { category: string | null; n: number }[])
+      .map((r) => [r.category ?? '', r.n]),
+  );
   const claimed = new Set<string>();
   const topics = outline.map((t) => {
     const mine = rows.filter((r) => matchTopic(r.topic, t));
     for (const m of mine) claimed.add(m.id);
-    return summarize(t.topic, t.points, mine, iso);
+    return summarize(t.topic, t.points, mine, iso, pagesBy.get(t.topic) ?? 0);
   });
 
   // 提纲外的按原样分组，绝不并成一个「其它」——
@@ -174,6 +184,8 @@ export interface PracticeItem {
   due: boolean;
   attempts: number;
   lastGrade: number | null;
+  /** 出自知识库的哪一页。练的时候能点回去看 */
+  kbPage: string | null;
 }
 
 export interface PracticeQuery {
@@ -184,6 +196,11 @@ export interface PracticeQuery {
   /** 只练没答上来过的 */
   weakOnly?: boolean;
   limit?: number;
+  /**
+   * 只练这几道，按给的顺序（每日一组）。给了就不看 kind / topic —— 每日一组里八股和算法混在一起，
+   * 顺序是组卷时定的，这里再排一遍就把「到期的先上」那条规则打乱了
+   */
+  ids?: string[] | null;
 }
 
 /**
@@ -195,6 +212,15 @@ export interface PracticeQuery {
  */
 export function practiceQueue(db: Db, q: PracticeQuery, now = new Date()): PracticeItem[] {
   const iso = now.toISOString();
+  if (q.ids?.length) {
+    const marks = q.ids.map(() => '?').join(',');
+    const byId = new Map((db.prepare(
+      `SELECT q.*, r.origin, r.repetitions, r.last_grade, r.next_review_at,
+              (SELECT COUNT(*) FROM practice_attempts a WHERE a.question_id = q.id) attempts
+         FROM questions q JOIN reviews r ON r.question_id = q.id WHERE q.id IN (${marks})`,
+    ).all(...q.ids) as any[]).map((r) => [r.id, r]));
+    return q.ids.map((id) => byId.get(id)).filter(Boolean).map((r) => toItem(r, iso));
+  }
   const rows = db
     .prepare(
       `SELECT q.*, r.origin, r.repetitions, r.last_grade, r.next_review_at,
@@ -229,7 +255,11 @@ export function practiceQueue(db: Db, q: PracticeQuery, now = new Date()): Pract
     return (a.last_attempt ?? '') < (b.last_attempt ?? '') ? -1 : 1;
   });
 
-  return list.slice(0, q.limit ?? 30).map((r) => ({
+  return list.slice(0, q.limit ?? 30).map((r) => toItem(r, iso));
+}
+
+function toItem(r: any, iso: string): PracticeItem {
+  return {
     id: r.id,
     content: r.content,
     topic: r.topic,
@@ -247,7 +277,8 @@ export function practiceQueue(db: Db, q: PracticeQuery, now = new Date()): Pract
     due: r.next_review_at <= iso,
     attempts: r.attempts,
     lastGrade: r.last_grade,
-  }));
+    kbPage: r.kb_page ?? null,
+  };
 }
 
 // ── 记一次练习 ────────────────────────────────────────────────────────

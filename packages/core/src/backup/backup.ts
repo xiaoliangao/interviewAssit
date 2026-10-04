@@ -34,7 +34,8 @@ import { BACKUP_FORMAT, BadBackup, parseManifest, type BackupCounts, type Backup
  */
 
 /** 备份会拿走的目录，相对数据根。顺序即拷贝顺序。 */
-const ROOTS = ['facts', 'artifacts', 'config'] as const;
+// kb/ 是 App 内维护的知识库（2026-10-04）：原件和整理过的页面都是你的，丢了不能重采
+const ROOTS = ['facts', 'artifacts', 'config', 'kb'] as const;
 const AUDIO_ROOT = 'recordings';
 
 export interface BackupResult {

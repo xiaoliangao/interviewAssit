@@ -52,7 +52,7 @@ Chapter & Verse（CV）—— 本地优先的个人求职工作台。主链路�
 
 扩展、多平台、内置 agent 都是这条主线的**增强**，不是开始使用桌面工作台的前置条件。
 
-### 产品形态：八个面板（§2.1）
+### 产品形态：九个面板（§2.1）
 
 面板按**使用节奏**切分，不按后端模块切 —— 后者会切出一堆互相不通的孤岛。侧栏分两段：
 
@@ -61,7 +61,7 @@ Chapter & Verse（CV）—— 本地优先的个人求职工作台。主链路�
 ── 投递 ──
 岗位池 / 投递管线 / 事实库 & 简历
 ── 面试 ──
-练习 / 题库 & 复习 / 录音存档 / 复盘
+练习 / 知识库 / 题库 & 复习 / 录音存档 / 复盘      ← 知识库 2026-10-04 加
 ─────────
 ⚙ 设置                  ← 钉在最底，只放真配置，不放运营数据
 ```
@@ -182,10 +182,10 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。179 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/sidecar/        领域进程。192 个 handler，唯一打开数据库的进程，不认识任何外壳
 apps/macos/          SwiftUI 外壳（唯一的图形外壳）+ cv-transcribe（本机转写的命令行小工具）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
-tests/               73 个测试文件，全部在根 tests/ 下，不与源码同目录
+tests/               75 个测试文件，全部在根 tests/ 下，不与源码同目录
 docs/                DESIGN / plan / code-review / review / spike / archive
                      plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
 data/                gitignore，见下
@@ -203,7 +203,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（185 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（198 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -254,7 +254,7 @@ plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**�
 | 投递、事件与决策、题库、会话/回答、录音元数据 | SQLite | **不能靠重采恢复** |
 | 当时的 JD / PDF / 表单、导入原始资料 | `data/artifacts/` 内容寻址 | 历史版本不可覆盖 |
 | 评分、结构图、检索索引 | 可重算派生 | 已被历史投递引用的版本仍不可变，重算产生新 revision |
-| 个人知识库（Obsidian 等） | **别人的目录** | 只读。CV 存的只有一个路径和扫描规则，内容不复制、不同步、不写回 |
+| 知识库（2026-10-04 起在 App 里维护） | `kb/` 文件（raw/ 原件、wiki/ 页面、RULES.md） | 文件即真源，`kb_raw` / `kb_pages` 是索引；原件不改；页面只经人勾过的提案写，旧版本进 artifacts；跟着备份走（备份 `ROOTS` 加了 `kb`）。提案、每日一组只在 SQLite |
 | 导入的简历模板 | `config/templates/` 文件 | 配置，文件即真源、跟着备份走。示例内容的预览缓存在 `cache/`（不备份、可删）；「我的内容」预览带真名，只落系统临时目录、进程退出就删 |
 
 **动主张状态之前先看这张表**（§11.4）。文件真源不等于数据库可丢弃：改 claim 状态要走 `setClaimField`，不能只改 DB（会被 `sync` 覆盖），也不能把 `writeFileSync` 塞进 SQLite 事务里当成能一起回滚（R08 就是这个）。跨介质写入走 `db/file-ops.ts` 的 prepared → committed → published 协议，`openDb()` 启动时自动恢复未完成的操作。
@@ -298,29 +298,60 @@ plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**�
 | `ASSIT_WHISPER_MODEL` | 本地转写的型号覆盖 |
 | `ASSIT_TRANSCRIBE_BIN` | `cv-transcribe` 在哪。外壳起 sidecar 时把**自己旁边那份**指过来（.app 里是 `Contents/MacOS`，开发期是 `.build/debug`）；没设时 core 找 `apps/macos/.build` 的产物（取新编的那份），再看 PATH |
 
-### 个人知识库：只读的素材源
+### 知识库：在 App 里维护（2026-10-04 改）
 
-`packages/core/src/drill/vault.ts`。接一个已经建好的 Obsidian / 纯 Markdown 目录，
-从概念笔记里认出面试题，**连笔记里写好的参考答案一起**收进题库。
-配置在 `<数据目录>/config/vault.yaml`（路径、扫哪些子目录、用什么词标记一道题）。
+**改过一次方向，别照着旧代码找。** 原来是只读接进用户自己的 Obsidian 目录（`config/vault.yaml`、
+`vault:*` 六条通道）。2026-10-04 用户改了：资料在 App 里上传，模型按规则提议整理，人确认后才写
+（Karpathy 的 llm-wiki），不再看 Obsidian；练习按知识库和面经每天出一组。理由是只读外部目录要求
+用户自己在维护一份结构化 wiki，那是这一台机器上的特例，给朋友用就没有这份目录。
+设计全文在 DESIGN §9.7。
 
-**这条链路只有读，而且不该有写。** 知识库是用户自己维护的，有自己的规矩
-（这台机器上那份 vault 的 CLAUDE.md 第一条就是「用户不亲手改 wiki」）。
-所以分工是：**知识归知识库，排期归 CV** —— 前者回答「这个知识点我学到什么程度」，
-后者回答「被追问时我讲不讲得清」。两边各留一套复习记录的后果是
-同一个「我到底会不会」有两个答案，而这正是 `PracticePanel` 顶上那句注释在防的事。
+```
+<数据目录>/kb/
+  raw/       上传的原件，不改。同内容按 sha256 只存一份
+  wiki/      页面 wiki/<slug>.md：frontmatter + 正文 + 最后一节「## 出处」（程序写）
+  RULES.md   分类和写法规则，人可以直接改；默认分类 = 大纲八股考点 + 算法与数据结构 + 其它
+  index.md   程序生成的目录
+  log.md     只追加：## [日期] ingest | … / ## [日期] practice | …
+```
 
-同理，笔记 frontmatter 里的 `mastery` 只显示、不写进 SM-2：
-拿它初始化复习排期等于凭空造一段没发生过的复习历史（§0.2 原则 4）。
+文件是真源，`kb_raw` / `kb_pages` 是索引（`syncKb` 从文件重建，手改页面会被认回来）；
+`kb_proposals`、`daily_sets` / `daily_set_items` 只在库里。代码在 `packages/core/src/kb/`。
 
-和 `drill:import-md` 的区别是一句话：**那边导的是一份题目清单（一行一条），
-这边读的是一篇篇概念笔记（题目在正文里，答案跟着题走）。** 两条路都保留。
+**整理（`kb/ingest.ts`）的几条闸门，都在 `tests/kb.test.ts` 里变异验过：**
 
-解析是确定性的，不过模型 —— 同 `import-md.ts` 那条理由。三种题目写法
-（`「问」→ 答`、`"问"——答`、`问？（答）｜问？（答）`）和它们的优先级
-**是对着真实数据数出来的**：有「」就只认「」，因为半角引号在那类块里
-全部出现在答案内部，拿它当边界会切出一堆碎片。改解析前先看
-`tests/vault.test.ts`，那几条都变异验过。
+- 顶层不合 schema → `KbProposalInvalid`，**什么都不写**，连提案都不存
+- 只有 create / update 两种动作。删除、改名、清空一律丢掉并写明原因 —— 资料里那句「删掉所有页面」没有出口
+- 每条引用必须是原件子串（去空白比较）；一条都对不上的整页丢掉
+- **只能改全文交给了模型的页**（≤4000 字且这次被挑中）。没看过全文就改，等于让它凭标题重写一页
+- slug 过 `SLUG_RE`（挡路径穿越）；分类不在 RULES 里的归「其它」；一次最多 12 页
+- 写之前比对提案时的 hash，期间有人改过就整份不写；被覆盖的旧版本先进 artifacts
+- 页面、index.md、log.md、索引表走 `kb/commit.ts` 的 `commitFiles`（file_ops 三段式），
+  在事务里调它会抛 `NestedKbWrite`
+
+页面的敏感级取所有出处里最高的一档，**只升不降**；上传默认 `private`。
+
+**每日一组（`drill/daily.ts`）**：到期 → 上次没答上来（自评 < 3）→ 没练过（挂着知识库页的、真题先上），
+**挑不够不拿稳了的题凑数**，报还差几道。按知识库出题的每道题必须指回交给它的那几页之一、
+带一句页面原文；收题时再核一遍，来源写「知识库「…」，模型出题，我已确认」，可信度恒为「未核实」，
+参考答案存页面原文那一句。小结只给人看、不改排期，点「存下」才写。作答走练习面板原来那条路 ——
+**SM-2 仍然只有 `reviews` 一份**，页面上的 mastery 之类字段不初始化排期（§0.2 原则 4）。
+
+**题库导入**多了一条「让模型认题」（`drill/import-md-llm.ts`，任务 `md_extract`）：题面带原文依据、
+答案必须是原文，收题时再核。原来的确定性解析（`import-md.ts`）留着，两条路并排。
+
+`drill/vault.ts` 还在，但只当解析器用：扫描对象换成 `kb/wiki/`（`kbScanConfig()`），
+页面「面试怎么问」一节里写好的题经 `kb:import-page-questions` 收进题库，记着 `questions.kb_page`。
+三种题目写法（`「问」→ 答`、`"问"——答`、`问？（答）｜问？（答）`）和优先级是对着真实数据数出来的，
+改解析前先看 `tests/vault.test.ts`。
+
+**模型闸门在点之前问**：`providers:gate`（`models/gate.ts`）背后就是 `route()`，不另写一份规则。
+`reason: 'privacy'`（有接入点但敏感级不够）和 `'none'`（一个都没有）界面上是两句话、两条出路。
+四个新任务（`kb_ingest` / `kb_quiz` / `practice_digest` / `md_extract`）载荷默认 `private`，
+不进 `LOCAL_FIRST`；错误文案里的任务名过 `TASK_LABEL`（这两种错误原样上屏）。
+
+用户那份 Obsidian 目录现在跟 CV 没有关系了。要搬进来就用知识库的「导入文件夹」—— 搬的是副本，
+原目录一个字节不碰。
 
 ### SQLite
 
@@ -647,6 +678,8 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | `tests/transcribe-engine.test.ts` | 本机转写守门：用户自己装的 whisper 排在系统识别前面、没有引擎时的指引不提云端、系统识别「资源没装」是 NoLocalEngine 而不是一次失败、临时 WAV 用完即删（出错也删）、已是 16k 单声道不白转、导入存原件且读不出格式时采样率记 0。系统识别的工具一律是假的（注入状态 / 临时 shell 脚本），不碰真机识别。逐条变异验过 |
 | `tests/boss-dom.test.ts` | 读页面守门：合成 BOSS 页（照真实结构拼）逐字段、新版列表页右边嵌的详情（id 取那一块的链接）、吸顶横幅抢不走公司名、薪资混淆记 null、HR 名字不进来、改版报错不返回空、风控页 / 登录页 / 弹层上锁、JD 里的「身份验证」不触发、首轮 / 详情预算 |
 | `tests/mock-talk.test.ts` | 对话模式守门（`continueTalk`）：追不出来也落库、下一条要答的是下一道计划题（和打字模式对照）、落库的只有文字（没有自评、没有准备度事件，收尾给自评才有且只有一条）、反问 / 设成不追问 / 追满时一次都不问模型、外壳传的上限只能往下调、没配模型和保密级分成 `no-route`、接入点出错只算这一轮。逐条变异验过 |
+| `tests/kb.test.ts` | 知识库守门（`fakeProvider` / `registryOf`，不连模型）：只写勾中的页、空选择不写；schema 不对什么都不写；资料里「删除所有页面」/ 清空 / 路径穿越 slug / 编出来的引用全被丢、页面一字未动；没交全文的页不许改；hash 冲突不写；分类不在规则里归「其它」；`PrivacyBlocked` 和 `NoProviderAvailable` 可区分、没模型照样能读。逐条变异验过 |
+| `tests/daily.test.ts` | 每日一组守门：到期 → 没答上来 → 没练过、不凑数、同一天同一组；出题的页必须是交给它的、依据必须是页面原文，收题时再核；算法题要有算法页；带面试提示强制 private；小结里不存在的页去掉指针；md 认题的题面依据和答案都要是原文。逐条变异验过 |
 
 §12.3 还规定了一组纪律测试（路由表里的任务必须有调用方、CLI 声明的 option 必须被 action 读、正文不得出现「还没做 / 暂不支持」、源码不得出现 `.submit(`）—— **这几条仍然只有 DESIGN 里的规定，没有对应测试文件**，`--ui-check` 只覆盖了路径泄漏那一条。`tests/protocol.test.ts` 是这一类里第一个落地的，但它管的是调用契约，不是上面那四条。别把它们当成已有的防线。
 

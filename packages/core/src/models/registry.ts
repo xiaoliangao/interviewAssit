@@ -86,6 +86,9 @@ const LOCAL_FIRST: Task[] = ['code_analysis', 'code_map', 'email_classify'];
  * 不是一回事，但默认仍然本地优先；放宽是逐仓库的一次明确勾选，不是默认值。
  * transcript_extract 不进 LOCAL_FIRST：输入是人审过的脱敏稿（private），
  * 「接自己的 API key 就能用」正是这一步要的。
+ * 知识库与练习那四个（kb_ingest / kb_quiz / practice_digest / md_extract）同理：载荷默认
+ * private（你上传的资料、你的自评和卡点），云端接入点排前面 —— 前提是它打开了「允许处理私有内容」，
+ * 否则路由层跳过它；全跳过就是 PrivacyBlocked，不会降级成发出去。
  *
  * 没填模型名的跳过：它连「测试连接」都过不了，排进链里只会让第一跳固定失败。
  * 一个都没有时返回空表，而不是填一个不存在的默认 id —— 后者会让路由在一个

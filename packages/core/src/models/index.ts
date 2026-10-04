@@ -6,4 +6,5 @@ export * from './registry.js';
 export * from './router.js';
 export * from './cache.js';
 export * from './complete.js';
+export * from './gate.js';
 export * from './local.js';

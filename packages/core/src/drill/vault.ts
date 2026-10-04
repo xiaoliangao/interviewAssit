@@ -4,30 +4,39 @@ import { homedir } from 'node:os';
 import YAML from 'yaml';
 import { z } from 'zod';
 import type { Db } from '../db/index.js';
-import { ensureDir, paths } from '../util/paths.js';
+import { paths } from '../util/paths.js';
 import { addQuestion } from './index.js';
 
 /**
- * 接一个已经建好的个人知识库（Obsidian / 纯 Markdown 目录）当八股素材源。
+ * 从 Markdown 页面里认出写好的面试题，连答案一起收进题库。
+ *
+ * ## 2026-10-04 改了方向：不再接外面的 Obsidian
+ *
+ * 原来这里接的是用户自己维护的 Obsidian 目录，只读、不写回，配置在 `config/vault.yaml`。
+ * 用户改成知识库直接在 App 里维护（DESIGN §9.7，`kb/`），于是外部目录的配置读写整段删掉了，
+ * 扫描对象换成 App 自己的 `kb/wiki/`（`kbScanConfig()`）。想把旧笔记搬过来，走知识库的
+ * 「从文件夹导入」一次性拷进 raw/。
+ *
+ * 留下来的是这份确定性解析：RULES.md 要求模型把「面试怎么问」写成
+ * `> **面试**：「问」→ 答`，于是**从页面收题不用再过一次模型** —— 结构已经把题和答案配好了。
  *
  * ## 为什么不是「把笔记导进来」那么简单
  *
  * 这件事看着像 `import-md.ts` 的一个变体，其实差一层：那边解析的是
  * **一份题目清单**（一行一条，标题分块）；这边解析的是**一篇篇概念笔记**，
  * 题目藏在正文里，而且答案就写在题目后面。能不能把题和答案配对，
- * 决定了导进来的是「100 道光秃秃的题」还是「100 道带你自己写的参考答案的题」。
+ * 决定了导进来的是「100 道光秃秃的题」还是「100 道带参考答案的题」。
  *
- * ## 只读，一个字都不写回去
+ * ## 掌握度不进排期
  *
- * 知识库是用户自己维护的，它有自己的规矩（这台机器上那份 vault 的
- * CLAUDE.md 第一条就是「用户不亲手改 wiki」）。CV 在这条链路上只有读权限：
- * 不改状态、不补 frontmatter、不追加复习记录。**排期归 CV，知识归知识库**，
- * 两边各自回答自己那个问题 —— 否则同一个「我到底会不会」会有两个答案。
+ * 页面 frontmatter 里要是写着 `mastery`（旧笔记搬进来常有），只显示、不写进 SM-2。
+ * **复习记录只有一份，在 CV 的 reviews 里** —— 否则同一个「我到底会不会」会有两个答案，
+ * 而拿一个自评字段初始化排期等于凭空造一段没发生过的复习历史（§0.2 原则 4）。
  *
  * ## 确定性解析，不过模型
  *
- * 同 `import-md.ts` 那条：你写的笔记结构本身已经把答案说明白了，
- * 让模型再读一遍只会多两种失败 —— 漏掉条目，或者顺手「改进」你的措辞。
+ * 同 `import-md.ts` 那条：页面结构本身已经把答案说明白了，
+ * 让模型再读一遍只会多两种失败 —— 漏掉条目，或者顺手「改进」措辞。
  *
  * ## 三种写法是从真实数据里数出来的，不是想出来的
  *
@@ -44,66 +53,21 @@ import { addQuestion } from './index.js';
  * 下一道题的左引号之间那一段。多题块因此也能正确配对。
  */
 
-// ── 配置 ────────────────────────────────────────────────────────────────
+// ── 扫描参数 ────────────────────────────────────────────────────────────
 
 export const VaultConfig = z.object({
   version: z.literal(1).default(1),
-  /** 知识库根目录 */
+  /** 扫哪个根目录。知识库那条路上就是 `<数据目录>/kb` */
   root: z.string().min(1),
-  /**
-   * 只扫这几个子目录。默认 `wiki` —— 原始材料（`raw/`）是摘抄和归档，
-   * 篇幅大、没有题目标记，全扫一遍只是让你在几百个文件里翻。
-   * 留空数组 = 整个根目录都扫。
-   */
+  /** 只扫这几个子目录。知识库只扫 `wiki` —— raw/ 是原件，篇幅大、没有题目标记 */
   include: z.array(z.string()).default(['wiki']),
   /**
    * 什么样的行算一道面试题。匹配的是 `> **<标记>**：正文` 这种引用块。
-   *
-   * 做成可配的一个词，是因为「自定义模板」的真实含义就是这个：
-   * 别人的知识库可能把它写成 `> **考点**：` 或 `> **Interview**:`。
-   * 再往上做成一套可配语法就过了 —— 那是在造一个查询语言。
+   * 做成一个词而不是一套语法：再往上就是在造一个查询语言
    */
   marker: z.string().min(1).default('面试'),
 });
 export type VaultConfig = z.infer<typeof VaultConfig>;
-
-export function vaultConfigFile(): string {
-  return paths.vault;
-}
-
-export function readVaultConfig(file = vaultConfigFile()): VaultConfig | null {
-  if (!fs.existsSync(file)) return null;
-  const raw = YAML.parse(fs.readFileSync(file, 'utf8')) as unknown;
-  if (!raw) return null;
-  const parsed = VaultConfig.safeParse(raw);
-  if (!parsed.success) {
-    // 同 providers.yaml 那条：坏配置不静默当成「没配过」——
-    // 那会让界面一切正常，只是什么都不工作
-    throw new Error(
-      `知识库配置读不了：${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('；')}`,
-    );
-  }
-  return parsed.data;
-}
-
-const HEADER = `# 个人知识库。CV 只读这个目录，不写。
-#
-# include: 只扫这几个子目录（留空 = 全扫）
-# marker:  什么词标记一道面试题，匹配 "> **<marker>**：..." 这样的引用块
-`;
-
-export function saveVaultConfig(cfg: VaultConfig, file = vaultConfigFile()): VaultConfig {
-  const next = VaultConfig.parse({ ...cfg, root: expand(cfg.root) });
-  if (!fs.existsSync(next.root)) throw new BadVault(`目录不存在：${next.root}`);
-  if (!fs.statSync(next.root).isDirectory()) throw new BadVault(`这不是一个目录：${next.root}`);
-  ensureDir(path.dirname(file));
-  fs.writeFileSync(file, HEADER + YAML.stringify(next, { lineWidth: 0 }), 'utf8');
-  return next;
-}
-
-export function forgetVault(file = vaultConfigFile()): void {
-  if (fs.existsSync(file)) fs.rmSync(file);
-}
 
 function expand(p: string): string {
   return path.resolve(p.replace(/^~/, homedir()));
@@ -114,6 +78,11 @@ export class BadVault extends Error {
     super(msg);
     this.name = 'BadVault';
   }
+}
+
+/** 知识库页面里那些已经写好的题，从哪儿扫、认什么标记 */
+export function kbScanConfig(): VaultConfig {
+  return { version: 1, root: paths.kb, include: ['wiki'], marker: '面试' };
 }
 
 // ── 扫描结果 ────────────────────────────────────────────────────────────
@@ -128,10 +97,15 @@ export interface VaultQuestion {
   content: string;
   /** 笔记里紧跟在这道题后面的那段。没有就是 null，不编 */
   answer: string | null;
-  /** 这篇笔记的标题。落到 questions.topic */
+  /**
+   * 落到 questions.topic。页面写了分类就用分类（「计算机网络」），没写才用标题 ——
+   * 练习面板按提纲对照题目，「TCP 三次握手」对不上任何一块提纲，会被扔进「提纲之外」
+   */
   topic: string;
   file: string;
   line: number;
+  /** 这一题出自知识库的哪一页（wiki/ 下的才有）。落到 questions.kb_page */
+  kbPage: string | null;
   /** 库里已经有内容相同的题 */
   duplicate: boolean;
 }
@@ -250,13 +224,14 @@ export function splitInterviewBlock(body: string): RawPair[] {
 
 interface Front {
   title: string | null;
+  category: string | null;
   mastery: string | null;
   tags: string[];
   sources: string[];
 }
 
 function readFrontmatter(text: string): Front {
-  const empty: Front = { title: null, mastery: null, tags: [], sources: [] };
+  const empty: Front = { title: null, category: null, mastery: null, tags: [], sources: [] };
   if (!text.startsWith('---')) return empty;
   const end = text.indexOf('\n---', 3);
   if (end < 0) return empty;
@@ -274,6 +249,7 @@ function readFrontmatter(text: string): Front {
     Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : [];
   return {
     title: str(o['title']),
+    category: str(o['category']),
     mastery: str(o['mastery']),
     tags: list(o['tags']),
     sources: list(o['sources']),
@@ -338,6 +314,8 @@ export function scanVault(db: Db, cfg: VaultConfig): VaultScan {
     }
     const front = readFrontmatter(text);
     const title = front.title ?? path.basename(rel, '.md');
+    const inWiki = /^wiki[\\/][^\\/]+\.md$/.test(rel);
+    const kbPage = inWiki ? path.basename(rel, '.md') : null;
 
     const mine: VaultQuestion[] = [];
     text.split('\n').forEach((rawLine, i) => {
@@ -353,9 +331,10 @@ export function scanVault(db: Db, cfg: VaultConfig): VaultScan {
           id: `${rel}:${i + 1}:${ord}`,
           content: pair.q,
           answer: pair.a || null,
-          topic: title,
+          topic: front.category ?? title,
           file: rel,
           line: i + 1,
+          kbPage,
           duplicate: existing.has(n),
         });
       });
@@ -388,6 +367,8 @@ export function scanVault(db: Db, cfg: VaultConfig): VaultScan {
 export interface ImportVaultInput {
   /** 只收这几个（扫描结果里的 id）。不传就全收 */
   ids?: string[];
+  /** 只收这一页的（知识库页面上的「收进题库」）。和 ids 一起给时取交集 */
+  kbPage?: string;
 }
 
 export interface ImportVaultResult {
@@ -420,6 +401,7 @@ export function importVaultQuestions(
   let withAnswer = 0;
   for (const q of scan.questions) {
     if (pick && !pick.has(q.id)) continue;
+    if (input.kbPage && q.kbPage !== input.kbPage) continue;
     if (q.duplicate) { dup += 1; continue; }
     const note = byNote.get(q.file);
     const r = addQuestion(db, {
@@ -434,6 +416,7 @@ export function importVaultQuestions(
       credibility: 'unverified',
       answerStandard: q.answer ?? undefined,
       answerStandardRefs: note?.sources.length ? note.sources : undefined,
+      kbPage: q.kbPage,
     });
     if (r.created) {
       added += 1;

@@ -21,11 +21,39 @@ export type Task =
   | 'question_answer'
   | 'email_classify'
   /** 把人审过的脱敏转写稿切成问答（interview/from-transcript.ts）。载荷是 private，不是 nda */
-  | 'transcript_extract';
+  | 'transcript_extract'
+  /** 把一份上传的资料整理成知识库页面的提案（kb/ingest.ts）。人逐页勾过才写 */
+  | 'kb_ingest'
+  /** 按知识库页面出练习题（drill/daily.ts）。每道题必须指回一页、带一句页面原文 */
+  | 'kb_quiz'
+  /** 每日练习做完之后的小结（drill/daily.ts）。只给人看，不改排期 */
+  | 'practice_digest'
+  /** 让模型从一份 Markdown 里认题（drill/import-md-llm.ts）。题和答案都必须是原文子串 */
+  | 'md_extract';
+
+/**
+ * 任务在界面上的说法。下面两种错误的文案会原样上屏，「kb_ingest 这一步」是一个标识符，
+ * 和界面里冒出一个文件路径是同一类问题（2026-10-04 加知识库时发现，顺手把旧任务一起补上）
+ */
+export const TASK_LABEL: Record<Task, string> = {
+  code_analysis: '代码解析',
+  code_map: '代码结构图',
+  resume_rewrite: '简历改写',
+  jd_extract: '岗位解析',
+  interview_chat: '模拟面试',
+  question_answer: '题库扩展与学习路线',
+  email_classify: '邮件分类',
+  transcript_extract: '录音切问答',
+  kb_ingest: '整理资料进知识库',
+  kb_quiz: '按知识库出题',
+  practice_digest: '练习小结',
+  md_extract: '让模型认题',
+};
 
 export const ALL_TASKS: Task[] = [
   'code_analysis', 'code_map', 'resume_rewrite', 'jd_extract',
   'interview_chat', 'question_answer', 'email_classify', 'transcript_extract',
+  'kb_ingest', 'kb_quiz', 'practice_digest', 'md_extract',
 ];
 
 /**
@@ -123,7 +151,7 @@ export class PrivacyBlocked extends Error {
           ? localRemedy(localDown) + '或者去设置里给你想用的那个接入点打开「允许处理私有内容」。'
           : '去设置里给你想用的那个接入点打开「允许处理私有内容」，或者用一个本机推理服务（设置里「本机推理」那一栏）。';
     super(
-      `「${task}」这一步的内容是${label[visibility] ?? visibility}的，现在配着的接入点都处理不了：\n` +
+      `「${TASK_LABEL[task] ?? task}」这一步的内容是${label[visibility] ?? visibility}的，现在配着的接入点都处理不了：\n` +
         rejected.map((r) => `  - ${r.id} 最高只能处理${label[r.max] ?? r.max}的内容`).join('\n') +
         `\n${out}`,
     );
@@ -149,10 +177,10 @@ export class NoProviderAvailable extends Error {
     // 「界面文案说人话」那条规矩管的不只是静态文案，也管抛出来的错误
     super(
       visibility === 'nda'
-        ? `「${task}」这一步的内容是保密的，只能交给这台机器上的推理服务。${localRemedy(localDown)}没有它时这一步会被拦下 —— 这是正确行为，不是故障。`
+        ? `「${TASK_LABEL[task] ?? task}」这一步的内容是保密的，只能交给这台机器上的推理服务。${localRemedy(localDown)}没有它时这一步会被拦下 —— 这是正确行为，不是故障。`
         : localDown.length > 0
-          ? `「${task}」这一步没有可用的模型接入点。${localRemedy(localDown)}或者去设置里配一个接入点。`
-          : `「${task}」这一步没有可用的模型接入点。去设置里配一个，或者在「本机推理」那一栏选一个本机模型。`,
+          ? `「${TASK_LABEL[task] ?? task}」这一步没有可用的模型接入点。${localRemedy(localDown)}或者去设置里配一个接入点。`
+          : `「${TASK_LABEL[task] ?? task}」这一步没有可用的模型接入点。去设置里配一个，或者在「本机推理」那一栏选一个本机模型。`,
     );
     this.name = 'NoProviderAvailable';
   }
