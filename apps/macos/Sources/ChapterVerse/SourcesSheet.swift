@@ -26,6 +26,8 @@ struct SourcesSheet: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: D.group) {
+                    CollectTargetCard(model: model)
+                    Divider().overlay(D.rule)
                     if model.sources.isEmpty {
                         Empty(text: "还没有配采集源。加一个之后「采一遍」才有东西可采 —— 在那之前，粘贴岗位这条路一直是通的，后面的处理完全一样。")
                             .padding(.top, D.group)
@@ -48,6 +50,7 @@ struct SourcesSheet: View {
             guard !loaded else { return }
             loaded = true
             await model.loadSources()
+            await model.loadCollectTarget()
             browser = try? await model.client.webCapabilities()
         }
     }
@@ -85,7 +88,7 @@ struct SourcesSheet: View {
                 VStack(alignment: .trailing, spacing: 1) {
                     Text("带进来 \(Int(h.totalJobs)) 个")
                         .font(D.small).monospacedDigit().foregroundStyle(D.quiet)
-                    Text(h.lastOkAt.map { "上次成功 " + String($0.prefix(16)) } ?? "从没成功过")
+                    Text(h.lastOkAt.map { "上次成功 " + Words.clock($0) } ?? "从没成功过")
                         .font(D.tiny)
                         .foregroundStyle(broken ? D.vermilion : D.faint)
                 }
@@ -120,6 +123,7 @@ struct SourcesSheet: View {
         if let a = s.adapter, !a.isEmpty { bits.append(a) }
         if let site = s.site, !site.isEmpty { bits.append(site) }
         if let k = s.keywords, !k.isEmpty { bits.append(k.joined(separator: "、")) }
+        else if s.platform == .api || s.platform == .cdp { bits.append("关键词和城市跟随采集目标") }
         if let u = s.urls, !u.isEmpty { bits.append("\(u.count) 个页面") }
         if s.browserUa == true { bits.append("浏览器 UA") }
         return bits.joined(separator: "　")

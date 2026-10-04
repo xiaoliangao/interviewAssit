@@ -234,6 +234,32 @@ public enum AutoEditRow_review_decision: String, Codable, Sendable, CaseIterable
     case reverted = "reverted"
 }
 
+public struct AutoTickResult: Codable, Sendable {
+    public let everyHours: Double
+    public let ran: [SourceRunResult]
+    public let skipped: [AutoTickResult_skippedItem]
+    public let scored: Double
+    public let maintenance: MaintenanceReport?
+
+    public init(everyHours: Double, ran: [SourceRunResult], skipped: [AutoTickResult_skippedItem], scored: Double, maintenance: MaintenanceReport? = nil) {
+        self.everyHours = everyHours
+        self.ran = ran
+        self.skipped = skipped
+        self.scored = scored
+        self.maintenance = maintenance
+    }
+}
+
+public struct AutoTickResult_skippedItem: Codable, Sendable {
+    public let sourceId: String
+    public let reason: String
+
+    public init(sourceId: String, reason: String) {
+        self.sourceId = sourceId
+        self.reason = reason
+    }
+}
+
 public struct BackupCounts: Codable, Sendable {
     public let claims: Double
     public let applications: Double
@@ -660,6 +686,31 @@ public struct ClaimStats: Codable, Sendable {
         self.withEvidence = withEvidence
         self.noDetails = noDetails
     }
+}
+
+public struct CollectTargetView: Codable, Sendable {
+    public let seeking: CollectTargetView_seeking?
+    public let cities: [String]
+    public let keywords: [String]
+    public let everyHours: Double
+    public let lastAutoAt: String?
+    public let nextAutoAt: String?
+
+    public init(seeking: CollectTargetView_seeking? = nil, cities: [String], keywords: [String], everyHours: Double, lastAutoAt: String? = nil, nextAutoAt: String? = nil) {
+        self.seeking = seeking
+        self.cities = cities
+        self.keywords = keywords
+        self.everyHours = everyHours
+        self.lastAutoAt = lastAutoAt
+        self.nextAutoAt = nextAutoAt
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum CollectTargetView_seeking: String, Codable, Sendable, CaseIterable {
+    case 实习 = "实习"
+    case 校招 = "校招"
+    case 社招 = "社招"
 }
 
 public struct Component: Codable, Sendable {
@@ -1927,8 +1978,9 @@ public struct JobDetail: Codable, Sendable {
     public let jdVersions: Double
     public let ignoredReason: String?
     public let applied: Bool
+    public let stale: Bool
 
-    public init(postingId: String? = nil, applyChannel: String? = nil, trace: ScoreTrace? = nil, attrs: StoredAttrs, jdText: String? = nil, jdSha256: String? = nil, postings: [JobDetail_postingsItem], jobId: String, company: String, title: String, city: String? = nil, salaryRaw: String? = nil, roleFamily: String? = nil, finalScore: Double? = nil, rawScore: Double? = nil, coverage: Double? = nil, hardGaps: [String], caps: [String], cappedBy: String? = nil, unknownDims: [String], injectionFlags: [String], platforms: [String], urls: [String], firstSeenAt: String, lastSeenAt: String? = nil, jdVersions: Double, ignoredReason: String? = nil, applied: Bool) {
+    public init(postingId: String? = nil, applyChannel: String? = nil, trace: ScoreTrace? = nil, attrs: StoredAttrs, jdText: String? = nil, jdSha256: String? = nil, postings: [JobDetail_postingsItem], jobId: String, company: String, title: String, city: String? = nil, salaryRaw: String? = nil, roleFamily: String? = nil, finalScore: Double? = nil, rawScore: Double? = nil, coverage: Double? = nil, hardGaps: [String], caps: [String], cappedBy: String? = nil, unknownDims: [String], injectionFlags: [String], platforms: [String], urls: [String], firstSeenAt: String, lastSeenAt: String? = nil, jdVersions: Double, ignoredReason: String? = nil, applied: Bool, stale: Bool) {
         self.postingId = postingId
         self.applyChannel = applyChannel
         self.trace = trace
@@ -1957,6 +2009,7 @@ public struct JobDetail: Codable, Sendable {
         self.jdVersions = jdVersions
         self.ignoredReason = ignoredReason
         self.applied = applied
+        self.stale = stale
     }
 }
 
@@ -1987,8 +2040,9 @@ public struct JobFilter: Codable, Sendable {
     public let limit: Double?
     public let offset: Double?
     public let firstSeenSince: String?
+    public let includeStale: Bool?
 
-    public init(minScore: Double? = nil, minCoverage: Double? = nil, roleFamilies: [String]? = nil, platforms: [String]? = nil, search: String? = nil, includeIgnored: Bool? = nil, hideHardGaps: Bool? = nil, limit: Double? = nil, offset: Double? = nil, firstSeenSince: String? = nil) {
+    public init(minScore: Double? = nil, minCoverage: Double? = nil, roleFamilies: [String]? = nil, platforms: [String]? = nil, search: String? = nil, includeIgnored: Bool? = nil, hideHardGaps: Bool? = nil, limit: Double? = nil, offset: Double? = nil, firstSeenSince: String? = nil, includeStale: Bool? = nil) {
         self.minScore = minScore
         self.minCoverage = minCoverage
         self.roleFamilies = roleFamilies
@@ -1999,6 +2053,7 @@ public struct JobFilter: Codable, Sendable {
         self.limit = limit
         self.offset = offset
         self.firstSeenSince = firstSeenSince
+        self.includeStale = includeStale
     }
 }
 
@@ -2044,8 +2099,9 @@ public struct JobRow: Codable, Sendable {
     public let jdVersions: Double
     public let ignoredReason: String?
     public let applied: Bool
+    public let stale: Bool
 
-    public init(jobId: String, company: String, title: String, city: String? = nil, salaryRaw: String? = nil, roleFamily: String? = nil, finalScore: Double? = nil, rawScore: Double? = nil, coverage: Double? = nil, hardGaps: [String], caps: [String], cappedBy: String? = nil, unknownDims: [String], injectionFlags: [String], platforms: [String], urls: [String], firstSeenAt: String, lastSeenAt: String? = nil, jdVersions: Double, ignoredReason: String? = nil, applied: Bool) {
+    public init(jobId: String, company: String, title: String, city: String? = nil, salaryRaw: String? = nil, roleFamily: String? = nil, finalScore: Double? = nil, rawScore: Double? = nil, coverage: Double? = nil, hardGaps: [String], caps: [String], cappedBy: String? = nil, unknownDims: [String], injectionFlags: [String], platforms: [String], urls: [String], firstSeenAt: String, lastSeenAt: String? = nil, jdVersions: Double, ignoredReason: String? = nil, applied: Bool, stale: Bool) {
         self.jobId = jobId
         self.company = company
         self.title = title
@@ -2067,6 +2123,7 @@ public struct JobRow: Codable, Sendable {
         self.jdVersions = jdVersions
         self.ignoredReason = ignoredReason
         self.applied = applied
+        self.stale = stale
     }
 }
 
@@ -2236,6 +2293,30 @@ public enum MailStatus_keychain: String, Codable, Sendable, CaseIterable {
     case macos_security = "macos-security"
     case libsecret = "libsecret"
     case none = "none"
+}
+
+public struct MaintenanceReport: Codable, Sendable {
+    public let ranAt: String
+    public let skipped: Bool
+    public let staleMarked: Double
+    public let jobsDeleted: Double
+    public let scoresPruned: Double
+    public let jdHistoryPruned: Double
+    public let logsPruned: Double
+    public let artifactsDeleted: Double
+    public let vacuumed: Bool
+
+    public init(ranAt: String, skipped: Bool, staleMarked: Double, jobsDeleted: Double, scoresPruned: Double, jdHistoryPruned: Double, logsPruned: Double, artifactsDeleted: Double, vacuumed: Bool) {
+        self.ranAt = ranAt
+        self.skipped = skipped
+        self.staleMarked = staleMarked
+        self.jobsDeleted = jobsDeleted
+        self.scoresPruned = scoresPruned
+        self.jdHistoryPruned = jdHistoryPruned
+        self.logsPruned = logsPruned
+        self.artifactsDeleted = artifactsDeleted
+        self.vacuumed = vacuumed
+    }
 }
 
 public struct MdParseResult: Codable, Sendable {
@@ -3893,6 +3974,35 @@ public struct SourceRunResult_rejectedItem: Codable, Sendable {
         self.reason = reason
         self.sample = sample
     }
+}
+
+public struct SourcesAutoTickArg0: Codable, Sendable {
+    public let userActive: Bool
+
+    public init(userActive: Bool) {
+        self.userActive = userActive
+    }
+}
+
+public struct SourcesSaveTargetArg0: Codable, Sendable {
+    public let seeking: SourcesSaveTargetArg0_seeking
+    public let cities: [String]
+    public let keywords: [String]
+    public let everyHours: Double
+
+    public init(seeking: SourcesSaveTargetArg0_seeking, cities: [String], keywords: [String], everyHours: Double) {
+        self.seeking = seeking
+        self.cities = cities
+        self.keywords = keywords
+        self.everyHours = everyHours
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum SourcesSaveTargetArg0_seeking: String, Codable, Sendable, CaseIterable {
+    case 实习 = "实习"
+    case 校招 = "校招"
+    case 社招 = "社招"
 }
 
 public struct StaleFileWarning: Codable, Sendable {
@@ -5724,6 +5834,13 @@ public extension SidecarClient {
         return try await call("settings:read", args)
     }
 
+    /// `sources:auto-tick`
+    public func sourcesAutoTick(_ a0: SourcesAutoTickArg0) async throws -> AutoTickResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("sources:auto-tick", args)
+    }
+
     /// `sources:bridge`
     public func sourcesBridge() async throws -> BridgeStatus {
         let args: [JSONValue] = []
@@ -5763,6 +5880,19 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("sources:save", args)
+    }
+
+    /// `sources:save-target`
+    public func sourcesSaveTarget(_ a0: SourcesSaveTargetArg0) async throws -> CollectTargetView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("sources:save-target", args)
+    }
+
+    /// `sources:target`
+    public func sourcesTarget() async throws -> CollectTargetView {
+        let args: [JSONValue] = []
+        return try await call("sources:target", args)
     }
 
     /// `tasks:cancel`

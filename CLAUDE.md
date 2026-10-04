@@ -148,7 +148,7 @@ pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，23 项，要本机 
 |---|---|
 | `--ui-check` | 起真的 sidecar、走真实调用、把读回来的正文打出来。**「没有报错」不等于「渲染出了内容」**，一棵空的视图树同样安安静静。顺带扫路径泄漏（`/Users/`、`assit `、`.yaml`、`sqlite`、`CLI`、`终端`） |
 | `--shot <图> [面板]` | 离屏渲染成 PNG。视觉问题读代码看不出来 —— 对比度、一屏挤不挤、哪块文字糊了，只有看图才知道。`CV_APPEARANCE=light\|dark` 指定外观，`CV_SHOT_SIZE=宽x高` 改画布（默认 1180×760，事实库那种长表单要 1700 以上才拍得全 —— **拍不全等于没拍**）。`CV_SHOT_GENERATE=1` 让简历面板先生成一版最终稿再拍（「这一版」那几块只有生成过才画得出来）；`CV_SHOT_PREP=1` 为第一条投递生成（或取回）一版备战包，拍的是那张 sheet —— 两个都是写操作，只对临时数据目录开 |
-| `--gui-check` | **照双击那条路启动**，再问「窗口里到底有没有东西」。和 `--ui-check` 的区别不是查得更细，是**入口不同** —— 后者自己调 `boot()`，所以真启动路径根本不 boot 时它照样全绿。这个坑真出过：窗口开着、面板画着，一条数据都没有。现在它整段跑在 `app.run()` **之后**的一个 Task 里，所以多了一条「主队列活着」—— 能跑到那一行本身就是证据，还配了一个走 Timer 的 25 秒看门狗（主队列死了的时候只有运行循环自己的东西还能报） |
+| `--gui-check` | **照双击那条路启动**，再问「窗口里到底有没有东西」。和 `--ui-check` 的区别不是查得更细，是**入口不同** —— 后者自己调 `boot()`，所以真启动路径根本不 boot 时它照样全绿。这个坑真出过：窗口开着、面板画着，一条数据都没有。现在它整段跑在 `app.run()` **之后**的一个 Task 里，所以多了一条「主队列活着」；「自动采集排上了」查的是定时器 —— 它在 `boot()` 成功之后才排上，双击那条路没走到那一行就永远不会敲—— 能跑到那一行本身就是证据，还配了一个走 Timer 的 25 秒看门狗（主队列死了的时候只有运行循环自己的东西还能报） |
 | `--web-check` | 内置浏览器（2026-10-03）。开浏览器窗口装一张**内置的合成表单页**，经 sidecar 走 `HostBrowserBridge` 把桥走一遍：snapshot 的数量和 label、填写读回、`<select>` 选中、文件框读回名字和大小、页面世界收到了 input / change、能力 6 项旁听否，再开一次 `https://example.com` 证明 https 能加载。再让 `web:outline` 把那张页的结构大纲落盘（有控件标签、没有填进去的值），再装一张比视口宽 1.6 倍的本地页证明**全览会缩到刚好放下、而且排版视口跟着变宽**（只画小不放宽的 magnification、会让 SVG 图标出毛病的 pageZoom 都过不了这一项），最后开一次 `http://127.0.0.1:1/`（WebKit 自己的端口黑名单当场拒绝，不走网络）证明**打不开的页面会说原因**。全过打印 `WEB-CHECK OK`。**不碰任何招聘网站**。`CV_WEB_SHOT=<图>` 拍下窗口（先试 `screencapture -l`，拍不到就 cacheDisplay + takeSnapshot 合成）；`CV_WEB_PROBE=0` 不开 example.com，`CV_WEB_PROBE=<http(s) 网址>` 改探那个网址 —— 打包后想证明「这台机器开得了 BOSS 首页」就靠这个，只开一次、不登录。`--ui-check` 里那一行「内置浏览器 能力 6 项 · 旁听 否」也是经 sidecar 问回来的。正常启动时 `CV_OPEN_WEB=<网址>` 会顺手把内置浏览器开到那一页（`open --env CV_OPEN_WEB=… ChapterVerse.app` 也行）——给「先登录好再测」用，只开页不采集；从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过 |
 
 ```bash
@@ -159,6 +159,7 @@ cd apps/macos && swift build
 ./.build/debug/ChapterVerse --shot out.png             # 离屏渲染成图（默认岗位池）
 CV_SHOT_SIZE=1180x1700 ./.build/debug/ChapterVerse --shot out.png facts   # 长表单要加高才拍得全
 ./.build/debug/ChapterVerse --shot out.png practice.tracks   # 指定面板；练习底下四栏写成 practice.<栏>
+./.build/debug/ChapterVerse --shot out.png jobs.sources      # 采集源面板（岗位池上的 sheet，离屏拍不到 sheet，所以单独摆）
 CV_WRITE_CHECK=1 ASSIT_DATA_DIR=<临时目录> ./.build/debug/ChapterVerse --ui-check   # 连写路径一起验
 ```
 
@@ -176,10 +177,10 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。169 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/sidecar/        领域进程。174 个 handler，唯一打开数据库的进程，不认识任何外壳
 apps/macos/          SwiftUI 外壳（唯一的图形外壳）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
-tests/               66 个测试文件，全部在根 tests/ 下，不与源码同目录
+tests/               68 个测试文件，全部在根 tests/ 下，不与源码同目录
 docs/                DESIGN / plan / code-review / review / spike / archive
                      plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
 data/                gitignore，见下
@@ -197,7 +198,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（177 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（180 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -251,6 +252,28 @@ plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**�
 | 个人知识库（Obsidian 等） | **别人的目录** | 只读。CV 存的只有一个路径和扫描规则，内容不复制、不同步、不写回 |
 
 **动主张状态之前先看这张表**（§11.4）。文件真源不等于数据库可丢弃：改 claim 状态要走 `setClaimField`，不能只改 DB（会被 `sync` 覆盖），也不能把 `writeFileSync` 塞进 SQLite 事务里当成能一起回滚（R08 就是这个）。跨介质写入走 `db/file-ops.ts` 的 prepared → committed → published 协议，`openDb()` 启动时自动恢复未完成的操作。
+
+### 岗位池的生命周期（2026-10-04）
+
+`packages/core/src/jobs/maintain.ts`。池子只进不出就会越用越差 —— 三个月后一半是关掉的岗位。
+**规则都在回答「什么可以放手」，前提只有一个：投递和它冻结的一切永远不动。**
+
+- **下架**：这个站最近一次采到东西之前 21 天就没再见过的挂牌，`is_active = 0`，池子默认不显示
+  （`JobFilter.includeStale` 可看）。**参照点按站算，不按日历算** —— 一个月不开采集，池子不会自己变旧；
+  BOSS 停了而腾讯照跑，也不拿腾讯的节奏判 BOSS。再采到就回来。手动粘贴的（`collected_by` 以 `paste@` 开头）不参与
+- **到期删除**：每个挂牌都过了 90 天（同样按站算）、且不在保护名单里的岗位，连同挂牌、评分、JD 历史一起删。
+  保护名单：投过的、批准过的、待投队列、忽略过的（删了再采回来还得再忽略一次）、生成过定制简历的、挂着面试或录音的
+- **裁历史**：评分留每个岗位最新一行 + 30 天内每个版本组合最新一行 + 被投递 / 备战包引用的；JD 历史每个挂牌留 10 版；
+  访问记账 30 天（**首轮还没放行的平台一条都不删** —— 首轮闸门数的是全部记录，删了就等于又给一次首轮）、采集记录 180 天
+- **回收 JD 文件**：只回收 `kind = 'jd'`，7 天宽限。库里的行先删、事务提交之后才删文件
+- 节奏：每 20 小时最多一次（下架标记例外，每轮采集后都跑），挂在自动采集那一拍上；空页超过四分之一才 VACUUM
+
+两条约定，测试拿它们守门：
+
+- **新加一张指向 `jobs` / `postings` 的表，先在 `JOB_REFERENCES` 里表态**（保护，还是跟着删）。
+  `tests/maintain.test.ts` 扫全部外键，漏一张就红
+- **存 artifact 指针的列，名字必须以 `sha256` 结尾。** 回收按列名扫全库找引用，不维护清单 ——
+  清单会漏掉下一张新表，漏掉的代价是删掉一份还被投递引用的 JD
 
 ### 数据目录
 
@@ -354,6 +377,26 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 健康度里「带进来多少个岗位」取自 `collector_runs` 累计的 `new_jobs` ——
 那是每次跑完当场记下的事实；早先拿 platform 去 LIKE，于是一个用 api 采集器
 抓腾讯的源永远匹配不上自己抓回来的岗位，界面上写着 0，池子里躺着 30 个。
+
+**采集目标只有一份**（2026-10-04）。招聘类型（实习 / 校招 / 社招）和城市**存在 rubric 的 profile 里**，
+不在 `sources.yaml` —— 打分也看这两项，存两份的后果是「搜的是实习、打分按社招算」，每个实习岗都因为
+招聘类型对不上沉底。`sources.yaml` 只放采集独有的两段：`target.keywords`（每个源逐个搜）和
+`schedule.every_hours`（0 = 不自动）。源自己写了关键词 / 城市的以源为准（`applyTarget`）。
+界面在采集源面板顶上（`CollectTargetCard`），改招聘类型或城市会按新口径重打一遍分。
+
+招聘类型怎么落到各站：BOSS 是 `jobType`（1902 实习 / 1901 全职，没有单独的校招档）；
+**腾讯、字节的实习和校招是另一个站**，不是同一个接口加参数 ——
+腾讯走 `join.qq.com`（按 `projectMappingIdList` 筛招聘项目；长得更像的 `projectIdList` 会被静默忽略；
+诚实 UA 就能打通），字节走同一个搜索接口但请求头带 `website-path: campus`、`recruitment_id_list` 202 实习 / 201 校招，
+城市码现取自 filters 接口（字节仍要浏览器 UA，那道开关照旧留给用户）。站点结构化字段给的招聘类型进
+`attrs.hire_type`（`explicit_jd`），**取岗位自己挂的项目，不取「我搜的是什么」**。
+
+**自动采集**：外壳每 10 分钟敲一次 `sources:auto-tick`（启动 90 秒后第一下），到没到点、哪些源能跑全由
+`ucIngest.autoTick` 判断 —— 外壳只「敲」（DESIGN：外壳保留短操作与调度）。只在应用开着时跑。
+三条硬线：要登录的平台**首轮必须人点一次、看过放行**才自动；风控锁着不碰；
+你正在用应用（在最前面、90 秒内有输入）时让一拍，不把内置浏览器翻到你眼前。
+「上次跑」算的是任何一轮（手动刚跑过就不再来一遍）；`collector_runs.trigger` 记着是谁发起的。
+手动和自动在 sidecar 里共用一把锁（`exclusive`）：两轮交错翻页，节奏就成了别人眼里的双倍。
 
 要登录的平台（BOSS / 51job / 猎聘 / 智联）走 `cdp`，**两个壳用两座桥**（DESIGN §4.2 ⑤）：
 
@@ -565,6 +608,8 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | `tests/protocol.test.ts` | 契约守门：协议里每个通道都有实现、纯外壳通道没被 sidecar 也接一遍、反向能力外壳都给了、sidecar 不认识外壳、Swift 生成物没漂移 |
 | `tests/sidecar.test.ts` | 传输守门：真起一个 sidecar 进程走真实帧 —— 一来一回、异常变成结构化错误、反向调用、二进制（PCM）过 JSON 不坏、帧在任意字节位置被切开都能拼回来 |
 | `tests/web-scripts.test.ts` | 页面脚本守门（vm + 手写 DOM 桩 `tests/dom-stub.ts`，不引 jsdom）：按钮不给 ref、label 三种取法、原生 setter 让 React 那层追踪认得、`<select>` 选中、文件读回名字和大小 |
+| `tests/maintain.test.ts` | 生命周期守门：下架按站算不按日历、粘贴的不下架不过期、保护名单逐项（投递 / 批准 / 待投 / 忽略 / 简历 / 面试 / 录音）、每条指向岗位的外键都在 `JOB_REFERENCES` 里、投递冻结的 JD 文件不回收、首轮没放行的访问记账不删。逐条变异验过 |
+| `tests/collect-target.test.ts` | 采集目标守门：招聘类型进 BOSS 地址、腾讯 / 字节换校招站（断言的是「问了什么」：参数名、项目号、请求头、城市码）、多城市按你列的顺序落、`hire_type` 不被契约丢掉；自动采集首轮不跑、正在用时让一拍、手动刚跑过不重来 |
 | `tests/boss-dom.test.ts` | 读页面守门：合成 BOSS 页（照真实结构拼）逐字段、新版列表页右边嵌的详情（id 取那一块的链接）、吸顶横幅抢不走公司名、薪资混淆记 null、HR 名字不进来、改版报错不返回空、风控页 / 登录页 / 弹层上锁、JD 里的「身份验证」不触发、首轮 / 详情预算 |
 
 §12.3 还规定了一组纪律测试（路由表里的任务必须有调用方、CLI 声明的 option 必须被 action 读、正文不得出现「还没做 / 暂不支持」、源码不得出现 `.submit(`）—— **这几条仍然只有 DESIGN 里的规定，没有对应测试文件**，`--ui-check` 只覆盖了路径泄漏那一条。`tests/protocol.test.ts` 是这一类里第一个落地的，但它管的是调用契约，不是上面那四条。别把它们当成已有的防线。

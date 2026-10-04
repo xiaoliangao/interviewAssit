@@ -6,16 +6,35 @@ import { ingestPosting, type IngestOptions } from '../jobs/ingest.js';
 import { paths } from '../util/paths.js';
 import { collect, type CollectOptions } from './platforms.js';
 
-export function loadSources(file = paths.sources): JobSource[] {
-  if (!fs.existsSync(file)) return [];
-  const parsed = SourcesFile.safeParse(YAML.parse(fs.readFileSync(file, 'utf8')));
+export function loadSourcesFile(file = paths.sources): SourcesFile {
+  if (!fs.existsSync(file)) return SourcesFile.parse({});
+  // 空文件 YAML.parse 给 null；当成「什么都没配」而不是格式错误
+  const parsed = SourcesFile.safeParse(YAML.parse(fs.readFileSync(file, 'utf8')) ?? {});
   if (!parsed.success) {
     throw new Error(
       'facts/sources.yaml 格式有问题：\n' +
         parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n'),
     );
   }
-  return parsed.data.sources;
+  return parsed.data;
+}
+
+export function loadSources(file = paths.sources): JobSource[] {
+  return loadSourcesFile(file).sources;
+}
+
+/**
+ * 把采集目标套到一个源上：源自己写了关键词 / 城市的以源为准，没写的用目标里的。
+ *
+ * 只有 api 和 cdp 两类有搜索词；ATS 是「这家公司全部岗位」，没有可套的东西。
+ */
+export function applyTarget(source: JobSource, target: { keywords: string[]; cities: string[] }): JobSource {
+  if (source.platform !== 'api' && source.platform !== 'cdp') return source;
+  return {
+    ...source,
+    keywords: source.keywords.length ? source.keywords : target.keywords,
+    cities: source.cities.length ? source.cities : target.cities,
+  };
 }
 
 export interface SourceRunResult {
@@ -40,7 +59,7 @@ export interface SourceRunResult {
 export async function runSource(
   db: Db,
   source: JobSource,
-  opts: CollectOptions & IngestOptions = {},
+  opts: CollectOptions & IngestOptions & { trigger?: 'manual' | 'auto' } = {},
 ): Promise<SourceRunResult> {
   const startedAt = new Date().toISOString();
   const t0 = Date.now();
@@ -66,11 +85,12 @@ export async function runSource(
   base.durationMs = Date.now() - t0;
   db.prepare(
     `INSERT INTO collector_runs
-       (source_id, platform, started_at, finished_at, ok, fetched, ingested, new_jobs, error, duration_ms)
-     VALUES (?,?,?,datetime('now'),?,?,?,?,?,?)`,
+       (source_id, platform, started_at, finished_at, ok, fetched, ingested, new_jobs, error, duration_ms, trigger)
+     VALUES (?,?,?,datetime('now'),?,?,?,?,?,?,?)`,
   ).run(
     source.id, source.platform, startedAt, base.ok ? 1 : 0,
     base.fetched, base.ingested, base.newJobs, base.error ?? null, base.durationMs,
+    opts.trigger ?? 'manual',
   );
   return base;
 }

@@ -1,4 +1,4 @@
-import { Posting } from '@assit/contract';
+import { Posting, type SeekingKind } from '@assit/contract';
 import { BROWSER_UA, fetchJson, type FetchOptions } from './_shared/http.js';
 import type { CollectOptions, CollectResult } from './platforms.js';
 
@@ -57,6 +57,24 @@ export interface PortalOptions extends CollectOptions {
   pages?: number;
   /** 见 sources.ts 的 browser_ua：由配置传进来，适配器自己不做这个决定 */
   browserUa?: boolean;
+  /**
+   * 招聘类型，取自 rubric 的 profile.seeking。实习和校招在这两家都是**另一个站**
+   * （腾讯 join.qq.com、字节 /campus），不是同一个接口加个参数 —— 不传按社招走老路
+   */
+  hire?: SeekingKind;
+}
+
+/**
+ * 多城市岗位落哪一个：按**你列的顺序**找第一个它也有的城市，都对不上就取它列的第一个。
+ * 按站点的顺序找的话，「深圳 北京 上海 … 杭州」这种挂牌永远落在上海，哪怕你把杭州写在前面
+ */
+function pickCity(listed: string[], wanted: string[] | undefined): string | null {
+  const clean = listed.map((c) => c.replace(/总部$/, '').trim()).filter(Boolean);
+  for (const w of wanted ?? []) {
+    const hit = clean.find((c) => c.includes(w));
+    if (hit) return hit;
+  }
+  return clean[0] ?? null;
 }
 
 function net(opts: PortalOptions): FetchOptions {
@@ -94,6 +112,7 @@ interface TxPost {
 const TX_API = 'https://careers.tencent.com/tencentcareer/api/post';
 
 export async function collectTencent(opts: PortalOptions = {}): Promise<CollectResult> {
+  if (opts.hire === '实习' || opts.hire === '校招') return collectTencentCampus(opts.hire, opts);
   const keywords = opts.keywords?.length ? opts.keywords : [''];
   const pages = opts.pages ?? 3;
   const limit = opts.limit ?? 200;
@@ -182,6 +201,130 @@ export async function collectTencent(opts: PortalOptions = {}): Promise<CollectR
   return { postings, rejected, fetched };
 }
 
+// ── 腾讯校招站 ─────────────────────────────────────────────────────────────
+//
+// 社招站里没有实习和应届岗：Query 的 attrId=2/3 实测都返回 0（2026-10-04）。
+// 它们在 join.qq.com，搜索和详情同样公开、零凭据，**默认 UA 就能打通**。
+//
+// 按「招聘项目」筛，参数是 projectMappingIdList —— 长得更像的 projectIdList
+// 会被静默忽略，传什么都返回全部（实测）。项目号对着站点返回的 projectName 认的。
+
+const TX_CAMPUS = 'https://join.qq.com/api/v1';
+const TX_CAMPUS_PROJECTS: Record<'实习' | '校招', number[]> = {
+  实习: [2, 20], // 应届实习、青云计划-实习生
+  校招: [1, 14], // 应届毕业生、青云计划-应届生
+};
+
+interface TxCampusPost {
+  postId: string;
+  positionTitle: string;
+  workCities?: string;
+  projectName?: string;
+  bgs?: string;
+}
+
+interface TxCampusDetail {
+  title?: string;
+  desc?: string;
+  request?: string;
+  internBonus?: string;
+  /** 青云计划那类研究型岗位不填 desc / request，正文在这两栏（实测 2026-10-04） */
+  topicDetail?: string;
+  topicRequirement?: string;
+  workCityList?: string[];
+}
+
+async function collectTencentCampus(hire: '实习' | '校招', opts: PortalOptions): Promise<CollectResult> {
+  const keywords = opts.keywords?.length ? opts.keywords : [''];
+  const pages = opts.pages ?? 3;
+  const limit = opts.limit ?? 200;
+  const interval = opts.intervalMs ?? 700;
+  // 列表只要一个请求、不带正文，详情才一条一个请求。而杭州、上海这类城市只占结果的一成多 ——
+  // 一页 20 条翻三页，筛完城市剩不下几个。接口收 100，就按 100 取
+  const pageSize = 100;
+
+  const postings: Posting[] = [];
+  const rejected: CollectResult['rejected'] = [];
+  const seen = new Set<string>();
+  let fetched = 0;
+
+  outer: for (const kw of keywords) {
+    for (let page = 1; page <= pages; page++) {
+      const data = await fetchJson<{ status?: number; data?: { count?: number; positionList?: TxCampusPost[] } }>(
+        `${TX_CAMPUS}/position/searchPosition`,
+        {
+          ...net(opts),
+          method: 'POST',
+          body: JSON.stringify({
+            projectMappingIdList: TX_CAMPUS_PROJECTS[hire],
+            keyword: kw,
+            bgList: [], workCountryType: 0, workCityList: [], recruitCityList: [], positionFidList: [],
+            pageIndex: page, pageSize,
+          }),
+        },
+      );
+      const posts = data.data?.positionList ?? [];
+      fetched += posts.length;
+      if (posts.length === 0) break;
+
+      for (const p of posts) {
+        if (seen.has(p.postId)) continue;
+        seen.add(p.postId);
+        const listed = (p.workCities ?? '').split(/\s+/).filter(Boolean);
+        if (opts.cities?.length && !listed.some((c) => opts.cities!.some((w) => c.includes(w)))) continue;
+
+        await sleep(interval);
+        const d = (await fetchJson<{ data?: TxCampusDetail }>(
+          `${TX_CAMPUS}/jobDetails/getJobDetailsByPostId?postId=${encodeURIComponent(p.postId)}`,
+          net(opts),
+        ).catch(() => null))?.data;
+
+        const duty = (d?.desc || d?.topicDetail || '').trim();
+        const req = (d?.request || d?.topicRequirement || '').trim();
+        const jd = [
+          p.projectName && `招聘项目：${p.projectName}`,
+          duty && `岗位职责\n${duty}`,
+          req && `任职要求\n${req}`,
+          d?.internBonus?.trim() && `加分项\n${d.internBonus.trim()}`,
+        ].filter(Boolean).join('\n\n');
+        if (!duty && !req) {
+          rejected.push({ reason: `腾讯校招 ${p.postId} 详情里没有 JD 正文` });
+          continue;
+        }
+
+        push(
+          {
+            platform: 'tencent',
+            platform_job_id: p.postId,
+            url: `https://join.qq.com/post_detail.html?postid=${p.postId}`,
+            company_name: '腾讯',
+            title: p.positionTitle,
+            city: pickCity(d?.workCityList?.length ? d.workCityList : listed, opts.cities),
+            salary_raw: null, salary_min_yuan: null, salary_max_yuan: null, salary_months: null,
+            jd_text: jd,
+            apply_channel: 'form',
+            // 招聘类型取这条岗位自己挂的项目（「应届实习」「青云计划-应届生」），
+            // 不取「我搜的是什么」—— 搜索条件是对结果的期望，不是对每一条的证明
+            attrs: p.projectName
+              ? { hire_type: { value: p.projectName.includes('实习') ? '实习' : '校招', confidence: 'explicit_jd' } }
+              : {},
+            collected_by: 'tencent-campus@1',
+            collected_at: now(),
+          },
+          postings,
+          rejected,
+          `腾讯校招 ${p.postId}`,
+        );
+        if (postings.length >= limit) break outer;
+      }
+      opts.onProgress?.(postings.length, limit);
+      if (posts.length < pageSize) break;
+      await sleep(interval);
+    }
+  }
+  return { postings, rejected, fetched };
+}
+
 // ── 字节跳动 ───────────────────────────────────────────────────────────────
 //
 // jobs.bytedance.com/api/v1/search/job/posts —— 公开 POST，零凭据，
@@ -213,8 +356,28 @@ export class BrowserUaRequired extends Error {
   }
 }
 
+// 校招和实习在 /campus 那个站：同一个搜索接口，靠请求头 website-path 区分站点
+// （不带就是社招站，body 里的 portal_type 会被忽略），再用 recruitment_id_list 分
+// 「实习 202 / 校招正式 201」。城市要传站点自己的码，码表从 filters 接口现取 ——
+// 只在本地按城市名筛的话，五千多个实习岗翻三页也碰不到一个杭州的。
+const BD_CAMPUS_RECRUITMENT: Record<'实习' | '校招', string> = { 实习: '202', 校招: '201' };
+
+async function bytedanceCityCodes(opts: PortalOptions, cities: string[]): Promise<string[]> {
+  if (!cities.length) return [];
+  const cfg = await fetchJson<{ data?: { city_list?: { code: string; name: string }[] } }>(
+    'https://jobs.bytedance.com/api/v1/config/job/filters/2',
+    { ...net(opts), headers: { 'website-path': 'campus', referer: 'https://jobs.bytedance.com/campus/position' } },
+  ).catch(() => null);
+  const list = cfg?.data?.city_list ?? [];
+  return list.filter((c) => cities.some((w) => c.name.includes(w))).map((c) => c.code);
+}
+
 export async function collectBytedance(opts: PortalOptions = {}): Promise<CollectResult> {
   if (!opts.browserUa) throw new BrowserUaRequired('字节跳动');
+  const campus = opts.hire === '实习' || opts.hire === '校招' ? opts.hire : null;
+  const site = campus ? 'campus' : 'experienced';
+  // 码表取不到就不带城市码，照旧在本地按名字筛 —— 结果会少，但不会是别的城市
+  const locationCodes = campus ? await bytedanceCityCodes(opts, opts.cities ?? []) : [];
 
   const keywords = opts.keywords?.length ? opts.keywords : [''];
   const pages = opts.pages ?? 3;
@@ -239,9 +402,13 @@ export async function collectBytedance(opts: PortalOptions = {}): Promise<Collec
             limit: pageSize,
             offset: page * pageSize,
             job_category_id_list: [],
-            location_code_list: [],
+            location_code_list: locationCodes,
+            ...(campus ? { recruitment_id_list: [BD_CAMPUS_RECRUITMENT[campus]] } : {}),
           }),
-          headers: { referer: 'https://jobs.bytedance.com/experienced/position' },
+          headers: {
+            referer: `https://jobs.bytedance.com/${site}/position`,
+            ...(campus ? { 'website-path': 'campus' } : {}),
+          },
         },
       );
       if (data.code !== 0) {
@@ -271,15 +438,17 @@ export async function collectBytedance(opts: PortalOptions = {}): Promise<Collec
           {
             platform: 'bytedance',
             platform_job_id: p.id,
-            url: `https://jobs.bytedance.com/experienced/position/${p.id}/detail`,
+            url: `https://jobs.bytedance.com/${site}/position/${p.id}/detail`,
             company_name: '字节跳动',
             title: [p.title, p.sub_title].filter(Boolean).join(' · '),
             city,
             salary_raw: null, salary_min_yuan: null, salary_max_yuan: null, salary_months: null,
             jd_text: jd,
             apply_channel: 'form',
-            attrs: {},
-            collected_by: 'bytedance@1',
+            // 招聘类型取岗位自己的 recruit_type，不取「我搜的是什么」——
+            // 搜索条件是对结果的期望，不是对每一条的证明
+            attrs: bdHireType(p) ? { hire_type: { value: bdHireType(p)!, confidence: 'explicit_jd' } } : {},
+            collected_by: campus ? 'bytedance-campus@1' : 'bytedance@1',
             collected_at: now(),
           },
           postings,
@@ -293,6 +462,15 @@ export async function collectBytedance(opts: PortalOptions = {}): Promise<Collec
     }
   }
   return { postings, rejected, fetched };
+}
+
+function bdHireType(p: BdPost): SeekingKind | null {
+  const name = p.recruit_type?.name ?? '';
+  const parent = p.recruit_type?.parent?.name ?? '';
+  if (name.includes('实习')) return '实习';
+  if (parent.includes('校招')) return '校招';
+  if (parent.includes('社招')) return '社招';
+  return null;
 }
 
 export const PORTAL_ADAPTERS = {

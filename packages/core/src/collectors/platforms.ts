@@ -1,4 +1,4 @@
-import { Posting, type JobSource } from '@assit/contract';
+import { Posting, type JobSource, type SeekingKind } from '@assit/contract';
 import { fetchJson, fetchText, serialMap, type FetchOptions } from './_shared/http.js';
 import type { BrowserBridge } from './bridge/types.js';
 import { PORTAL_ADAPTERS } from './cn-portals.js';
@@ -42,6 +42,11 @@ export interface CollectOptions extends FetchOptions {
   bridge?: BrowserBridge;
   /** 单次最多取多少条，防止一个大板子把岗位池冲掉 */
   limit?: number;
+  /**
+   * 招聘类型，取自 rubric 的 profile.seeking —— 打分也看它，所以只存那一处。
+   * 只有能按类型筛的源用得上（BOSS、腾讯、字节）；ATS 没有这一档，忽略
+   */
+  hire?: SeekingKind;
   intervalMs?: number;
   onProgress?: (done: number, total: number) => void;
 }
@@ -312,6 +317,7 @@ export function collect(source: JobSource, opts: CollectOptions = {}): Promise<C
         cities: source.cities,
         pages: source.pages,
         browserUa: source.browser_ua,
+        hire: opts.hire,
       });
     case 'cdp': {
       if (!opts.db) {
@@ -322,7 +328,7 @@ export function collect(source: JobSource, opts: CollectOptions = {}): Promise<C
       }
       // 动态 import 打断循环依赖：cdp-run 要 platforms 的 CollectResult 类型
       return import('./cdp-run.js').then((m) =>
-        m.collectViaCdp(opts.db as never, source, { limit: opts.limit, bridge: opts.bridge }),
+        m.collectViaCdp(opts.db as never, source, { limit: opts.limit, bridge: opts.bridge, hire: opts.hire }),
       );
     }
   }

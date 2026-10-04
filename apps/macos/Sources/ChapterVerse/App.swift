@@ -20,6 +20,11 @@ final class AppModel: ObservableObject {
     /// 收起来的那几堆。默认全展开 —— 一进来就看见岗位，而不是看见一排文件夹
     @Published var collapsed: Set<String> = []
     @Published var sources: [SourceRow] = []
+    /// 采集目标：招聘类型和城市（rubric 里那两项）、关键词、自动采集的节奏
+    @Published var collectTarget: CollectTargetView?
+    /// 最近一次自动采集说了什么。自动跑的东西不弹窗，但不能悄悄发生
+    @Published var autoNote: String?
+    var autoTask: Task<Void, Never>?
     @Published var detail: JobDetail?
     @Published var claims: [ClaimRow] = []
     @Published var claimStats: ClaimStats?
@@ -248,6 +253,7 @@ final class AppModel: ObservableObject {
                 return
             }
             try await reload()
+            startAutoCollect()
         } catch {
             // 原始 NSError 带着它真正找的那个路径。localizedDescription 只说
             // 「找不到 tsx」，而 tsx 明明在 —— 差别全在 userInfo 里
@@ -1055,6 +1061,9 @@ struct ShotView: View {
                 TodayPanel(model: model, panel: .constant(.today)).frame(maxWidth: .infinity)
             case .browser:
                 BrowserView(model: model, web: WebHost.shared).frame(maxWidth: .infinity)
+            case .jobs where subTab == "sources":
+                // 采集源是岗位池上的一张 sheet，sheet 离屏拍不到 —— 直接把它的内容摆进来
+                SourcesSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
             case .jobs:
                 // 用的就是真界面那个列表控件，不再在这里另抄一份 ——
                 // 抄的那份漂移了，截图就再也拍不出真实的样子（已经发生过）
@@ -1307,7 +1316,7 @@ func runUICheck() async -> Int32 {
         let h = x.health
         let state = h.consecutiveFailures >= 3
             ? "连着失败 \(Int(h.consecutiveFailures)) 次"
-            : (h.lastOkAt.map { "上次成功 " + String($0.prefix(10)) } ?? "从没成功过")
+            : (h.lastOkAt.map { "上次成功 " + Words.clock($0) } ?? "从没成功过")
         out.append("              \(x.id) · \(x.platform.rawValue) · \(state) · 带进来 \(Int(h.totalJobs)) 个"
                    + (x.needs.isEmpty ? "" : " · 缺：\(x.needs)"))
     }
@@ -1797,6 +1806,10 @@ func runGuiCheck(_ model: AppModel) async -> Int32 {
     check("主队列活着", alive, "app.run() 之后 Task / DispatchQueue.main 仍被排空")
     // 常驻式滚动条会在内置浏览器的页面右边、下边各画一条灰杠
     check("滚动条覆盖式", NSScroller.preferredScrollerStyle == .overlay, "只在滚动时出现，不常驻")
+    // 自动采集的定时器是 boot() 成功之后才排上的 —— 双击那条路没走到那一行，它就永远不会敲
+    let target = try? await model.client.sourcesTarget()
+    check("自动采集排上了", model.autoTask != nil && target != nil,
+          target.map { $0.everyHours > 0 ? "每 \(Int($0.everyHours)) 小时" + ($0.nextAutoAt.map { "，下次 " + Words.clock($0) } ?? "") : "没开自动，只在点「采一遍」时采" } ?? "读不到采集目标")
 
     print((ok ? "GUI-CHECK OK" : "GUI-CHECK FAIL") + "\n" + out.joined(separator: "\n"))
     await model.client.stop()

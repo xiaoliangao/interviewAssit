@@ -90,5 +90,37 @@ export const JobSource = z.discriminatedUnion('platform', [
 ]);
 export type JobSource = z.infer<typeof JobSource>;
 
-export const SourcesFile = z.object({ sources: z.array(JobSource).default([]) }).strict();
+/**
+ * 采集目标里只属于采集的那一半：搜什么词。
+ *
+ * 招聘类型（实习 / 校招 / 社招）和城市**不在这里**，在 rubric 的 profile 里 ——
+ * 打分也看这两项。存两份的后果很具体：搜的是实习、打分按社招算，
+ * 每个实习岗都被判成「招聘类型对不上」沉到底，而界面上两处写的都「对」。
+ */
+export const CollectTarget = z
+  .object({
+    /** 每个源逐个跑。源自己写了 keywords 的以源为准 */
+    keywords: z.array(z.string()).default([]),
+  })
+  .strict();
+export type CollectTarget = z.infer<typeof CollectTarget>;
+
+export const CollectSchedule = z
+  .object({
+    /**
+     * 每隔几小时自动跑一次，0 = 不自动。只在应用开着的时候跑 ——
+     * 采集借的是你在应用里登录的会话，应用关了就没有会话可借
+     */
+    every_hours: z.number().int().min(0).max(168).default(0),
+  })
+  .strict();
+export type CollectSchedule = z.infer<typeof CollectSchedule>;
+
+export const SourcesFile = z
+  .object({
+    target: CollectTarget.default({}),
+    schedule: CollectSchedule.default({}),
+    sources: z.array(JobSource).default([]),
+  })
+  .strict();
 export type SourcesFile = z.infer<typeof SourcesFile>;

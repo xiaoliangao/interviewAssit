@@ -472,12 +472,15 @@ export const bossDom: DomMatcher = {
 export const bossMatcher: SiteMatcher = {
   site: 'boss',
   label: 'BOSS 直聘',
-  searchUrl(keyword, city) {
+  searchUrl(keyword, city, hire) {
     const p = new URLSearchParams({ query: keyword });
     // 城市要码不要名。查不到就不带这个参数 —— 把「杭州」原样塞进去
     // 会得到一个静默的全国结果，那比报错难发现得多。
     const code = bossCityCode(city);
     if (code) p.set('city', code);
+    // 求职类型：1902 实习（对着用户实际的筛选地址认的），1901 全职。
+    // BOSS 没有单独的「校招」档，校招岗挂在全职里
+    if (hire) p.set('jobType', hire === '实习' ? '1902' : '1901');
     // 新版站的列表页是 /web/geek/jobs（2026-10-04 用户实际用的那一页）
     return `https://www.zhipin.com/web/geek/jobs?${p.toString()}`;
   },

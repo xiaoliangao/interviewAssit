@@ -701,6 +701,16 @@ core 不依赖任何外壳／HTTP／MCP；不同壳复用同一业务命令。�
 | 网易 | `hr.163.com/api/hr163/position/queryPage` | ❌ 500，参数形态不对 |
 | 美团 / 京东 / 小米 | — | ❌ SSR 页 / 302 / 路径不对 |
 
+**实习和校招在另外的站**（2026-10-04 补测）。上面那两个接口只有社招：腾讯 `Query` 的 attrId=2/3 都返回 0，
+字节不带站点头时 body 里的 `portal_type` 被忽略、全是社招。
+
+| 公司 | 接口 | 结果 |
+|---|---|---|
+| 腾讯校招 | `join.qq.com/api/v1/position/searchPosition` `POST` + `jobDetails/getJobDetailsByPostId` | ✅ 200，零凭据，**诚实 UA 就能打通**。按 `projectMappingIdList` 筛招聘项目（2 应届实习、20 青云计划-实习生；1 应届毕业生、14 青云计划-应届生）；研究型岗位的正文在 `topicDetail` / `topicRequirement` |
+| 字节校招 | 同一个搜索接口，请求头 `website-path: campus` | ⚠️ 200，`recruitment_id_list` 202 实习 / 201 校招正式，城市码取自 `config/job/filters/2`；**仍要浏览器 UA** |
+
+招聘类型不另配：它取自 rubric 的 `profile.seeking`，打分也看它（见 CLAUDE.md「采集目标只有一份」）。
+
 结论不是「国内大厂都能抓」。是**能抓的那两家应该立刻抓，抓不动的降级到通道 B —— 
 而不是去逆向它们的签名**。这条线在 [4.4](#44-三通道共用的安全闸门) 是硬的。
 

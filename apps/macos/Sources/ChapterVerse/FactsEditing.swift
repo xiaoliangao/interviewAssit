@@ -96,6 +96,7 @@ extension AppModel {
             failure = nil
             needsSetup = false
             try await reload()
+            startAutoCollect()
             toast = "生成了 \(Int(r.created)) 份模板"
         } catch {
             failure = error.localizedDescription

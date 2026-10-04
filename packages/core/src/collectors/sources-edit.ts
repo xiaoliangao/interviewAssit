@@ -257,6 +257,29 @@ export function saveSource(draft: SourceDraft, file = sourcesFile()): void {
   commit(doc, file);
 }
 
+/**
+ * 采集目标里属于这个文件的两项：搜什么词、多久自动跑一次。
+ *
+ * 新加的两段放在 `sources:` 前面 —— 打开文件第一眼看到的应该是「我在找什么」，
+ * 而不是一长串源的配置。已经有的就原地改，挂着的注释不动。
+ */
+export function saveTargetAndSchedule(
+  input: { keywords: string[]; everyHours: number },
+  file = sourcesFile(),
+): void {
+  const keywords = [...new Set(input.keywords.map((k) => k.trim()).filter(Boolean))];
+  const hours = Math.max(0, Math.min(168, Math.round(input.everyHours)));
+  const doc = readDoc(file);
+  for (const key of ['schedule', 'target'] as const) {
+    if (doc.has(key)) continue;
+    const pair = doc.createPair(key, {});
+    (doc.contents as YAML.YAMLMap).items.unshift(pair as YAML.Pair<YAML.Scalar, YAML.YAMLMap>);
+  }
+  doc.setIn(['target', 'keywords'], doc.createNode(keywords));
+  doc.setIn(['schedule', 'every_hours'], hours);
+  commit(doc, file);
+}
+
 export function removeSource(id: string, file = sourcesFile()): void {
   const doc = readDoc(file);
   const seq = doc.get('sources') as YAML.YAMLSeq;

@@ -32,6 +32,8 @@ export interface JobRow {
   jdVersions: number;
   ignoredReason: string | null;
   applied: boolean;
+  /** 每个挂牌都很久没再采到了（jobs/maintain.ts 的下架判定）。池子默认不显示 */
+  stale: boolean;
 }
 
 export interface JobFilter {
@@ -50,6 +52,8 @@ export interface JobFilter {
   /** 只看这个时间之后首次出现的。在 SQL 里过滤 —— 先取一页再按日期筛
    *  会让「今日新增」在前一页全是老岗位时显示成 0（同 R06 那类错误） */
   firstSeenSince?: string;
+  /** 默认不显示下架的：再采集时一直没再见到它，多半已经关了 */
+  includeStale?: boolean;
 }
 
 interface Versions {
@@ -69,7 +73,8 @@ const BASE_SELECT = `
          (SELECT COUNT(*) FROM posting_jd_history h
             JOIN postings p2 ON p2.id = h.posting_id WHERE p2.job_id = j.id) AS jdVersions,
          (SELECT COUNT(*) FROM applications a
-            JOIN postings p3 ON p3.id = a.posting_id WHERE p3.job_id = j.id) AS appliedCount
+            JOIN postings p3 ON p3.id = a.posting_id WHERE p3.job_id = j.id) AS appliedCount,
+         NOT EXISTS (SELECT 1 FROM postings p4 WHERE p4.job_id = j.id AND p4.is_active = 1) AS stale
   FROM jobs j
   JOIN companies c ON c.id = j.company_id
   LEFT JOIN job_scores s ON s.id = (
@@ -104,6 +109,7 @@ function toRow(r: any): JobRow {
     jdVersions: r.jdVersions ?? 0,
     ignoredReason: r.ignoredReason ?? null,
     applied: (r.appliedCount ?? 0) > 0,
+    stale: Boolean(r.stale),
   };
 }
 
@@ -112,6 +118,9 @@ export function queryJobs(db: Db, v: Versions, filter: JobFilter = {}): JobRow[]
   const params: Record<string, unknown> = { ...v };
 
   if (!filter.includeIgnored) where.push('i.job_id IS NULL');
+  if (!filter.includeStale) {
+    where.push('EXISTS (SELECT 1 FROM postings pa WHERE pa.job_id = j.id AND pa.is_active = 1)');
+  }
   if (filter.minScore !== undefined) {
     where.push('COALESCE(s.final_score, -1) >= @minScore');
     params.minScore = filter.minScore;

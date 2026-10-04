@@ -218,6 +218,21 @@ function versions(): Versions {
  */
 const tasks = new Map<string, AbortController>();
 
+/**
+ * 采集的互斥。sidecar 里 handler 是并发的，而 AccessGuard 的「先记账再开页」只防得住
+ * 一轮之内的超额，防不住两轮交错 —— 两轮各自翻页，节奏就成了别人眼里的双倍
+ */
+let busy: string | null = null;
+async function exclusive<T>(what: string, fn: () => Promise<T>): Promise<T> {
+  if (busy) throw new Error(`正在${busy}，等这一轮跑完再来`);
+  busy = what;
+  try {
+    return await fn();
+  } finally {
+    busy = null;
+  }
+}
+
 async function runTask<T>(kind: string, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
   if (tasks.has(kind)) throw new Error(`已经有一个${kind}任务在跑了，先等它结束或取消。`);
   const c = new AbortController();
@@ -292,8 +307,21 @@ export function registerHandlers(): void {
   on('sources:health', () => sourceHealth(getDb(), loadSources()));
 
   // 要登录的平台走外壳的内置浏览器（DESIGN §4.2 ⑤）。CLI 那边不传桥，用的是扩展桥
+  // 手动和自动共用一把锁：同一个平台两轮叠着跑，节奏和预算就都不算数了
   on('sources:collect', (sourceId?: string) =>
-    ucIngest.collect(getDb(), { sourceId, bridge: webBridge() }));
+    exclusive('采集', () => ucIngest.collect(getDb(), { sourceId, bridge: webBridge() })));
+  on('sources:target', () => ucIngest.collectTarget(getDb()));
+  on('sources:save-target', (input: Parameters<typeof ucIngest.saveCollectTarget>[1]) =>
+    ucIngest.saveCollectTarget(getDb(), input));
+  // 到点时手动的那一轮还没跑完：这一拍让过去，不报错 —— 下一拍还会来
+  on('sources:auto-tick', async (opts: { userActive: boolean }) => {
+    if (busy) {
+      return { everyHours: 0, ran: [], skipped: [{ sourceId: '*', reason: `正在${busy}` }], scored: 0,
+               maintenance: null };
+    }
+    return exclusive('自动采集', () =>
+      ucIngest.autoTick(getDb(), { bridge: webBridge(), userActive: Boolean(opts?.userActive) }));
+  });
 
   // 采集源的增删改。三个写通道都回列表 —— 界面不用自己拼一份新状态，
   // 也就不会出现「界面上关掉了、文件里还开着」

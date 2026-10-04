@@ -416,6 +416,30 @@ extension View {
 /// 对不上的原样显示：宁可露一个英文词，也不要把一个新加的状态
 /// 静默显示成别的状态
 enum Words {
+    /// 库里的时间有两种写法：`datetime('now')`（UTC、不带时区）和 `toISOString()`（带 Z）。
+    /// 都按本机时区念 —— 直接切字符串念的是 UTC，在 UTC+8 差八个小时
+    static func clock(_ s: String) -> String {
+        guard let d = moment(s) else { return String(s.prefix(16)) }
+        let cal = Calendar.current
+        let hm = String(format: "%02d:%02d", cal.component(.hour, from: d), cal.component(.minute, from: d))
+        if cal.isDateInToday(d) { return "今天 " + hm }
+        if cal.isDateInYesterday(d) { return "昨天 " + hm }
+        if cal.isDateInTomorrow(d) { return "明天 " + hm }
+        let c = cal.dateComponents([.month, .day], from: d)
+        return "\(c.month ?? 0)月\(c.day ?? 0)日 " + hm
+    }
+
+    static func moment(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime, .withSpaceBetweenDateAndTime]
+        f.timeZone = TimeZone(identifier: "UTC")
+        return f.date(from: s)
+    }
+
     static func event(_ t: String) -> String {
         [
             "sent": "已投递", "acknowledged": "收到回执", "replied": "有人回复",

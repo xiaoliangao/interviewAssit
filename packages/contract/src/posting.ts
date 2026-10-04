@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { tristate } from './common.js';
+import { SeekingKind } from './profile.js';
 
 /**
  * 采集器的统一输出契约（DESIGN §4.1）。
@@ -14,6 +15,11 @@ export const JobAttrs = z
     remote: tristate(z.string()),
     tech_stack: tristate(z.array(z.string())),
     headcount: tristate(z.number()),
+    /**
+     * 站点结构化字段直接给了招聘类型时才填（腾讯按招聘项目、字节按 recruit_type）。
+     * 不填就由 JD 正文解析 —— 少了这一栏，它会在 schema 这一层被静默丢掉
+     */
+    hire_type: tristate(SeekingKind),
   })
   .partial();
 export type JobAttrs = z.infer<typeof JobAttrs>;

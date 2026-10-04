@@ -1,4 +1,4 @@
-import type { JobSource, Posting } from '@assit/contract';
+import type { JobSource, SeekingKind, Posting } from '@assit/contract';
 import type { LockKind } from '../guard/index.js';
 import type { CapturedResponse } from './bridge/types.js';
 
@@ -96,7 +96,8 @@ export interface SiteMatcher {
   /** 人看的名字，用于日志和面板 */
   label: string;
   /** 搜索页 URL。内核导航到这里，然后滚动 —— 请求由页面自己发 */
-  searchUrl(keyword: string, city?: string): string;
+  /** hire 来自 rubric 的 profile.seeking；站点没有对应筛选就忽略它 */
+  searchUrl(keyword: string, city?: string, hire?: SeekingKind): string;
   /** 这个响应要不要收。只匹配岗位列表/详情接口，其余一概不碰 */
   matches(url: string): boolean;
   /**

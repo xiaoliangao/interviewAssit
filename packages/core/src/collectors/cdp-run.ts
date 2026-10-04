@@ -1,4 +1,4 @@
-import type { JobSource, Posting } from '@assit/contract';
+import type { JobSource, Posting, SeekingKind } from '@assit/contract';
 import {
   FIRST_RUN_POSTINGS,
   GuardBlocked,
@@ -45,6 +45,8 @@ export const SITE_MATCHERS: Partial<Record<CdpSite, SiteMatcher>> = {
 
 export interface CdpRunOptions {
   bridge?: BrowserBridge;
+  /** 招聘类型（rubric 的 profile.seeking），进搜索地址 */
+  hire?: SeekingKind;
   budget?: Budget;
   /** 列表页之间的随机停顿。节奏是防线的一部分，但不能替代「停」 */
   paceMs?: [number, number];
@@ -142,7 +144,7 @@ export async function collectViaCdp(
         throw e;
       }
 
-      const url = m.searchUrl(kw, city);
+      const url = m.searchUrl(kw, city, opts.hire);
       opts.onProgress?.(`打开 ${url}`);
       const tab = await bridge.open(url);
       try {
@@ -270,7 +272,7 @@ async function collectViaDom(
         throw e;
       }
 
-      const url = m.searchUrl(kw, city);
+      const url = m.searchUrl(kw, city, opts.hire);
       opts.onProgress?.(`打开 ${url}`);
       const tab = await bridge.open(url);
       try {

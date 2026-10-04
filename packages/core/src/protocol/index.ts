@@ -20,6 +20,7 @@ import type { BridgeTab } from '../collectors/bridge/types.js';
 import type { WebCapabilities, WebUploadFile, WebUploadReadBack } from '../web/types.js';
 import type { WebCheckReport } from '../web/selfcheck.js';
 import type { WebIngestResult, WebOutlineResult, WebPageContext } from '../usecases/web.js';
+import type { AutoTickResult, CollectTargetView } from '../usecases/ingest.js';
 // usecases/index.ts 用的是 `export * as ucClaims` 命名空间导出，
 // 裸名字在 core 根上取不到 —— 直接连源模块，省掉一层限定名噪音。
 import type { IgnoreReason, ResponsibilityLevel } from '@assit/contract';
@@ -321,6 +322,14 @@ export interface IpcProtocol {
   'sources:enable': { params: [id: string, on: boolean]; result: SourceRow[] };
   /** 要登录的那几个平台走浏览器桥。桥不在是常态不是故障，所以单独问一次 */
   'sources:bridge': { params: []; result: BridgeStatus };
+  // 采集目标：招聘类型和城市在 rubric 里（打分也看它们），关键词和节奏在 sources.yaml
+  'sources:target': { params: []; result: CollectTargetView };
+  'sources:save-target': {
+    params: [input: { seeking: '实习' | '校招' | '社招'; cities: string[]; keywords: string[]; everyHours: number }];
+    result: CollectTargetView;
+  };
+  /** 自动采集的一拍。外壳定时敲，到没到点、哪些源能跑由 core 判断 */
+  'sources:auto-tick': { params: [opts: { userActive: boolean }]; result: AutoTickResult };
 
   // ── tasks ───────────────────────────────────────────────────
   'tasks:cancel': { params: [kind: string]; result: boolean };
@@ -630,6 +639,7 @@ export const CHANNELS = [
   'settings:read',
   'shell:open',
   'shell:reveal',
+  'sources:auto-tick',
   'sources:bridge',
   'sources:collect',
   'sources:enable',
@@ -637,6 +647,8 @@ export const CHANNELS = [
   'sources:list',
   'sources:remove',
   'sources:save',
+  'sources:save-target',
+  'sources:target',
   'tasks:cancel',
   'tasks:list',
   'templates:import-file',
