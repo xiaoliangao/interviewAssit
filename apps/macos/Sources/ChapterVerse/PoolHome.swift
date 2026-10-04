@@ -215,7 +215,14 @@ struct AgentGoalForm: View {
     @ObservedObject var model: AppModel
 
     @State private var setup: AgentSetup?
-    @State private var brief = ""
+    // 招聘类型、城市、岗位就是「采集条件」那一份（rubric + sources.yaml），不另存一套：
+    // 搜的和评分按的必须是同一个口径。改了的话，开始搜索前先存回去
+    @State private var seeking: SourcesSaveTargetArg0_seeking = .社招
+    @State private var cities = ""
+    @State private var keywords = ""
+    /// 上一次从采集条件填进来的样子。条件在别处改了、而这里没动过，就跟着刷新
+    @State private var filledKey = ""
+    @State private var extra = ""
     @State private var sites: Set<String> = []
     @State private var maxCollect = 8
     @State private var gate: ModelGate?
@@ -224,11 +231,13 @@ struct AgentGoalForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHead(text: "助手搜索")
-            Prose(text: "描述要找的岗位，助手会在内置浏览器中搜索，并把符合的岗位加入岗位池。").foregroundStyle(D.quiet)
+            Prose(text: "按采集条件在 BOSS 直聘和招聘官网中搜索，符合的岗位加入岗位池。").foregroundStyle(D.quiet)
             if let a = model.agent { progress(a).padding(.top, 6) }
             if !model.agentRunning { form.padding(.top, 10) }
         }
         .task { await load() }
+        .onAppear(perform: refill)
+        .onChange(of: targetKey) { _ in refill() }
     }
 
     // MARK: 跑着 / 跑完
@@ -260,11 +269,25 @@ struct AgentGoalForm: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 20) {
-            FormField(label: "搜索目标") {
-                FieldEditor(text: $brief, height: 140)
-                Text("可包含方向、城市、招聘类型、技能和排除条件。已根据求职偏好预填。")
-                    .font(D.tiny).foregroundStyle(D.faint).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
+            FormField(label: "招聘类型") {
+                FieldSegments(selection: $seeking,
+                              options: Array(SourcesSaveTargetArg0_seeking.allCases), title: { $0.rawValue })
+            }
+            FormField(label: "城市") {
+                TextField("例：杭州、上海", text: $cities).textFieldStyle(.paper)
+            }
+            FormField(label: "岗位") {
+                TextField("例：后端开发、agent 开发", text: $keywords).textFieldStyle(.paper)
+                hint(changed
+                     ? (scoringChanged ? "以上三项即「采集条件」。开始搜索时会保存修改，并重新评分。"
+                                       : "以上三项即「采集条件」。开始搜索时会保存修改。")
+                     : "以上三项即「采集条件」，订阅官网和 BOSS 采集也使用。每个岗位分别搜索。")
+            }
+            FormField(label: "补充要求") {
+                TextField("选填，例：Go 优先，不要外包", text: $extra).textFieldStyle(.paper)
+                if let p = setup?.preferences, !p.isEmpty {
+                    hint("同时参考求职偏好中的" + p.joined(separator: "和") + "。")
+                }
             }
             FormField(label: "搜索范围") { siteList }
             FormField(label: "收录上限") {
@@ -275,11 +298,45 @@ struct AgentGoalForm: View {
                     .buttonStyle(.ink)
                     .fixedSize()
                     .disabled(gate?.ok != true || sites.isEmpty || model.busy
-                              || brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                              || (CollectTargetCard.split(keywords).isEmpty
+                                  && extra.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 note
             }
             .padding(.top, 2)
         }
+    }
+
+    private func hint(_ s: String) -> some View {
+        Text(s).font(D.tiny).foregroundStyle(D.faint).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 2)
+    }
+
+    // MARK: 采集条件
+
+    private var targetKey: String {
+        guard let t = model.collectTarget else { return "" }
+        return [t.seeking?.rawValue ?? "", t.cities.joined(separator: "、"), t.keywords.joined(separator: "、")].joined(separator: "|")
+    }
+
+    private var formKey: String {
+        [seeking.rawValue, CollectTargetCard.split(cities).joined(separator: "、"),
+         CollectTargetCard.split(keywords).joined(separator: "、")].joined(separator: "|")
+    }
+
+    private var changed: Bool { model.collectTarget != nil && formKey != targetKey }
+
+    /// 招聘类型和城市也是评分的口径，改了要重新评分；只改岗位不用
+    private var scoringChanged: Bool {
+        guard let t = model.collectTarget else { return false }
+        return t.seeking?.rawValue != seeking.rawValue || t.cities != CollectTargetCard.split(cities)
+    }
+
+    private func refill() {
+        guard let t = model.collectTarget, filledKey.isEmpty || formKey == filledKey else { return }
+        seeking = t.seeking.flatMap { SourcesSaveTargetArg0_seeking(rawValue: $0.rawValue) } ?? .社招
+        cities = t.cities.joined(separator: "、")
+        keywords = t.keywords.joined(separator: "、")
+        filledKey = formKey
     }
 
     @ViewBuilder private var siteList: some View {
@@ -331,7 +388,6 @@ struct AgentGoalForm: View {
         do {
             let s = try await model.client.agentSetup()
             setup = s
-            if brief.isEmpty { brief = s.defaultBrief }
             if sites.isEmpty { sites = Set(s.defaultSites) }
         } catch { problem = error.localizedDescription }
         gate = try? await model.client.providersGate(.collect_agent, .private)
@@ -340,7 +396,14 @@ struct AgentGoalForm: View {
     private func start() async {
         guard let s = setup else { return }
         model.failure = nil
-        let goal = AgentGoal(brief: brief, sites: s.sites.map(\.id).filter(sites.contains), maxCollect: Double(maxCollect))
+        if changed {
+            let saved = await model.saveCollectTarget(SourcesSaveTargetArg0(
+                seeking: seeking, cities: CollectTargetCard.split(cities), keywords: CollectTargetCard.split(keywords),
+                everyHours: model.collectTarget?.everyHours ?? 0))
+            guard saved else { return }
+            filledKey = formKey
+        }
+        let goal = AgentGoal(extra: extra, sites: s.sites.map(\.id).filter(sites.contains), maxCollect: Double(maxCollect))
         await model.startAgent(goal)
     }
 }

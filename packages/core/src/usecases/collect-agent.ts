@@ -57,8 +57,12 @@ export interface AgentSite {
 }
 
 export interface AgentGoal {
-  /** 人话：想找什么样的岗位。默认由采集目标和打分口径拼出来，人可以改 */
-  brief: string;
+  /**
+   * 补充要求（选填）：技术栈偏好、排除条件。招聘类型、城市、岗位不在这里 —— 开始时从「采集条件」读，
+   * 和订阅采集、评分是同一份。让外壳另传一份的话，「搜的是校招、评分按实习算」就又回来了，
+   * 收进来的每一条都因为招聘类型对不上沉底
+   */
+  extra: string;
   sites: AgentSiteId[];
   /** 这一轮最多收几个 */
   maxCollect: number;
@@ -66,8 +70,9 @@ export interface AgentGoal {
 
 export interface AgentSetup {
   sites: AgentSite[];
-  defaultBrief: string;
   defaultSites: AgentSiteId[];
+  /** 求职偏好里除了采集条件之外、也交给助手参考的几项（目标职能、技术栈），界面上点一句名字 */
+  preferences: string[];
 }
 
 function seekingOf(): { hire?: SeekingKind; cities: string[]; keywords: string[]; roles: string[]; stack: string[] } {
@@ -85,11 +90,8 @@ function seekingOf(): { hire?: SeekingKind; cities: string[]; keywords: string[]
 export function agentSetup(db: Db): AgentSetup {
   const s = seekingOf();
   const bossOk = !firstRunState(db, 'boss').pending;
+  // BOSS 和官网在前、全网垫底：按采集条件去这几个站找是主路，全网是兜底
   const sites: AgentSite[] = [
-    {
-      id: 'web', label: '全网（Google 搜索）', via: 'browser',
-      note: '通过 Google 搜索公开的岗位页面，不访问需要登录的招聘网站',
-    },
     { id: 'boss', label: 'BOSS 直聘', via: 'browser', note: bossOk ? '在内置浏览器中搜索，需先登录' : '需先手动完成首次采集，并在「今日」确认' },
     { id: 'bytedance', label: '字节跳动', via: 'browser', note: '在内置浏览器中搜索字节跳动招聘官网' },
     { id: 'tencent', label: '腾讯', via: 'api', note: '通过公开接口搜索，在内置浏览器中打开详情' },
@@ -101,18 +103,27 @@ export function agentSetup(db: Db): AgentSetup {
       }
     }
   } catch { /* 没有 sources.yaml 也是常态 */ }
-  const brief = [
-    s.hire ? `找${s.hire}` : '找工作',
-    s.cities.length ? `城市：${s.cities.join('、')}` : '',
-    s.keywords.length ? `方向：${s.keywords.join('、')}` : '',
-    s.roles.length ? `目标职能：${s.roles.join('、')}` : '',
-    s.stack.length ? `技术栈：${s.stack.join('、')}` : '',
-  ].filter(Boolean).join('\n');
+  sites.push({
+    id: 'web', label: '全网（Google 搜索）', via: 'browser',
+    note: '通过 Google 搜索公开的岗位页面，不访问需要登录的招聘网站',
+  });
   return {
     sites,
-    defaultBrief: brief,
     defaultSites: sites.filter((x) => x.id !== 'boss' || bossOk).map((x) => x.id),
+    preferences: [s.roles.length ? '目标职能' : '', s.stack.length ? '技术栈' : ''].filter(Boolean),
   };
+}
+
+/** 交给模型的目标：采集条件是硬条件，求职偏好和补充要求是参考 */
+function goalBrief(s: ReturnType<typeof seekingOf>, extra: string): string {
+  return [
+    `招聘类型：${s.hire ?? '不限'}`,
+    `城市：${s.cities.length ? s.cities.join('、') : '不限'}`,
+    s.keywords.length ? `岗位：${s.keywords.join('、')}` : '',
+    s.roles.length ? `目标职能（参考）：${s.roles.join('、')}` : '',
+    s.stack.length ? `技术栈（参考）：${s.stack.join('、')}` : '',
+    extra ? `补充要求：${extra}` : '',
+  ].filter(Boolean).join('\n');
 }
 
 // ── 运行状态（活在 sidecar 内存里，一轮一份） ─────────────────────────────
@@ -159,6 +170,8 @@ interface Candidate {
 export interface AgentRunView {
   id: string;
   goal: AgentGoal;
+  /** 开始那一刻拼好的完整目标（采集条件 + 参考项 + 补充要求），界面照着它显示 */
+  brief: string;
   done: boolean;
   /** 为什么停：结束了 / 收够了 / 步数用完 / 风控 / 没有模型 / 你停的 */
   stopReason: string | null;
@@ -171,6 +184,8 @@ export interface AgentRunView {
 export interface AgentRun {
   id: string;
   goal: AgentGoal;
+  /** 开始时定下来；这一轮跑到一半有人改了采集条件，也照开始时的找 */
+  brief: string;
   candidates: Candidate[];
   steps: AgentStepView[];
   collected: AgentRunView['collected'];
@@ -196,9 +211,13 @@ const SAME_HOST_GAP_MS = 4_000;
 
 export function startAgentRun(goal: AgentGoal): AgentRun {
   const maxCollect = Math.max(1, Math.min(20, Math.round(goal.maxCollect || 8)));
+  const extra = (goal.extra ?? '').trim().slice(0, 600);
+  const s = seekingOf();
+  if (s.keywords.length === 0 && !extra) throw new Error('请填写要找的岗位');
   return {
     id: newId('agr_'),
-    goal: { ...goal, maxCollect, brief: goal.brief.trim().slice(0, 1500) },
+    goal: { ...goal, maxCollect, extra },
+    brief: goalBrief(s, extra),
     candidates: [], steps: [], collected: [], opens: 0, searches: 0, invalid: 0,
     done: false, stopReason: null, provider: null, tabId: null,
     lastObservation: '还没有动作。先挑一个站搜一个词。',
@@ -208,7 +227,7 @@ export function startAgentRun(goal: AgentGoal): AgentRun {
 
 export function agentView(run: AgentRun): AgentRunView {
   return {
-    id: run.id, goal: run.goal, done: run.done, stopReason: run.stopReason,
+    id: run.id, goal: run.goal, brief: run.brief, done: run.done, stopReason: run.stopReason,
     steps: run.steps, collected: run.collected, provider: run.provider,
     budget: {
       steps: run.steps.length, stepsMax: AGENT_LIMITS.steps, opens: run.opens, opensMax: AGENT_LIMITS.opens,
@@ -276,8 +295,8 @@ function promptOf(run: AgentRun, setup: AgentSite[]): string {
     : '（还没有）';
   const recent = run.steps.slice(-6).map((s) => `第${s.n}步：${s.did} → ${s.result}`).join('\n') || '（还没有）';
   return [
-    '用户的目标：',
-    '<<<目标开始>>>', fence(run.goal.brief, 1500), '<<<目标结束>>>',
+    '用户的目标（招聘类型、城市、岗位是硬条件，不符合的直接 skip；岗位里的每一项都要搜到；标了「参考」的用来挑选和排序）：',
+    '<<<目标开始>>>', fence(run.brief, 1500), '<<<目标结束>>>',
     '',
     `能用的站点：${sites}`,
     `预算：还能走 ${AGENT_LIMITS.steps - run.steps.length} 步、开 ${AGENT_LIMITS.opens - run.opens} 个详情页、搜 ${AGENT_LIMITS.searches - run.searches} 次；` +

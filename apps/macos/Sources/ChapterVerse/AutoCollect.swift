@@ -99,8 +99,8 @@ struct CollectTargetCard: View {
                     TextField("例：杭州、上海", text: $cities).textFieldStyle(.paper)
                 }
                 GridRow {
-                    label("关键词")
-                    TextField("例：agent 开发、后端开发", text: $keywords).textFieldStyle(.paper)
+                    label("岗位")
+                    TextField("例：后端开发、agent 开发", text: $keywords).textFieldStyle(.paper)
                 }
                 GridRow {
                     label("自动采集")
@@ -115,7 +115,7 @@ struct CollectTargetCard: View {
                     }
                 }
             }
-            Prose(text: "招聘类型和城市同时用于评分，修改后会重新评分。每个关键词分别搜索。", font: D.tiny)
+            Prose(text: "招聘类型和城市同时用于评分，修改后会重新评分。每个岗位分别搜索。助手搜索也使用这些条件。", font: D.tiny)
                 .foregroundStyle(D.faint)
             Prose(text: "BOSS 等需要登录的平台，首次采集需手动进行并在「今日」确认。使用应用期间不会自动采集。", font: D.tiny)
                 .foregroundStyle(D.faint)
@@ -139,7 +139,8 @@ struct CollectTargetCard: View {
         return bits.joined(separator: " · ")
     }
 
-    private static func split(_ s: String) -> [String] {
+    /// 「杭州、上海」「后端, 前端」都认。助手搜索那一页用同一个
+    static func split(_ s: String) -> [String] {
         s.split(whereSeparator: { "、,，;；\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 

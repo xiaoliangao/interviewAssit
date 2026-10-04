@@ -47,12 +47,12 @@ public struct AddRawResult: Codable, Sendable {
 }
 
 public struct AgentGoal: Codable, Sendable {
-    public let brief: String
+    public let extra: String
     public let sites: [String]
     public let maxCollect: Double
 
-    public init(brief: String, sites: [String], maxCollect: Double) {
-        self.brief = brief
+    public init(extra: String, sites: [String], maxCollect: Double) {
+        self.extra = extra
         self.sites = sites
         self.maxCollect = maxCollect
     }
@@ -61,6 +61,7 @@ public struct AgentGoal: Codable, Sendable {
 public struct AgentRunView: Codable, Sendable {
     public let id: String
     public let goal: AgentGoal
+    public let brief: String
     public let done: Bool
     public let stopReason: String?
     public let steps: [AgentStepView]
@@ -68,9 +69,10 @@ public struct AgentRunView: Codable, Sendable {
     public let budget: AgentRunView_budget
     public let provider: String?
 
-    public init(id: String, goal: AgentGoal, done: Bool, stopReason: String? = nil, steps: [AgentStepView], collected: [AgentRunView_collectedItem], budget: AgentRunView_budget, provider: String? = nil) {
+    public init(id: String, goal: AgentGoal, brief: String, done: Bool, stopReason: String? = nil, steps: [AgentStepView], collected: [AgentRunView_collectedItem], budget: AgentRunView_budget, provider: String? = nil) {
         self.id = id
         self.goal = goal
+        self.brief = brief
         self.done = done
         self.stopReason = stopReason
         self.steps = steps
@@ -116,13 +118,13 @@ public struct AgentRunView_collectedItem: Codable, Sendable {
 
 public struct AgentSetup: Codable, Sendable {
     public let sites: [AgentSite]
-    public let defaultBrief: String
     public let defaultSites: [String]
+    public let preferences: [String]
 
-    public init(sites: [AgentSite], defaultBrief: String, defaultSites: [String]) {
+    public init(sites: [AgentSite], defaultSites: [String], preferences: [String]) {
         self.sites = sites
-        self.defaultBrief = defaultBrief
         self.defaultSites = defaultSites
+        self.preferences = preferences
     }
 }
 

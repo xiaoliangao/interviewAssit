@@ -362,7 +362,8 @@ struct TextTabs<Value: Hashable>: View {
             ForEach(options, id: \.value) { o in
                 let on = o.value == selection
                 Button { selection = o.value } label: {
-                    Text(o.label).font(on ? selectedFont : font)
+                    // 窄栏里「网申 28」会被折成两行，标签只占一行
+                    Text(o.label).font(on ? selectedFont : font).lineLimit(1).fixedSize()
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(on ? D.ink : D.quiet)

@@ -158,7 +158,7 @@ pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，23 项，要本机 
 | `--gui-check` | **照双击那条路启动**，再问「窗口里到底有没有东西」。和 `--ui-check` 的区别不是查得更细，是**入口不同** —— 后者自己调 `boot()`，所以真启动路径根本不 boot 时它照样全绿。这个坑真出过：窗口开着、面板画着，一条数据都没有。现在它整段跑在 `app.run()` **之后**的一个 Task 里，所以多了一条「主队列活着」；「自动采集排上了」查的是定时器 —— 它在 `boot()` 成功之后才排上，双击那条路没走到那一行就永远不会敲—— 能跑到那一行本身就是证据，还配了一个走 Timer 的 25 秒看门狗（主队列死了的时候只有运行循环自己的东西还能报） |
 | `--web-check` | 内置浏览器（2026-10-03）。开浏览器窗口装一张**内置的合成表单页**，经 sidecar 走 `HostBrowserBridge` 把桥走一遍：snapshot 的数量和 label、填写读回、`<select>` 选中、文件框读回名字和大小、页面世界收到了 input / change、能力 6 项旁听否，再开一次 `https://example.com` 证明 https 能加载。再让 `web:outline` 把那张页的结构大纲落盘（有控件标签、没有填进去的值），再装一张比视口宽 1.6 倍的本地页证明**全览会缩到刚好放下、而且排版视口跟着变宽**（只画小不放宽的 magnification、会让 SVG 图标出毛病的 pageZoom 都过不了这一项），再开一次 `http://127.0.0.1:1/`（WebKit 自己的端口黑名单当场拒绝，不走网络）证明**打不开的页面会说原因**，最后往标题栏那一带里的「收起目录」钮上送两次单击（`NSWindow.sendEvent`，不动真鼠标）证明**工具条在标题栏里点得到、目录收起时让开了红绿灯** —— 窗口不在前台时这两项记「没法验」，不算过也不算挂。全过打印 `WEB-CHECK OK`。**不碰任何招聘网站**。`CV_WEB_SHOT=<图>` 拍下窗口（先试 `screencapture -l`，拍不到就 cacheDisplay + takeSnapshot 合成），`CV_WEB_SHOT_NAV=<图>` 另拍一张目录收起时的；`CV_WEB_PROBE=0` 不开 example.com，`CV_WEB_PROBE=<http(s) 网址>` 改探那个网址 —— 打包后想证明「这台机器开得了 BOSS 首页」就靠这个，只开一次、不登录。`--ui-check` 里那一行「内置浏览器 能力 6 项 · 旁听 否」也是经 sidecar 问回来的。正常启动时 `CV_OPEN_WEB=<网址>` 会顺手把内置浏览器开到那一页（`open --env CV_OPEN_WEB=… ChapterVerse.app` 也行）——给「先登录好再测」用，只开页不采集；从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过 |
 | `--voice-check` | 模拟面试的对话（2026-10-04）。**不开麦、不出声、不起 sidecar**：拿合成的时间线把 `Talk.swift` 的状态机逐条跑（说完 vs 停下来想、倒数里接着说、改字、打断要回声消除证实、咳嗽不算打断、暂停时回执压着、一个字没有不交、噪声下照样收尾、识别器重来字接得上、挑声音的排序），每条变异验过；再把这台机器最好的中文声音合成进内存一次（不放）证明「从麦克风那台引擎出声」走得通。全过打印 `VOICE-CHECK OK`。对话进行中的几屏离屏拍不到，`--shot … mock` 配 `CV_SHOT_TALK=listening\|settling\|thinking\|speaking\|editing\|paused\|tuning\|wrapup` 把画面摆成那一刻（字是写死的示例；`wrapup` 没有答过的块时会给第一题存一段示例回答 —— 写操作，只对临时数据目录开）。**真麦克风、回声消除灵不灵、外放时会不会自己打断自己，只能人测** |
-| `--agent-check` | 采集助手 / 找官网（2026-10-04）。照真的那条路跑一轮 —— 真 sidecar、内置浏览器（WebKit）、**真模型接入点** —— 每一步打出来：`--agent-check site <公司名>` 或 `--agent-check collect "<找什么>" [站点,站点] [收几个]`。会真的发请求给模型、开网页，collect 还会往岗位池里收，所以**不指 `ASSIT_DATA_DIR` 不跑**：复制一份数据目录（连 `assit.sqlite-wal` 和 `secrets/`）再指过去 |
+| `--agent-check` | 采集助手 / 找官网（2026-10-04）。照真的那条路跑一轮 —— 真 sidecar、内置浏览器（WebKit）、**真模型接入点** —— 每一步打出来：`--agent-check site <公司名>` 或 `--agent-check collect "<补充要求>" [站点,站点] [收几个]`（招聘类型、城市、岗位照那份数据目录的采集条件）。会真的发请求给模型、开网页，collect 还会往岗位池里收，所以**不指 `ASSIT_DATA_DIR` 不跑**：复制一份数据目录（连 `assit.sqlite-wal` 和 `secrets/`）再指过去 |
 
 ```bash
 cd apps/macos && swift build
@@ -417,7 +417,7 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 **左边那一栏只管看岗位，怎么把岗位弄进来在右边的首页**（`PoolHome.swift`，2026-10-04 用户：「中间信息密度太大」
 「最开始右边的空白不美观」「怎么让 agent 去采集…也没有设置目标的地方」）。栏头只剩两行：岗位池 N +「找岗位」（回首页；
 助手跑着时换成它的进度）、两栏 +「管理」。没选岗位时右边不再是一句「选一个岗位」，而是首页：怎么用（四步）、
-**让助手找**（目标、去哪儿找、收几个就地写，`AgentGoalForm`；以前那张 sheet 删了）、订阅官网（状态 + 管理订阅 / 现在查一遍）、
+**助手搜索**（招聘类型 / 城市 / 岗位 + 选填的补充要求、去哪儿找、收几个就地写，`AgentGoalForm`；以前那张 sheet 删了）、订阅官网（状态 + 管理订阅 / 现在查一遍）、
 BOSS（一句话说能不能采、卡在哪 + 打开 BOSS / 采 BOSS）、自己录（录入 / 打开浏览器），底下旁注口径复盘、采集源。
 读数据的错也写在首页顶上，不整页换掉 —— 不然连目标都写不了。列表行的「未披露 N」退成灰字：它不是你欠的判断，
 每行都上朱会把真正等你放行、解锁的那几处淹掉。
@@ -487,6 +487,10 @@ id 和接口采集同一种写法，所以手收的和订阅采到的是同一�
 招聘类型对不上沉底。`sources.yaml` 只放采集独有的两段：`target.keywords`（每个源逐个搜）和
 `schedule.every_hours`（0 = 不自动）。源自己写了关键词 / 城市的以源为准（`applyTarget`）。
 界面在采集源面板顶上（`CollectTargetCard`），改招聘类型或城市会按新口径重打一遍分。
+**助手搜索那一页的招聘类型 / 城市 / 岗位就是这一份**（2026-10-04，用户要「目标填模板：预设城市 + 岗位 + 校招/实习/社招，按它去 BOSS + 官网采」）：
+表单里改了，点「开始搜索」先存回采集条件再开跑；`AgentGoal` 只带 `extra`（补充要求）/ `sites` / `maxCollect`，
+core 在 `startAgentRun` 里自己读 `resolveTarget()` 拼目标（`run.brief`）—— 外壳传不进第二套条件，`tests/collect-agent.test.ts` 变异验过。
+跑到一半有人改了条件，这一轮照开始时的找。
 
 招聘类型怎么落到各站：BOSS 是 `jobType`（1902 实习 / 1901 全职，没有单独的校招档）；
 **腾讯、字节的实习和校招是另一个站**，不是同一个接口加参数 ——
@@ -541,7 +545,7 @@ id 和接口采集同一种写法，所以手收的和订阅采到的是同一�
 ### 采集助手：模型在内置浏览器里挑岗位（2026-10-04）
 
 plan S5.6「内置动作助手」的第一个落地，只管采集。`usecases/collect-agent.ts`（`ucAgent`），
-四条通道 `agent:setup / start / step / stop`；外壳是岗位池首页上的「让助手找」（目标就地写，`PoolHome.swift` 的 `AgentGoalForm`）+ 浏览器右栏的进度（`CollectAgent.swift`，顶上照着目标）。
+四条通道 `agent:setup / start / step / stop`；外壳是岗位池首页上的「助手搜索」（条件就地写，`PoolHome.swift` 的 `AgentGoalForm`；招聘类型 / 城市 / 岗位即采集条件，见上）+ 浏览器右栏的进度（`CollectAgent.swift`，顶上照着目标）。
 用户的原话是「让 app 里的 agent llm 操作内置浏览器完成目标职位的采集（从网申、BOSS 上）」。
 
 **模型每一步只能从五个动作里挑一个**：`search(site, keyword, city?)` / `open(ref)` / `collect(ref, why)` /

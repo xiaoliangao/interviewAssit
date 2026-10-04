@@ -14,6 +14,7 @@ import {
   scaffold,
   trip,
   ucAgent,
+  ucIngest,
   type Db,
   type Provider,
 } from '@assit/core';
@@ -111,7 +112,7 @@ async function runAll(run: ucAgent.AgentRun, deps: ucAgent.AgentDeps): Promise<u
   return ucAgent.agentView(run);
 }
 
-const goal = (sites: string[], maxCollect = 5): ucAgent.AgentGoal => ({ brief: '找后端实习，杭州，Go', sites, maxCollect });
+const goal = (sites: string[], maxCollect = 5): ucAgent.AgentGoal => ({ extra: '找后端实习，杭州，Go', sites, maxCollect });
 
 describe('采集助手：一轮完整的路', () => {
   it('搜 → 开 → 收 → 结束；开过的页只有搜索页和搜索结果里的那一条，收进来的有分', async () => {
@@ -448,12 +449,30 @@ describe('飞书招聘：找实习先去同一租户的 campus 站，那边没�
   });
 });
 
-describe('站点清单', () => {
-  it('订阅了的飞书招聘官网也能让助手去搜', async () => {
+describe('站点清单与目标', () => {
+  it('订阅了的飞书招聘官网也能让助手去搜；BOSS 和官网在前，全网垫底', async () => {
     saveSource({ platform: 'feishu', id: 'xpeng', company: '小鹏汽车', url: 'https://xiaopeng.jobs.feishu.cn/index', browserUa: true, keywords: [], cities: [], pages: 1, enabled: true });
-    const s = ucAgent.agentSetup(db);
-    expect(s.sites.map((x) => x.id)).toContain('feishu:xpeng');
-    expect(s.defaultBrief).toContain('社招');
+    const ids = ucAgent.agentSetup(db).sites.map((x) => x.id);
+    expect(ids).toContain('feishu:xpeng');
+    expect(ids[0]).toBe('boss');
+    expect(ids.at(-1)).toBe('web');
+  });
+
+  it('招聘类型、城市、岗位取「采集条件」那一份，补充要求只是追加', () => {
+    ucIngest.saveCollectTarget(db, { seeking: '实习', cities: ['杭州'], keywords: ['后端开发', 'agent 开发'], everyHours: 0 });
+    const run = ucAgent.startAgentRun({ extra: '不要外包', sites: ['tencent'], maxCollect: 3 });
+    expect(run.brief).toContain('招聘类型：实习');
+    expect(run.brief).toContain('城市：杭州');
+    expect(run.brief).toContain('岗位：后端开发、agent 开发');
+    expect(run.brief).toContain('补充要求：不要外包');
+    // 跑到一半改了条件：这一轮照开始时的找
+    ucIngest.saveCollectTarget(db, { seeking: '校招', cities: ['上海'], keywords: ['前端'], everyHours: 0 });
+    expect(ucAgent.agentView(run).brief).toContain('招聘类型：实习');
+  });
+
+  it('岗位和补充要求都空着不开始', () => {
+    ucIngest.saveCollectTarget(db, { seeking: '实习', cities: [], keywords: [], everyHours: 0 });
+    expect(() => ucAgent.startAgentRun({ extra: '  ', sites: ['tencent'], maxCollect: 3 })).toThrow(/请填写要找的岗位/);
   });
 });
 

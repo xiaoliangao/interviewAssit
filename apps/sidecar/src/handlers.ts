@@ -411,7 +411,7 @@ export function registerHandlers(): void {
   // 外壳每次只让它走一步、画出来再要下一步，这里没有自己往下跑的循环
   on('agent:setup', () => ucAgent.agentSetup(getDb()));
   on('agent:start', (goal: ucAgent.AgentGoal) => {
-    for (const r of agentRuns.values()) ucAgent.stopAgentRun(r, '开了新的一轮');
+    for (const r of agentRuns.values()) ucAgent.stopAgentRun(r, '已开始新一轮');
     agentRuns.clear();
     const r = ucAgent.startAgentRun(goal);
     agentRuns.set(r.id, r);
@@ -424,7 +424,7 @@ export function registerHandlers(): void {
   on('agent:stop', (runId: string) => ucAgent.agentView(ucAgent.stopAgentRun(agentRunOf(runId))));
   // 给公司名找招聘官网。同上：一轮在内存里、一步一调、和采集共用锁；找到了不替人订阅
   on('agent:find-site-start', (company: string) => {
-    for (const r of findRuns.values()) ucFindSite.stopFindSite(r, '开了新的一轮');
+    for (const r of findRuns.values()) ucFindSite.stopFindSite(r, '已开始新一轮');
     findRuns.clear();
     const r = ucFindSite.startFindSite(company);
     findRuns.set(r.id, r);

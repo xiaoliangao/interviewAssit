@@ -938,14 +938,15 @@ struct JobsColumn: View {
         .padding(.horizontal, D.group).padding(.top, D.group).padding(.bottom, D.group)
     }
 
+    /// 只在窄栏（开着浏览器时）出现，放不下四个字的钮：旁边已经选着网申 / BOSS，钮上只留动词
     @ViewBuilder private var collectButton: some View {
         switch model.poolSource {
         case .portal:
-            Button(model.busy ? "正在检查…" : "立即检查") { Task { await model.collectPortals() } }
+            Button(model.busy ? "正在检查…" : "检查") { Task { await model.collectPortals() } }
                 .disabled(model.busy || model.agentRunning || model.portalSources.isEmpty)
                 .help(model.portalSources.isEmpty ? "尚未订阅官网" : "检查已订阅官网的新岗位")
         case .boss:
-            Button(model.busy ? "正在采集…" : "采集 BOSS") { Task { await model.collectBoss() } }
+            Button(model.busy ? "正在采集…" : "采集") { Task { await model.collectBoss() } }
                 .disabled(model.busy || model.agentRunning || model.bossSource?.enabled != true)
                 .help("在内置浏览器中采集 BOSS 直聘的岗位")
         }
