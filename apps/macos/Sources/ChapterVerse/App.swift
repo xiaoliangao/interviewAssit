@@ -606,7 +606,7 @@ struct ContentView: View {
             get: { model.sidebarCollapsed ? .detailOnly : .all },
             set: { model.sidebarCollapsed = ($0 == .detailOnly) })
         return NavigationSplitView(columnVisibility: columns) {
-            SidebarView(model: model, panel: $panel).frame(minWidth: 220)
+            SidebarView(model: model, panel: $panel).frame(minWidth: SidebarView.width)
         } detail: {
             switch panel {
             case .today: TodayPanel(model: model, panel: $panel)
@@ -686,6 +686,9 @@ struct SetupView: View {
 /// 单独成一个视图不是为了整洁 —— 截图模式要用同样这块内容，
 /// 但不能用 NavigationSplitView 装（ImageRenderer 渲不出它，只给一张占位图）
 struct SidebarView: View {
+    /// 目录的宽度。开浏览器时岗位池那一列收成同样宽（用户要求「和主页面左栏一致」）
+    static let width: CGFloat = 220
+
     @ObservedObject var model: AppModel
     @Binding var panel: Panel
 
@@ -810,8 +813,11 @@ struct JobsPanel: View {
         HSplitView {
             // 封个顶：HSplitView 不太理 idealWidth，不封的话列表和右边对半分 ——
             // 一列岗位用不了 600 宽，而网页和详情都缺宽度
+            // 浏览器那一侧：岗位池收成和目录一样宽，网页才宽得起来
             JobsColumn(model: model, selected: $selected)
-                .frame(minWidth: 300, idealWidth: 340, maxWidth: 420)
+                .frame(minWidth: model.poolBrowser ? SidebarView.width : 300,
+                       idealWidth: model.poolBrowser ? SidebarView.width : 340,
+                       maxWidth: model.poolBrowser ? SidebarView.width : 420)
             if model.poolBrowser {
                 // 页面活在 WebHost 里，换回详情再换回来原样还在
                 BrowserView(model: model, web: WebHost.shared)
@@ -841,35 +847,7 @@ struct JobsColumn: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: D.inline) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("岗位池").font(D.sectionTitle)
-                    Text("\(model.jobs.count)").font(D.small).monospacedDigit()
-                        .foregroundStyle(D.faint)
-                }
-                Spacer(minLength: D.inline)
-                Button("粘贴岗位") { pasting = true }
-                switch model.poolSource {
-                case .portal:
-                    Button(model.busy ? "采集中…" : "查一遍") { Task { await model.collectPortals() } }
-                        .disabled(model.busy || model.portalSources.isEmpty)
-                        .help(model.portalSources.isEmpty ? "还没订阅官网" : "把订阅的官网都查一遍")
-                case .boss:
-                    Button(model.busy ? "采集中…" : "采 BOSS") { Task { await model.collectBoss() } }
-                        .disabled(model.busy || model.bossSource?.enabled != true)
-                        .help("在内置浏览器里打开 BOSS 的搜索页，读页面上显示出来的岗位")
-                }
-            }
-            .controlSize(.small)
-            .padding(.horizontal, D.group).padding(.top, D.group).padding(.bottom, D.inline)
-            tabs
-            Group {
-                switch model.poolSource {
-                case .portal: PortalStrip(model: model) { subscribing = true }
-                case .boss: BossStrip(model: model)
-                }
-            }
-            .padding(.horizontal, D.group).padding(.bottom, D.group)
+            if model.poolBrowser { compactHead } else { fullHead }
             Divider().overlay(D.rule)
             GroupedJobList(model: model, selected: $selected)
         }
@@ -889,6 +867,77 @@ struct JobsColumn: View {
         .paperSheet(isPresented: $reviewing) { ReviewSheet(model: model, open: $reviewing) }
         .paperSheet(isPresented: $collecting) { SourcesSheet(model: model, open: $collecting) }
         .paperSheet(isPresented: $subscribing) { PortalSheet(model: model, open: $subscribing) }
+    }
+
+    /// 浏览器那一侧的抬头：220 宽里只放「回去」、两栏和这一栏的采集钮。
+    /// 粘贴、口径复盘、采集源、订阅这些低频的事回到详情那一侧再做 —— 挤进来每一样都只剩半个字
+    private var compactHead: some View {
+        VStack(alignment: .leading, spacing: D.inline) {
+            HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                // 目录是开浏览器时我们收起来的，人得有一个看得见的地方回去 ——
+                // 工具条左端那颗图标只开目录、不换回详情，没人会把它当成「返回」
+                // 用纸色按钮不用旁注：这是这一屏唯一的出口，得一眼找得到
+                Button { model.poolBrowser = false } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
+                        Text("返回")
+                    }
+                }
+                .controlSize(.small)
+                // 不挂 esc：按键等价先于网页拿到按键，网页里按 esc 关个弹层就会把人踢出浏览器
+                .help("回到岗位详情，目录也放出来")
+                Spacer(minLength: D.inline)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("岗位池").font(D.bodyEmph)
+                    Text("\(model.jobs.count)").font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
+                }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                TextTabs(
+                    selection: Binding(get: { model.poolSource }, set: { model.poolSource = $0 }),
+                    options: [(.portal, "网申 \(model.poolCount(.portal))"), (.boss, "BOSS \(model.poolCount(.boss))")],
+                    font: D.small, selectedFont: .system(size: 12, weight: .medium))
+                Spacer(minLength: 4)
+                collectButton.controlSize(.small)
+            }
+        }
+        .padding(.horizontal, D.group).padding(.top, D.group).padding(.bottom, D.group)
+    }
+
+    @ViewBuilder private var collectButton: some View {
+        switch model.poolSource {
+        case .portal:
+            Button(model.busy ? "采集中…" : "查一遍") { Task { await model.collectPortals() } }
+                .disabled(model.busy || model.portalSources.isEmpty)
+                .help(model.portalSources.isEmpty ? "还没订阅官网" : "把订阅的官网都查一遍")
+        case .boss:
+            Button(model.busy ? "采集中…" : "采 BOSS") { Task { await model.collectBoss() } }
+                .disabled(model.busy || model.bossSource?.enabled != true)
+                .help("在内置浏览器里打开 BOSS 的搜索页，读页面上显示出来的岗位")
+        }
+    }
+
+    @ViewBuilder private var fullHead: some View {
+            HStack(spacing: D.inline) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("岗位池").font(D.sectionTitle)
+                    Text("\(model.jobs.count)").font(D.small).monospacedDigit()
+                        .foregroundStyle(D.faint)
+                }
+                Spacer(minLength: D.inline)
+                Button("粘贴岗位") { pasting = true }
+                collectButton
+            }
+            .controlSize(.small)
+            .padding(.horizontal, D.group).padding(.top, D.group).padding(.bottom, D.inline)
+            tabs
+            Group {
+                switch model.poolSource {
+                case .portal: PortalStrip(model: model) { subscribing = true }
+                case .boss: BossStrip(model: model)
+                }
+            }
+            .padding(.horizontal, D.group).padding(.bottom, D.group)
     }
 
     /// 两栏 + 两件低频的事。
@@ -1187,7 +1236,7 @@ struct ShotView: View {
                 PortalSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
             case .jobs where subTab == "browser" || subTab == "web":
                 // 右边换成浏览器（`jobs.browser` 在 BOSS 栏，`jobs.web` 在网申栏）
-                JobsColumn(model: model, selected: $selected).frame(width: 320)
+                JobsColumn(model: model, selected: $selected).frame(width: SidebarView.width)
                 Divider()
                 BrowserView(model: model, web: WebHost.shared).frame(maxWidth: .infinity)
             case .jobs:
