@@ -474,6 +474,10 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
   整体按一张校样排：标题宋体（`D.display`，只用在 ≥16 号）、数字衬线、底色暖纸、
   正文进 780 宽的版心（`panelSurface()`）。主操作用 `.buttonStyle(.ink)`，
   不用 `.borderedProminent` —— 后者是系统强调色（多半是蓝）。
+  **其余按钮不写样式，默认就是纸色按钮 `.paper`**（细墨线空心框，和 `.ink` 同尺寸；删除不上朱，字退成灰），
+  低频的写成旁注 `.note`，纯图标 `.icon`。按钮样式只能从树根往下传，而 sheet 是另一棵树、根上的进不去 ——
+  所以**弹 sheet 一律 `.paperSheet`、装视图树一律 `paperHost`**（`tests/shell-style.test.ts` 拦裸 `.sheet(` /
+  `NSHostingView(` 和系统按钮样式）。SwiftUI 的 `Menu` 在这个 App 里不认自定义按钮样式，能摊开就摊成按钮。
   core 的英文枚举（sent / chat / core_stack）过 `Words` 再上屏
 - 面板一个文件，重的那几个再拆一个 `*Editing.swift` 放 `AppModel` 的扩展
 
@@ -607,6 +611,7 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | `tests/redact.test.ts` | 脱敏守门：输入含 `AKIA…` / 内网 IP / 连接串 / 私钥块，断言输出不含 |
 | `tests/protocol.test.ts` | 契约守门：协议里每个通道都有实现、纯外壳通道没被 sidecar 也接一遍、反向能力外壳都给了、sidecar 不认识外壳、Swift 生成物没漂移 |
 | `tests/sidecar.test.ts` | 传输守门：真起一个 sidecar 进程走真实帧 —— 一来一回、异常变成结构化错误、反向调用、二进制（PCM）过 JSON 不坏、帧在任意字节位置被切开都能拼回来 |
+| `tests/shell-style.test.ts` | 外壳按钮守门（读 Swift 源码）：sheet / NSHostingView 只经 `paperSheet` / `paperHost`、两个入口确实挂了纸色按钮和纸底、不出现系统按钮样式（bordered / borderless / link…）。逐条变异验过 |
 | `tests/web-scripts.test.ts` | 页面脚本守门（vm + 手写 DOM 桩 `tests/dom-stub.ts`，不引 jsdom）：按钮不给 ref、label 三种取法、原生 setter 让 React 那层追踪认得、`<select>` 选中、文件读回名字和大小 |
 | `tests/maintain.test.ts` | 生命周期守门：下架按站算不按日历、粘贴的不下架不过期、保护名单逐项（投递 / 批准 / 待投 / 忽略 / 简历 / 面试 / 录音）、每条指向岗位的外键都在 `JOB_REFERENCES` 里、投递冻结的 JD 文件不回收、首轮没放行的访问记账不删。逐条变异验过 |
 | `tests/collect-target.test.ts` | 采集目标守门：招聘类型进 BOSS 地址、腾讯 / 字节换校招站（断言的是「问了什么」：参数名、项目号、请求头、城市码）、多城市按你列的顺序落、`hire_type` 不被契约丢掉；自动采集首轮不跑、正在用时让一拍、手动刚跑过不重来 |

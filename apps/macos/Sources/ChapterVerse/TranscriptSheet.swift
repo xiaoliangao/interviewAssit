@@ -116,7 +116,7 @@ struct TranscriptSheet: View {
                             Button(role: .destructive) { turns?.remove(at: i) } label: {
                                 Image(systemName: "trash")
                             }
-                            .buttonStyle(.borderless).help("删掉这一问")
+                            .buttonStyle(.icon).help("删掉这一问")
                         }
                         TextField("面试官问的", text: binding(i, \.question), axis: .vertical)
                             .textFieldStyle(.roundedBorder).font(D.small)

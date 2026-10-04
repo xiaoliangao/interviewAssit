@@ -43,7 +43,7 @@ struct SourcesSheet: View {
         }
         .padding(16)
         .frame(width: 760, height: 620)
-        .sheet(item: $editing) { e in
+        .paperSheet(item: $editing) { e in
             SourceEditor(model: model, row: e.row) { editing = nil }
         }
         .task {
@@ -98,7 +98,7 @@ struct SourcesSheet: View {
                 Button(role: .destructive) {
                     Task { await model.removeSource(s.id) }
                 } label: { Image(systemName: "trash") }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.icon)
             }
             // 「这条路缺什么」必须在点采集之前说。以前要登录的那几个平台
             // 是点下去、等一会儿、再收到一句「找不到 agent-browser-cli」
