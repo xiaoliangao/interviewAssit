@@ -228,7 +228,7 @@ export async function ingestCurrent(db: Db, bridge: BrowserBridge, tabId: string
     if (!company) {
       throw new Error('还不知道这家飞书招聘官网是哪家公司。先在岗位池「网申」那一栏订阅它（订阅时填公司名），再回来收。');
     }
-    return land(db, parsePortalDetail(await bridge.exec(tabId, PORTAL_DETAIL_JS), portal, company));
+    return landPosting(db, parsePortalDetail(await bridge.exec(tabId, PORTAL_DETAIL_JS), portal, company));
   }
   // 独立详情页、或者列表页右边已经展开了一个岗位，都算；光有列表没展开不算
   if (!jobId) {
@@ -242,7 +242,7 @@ export async function ingestCurrent(db: Db, bridge: BrowserBridge, tabId: string
     trip(db, m.site, risk.lock ?? 'rate_limited', risk.reason ?? '未知');
     throw new RiskTripped(m.label, risk.reason ?? '未知');
   }
-  return land(db, m.dom.parseDetailDom(raw));
+  return landPosting(db, m.dom.parseDetailDom(raw));
 }
 
 /** 飞书招聘的页面不报公司名：注册表认得这个租户就用它的，否则看订阅里有没有这一家 */
@@ -261,8 +261,8 @@ function portalCompany(page: PortalPage): string | null {
   return null;
 }
 
-/** 入库、打这一条的分 —— BOSS 和官网页共用 */
-function land(db: Db, p: Posting): WebIngestResult {
+/** 入库、打这一条的分 —— BOSS、官网页、采集助手共用 */
+export function landPosting(db: Db, p: Posting): WebIngestResult {
   // 详情页只写城市、不写区，列表页写到区（BOSS）；官网详情页的城市也可能认不出。池里已经有这条挂牌时
   // 沿用它那个岗位的城市 —— 否则身份键对不上，入库会另建一个岗位、再把挂牌挪过去，同一个岗位在池里成了两条
   const prev = db

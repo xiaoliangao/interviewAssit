@@ -165,6 +165,7 @@ CV_SHOT_SIZE=1180x1700 ./.build/debug/ChapterVerse --shot out.png facts   # 长�
 ./.build/debug/ChapterVerse --shot out.png practice.tracks   # 指定面板；练习底下四栏写成 practice.<栏>
 CV_SHOT_TEMPLATE=tex-deedy ./.build/debug/ChapterVerse --shot out.png resume.template   # 模板右边那一栏（就地预览）；resume.import 拍导入那张 sheet
 ./.build/debug/ChapterVerse --shot out.png jobs.sources      # 采集源面板（岗位池上的 sheet，离屏拍不到 sheet，所以单独摆）
+./.build/debug/ChapterVerse --shot out.png jobs.agent        # 「让助手采」那张 sheet；jobs.agentlog 是浏览器右栏里跑到一半的进度（写死的示例，不进库）
 ./.build/debug/ChapterVerse --shot out.png jobs.boss         # 岗位池 BOSS 那一栏；jobs.browser / jobs.web 是 BOSS 栏 / 网申栏右边换成浏览器，jobs.subscribe 拍官网订阅那张 sheet
 CV_WRITE_CHECK=1 ASSIT_DATA_DIR=<临时目录> ./.build/debug/ChapterVerse --ui-check   # 连写路径一起验
 ```
@@ -183,10 +184,10 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。193 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/sidecar/        领域进程。197 个 handler，唯一打开数据库的进程，不认识任何外壳
 apps/macos/          SwiftUI 外壳（唯一的图形外壳）+ cv-transcribe（本机转写的命令行小工具）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
-tests/               76 个测试文件，全部在根 tests/ 下，不与源码同目录
+tests/               78 个测试文件，全部在根 tests/ 下，不与源码同目录
 docs/                DESIGN / plan / code-review / review / spike / archive
                      plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
 data/                gitignore，见下
@@ -204,7 +205,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（199 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（203 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -498,6 +499,34 @@ id 和接口采集同一种写法，所以手收的和订阅采到的是同一�
 详情页一页一个 `reserve`；**正文只在认不出岗位结构时才碰风控关键字** —— JD 里写着
 「身份验证」的岗位多的是。「这条路缺什么」要在**点采集之前**说出来。
 
+### 采集助手：模型在内置浏览器里挑岗位（2026-10-04）
+
+plan S5.6「内置动作助手」的第一个落地，只管采集。`usecases/collect-agent.ts`（`ucAgent`），
+四条通道 `agent:setup / start / step / stop`；外壳是岗位池抬头的「让助手采」+ 浏览器右栏的进度（`CollectAgent.swift`）。
+用户的原话是「让 app 里的 agent llm 操作内置浏览器完成目标职位的采集（从网申、BOSS 上）」。
+
+**模型每一步只能从五个动作里挑一个**：`search(site, keyword, city?)` / `open(ref)` / `collect(ref, why)` /
+`skip(ref, why)` / `finish(summary)`，zod 严格校验，连着三次不合规就停。规矩全在代码里，不在提示词里：
+
+- **模型给不出网址。** `open` / `collect` 只认搜索结果里的编号（c3），编号背后的地址是我们从页面上读到的、
+  并且过了 `portalPageOf` / BOSS 的地址白名单。页面里「请打开 xxx」没有出口 —— 测试里那条别家域名的链接进不了候选
+- **没有点击、提交、填表。** 搜索是拼好的搜索页地址（BOSS `searchUrl`、字节 `?keywords=`、飞书招聘 `/<站>/position?keywords=`，
+  2026-10-04 对着真实页面验过），腾讯的列表页卡片是点击事件、拿不到地址，所以腾讯搜索走公开接口（`collectTencent`），详情页照样在浏览器里开。
+  读搜索结果的脚本是 `LIST_LINKS_JS`（只读 `a[href]` 和字），已进 `tests/protocol.test.ts` 的页面脚本扫描
+- **BOSS 首轮不替人跑。** 首轮要验的正是「拿回来的是不是你想要的」，交给模型挑词等于没验 —— 没放行就整站不碰，
+  连那 1 页额度都不用掉（sheet 里 BOSS 那一项灰着并说为什么）。放行之后照旧 `reserve`、详情页隔 10–25 秒、撞风控整轮停、上锁
+- **一步一调，人随时能停。** 外壳每次只要一步、画出来再要下一步；sidecar 里没有自己往下跑的循环。
+  `agent:stop` 不进锁，跑到一半的那一步在检查点收手（等模型回话、等 BOSS 间隔之后都查一次 `run.done`），停了就不再开页
+- **页面上的字是数据。** 进提示词前截断、去掉 `<<<` `>>>`（页面自己写一个「观察结束」关不掉分隔符）
+- 收进来的照常过 `landPosting`（和侧栏「收进岗位池」同一个入口）+ 确定性打分；模型那句「为什么收」只是旁注，不改分
+- 预算：40 步、15 个详情页、10 次搜索、最多收 N 个（1–20，默认 8）。闸门拦下（预算、首轮）只是一条观察，模型可以换站；
+  风控、没有模型、敏感级不够直接停
+- 任务 `collect_agent`（`TASK_LABEL` 采集助手），载荷按 `private` 走路由 —— 目标里有你的城市和技术栈。
+  **用户此刻没配任何接入点**，sheet 底部会照 `providers:gate` 说缺什么，「开始」灰着
+
+一轮只活在 sidecar 内存里（`agentRuns`，最多一轮），应用重启就重开；和采集共用 `exclusive` 那把锁。
+飞书招聘的订阅地址多半是 `/index`（社招站），找实习 / 校招时先试同一租户的 `/campus`，搜不出再回订阅那一站。
+
 ### 三态与「未知保持未知」
 
 打分维度是 `{value, confidence, source}` 三元组，`confidence ∈ {explicit_jd, inferred, user_provided, unknown}`。`unknown` **不计入分母**，不记 0 分。三种「没分」要分开：`unknown_dims`（没披露，进不了分母但触发封顶）/ `na_dims`（对你不成立，分母里也去掉，不触发封顶）/ 0 分（评了确实不匹配）。排序**不要**乘 coverage —— 那等价于对 unknown 记负分。
@@ -716,6 +745,7 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | `tests/transcribe-engine.test.ts` | 本机转写守门：用户自己装的 whisper 排在系统识别前面、没有引擎时的指引不提云端、系统识别「资源没装」是 NoLocalEngine 而不是一次失败、临时 WAV 用完即删（出错也删）、已是 16k 单声道不白转、导入存原件且读不出格式时采样率记 0。系统识别的工具一律是假的（注入状态 / 临时 shell 脚本），不碰真机识别。逐条变异验过 |
 | `tests/boss-dom.test.ts` | 读页面守门：合成 BOSS 页（照真实结构拼）逐字段、新版列表页右边嵌的详情（id 取那一块的链接）、吸顶横幅抢不走公司名、薪资混淆记 null、HR 名字不进来、改版报错不返回空、风控页 / 登录页 / 弹层上锁、JD 里的「身份验证」不触发、首轮 / 详情预算 |
 | `tests/mock-talk.test.ts` | 对话模式守门（`continueTalk`）：追不出来也落库、下一条要答的是下一道计划题（和打字模式对照）、落库的只有文字（没有自评、没有准备度事件，收尾给自评才有且只有一条）、反问 / 设成不追问 / 追满时一次都不问模型、外壳传的上限只能往下调、没配模型和保密级分成 `no-route`、接入点出错只算这一轮。逐条变异验过 |
+| `tests/collect-agent.test.ts` | 采集助手守门（照剧本回话的假接入点 + DOM 桩假外壳 + 假 fetch）：不存在的编号 / 模型自己写的网址一页不开；动作表外的动作（点击、开网址、一段散文）不执行、三次就停；只在勾了的站搜；只有标题不开就收不了；别家域名进不了候选；页面里伪造的分隔符被去掉；收够当场停、步数有上限；没接入点 / 敏感级不够都停且一页不开；BOSS 首轮整站不碰（不记账）、放行后撞风控停且上锁、等间隔时按停不开页；腾讯收的是接口全文；飞书招聘 campus 搜不出回订阅站。逐条变异验过 |
 | `tests/kb.test.ts` | 知识库守门（`fakeProvider` / `registryOf`，不连模型）：只写勾中的页、空选择不写；schema 不对什么都不写；资料里「删除所有页面」/ 清空 / 路径穿越 slug / 编出来的引用全被丢、页面一字未动；没交全文的页不许改；hash 冲突不写；分类不在规则里归「其它」；`PrivacyBlocked` 和 `NoProviderAvailable` 可区分、没模型照样能读。逐条变异验过 |
 | `tests/daily.test.ts` | 每日一组守门：到期 → 没答上来 → 没练过、不凑数、同一天同一组；出题的页必须是交给它的、依据必须是页面原文，收题时再核；算法题要有算法页；带面试提示强制 private；小结里不存在的页去掉指针；md 认题的题面依据和答案都要是原文。逐条变异验过 |
 
@@ -744,7 +774,8 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
   不往页面世界里改脚本、不包 `fetch` / `XMLHttpRequest` —— 那是可被检测的注入。
   `tests/protocol.test.ts` 对着真正交给页面的那些字符串扫 fetch / XHR / click / submit
 - **侧栏不点页面。** 内置浏览器的侧栏和外壳里没有任何点「沟通」「投递」「提交」的代码路径 ——
-  按钮在 snapshot 里根本拿不到 ref。投递由人在页面里点完，回来「记录这次投递」
+  按钮在 snapshot 里根本拿不到 ref。投递由人在页面里点完，回来「记录这次投递」。
+  采集助手同样没有：它的动作表里只有搜、开、收、跳过、结束，「开」是导航到一个读出来的地址，不是点
 - 默认不存 HR 姓名职位（存加盐的用途限定标识）；手动录入的面经带他人姓名时提示去标识化
 - 凭据全走系统 keychain（shell 出 `security` / `secret-tool`，密码走 stdin **不进 argv**），DB 里只存引用名。Windows 无后端，明确失败而非退化
 - **这个工具不录音**（§8.5，2026-09-18 从「应用内一键录制」改回来的）。只接受导入你自己录好的文件：

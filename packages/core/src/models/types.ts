@@ -29,7 +29,9 @@ export type Task =
   /** 每日练习做完之后的小结（drill/daily.ts）。只给人看，不改排期 */
   | 'practice_digest'
   /** 让模型从一份 Markdown 里认题（drill/import-md-llm.ts）。题和答案都必须是原文子串 */
-  | 'md_extract';
+  | 'md_extract'
+  /** 采集助手每一步挑一个动作（usecases/collect-agent.ts）。动作表是固定的，模型给不出网址 */
+  | 'collect_agent';
 
 /**
  * 任务在界面上的说法。下面两种错误的文案会原样上屏，「kb_ingest 这一步」是一个标识符，
@@ -48,12 +50,13 @@ export const TASK_LABEL: Record<Task, string> = {
   kb_quiz: '按知识库出题',
   practice_digest: '练习小结',
   md_extract: '让模型认题',
+  collect_agent: '采集助手',
 };
 
 export const ALL_TASKS: Task[] = [
   'code_analysis', 'code_map', 'resume_rewrite', 'jd_extract',
   'interview_chat', 'question_answer', 'email_classify', 'transcript_extract',
-  'kb_ingest', 'kb_quiz', 'practice_digest', 'md_extract',
+  'kb_ingest', 'kb_quiz', 'practice_digest', 'md_extract', 'collect_agent',
 ];
 
 /**

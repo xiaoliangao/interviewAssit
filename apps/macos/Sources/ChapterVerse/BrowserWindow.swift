@@ -140,7 +140,13 @@ struct BrowserView: View {
             .frame(minWidth: BrowserSidebar.webMinWidth)
             if sidebarShown && fits {
                 Divider().overlay(D.rule)
-                BrowserSidebar(model: model, web: web, band: band)
+                Group {
+                    if let run = model.agent, model.agentPane {
+                        AgentLog(model: model, run: run, band: band)
+                    } else {
+                        BrowserSidebar(model: model, web: web, band: band)
+                    }
+                }
                     .frame(width: min(max(CGFloat(sidebarWidth), range.lowerBound), range.upperBound))
                     .overlay(alignment: .leading) {
                         SidebarGrip(width: $sidebarWidth, range: range)
@@ -506,6 +512,16 @@ struct BrowserSidebar: View {
                 }
             })
         .background(D.paper)
+        // 助手这一轮还在（跑着或刚停）：右上角留一个回到进度的口子，和进度那边的「这一页」对称
+        .overlay(alignment: .topTrailing) {
+            if model.agent != nil {
+                Button("助手") { model.agentPane = true }
+                    .buttonStyle(.note)
+                    .frame(height: band > 0 ? band : nil)
+                    .padding(.top, band > 0 ? 0 : D.group)
+                    .padding(.trailing, D.group + 8)
+            }
+        }
         .task(id: ctx?.job?.jobId) {
             guard let id = ctx?.job?.jobId else { detail = nil; return }
             if model.detail?.jobId == id { detail = model.detail }

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   CHANNELS, FILL_JS, HOST_CHANNELS, READ_LOCATION_JS, READ_TEXT_JS, OUTLINE_JS, SCROLL_JS, SHELL_ONLY, SNAPSHOT_JS,
-  UPLOAD_BODY, UPLOAD_JS, bossDom,
+  UPLOAD_BODY, UPLOAD_JS, bossDom, PORTAL_DETAIL_JS, ucAgent,
 } from '@assit/core';
 
 /**
@@ -192,7 +192,8 @@ describe('内置浏览器：零注入、隔离世界、不点页面', () => {
       SNAPSHOT: SNAPSHOT_JS(), FILL: FILL_JS('@e1', 'x'), UPLOAD_BODY, UPLOAD: UPLOAD_JS('@e1', 'a.pdf', 'application/pdf', 'AA=='),
       READ_TEXT: READ_TEXT_JS, READ_LOCATION: READ_LOCATION_JS, SCROLL: SCROLL_JS, OUTLINE: OUTLINE_JS(),
       'BOSS 列表': bossDom.listJs, 'BOSS 详情': bossDom.detailJs,
-      'BOSS 列表就绪': bossDom.listReadyJs, 'BOSS 详情就绪': bossDom.detailReadyJs,
+      'BOSS 列表就绪': bossDom.listReadyJs, 'BOSS 详情就绪': bossDom.detailReadyJs, 'BOSS 当前页': bossDom.currentJs,
+      '官网详情页': PORTAL_DETAIL_JS, '采集助手读搜索结果': ucAgent.LIST_LINKS_JS,
     };
     const banned = /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\.click\s*\(|\.submit\s*\(|requestSubmit|createElement\s*\(|appendChild|insertAdjacent|innerHTML\s*=|\beval\s*\(|new\s+Function/;
     const hits = Object.entries(scripts).filter(([, js]) => banned.test(js)).map(([k, js]) => `${k}: ${js.match(banned)![0]}`);

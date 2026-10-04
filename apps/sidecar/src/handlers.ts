@@ -12,6 +12,7 @@ import {
   ucRepomap,
   ucResume,
   ucWeb,
+  ucAgent,
   HostBrowserBridge,
   webSelfCheck,
   allTemplates,
@@ -217,6 +218,14 @@ let speaking: SpeakHandle | null = null;
 /** 内置浏览器那座桥。每次新建：它只是 `host()` 外面薄薄一层，能力探测按次缓存 */
 const webBridge = (): HostBrowserBridge => new HostBrowserBridge(host);
 
+/** 采集助手的那一轮（最多一轮） */
+const agentRuns = new Map<string, ucAgent.AgentRun>();
+function agentRunOf(id: string): ucAgent.AgentRun {
+  const r = agentRuns.get(id);
+  if (!r) throw new Error('这一轮已经不在了（应用重启过），重新开一轮');
+  return r;
+}
+
 let db: Db | null = null;
 function getDb(): Db {
   if (!db) db = openDb();
@@ -372,6 +381,24 @@ export function registerHandlers(): void {
   // 自检：不碰库，只在外壳给的那张合成表单页上把桥走一遍
   on('web:check', (tabId: string, opts: { file: string; probeUrl?: string | null }) =>
     webSelfCheck(webBridge(), tabId, opts));
+
+  // ── 采集助手（plan S5.6）────────────────────────────────────────────
+  //
+  // 一轮只活在内存里：它就是人盯着的那几分钟，应用重启了就重开一轮。一步一调 ——
+  // 外壳每次只让它走一步、画出来再要下一步，这里没有自己往下跑的循环
+  on('agent:setup', () => ucAgent.agentSetup(getDb()));
+  on('agent:start', (goal: ucAgent.AgentGoal) => {
+    for (const r of agentRuns.values()) ucAgent.stopAgentRun(r, '开了新的一轮');
+    agentRuns.clear();
+    const r = ucAgent.startAgentRun(goal);
+    agentRuns.set(r.id, r);
+    return ucAgent.agentView(r);
+  });
+  on('agent:step', (runId: string) =>
+    exclusive('采集助手', async () =>
+      ucAgent.agentView(await ucAgent.stepAgentRun(getDb(), agentRunOf(runId), { bridge: webBridge() }))));
+  // 不进锁：停下要在一步跑到一半的时候也能按（那一步会在下一个检查点自己收手）
+  on('agent:stop', (runId: string) => ucAgent.agentView(ucAgent.stopAgentRun(agentRunOf(runId))));
 
   on('score:run', (force?: boolean) => ucIngest.scoreAll(getDb(), { force: Boolean(force) }));
 

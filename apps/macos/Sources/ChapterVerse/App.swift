@@ -174,6 +174,12 @@ final class AppModel: ObservableObject {
     @Published var quiz: KbQuizResult?
     @Published var digest: DailyDigest?
     @Published var guards: [GuardRow] = []
+    // 采集助手（plan S5.6）。动作和视图在 CollectAgent.swift
+    /// 这一轮（跑着的或刚停的）。外壳一步一调：每一步回来都画一遍，人随时能停
+    @Published var agent: AgentRunView?
+    /// 浏览器右栏显示助手的进度还是「这一页」。助手跑起来时默认看进度
+    @Published var agentPane = true
+    var agentLoop: Task<Void, Never>?
     /// 事实库还没建起来。**这是首次启动的正常状态，不是故障** ——
     /// 打包后的应用没有命令行，所以「缺了就补一份」必须能在界面里发生
     @Published var needsSetup = false
@@ -844,6 +850,7 @@ struct JobsColumn: View {
     @State private var reviewing = false
     @State private var collecting = false
     @State private var subscribing = false
+    @State private var asking = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -867,6 +874,7 @@ struct JobsColumn: View {
         .paperSheet(isPresented: $reviewing) { ReviewSheet(model: model, open: $reviewing) }
         .paperSheet(isPresented: $collecting) { SourcesSheet(model: model, open: $collecting) }
         .paperSheet(isPresented: $subscribing) { PortalSheet(model: model, open: $subscribing) }
+        .paperSheet(isPresented: $asking) { AgentCollectSheet(model: model, open: $asking) }
     }
 
     /// 浏览器那一侧的抬头：220 宽里只放「回去」、两栏和这一栏的采集钮。
@@ -900,6 +908,7 @@ struct JobsColumn: View {
                 Spacer(minLength: 4)
                 collectButton.controlSize(.small)
             }
+            AgentEntry(model: model) { asking = true }.controlSize(.small)
         }
         .padding(.horizontal, D.group).padding(.top, D.group).padding(.bottom, D.group)
     }
@@ -908,11 +917,11 @@ struct JobsColumn: View {
         switch model.poolSource {
         case .portal:
             Button(model.busy ? "采集中…" : "查一遍") { Task { await model.collectPortals() } }
-                .disabled(model.busy || model.portalSources.isEmpty)
+                .disabled(model.busy || model.agentRunning || model.portalSources.isEmpty)
                 .help(model.portalSources.isEmpty ? "还没订阅官网" : "把订阅的官网都查一遍")
         case .boss:
             Button(model.busy ? "采集中…" : "采 BOSS") { Task { await model.collectBoss() } }
-                .disabled(model.busy || model.bossSource?.enabled != true)
+                .disabled(model.busy || model.agentRunning || model.bossSource?.enabled != true)
                 .help("在内置浏览器里打开 BOSS 的搜索页，读页面上显示出来的岗位")
         }
     }
@@ -926,6 +935,7 @@ struct JobsColumn: View {
                 }
                 Spacer(minLength: D.inline)
                 Button("粘贴岗位") { pasting = true }
+                AgentEntry(model: model) { asking = true }.fixedSize()
                 collectButton
             }
             .controlSize(.small)
@@ -1234,7 +1244,10 @@ struct ShotView: View {
                 SourcesSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
             case .jobs where subTab == "subscribe":
                 PortalSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
-            case .jobs where subTab == "browser" || subTab == "web":
+            case .jobs where subTab == "agent":
+                // 「让助手采」也是一张 sheet，同上
+                AgentCollectSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
+            case .jobs where subTab == "browser" || subTab == "web" || subTab == "agentlog":
                 // 右边换成浏览器（`jobs.browser` 在 BOSS 栏，`jobs.web` 在网申栏）
                 JobsColumn(model: model, selected: $selected).frame(width: SidebarView.width)
                 Divider()
@@ -1616,6 +1629,15 @@ func runUICheck() async -> Int32 {
     out.append("模型闸        " + ["kb_ingest", "kb_quiz", "practice_digest", "md_extract"].map { t in
         "\(t) " + (gates[t].map { $0.ok ? "通" : ($0.reason == .privacy ? "敏感级不够" : "没有接入点") } ?? "没问到")
     }.joined(separator: " · "))
+    // 采集助手（2026-10-04）：能去哪几个站、默认勾了哪些、模型闸通不通。只读，不开一轮
+    if let a = try? await model.client.agentSetup() {
+        let g = try? await model.client.providersGate(.collect_agent, .private)
+        out.append("采集助手      站 \(a.sites.count) 个（\(a.sites.map(\.label).joined(separator: "、"))）· 默认勾 \(a.defaultSites.count) 个"
+            + " · 模型闸 " + (g.map { $0.ok ? "通" : ($0.reason == .privacy ? "敏感级不够" : "没有接入点") } ?? "没问到"))
+    } else {
+        out.append("采集助手      ✗ 没读到")
+        return done(1)
+    }
     if let d = await model.daily {
         out.append("今日一组      \(d.items.count) 道 · 做完 \(Int(d.done)) · 还差八股 \(Int(d.short.concept)) 算法 \(Int(d.short.algorithm))"
             + (d.digest != nil ? " · 小结已存" : ""))
@@ -1781,7 +1803,7 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     if panel == .mock, let s = model.sessions.first { await model.openSession(s) }
     // 岗位池的 BOSS 那一栏：`jobs.boss` 右边是详情，`jobs.browser` 右边是浏览器
     // `jobs.web` 是网申那一栏右边换成浏览器
-    if panel == .jobs, ["boss", "browser", "web"].contains(subTab) {
+    if panel == .jobs, ["boss", "browser", "web", "agentlog"].contains(subTab) {
         model.poolSource = subTab == "web" ? .portal : .boss
         model.poolBrowser = subTab != "boss"
         await model.loadGroups()
@@ -1790,6 +1812,8 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
             model.detail = nil
         }
     }
+    // 助手跑到一半时右栏的进度。真跑一轮要模型和网络，这里摆一份写死的示例（不进库、不开页）
+    if panel == .jobs, subTab == "agentlog" { model.agent = AgentRunView.shotSample }
     // 对话进行中的那几屏离屏拍不到（不开麦），CV_SHOT_TALK=<listening|settling|thinking|speaking|editing|paused|idle|wrapup>
     // 把画面摆成那一刻；字是写死的示例，不进库
     if panel == .mock, let p = ProcessInfo.processInfo.environment["CV_SHOT_TALK"] {

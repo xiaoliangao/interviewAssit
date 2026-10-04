@@ -25,6 +25,7 @@ import type { WebCheckReport } from '../web/selfcheck.js';
 import type { WebIngestResult, WebOutlineResult, WebPageContext } from '../usecases/web.js';
 import type { AutoTickResult, CollectTargetView } from '../usecases/ingest.js';
 import type { DetectResult } from '../collectors/detect.js';
+import type { AgentGoal, AgentRunView, AgentSetup } from '../usecases/collect-agent.js';
 // usecases/index.ts 用的是 `export * as ucClaims` 命名空间导出，
 // 裸名字在 core 根上取不到 —— 直接连源模块，省掉一层限定名噪音。
 import type { IgnoreReason, ResponsibilityLevel, Visibility } from '@assit/contract';
@@ -443,6 +444,16 @@ export interface IpcProtocol {
   'web:ingest-current': { params: [tabId: string]; result: WebIngestResult };
   /** 把眼前这一页的结构存成文本（标签 / class / 短文本，不带正文），给开发者对着写选择器 */
   'web:outline': { params: [tabId: string]; result: WebOutlineResult };
+
+  // ── 采集助手（plan S5.6）：模型每一步从固定动作表里挑一个，外壳一步一调、画出来 ──
+  /** 能用哪些站、默认的目标说明（由采集目标和打分口径拼出来） */
+  'agent:setup': { params: []; result: AgentSetup };
+  /** 开一轮。只建状态，不调模型、不开页 */
+  'agent:start': { params: [goal: AgentGoal]; result: AgentRunView };
+  /** 走一步：问模型挑一个动作、执行、记下来。和采集共用一把锁 */
+  'agent:step': { params: [runId: string]; result: AgentRunView };
+  /** 停下。已经收进来的留着 */
+  'agent:stop': { params: [runId: string]; result: AgentRunView };
 }
 
 
@@ -754,4 +765,8 @@ export const CHANNELS = [
   'web:context-tab',
   'web:ingest-current',
   'web:outline',
+  'agent:setup',
+  'agent:start',
+  'agent:step',
+  'agent:stop',
 ] as const satisfies readonly Channel[];

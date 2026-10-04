@@ -64,7 +64,7 @@ export interface CollectOptions {
  * 采集目标合成之后的样子：招聘类型和城市来自 rubric（打分也看它们），关键词来自 sources.yaml。
  * rubric 读不了的时候不猜 —— 不带招聘类型，城市只用源自己写的。
  */
-function resolveTarget(): { hire?: SeekingKind; cities: string[]; keywords: string[]; everyHours: number } {
+export function resolveTarget(): { hire?: SeekingKind; cities: string[]; keywords: string[]; everyHours: number } {
   const file = loadSourcesFile();
   let hire: SeekingKind | undefined;
   let cities: string[] = [];

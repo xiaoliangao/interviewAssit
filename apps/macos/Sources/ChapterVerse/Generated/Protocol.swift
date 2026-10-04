@@ -46,6 +46,122 @@ public struct AddRawResult: Codable, Sendable {
     }
 }
 
+public struct AgentGoal: Codable, Sendable {
+    public let brief: String
+    public let sites: [String]
+    public let maxCollect: Double
+
+    public init(brief: String, sites: [String], maxCollect: Double) {
+        self.brief = brief
+        self.sites = sites
+        self.maxCollect = maxCollect
+    }
+}
+
+public struct AgentRunView: Codable, Sendable {
+    public let id: String
+    public let goal: AgentGoal
+    public let done: Bool
+    public let stopReason: String?
+    public let steps: [AgentStepView]
+    public let collected: [AgentRunView_collectedItem]
+    public let budget: AgentRunView_budget
+    public let provider: String?
+
+    public init(id: String, goal: AgentGoal, done: Bool, stopReason: String? = nil, steps: [AgentStepView], collected: [AgentRunView_collectedItem], budget: AgentRunView_budget, provider: String? = nil) {
+        self.id = id
+        self.goal = goal
+        self.done = done
+        self.stopReason = stopReason
+        self.steps = steps
+        self.collected = collected
+        self.budget = budget
+        self.provider = provider
+    }
+}
+
+public struct AgentRunView_budget: Codable, Sendable {
+    public let steps: Double
+    public let stepsMax: Double
+    public let opens: Double
+    public let opensMax: Double
+    public let collected: Double
+    public let collectMax: Double
+
+    public init(steps: Double, stepsMax: Double, opens: Double, opensMax: Double, collected: Double, collectMax: Double) {
+        self.steps = steps
+        self.stepsMax = stepsMax
+        self.opens = opens
+        self.opensMax = opensMax
+        self.collected = collected
+        self.collectMax = collectMax
+    }
+}
+
+public struct AgentRunView_collectedItem: Codable, Sendable {
+    public let jobId: String
+    public let title: String
+    public let company: String
+    public let finalScore: Double?
+    public let why: String
+
+    public init(jobId: String, title: String, company: String, finalScore: Double? = nil, why: String) {
+        self.jobId = jobId
+        self.title = title
+        self.company = company
+        self.finalScore = finalScore
+        self.why = why
+    }
+}
+
+public struct AgentSetup: Codable, Sendable {
+    public let sites: [AgentSite]
+    public let defaultBrief: String
+    public let defaultSites: [String]
+
+    public init(sites: [AgentSite], defaultBrief: String, defaultSites: [String]) {
+        self.sites = sites
+        self.defaultBrief = defaultBrief
+        self.defaultSites = defaultSites
+    }
+}
+
+public struct AgentSite: Codable, Sendable {
+    public let id: String
+    public let label: String
+    public let via: AgentSite_via
+    public let note: String
+
+    public init(id: String, label: String, via: AgentSite_via, note: String) {
+        self.id = id
+        self.label = label
+        self.via = via
+        self.note = note
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum AgentSite_via: String, Codable, Sendable, CaseIterable {
+    case api = "api"
+    case browser = "browser"
+}
+
+public struct AgentStepView: Codable, Sendable {
+    public let n: Double
+    public let thought: String
+    public let did: String
+    public let result: String
+    public let ok: Bool
+
+    public init(n: Double, thought: String, did: String, result: String, ok: Bool) {
+        self.n = n
+        self.thought = thought
+        self.did = did
+        self.result = result
+        self.ok = ok
+    }
+}
+
 public struct AppContext: Codable, Sendable {
     public let dataDir: String
     public let dbPath: String
@@ -3480,6 +3596,7 @@ public enum ModelGate_task: String, Codable, Sendable, CaseIterable {
     case kb_quiz = "kb_quiz"
     case practice_digest = "practice_digest"
     case md_extract = "md_extract"
+    case collect_agent = "collect_agent"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -3938,6 +4055,7 @@ public enum ProvidersGateArg0: String, Codable, Sendable, CaseIterable {
     case kb_quiz = "kb_quiz"
     case practice_digest = "practice_digest"
     case md_extract = "md_extract"
+    case collect_agent = "collect_agent"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -5970,6 +6088,33 @@ public struct WebPageContext_resume: Codable, Sendable {
 public struct NoResult: Codable, Sendable {}
 
 public extension SidecarClient {
+    /// `agent:setup`
+    public func agentSetup() async throws -> AgentSetup {
+        let args: [JSONValue] = []
+        return try await call("agent:setup", args)
+    }
+
+    /// `agent:start`
+    public func agentStart(_ a0: AgentGoal) async throws -> AgentRunView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("agent:start", args)
+    }
+
+    /// `agent:step`
+    public func agentStep(_ a0: String) async throws -> AgentRunView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("agent:step", args)
+    }
+
+    /// `agent:stop`
+    public func agentStop(_ a0: String) async throws -> AgentRunView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("agent:stop", args)
+    }
+
     /// `app:context`
     public func appContext() async throws -> AppContext {
         let args: [JSONValue] = []
