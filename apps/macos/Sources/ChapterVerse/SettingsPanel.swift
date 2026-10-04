@@ -33,7 +33,6 @@ struct SettingsPanel: View {
     private var summary: String {
         guard let s = model.settings else { return "读取中" }
         var parts = ["\(s.providers.count) 个接入点"]
-        if s.keychain == .none { parts.append("钥匙串不可用") }
         if s.configError != nil { parts.append("配置有问题") }
         return parts.joined(separator: "　")
     }

@@ -22,7 +22,7 @@ import type { ProviderKind, ProviderSpec } from './types.js';
 export type Protocol = 'openai' | 'anthropic';
 
 export const ProviderEntry = z.object({
-  /** 稳定标识，用户可改显示名但这个不动 —— 钥匙串账号和路由都引用它 */
+  /** 稳定标识，用户可改显示名但这个不动 —— 密钥的引用名和路由都引用它 */
   id: z.string().min(1).regex(/^[a-z0-9][a-z0-9._-]*$/, 'id 只能用小写字母、数字、. _ -'),
   label: z.string().default(''),
   protocol: z.enum(['openai', 'anthropic']),
@@ -144,7 +144,7 @@ export function providerVisibility(e: ProviderEntry): { kind: ProviderKind; max:
   return e.local_engine ? addr : cloud;
 }
 
-/** key 的引用名（旧版本的钥匙串账号名，keystore 读旧 key 时还用它）。带前缀是为了和邮箱账号分开。 */
+/** key 的引用名（密钥文件里的键，也是旧版本的钥匙串账号名）。带前缀是为了和邮箱账号分开。 */
 export function keyAccount(id: string): string {
   return `model:${id}`;
 }
@@ -205,7 +205,7 @@ export function saveProviderConfig(cfg: ProviderConfig, file = providersFile()):
 }
 
 /**
- * 存 key（存在 App 数据里，见 keystore.ts 为什么不再进钥匙串）。
+ * 存 key（存在密钥文件里，见 util/secrets.ts 为什么不再进钥匙串）。
  * 空字符串等于「删掉这个 key」，不是「存一个空 key」。
  */
 export function saveProviderKey(id: string, key: string): void {

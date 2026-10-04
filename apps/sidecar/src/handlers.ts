@@ -90,7 +90,6 @@ import {
   dueToday,
   localInferenceStatus,
   useLocalModel,
-  detectBackend,
   facets,
   funnel,
   groupJobs,
@@ -552,7 +551,7 @@ export function registerHandlers(): void {
   // ── 邮箱（DESIGN §7.3）────────────────────────────────────────────────
   //
   // 只读：不标已读、不移动、不删除。这是你自己也在用的邮箱。
-  // 密码只进钥匙串，这一层拿不到也不回传 —— `mail:status` 只回答
+  // 密码只进密钥文件，这一层不回传 —— `mail:status` 只回答
   // 「有没有」，不回答「是什么」。
   on('mail:status', () => mailStatus(getDb()));
   on('mail:save', (input: {
@@ -972,7 +971,7 @@ export function registerHandlers(): void {
   on('repos:list', () => repoStatuses({ maxCommits: 3000 }));
   // 从你自己的 GitHub 里挑，而不是手打地址。借的是本机 gh 已经登录的身份 ——
   // 我们一行凭据都不经手。没装 gh 不是错误，是一种状态，所以返回原因给界面写提示。
-  // 三档：gh（凭据不经我们的手）→ PAT（存钥匙串）→ 匿名（只列公开仓库）。
+  // 三档：gh（凭据不经我们的手）→ PAT（存密钥文件）→ 匿名（只列公开仓库）。
   // 匿名档的用户名从档案里已有的 GitHub 地址取，不再单独要一遍。
   const profileGithub = (): string | null => {
     try {
@@ -987,7 +986,7 @@ export function registerHandlers(): void {
     const rows = await listMyRepos(100, { profileGithub: profileGithub() });
     return rows.map((r) => ({ ...r, imported: mine.has(r.fullName) }));
   });
-  // token 只进钥匙串。这个通道只收不发 —— 没有任何一条 IPC 能把它读回来。
+  // token 只进密钥文件。这个通道只收不发 —— 没有任何一条 IPC 能把它读回来。
   on('repos:gh-save-token', (t: string) => ghSaveToken(t));
   on('repos:gh-forget-token', () => ghForgetToken());
   // 压缩包：没有提交历史 → 做不了归因，只能出结构和解读。
@@ -1202,7 +1201,7 @@ export function registerHandlers(): void {
         hasKey = Boolean(k);
         hint = keyHint(k);
       } catch {
-        /* 钥匙串读不到就是没配，不该让整页打不开 */
+        /* 读不到就是没配，不该让整页打不开 */
       }
       return {
         id: e.id,
@@ -1234,7 +1233,6 @@ export function registerHandlers(): void {
       providers,
       local,
       configError,
-      keychain: detectBackend(),
       // 只回 dbPath，而且只给「在访达中显示」用。
       // 打包后的应用不该把文件系统路径印在界面上 —— 那是开发者视角。
       dbPath: paths.db,
@@ -1268,7 +1266,7 @@ export function registerHandlers(): void {
   const ENGINES = ['ollama', 'lmstudio', 'vllm', 'llamacpp', 'other'];
 
   /**
-   * 存一个接入点。key 在这一跳里走完最后一段路进钥匙串，之后再也不出现 ——
+   * 存一个接入点。key 在这一跳里走完最后一段路进密钥文件，之后再也不出现 ——
    * 读回来的永远只有「配了没有」和尾四位。
    */
   on('providers:save', (p: any, key: string | null) => {
@@ -1280,7 +1278,7 @@ export function registerHandlers(): void {
     if (i >= 0) cfg.providers[i] = e;
     else cfg.providers.push(e);
     saveProviderConfig(cfg);
-    // null = 没动过这一栏，保留钥匙串里已有的；空串 = 明确要求删掉。
+    // null = 没动过这一栏，保留已存的；空串 = 明确要求删掉。
     if (key !== null) saveProviderKey(e.id, key);
     return true;
   });
@@ -1289,7 +1287,7 @@ export function registerHandlers(): void {
     const cfg = readProviderConfig();
     cfg.providers = cfg.providers.filter((x) => x.id !== id);
     saveProviderConfig(cfg);
-    forgetProvider(id); // 删了接入点还留着 key，是把一个秘密忘在了钥匙串里
+    forgetProvider(id); // 删了接入点还留着 key，是把一个秘密忘在了密钥文件里
     return true;
   });
 

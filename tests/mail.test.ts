@@ -1,23 +1,17 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import {
   CATEGORY_TO_EVENT,
-  NoKeychain,
   classifyBySubject,
   claimsToReview,
-  deletePassword,
   fetchRecent,
-  detectBackend,
-  getPassword,
   openDb,
   redactMailBody,
-  setPassword,
   shouldInspect,
   toIcs,
   type Db,
-  type KeychainRunner,
 } from '@assit/core';
 
 describe('邮件筛选：先用规则挡住 95%，模型只看剩下的', () => {
@@ -87,70 +81,6 @@ describe('确定性分类：能用规则判的不问模型', () => {
   it('猎头主动来信不挂到某一条投递上', () => {
     expect(CATEGORY_TO_EVENT.recruiter_outreach).toBeNull();
     expect(CATEGORY_TO_EVENT.interview_invite).toBe('interview');
-  });
-});
-
-describe('钥匙串：不退化成明文', () => {
-  function fakeRunner(has: string[]): KeychainRunner & { store: Map<string, string>; argvs: string[][] } {
-    const store = new Map<string, string>();
-    const argvs: string[][] = [];
-    return {
-      store, argvs,
-      has: (b) => has.includes(b),
-      run: (bin, args, input) => {
-        argvs.push([bin, ...args]);
-        const acct = args[args.indexOf('-a') + 1] ?? args[args.indexOf('account') + 1] ?? '';
-        if (args.includes('add-generic-password')) {
-          // 照真 security 的样子：`-w` 在最后是交互式输两遍，两遍对不上就存成空的、照样退出 0
-          // （2026-10-04 真机上探出来的；只喂一行就是这个结果）
-          const [a, b] = (input ?? '').split('\n');
-          store.set(acct, a !== undefined && a === b ? a : '');
-          return '';
-        }
-        if (args.includes('store')) {
-          store.set(acct, input ?? '');
-          return '';
-        }
-        if (args.includes('find-generic-password') || args.includes('lookup')) {
-          const v = store.get(acct);
-          if (v === undefined) throw new Error('not found');
-          return `${v}\n`;
-        }
-        if (args.includes('delete-generic-password') || args.includes('clear')) {
-          if (!store.delete(acct)) throw new Error('not found');
-          return '';
-        }
-        return '';
-      },
-    };
-  }
-
-  it('没有钥匙串就拒绝保存，而不是写明文文件', () => {
-    expect(() => setPassword('a@b.com', 'pw', fakeRunner([]))).toThrow(NoKeychain);
-    expect(detectBackend(fakeRunner([]))).toBe('none');
-  });
-
-  it('密码走 stdin 不进 argv —— argv 在 ps 里对同机所有进程可见', () => {
-    const r = fakeRunner(process.platform === 'darwin' ? ['security'] : ['secret-tool']);
-    setPassword('a@b.com', 'super-secret', r);
-    expect(r.argvs.flat()).not.toContain('super-secret');
-    expect(getPassword('a@b.com', r)).toBe('super-secret');
-  });
-
-  it('macOS：密码要喂两遍（security 会再问一遍确认），存完读回来核对；对不上就报错，不假装存好了', () => {
-    const r = fakeRunner(['security']);
-    if (process.platform !== 'darwin') return;
-    setPassword('a@b.com', 'super-secret', r);
-    expect(r.store.get('a@b.com')).toBe('super-secret');
-    // 读回来对不上（钥匙串锁着、被别的东西改了）：抛，而不是让界面说「已保存」
-    const broken: KeychainRunner = { has: r.has, run: (bin, args, input) => (args.includes('find-generic-password') ? 'other\n' : r.run(bin, args, input)) };
-    expect(() => setPassword('a@b.com', 'super-secret', broken)).toThrow(/读回来对不上/);
-  });
-
-  it('读不到返回 null 而不是抛', () => {
-    const r = fakeRunner(process.platform === 'darwin' ? ['security'] : ['secret-tool']);
-    expect(getPassword('nobody@x.com', r)).toBeNull();
-    expect(deletePassword('nobody@x.com', r)).toBe(false);
   });
 });
 
@@ -308,7 +238,11 @@ describe('IMAP 收信', () => {
     expect(log).toEqual(['connect', 'lock', 'release', 'logout']);
   });
 
-  it('钥匙串里没有密码时指向 assit mail login，且不尝试连接', async () => {
+  it('没存密码时指向 assit mail login，且不尝试连接', async () => {
+    // 读的是密钥文件：指到临时数据目录，不碰用户真的那一份
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cv-imap-'));
+    process.env.ASSIT_DATA_DIR = tmp;
+    onTestFinished(() => { delete process.env.ASSIT_DATA_DIR; fs.rmSync(tmp, { recursive: true, force: true }); });
     const log: string[] = [];
     await expect(
       fetchRecent({ user: 'nobody@x.com', host: 'h' }, { factory: fakeClient([], log) }),

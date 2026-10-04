@@ -1,4 +1,4 @@
-import { detectBackend, deletePassword, getPassword, setPassword, type KeychainBackend } from '../util/keychain.js';
+import { deleteSecret, getSecret, setSecret } from '../util/secrets.js';
 import { run } from '../util/proc.js';
 
 /**
@@ -9,7 +9,7 @@ import { run } from '../util/proc.js';
  * | 档 | 需要什么 | 我们持有的凭据 | 看得到私有仓库 |
  * |---|---|---|---|
  * | `gh` | 本机装了 `gh` 并登录过 | 零 | 是 |
- * | `pat` | 你建一个 token 粘进来 | token 在钥匙串 | 是 |
+ * | `pat` | 你建一个 token 粘进来 | token 在密钥文件 | 是 |
  * | `anonymous` | 档案里填了 GitHub 地址 | 零 | 否 |
  *
  * `gh` 优先不是因为它更方便，是因为它更安全：token 留在 gh 那边，
@@ -22,10 +22,10 @@ import { run } from '../util/proc.js';
  * 完全一样。GitHub 的细粒度 PAT 还能精确到「只读某几个仓库」，
  * 比 OAuth 的 scope 粒度更细。
  *
- * ## token 只进钥匙串
+ * ## token 只进密钥文件
  *
- * 钥匙串不可用时拒绝保存，不退化成明文文件（同 `util/keychain.ts`）。
- * 也不写进 `repos.yaml`、不进数据库、不进日志、不出现在任何错误信息里 ——
+ * 存在 `secrets/secrets.json`（util/secrets.ts，2026-10-04 用户要求不用系统钥匙串；那个文件不进备份）。
+ * 不写进 `repos.yaml`、不进数据库、不进日志、不出现在任何错误信息里 ——
  * 带凭据的仓库地址（`https://user:token@…`）同样一律拒绝，理由是一样的：
  * 那个文件会被备份、被同步到云盘、在你打包日志找人排查时一起出去。
  */
@@ -55,15 +55,13 @@ export interface GhStatus {
   canSeePrivate: boolean;
   /** 用不了的原因，能用时为 null。是给人看的，不是错误码 */
   reason: string | null;
-  /** 钥匙串能不能用。决定「粘一个 PAT」这条路通不通 */
-  keychain: KeychainBackend;
-  /** 钥匙串里已经有 token 了吗。不返回 token 本身 */
+  /** 已经存了 token 吗。不返回 token 本身 */
   hasToken: boolean;
   /** 匿名档剩余的调用次数（GitHub 匿名限流 60/小时） */
   rateRemaining: number | null;
 }
 
-// ── token 的存取。只进钥匙串 ──────────────────────────────────────────
+// ── token 的存取。只进密钥文件 ──────────────────────────────────────────
 
 export class BadToken extends Error {}
 
@@ -85,14 +83,6 @@ export async function saveToken(token: string): Promise<{ login: string }> {
         '  权限给到「Contents: Read-only」就够了，仓库范围选你要接进来的那几个。',
     );
   }
-  if (detectBackend() === 'none') {
-    throw new BadToken(
-      '系统钥匙串用不了，所以这个 token 没有地方安全存放。**不会退化成明文文件。**\n' +
-        '  Linux 装一下：apt install libsecret-tools\n' +
-        '  或者装 GitHub CLI（gh）—— 那条路我们一行凭据都不经手，更好。',
-    );
-  }
-
   const me = await apiJson<{ login: string }>('/user', t);
   if (!me.ok) {
     throw new BadToken(
@@ -101,21 +91,21 @@ export async function saveToken(token: string): Promise<{ login: string }> {
         : `验证 token 时 GitHub 返回 ${me.status}。${me.message}`,
     );
   }
-  setPassword(PAT_ACCOUNT, t);
+  setSecret(PAT_ACCOUNT, t);
   return { login: me.data.login };
 }
 
 export function forgetToken(): boolean {
-  return deletePassword(PAT_ACCOUNT);
+  return deleteSecret(PAT_ACCOUNT);
 }
 
-/** 钥匙串里有没有。刻意不导出读取 token 的函数 —— 它只在这个文件里用。 */
+/** 存没存。刻意不导出读取 token 的函数 —— 它只在这个文件里用。 */
 export function hasToken(): boolean {
-  return getPassword(PAT_ACCOUNT) !== null;
+  return getSecret(PAT_ACCOUNT) !== null;
 }
 
 function token(): string | null {
-  return getPassword(PAT_ACCOUNT);
+  return getSecret(PAT_ACCOUNT);
 }
 
 // ── HTTP ─────────────────────────────────────────────────────────────────
@@ -134,7 +124,7 @@ interface ApiErr {
 }
 
 /**
- * 发请求的那一下，做成可注入的（同 `util/keychain.ts` 的 `KeychainRunner`）。
+ * 发请求的那一下，做成可注入的（测试不连 GitHub）。
  *
  * 不是为了「可测试性」这个抽象理由：一个每次 `pnpm test` 都真打
  * api.github.com 的单测，会占掉匿名档共享的 60 次/小时额度，
@@ -219,7 +209,6 @@ export interface GhStatusOptions {
 }
 
 export async function ghStatus(opts: GhStatusOptions = {}): Promise<GhStatus> {
-  const keychain = detectBackend();
   const tokenPresent = hasToken();
 
   // 1) gh 优先 —— 这一档我们一行凭据都不经手
@@ -231,7 +220,6 @@ export async function ghStatus(opts: GhStatusOptions = {}): Promise<GhStatus> {
       login: gh,
       canSeePrivate: true,
       reason: null,
-      keychain,
       hasToken: tokenPresent,
       rateRemaining: null,
     };
@@ -247,7 +235,6 @@ export async function ghStatus(opts: GhStatusOptions = {}): Promise<GhStatus> {
         login: me.data.login,
         canSeePrivate: true,
         reason: null,
-        keychain,
         hasToken: true,
         rateRemaining: me.rateRemaining,
       };
@@ -259,9 +246,8 @@ export async function ghStatus(opts: GhStatusOptions = {}): Promise<GhStatus> {
       canSeePrivate: false,
       reason:
         me.status === 401
-          ? '钥匙串里的 token 被 GitHub 拒绝了（401）—— 过期或被撤销了。删掉重新粘一个。'
+          ? '存着的 token 被 GitHub 拒绝了（401）—— 过期或被撤销了。删掉重新粘一个。'
           : `用 token 调 GitHub 失败（${me.status}）。${me.message}`,
-      keychain,
       hasToken: true,
       rateRemaining: me.rateRemaining,
     };
@@ -278,7 +264,6 @@ export async function ghStatus(opts: GhStatusOptions = {}): Promise<GhStatus> {
       // 这句必须说出来。只列公开仓库时，人会以为自己那个私有项目不见了，
       // 然后去查是不是同步坏了 —— 而真相是这一档本来就看不到。
       reason: `没装 gh，也没存 token，所以只列 ${login} 的**公开**仓库。私有的看不到。`,
-      keychain,
       hasToken: false,
       rateRemaining: null,
     };
@@ -290,11 +275,10 @@ export async function ghStatus(opts: GhStatusOptions = {}): Promise<GhStatus> {
     login: null,
     canSeePrivate: false,
     reason:
-      '三条路都不通：没装 GitHub CLI（gh）、钥匙串里没有 token、档案里也没填 GitHub 地址。\n' +
+      '三条路都不通：没装 GitHub CLI（gh）、没存 token、档案里也没填 GitHub 地址。\n' +
       '  任选一条：装 gh 并 `gh auth login`（最好，凭据不经我们的手）；' +
       '粘一个细粒度 PAT；或者在档案里填上你的 GitHub 地址（只能看到公开仓库）。\n' +
       '  都不做也行 —— 手打仓库地址那条路一直都在。',
-    keychain,
     hasToken: false,
     rateRemaining: null,
   };

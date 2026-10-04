@@ -316,7 +316,7 @@ describe('拷坏的备份在动目标目录之前就被拦下', () => {
 });
 
 describe('恢复带得走数据，带不走授权', () => {
-  it('模型接入点全部标为不可用 —— key 在钥匙串里，没跟过来', async () => {
+  it('模型接入点全部标为不可用 —— key 在密钥文件里，没跟过来', async () => {
     seedEverything();
     const dest = path.join(out, 'bk');
     await createBackup(dest, { db });

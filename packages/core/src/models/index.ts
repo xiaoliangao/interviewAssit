@@ -8,3 +8,4 @@ export * from './cache.js';
 export * from './complete.js';
 export * from './gate.js';
 export * from './local.js';
+export { openaiProvider, resetOpenaiQuirks } from './providers/openai.js';

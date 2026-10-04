@@ -122,12 +122,12 @@ describe('账号存连接设置，密码只进钥匙串', () => {
     expect((db.prepare('SELECT COUNT(*) c FROM mail_accounts').get() as { c: number }).c).toBe(1);
   });
 
-  it('状态里带上钥匙串可不可用 —— 不可用时界面要说清楚，而不是存个明文', () => {
+  it('状态里说得出存没存密码（不回密码本身）', () => {
     saveMailAccount(db, { user: 'a@x.com', host: 'imap.x.com' });
     const st = mailStatus(db);
     expect(st.account?.user).toBe('a@x.com');
     expect(typeof st.hasPassword).toBe('boolean');
-    expect(['macos-security', 'libsecret', 'none']).toContain(st.keychain);
+    expect(JSON.stringify(st)).not.toMatch(/password"\s*:\s*"/);
   });
 
   it('忘掉账号之后库里什么都不剩', () => {

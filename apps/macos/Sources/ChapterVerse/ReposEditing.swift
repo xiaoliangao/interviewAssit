@@ -112,7 +112,7 @@ extension AppModel {
             _ = try await client.reposGhForgetToken()
             ghStatus = try await client.reposGhStatus()
             ghRepos = []
-            toast = "令牌已从钥匙串删除"
+            toast = "令牌已删除"
         } catch {
             failure = error.localizedDescription
         }

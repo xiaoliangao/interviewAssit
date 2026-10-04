@@ -175,8 +175,10 @@ export const FORM_HTML = `<!doctype html><html><head><title>合成网申表</tit
 
 export interface FakeHost {
   host: HostCall;
-  /** 按顺序记下开过的地址 */
+  /** 按顺序记下开过的地址（导航的那个，跳转之前） */
   opened: string[];
+  /** 跳转之后落到的地址 */
+  landed: string[];
   /** 当前开着的标签页 */
   pages: Map<string, StubPage & { url: string }>;
   /** 每个 host 通道被叫了几次 */
@@ -187,14 +189,16 @@ export interface FakeHost {
 
 /**
  * 照 `host:web-*` 应答的假外壳。`route(url)` 决定开一个地址时给哪张页面；
- * 返回 null 表示这个地址打不开。
+ * 返回 null 表示这个地址打不开，返回 `{ redirect }` 表示服务端跳转（Google 的 /goto）——
+ * 标签页落在跳转之后的地址上，`opened` 里记的是导航的那个地址，`landed` 里记落地的
  */
 export function fakeWebHost(
-  route: (url: string) => string | null,
+  route: (url: string) => string | { redirect: string } | null,
   opts: { netListen?: boolean } = {},
 ): FakeHost {
   const pages = new Map<string, StubPage & { url: string }>();
   const opened: string[] = [];
+  const landed: string[] = [];
   const calls: string[] = [];
   let seq = 0;
   let closedScrolls = 0;
@@ -212,10 +216,15 @@ export function fakeWebHost(
           channels: ['host:web-open', 'host:web-close', 'host:web-tabs', 'host:web-eval', 'host:web-upload', 'host:web-capabilities'],
         };
       case 'host:web-open': {
-        const url = args[0] as string;
+        let url = args[0] as string;
         opened.push(url);
-        const html = route(url);
-        if (html === null) throw new Error(`打不开 ${url}`);
+        let html = route(url);
+        for (let hops = 0; html !== null && typeof html === 'object' && hops < 5; hops++) {
+          url = html.redirect;
+          html = route(url);
+        }
+        if (html === null || typeof html === 'object') throw new Error(`打不开 ${url}`);
+        landed.push(url);
         const id = `t${++seq}`;
         pages.set(id, Object.assign(stubPage(html, url), { url }));
         return { tabId: id, url, title: tab(id).document.title };
@@ -242,8 +251,70 @@ export function fakeWebHost(
   return {
     host: impl as unknown as HostCall,
     opened,
+    landed,
     pages,
     calls,
     scrolls: () => closedScrolls + [...pages.values()].reduce((n, p) => n + p.scrolls, 0),
   };
 }
+
+// ── Google 结果页 ──────────────────────────────────────────────────────────
+
+export interface GoogleResult {
+  /** 点进去真正落到的地址 */
+  target: string;
+  title: string;
+  /** 站名（「牛客网」「蜜雪冰城」） */
+  source?: string;
+  /** 面包屑；不给就照 target 拼（https://host › seg › seg） */
+  cite?: string;
+  /** 链接直接是明文地址（少数结果、老版页面是这样） */
+  direct?: boolean;
+}
+
+/** 跳转 token → 落地地址。token 故意是一串看不出地址的字，和真的 /goto 一样不透明 */
+const gotoTargets = new Map<string, string>();
+
+export function gotoUrl(target: string): string {
+  const token = `CAES${Buffer.from(target).toString('base64url').split('').reverse().join('')}`;
+  gotoTargets.set(token, target);
+  return `/goto?url=${token}`;
+}
+
+/** 开一条 Google 跳转时落到哪；不是跳转就回 null */
+export function googleRedirect(url: string): { redirect: string } | null {
+  const m = url.match(/^https:\/\/www\.google\.com\/goto\?url=([^&]+)/);
+  const target = m ? gotoTargets.get(m[1]!) : undefined;
+  return target ? { redirect: target } : null;
+}
+
+export const GOOGLE_SEARCH = /^https:\/\/www\.google\.com\/search\?q=/;
+
+const citeOf = (target: string): string => {
+  const u = new URL(target);
+  return [`${u.protocol}//${u.host}`, ...u.pathname.split('/').filter(Boolean).slice(0, 2)].join(' › ');
+};
+
+/**
+ * 照 Google 结果页拼（2026-10-04 内置浏览器同款 WebKit 实测的结构）：每条一个 .MjjYud，标题链接是不透明的
+ * /goto 跳转，站名 .VuuXrf 和面包屑 cite 在链接里面、摘要在旁边。第一条带两条子链接（「站点链接」那种），
+ * 末尾一条指回 Google 自己（翻页）
+ */
+export function googleHtml(results: GoogleResult[]): string {
+  const card = (r: GoogleResult, i: number): string => {
+    const href = r.direct ? r.target : gotoUrl(r.target);
+    const cite = (r.cite ?? citeOf(r.target)).replace(/ › (.*)$/, '<span class="ylgVCe"> › $1</span>');
+    const subs = i === 0
+      ? `<div class="sub"><a href="${gotoUrl(`${r.target}#a`)}"><h3>子链接一</h3></a><a href="${gotoUrl(`${r.target}#b`)}"><h3>子链接二</h3></a></div>` : '';
+    return `<div class="MjjYud"><div class="A6K0A"><div class="tF2Cxc"><div class="yuRUbf"><div class="b8lM7"><span><a class="zReHs" href="${href}"><h3 class="LC20lb">${r.title}</h3><br><div class="notranslate"><div class="CA5RN"><div><span class="VuuXrf">${r.source ?? ''}</span></div><div class="byrV5b"><cite class="qLRx3b">${cite}</cite></div></div></div></a></span></div></div><div class="VwiC3b">摘要：${r.title}</div>${subs}</div></div></div>`;
+  };
+  return `<html><head><title>搜索 - Google 搜索</title></head><body><div id="search"><div id="rso">
+    ${results.map(card).join('\n')}
+    <div class="MjjYud"><a href="/search?q=x&amp;start=10"><h3>更多结果</h3></a></div>
+  </div></div></body></html>`;
+}
+
+/** Google 的人机验证页（/sorry/） */
+export const GOOGLE_SORRY_HTML = `<html><head><title>https://www.google.com/search?q=x</title></head><body>
+  <div>我们的系统检测到您的计算机网络中存在异常流量。</div><form id="captcha-form" action="index"><div id="recaptcha"></div></form>
+</body></html>`;

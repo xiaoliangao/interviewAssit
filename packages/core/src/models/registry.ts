@@ -32,15 +32,15 @@ import type { FetchLike } from './probe.js';
  */
 
 /**
- * 注入口，测试用：假的网络、假的钥匙串。
- * 测试里真去读钥匙串的话，读的是这台机器主人的那一份 —— 一个都不该碰
+ * 注入口，测试用：假的网络、假的 key 读取。
+ * 测试里真去读密钥文件的话，读的是这台机器主人的那一份 —— 一个都不该碰
  */
 export interface ProviderDeps {
   fetchImpl?: FetchLike;
   readKey?: (id: string) => string | null;
 }
 
-/** 用户在设置里配的接入点。key 每次现读钥匙串，不驻留在内存里的对象上。 */
+/** 用户在设置里配的接入点。key 每次现读密钥文件，不驻留在内存里的对象上。 */
 export function buildUserProvider(e: ProviderEntry, deps: ProviderDeps = {}): Provider {
   const spec = providerSpecOf(e);
   const read = deps.readKey ?? readProviderKey;

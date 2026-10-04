@@ -11,12 +11,16 @@ import {
   reserve,
   saveSource,
   scaffold,
+  trip,
   ucAgent,
   type Db,
   type Provider,
 } from '@assit/core';
 import type { Visibility } from '@assit/contract';
-import { BOSS_CARDS, BOSS_RISK_HTML, bossListHtml, fakeWebHost } from './web-fakes.js';
+import {
+  BOSS_CARDS, BOSS_DETAIL_URL, BOSS_JOB_ID, BOSS_RISK_HTML, GOOGLE_SEARCH, GOOGLE_SORRY_HTML,
+  bossDetailHtml, bossListHtml, fakeWebHost, googleHtml, googleRedirect, type GoogleResult,
+} from './web-fakes.js';
 
 /**
  * 采集助手（plan S5.6）的闸门。
@@ -91,7 +95,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function harness(route: (url: string) => string | null, lines: (string | object)[], extra: Partial<ucAgent.AgentDeps> = {}) {
+function harness(route: (url: string) => string | { redirect: string } | null, lines: (string | object)[], extra: Partial<ucAgent.AgentDeps> = {}) {
   const f = fakeWebHost(route);
   const s = scripted(lines);
   const deps: ucAgent.AgentDeps = {
@@ -361,13 +365,7 @@ describe('站点清单', () => {
   });
 });
 
-// ── 全网（百度搜索）────────────────────────────────────────────────────────
-
-const baidu = (cards: { mu: string; title: string; source?: string }[]): string => `<html><head><title>搜索_百度搜索</title></head><body>
-  <div id="content_left">
-    ${cards.map((c) => `<div class="result c-container" mu="${c.mu}"><h3><a href="http://www.baidu.com/link?url=x">${c.title}</a></h3><span class="c-color-gray">${c.source ?? ''}</span><div>摘要</div></div>`).join('\n')}
-    <div class="result-op c-container" mu="http://nourl.ubs.baidu.com/1"><div>百度自家卡片</div></div>
-  </div></body></html>`;
+// ── 全网（Google 搜索）────────────────────────────────────────────────────────
 
 const NC = 'https://www.nowcoder.com/jobs/detail/423004';
 const LD_URL = 'https://careers.someco.example/job/88';
@@ -389,43 +387,54 @@ const ldHtml = `<html><head><title>后端工程师 - 某厂招聘</title>
 
 const walledHtml = '<html><head><title>安全验证</title></head><body><div>请完成安全验证后继续访问</div></body></html>';
 
-const webRoute = (results: { mu: string; title: string; source?: string }[]) => (url: string): string | null => {
-  if (url.startsWith('https://www.baidu.com/s?')) return baidu(results);
+const webRoute = (results: GoogleResult[]) => (url: string): string | { redirect: string } | null => {
+  if (GOOGLE_SEARCH.test(url)) return googleHtml(results);
+  const r = googleRedirect(url);
+  if (r) return r;
   if (url === NC) return nowcoderHtml;
   if (url === LD_URL) return ldHtml;
   if (url === BLOCKED_URL || url === BLOCKED_URL2) return walledHtml;
   if (url === BD1) return detailHtml;
+  if (url === BOSS_DETAIL_URL) return bossDetailHtml();
+  if (url.startsWith('https://www.liepin.com/')) return '<html><head><title>猎聘</title></head><body>登录后查看</body></html>';
   return null;
 };
 
-const WEB_HITS = [
-  { mu: NC, title: 'agent研发工程师(实习)_网易实习_牛客网', source: '牛客网' },
-  { mu: 'https://www.liepin.com/job/1985698585.shtml', title: '后端开发工程师(Agent开发)招聘-猎聘', source: '猎聘' },
-  { mu: 'https://www.zhipin.com/job_detail/9abceb562585554f0nV_09u8FlVV.html', title: '后端开发工程师(AI agent方向)-BOSS直聘' },
-  { mu: BD1, title: 'AI Agent开发实习生-计算 - 字节跳动', source: '字节跳动' },
-  { mu: 'https://mp.weixin.qq.com/s?__biz=xx', title: '实习招聘 | 某公司研发类实习生需求' },
-  { mu: LD_URL, title: '后端工程师 - 某厂招聘' },
+/**
+ * Google 的结果多半只给不透明的跳转：分类靠面包屑。BOSS 那条的面包屑只到 job_detail（看不见岗位 id），
+ * 字节那条面包屑完整（不用跳转就认得出官网详情页），某厂那条是少见的明文链接
+ */
+const WEB_HITS: GoogleResult[] = [
+  { target: NC, title: 'agent研发工程师(实习)_网易实习_牛客网', source: '牛客网' },
+  { target: 'https://www.liepin.com/job/1985698585.shtml', title: '后端开发工程师(Agent开发)招聘-猎聘', source: '猎聘' },
+  { target: BOSS_DETAIL_URL, title: '后端开发工程师(AI agent方向)-BOSS直聘', source: 'BOSS直聘', cite: 'https://www.zhipin.com › job_detail' },
+  { target: BD1, title: 'AI Agent开发实习生-计算 - 字节跳动', source: '字节跳动', cite: 'https://jobs.bytedance.com › campus › position › 7000000000000000001 › detail' },
+  { target: 'https://mp.weixin.qq.com/s?__biz=xx', title: '实习招聘 | 某公司研发类实习生需求', source: '微信公众平台' },
+  { target: LD_URL, title: '后端工程师 - 某厂招聘', direct: true },
 ];
 
-describe('全网：在百度上搜，按地址分成能读的几类', () => {
-  it('官网三家、BOSS 详情页、通用页进候选；要登录的招聘站和公众号文章跳过并说明；百度自家卡片不进来', async () => {
+describe('全网：在 Google 上搜，按地址（只有跳转的按面包屑）分成能读的几类', () => {
+  it('官网三家、BOSS 详情页、通用页进候选；要登录的招聘站和公众号文章跳过并说明；没面包屑的子链接、指回 Google 的不进来；一页没开', async () => {
     const { f, deps } = harness(webRoute(WEB_HITS), [{ action: 'search', site: 'web', keyword: 'agent 后端 实习 招聘 杭州' }, { action: 'finish' }]);
     const run = ucAgent.startAgentRun(goal(['web']));
     const v = await runAll(run, deps);
-    expect(f.opened[0]).toMatch(/^https:\/\/www\.baidu\.com\/s\?wd=agent/);
-    expect(run.candidates.map((c) => [c.kind, c.url])).toEqual([
-      ['web', NC],
-      ['boss', 'https://www.zhipin.com/job_detail/9abceb562585554f0nV_09u8FlVV.html'],
-      ['portal', BD1],
-      ['web', LD_URL],
+    expect(f.opened).toHaveLength(1);
+    expect(f.opened[0]).toMatch(/^https:\/\/www\.google\.com\/search\?q=agent/);
+    // 只有跳转的：真地址开之前不知道（空），手里只有面包屑拼的近似地址
+    expect(run.candidates.map((c) => [c.kind, c.url, c.shown])).toEqual([
+      ['web', '', 'https://www.nowcoder.com/jobs/detail'],
+      ['boss', '', 'https://www.zhipin.com/job_detail'],
+      ['portal', BD1, ''],
+      ['web', LD_URL, LD_URL],
     ]);
+    expect(run.candidates[0]!.via).toMatch(/^https:\/\/www\.google\.com\/goto\?url=CAES/);
     expect(v.steps[0]!.result).toContain('要登录的招聘站，助手不碰 1 条跳过');
     expect(v.steps[0]!.result).toContain('不是岗位详情页 1 条跳过');
     expect(ucAgent.agentSetup(db).defaultSites).toContain('web');
   });
 
   it('页面没标公司名：不给公司名不收；给的公司名页面上没有不收；页面上有的才收，挂牌按站分', async () => {
-    const { deps } = harness(webRoute(WEB_HITS), [
+    const { f, deps } = harness(webRoute(WEB_HITS), [
       { action: 'search', site: 'web', keyword: 'agent 实习 杭州' },
       { action: 'open', ref: 'c1' },
       { action: 'collect', ref: 'c1', why: '方向对' },
@@ -443,6 +452,9 @@ describe('全网：在百度上搜，按地址分成能读的几类', () => {
     expect(v.steps[3]!.result).toContain('没出现过');
     expect(v.steps[4]).toMatchObject({ ok: true });
     expect(v.collected).toEqual([expect.objectContaining({ company: '网易', title: 'agent研发工程师（实习）' })]);
+    // 开的是 Google 的跳转，落地后按真地址记
+    expect(f.landed).toContain(NC);
+    expect(f.opened).not.toContain(NC);
     const row = db.prepare(`SELECT platform, collected_by FROM postings WHERE url = ?`).get(NC) as { platform: string; collected_by: string };
     expect(row).toEqual({ platform: 'nowcoder.com', collected_by: 'web-page@1' });
     const job = db.prepare(`SELECT j.city FROM jobs j JOIN postings p ON p.job_id = j.id WHERE p.url = ?`).get(NC) as { city: string };
@@ -483,12 +495,78 @@ describe('全网：在百度上搜，按地址分成能读的几类', () => {
     ]);
     const run = ucAgent.startAgentRun(goal(['web']));
     const v = await runAll(run, deps);
-    expect(f.opened.some((u) => u.includes('zhipin.com'))).toBe(false);
+    expect(f.opened).toHaveLength(1);
+    expect(f.landed.some((u) => u.includes('zhipin.com'))).toBe(false);
     expect(v.steps[1]!.result).toContain('首轮');
   });
 
+  it('BOSS 放行了：先记一次访问再走跳转，落地后按真地址认岗位 id', async () => {
+    reserve(db, 'boss', { stage: 'list' });
+    blessFirstRun(db, 'boss', '测试');
+    const before = (db.prepare(`SELECT COUNT(*) n FROM platform_access_events WHERE platform = 'boss'`).get() as { n: number }).n;
+    const { f, deps } = harness(webRoute(WEB_HITS), [
+      { action: 'search', site: 'web', keyword: 'agent 后端' },
+      { action: 'open', ref: 'c2' },
+      { action: 'finish' },
+    ]);
+    const run = ucAgent.startAgentRun(goal(['web']));
+    const v = await runAll(run, deps);
+    expect(v.steps[1]).toMatchObject({ ok: true });
+    expect(f.landed).toContain(BOSS_DETAIL_URL);
+    expect(run.candidates[1]!.url).toBe(`https://www.zhipin.com/job_detail/${BOSS_JOB_ID}.html`);
+    expect((db.prepare(`SELECT COUNT(*) n FROM platform_access_events WHERE platform = 'boss'`).get() as { n: number }).n).toBe(before + 1);
+  });
+
+  it('BOSS 锁着：闸门在走跳转之前拦下，跳转一次都不走（落地那一下就是一次 BOSS 请求）', async () => {
+    reserve(db, 'boss', { stage: 'list' });
+    blessFirstRun(db, 'boss', '测试');
+    trip(db, 'boss', 'rate_limited', '测试上锁');
+    const { f, deps } = harness(webRoute(WEB_HITS), [
+      { action: 'search', site: 'web', keyword: 'agent 后端' },
+      { action: 'open', ref: 'c2' },
+      { action: 'finish' },
+    ]);
+    const run = ucAgent.startAgentRun(goal(['web']));
+    const v = await runAll(run, deps);
+    expect(v.steps[1]).toMatchObject({ ok: false });
+    expect(v.steps[1]!.result).toContain('闸门拦下');
+    expect(f.opened).toHaveLength(1);
+    expect(f.landed.some((u) => u.includes('zhipin.com'))).toBe(false);
+  });
+
+  it('面包屑看着是普通站、跳转却落到要登录的招聘站：不读', async () => {
+    const hits: GoogleResult[] = [{ target: 'https://www.liepin.com/job/1.shtml', title: '后端', cite: 'https://jobs.someco.example › p › 1' }];
+    const { f, deps } = harness(webRoute(hits), [
+      { action: 'search', site: 'web', keyword: '后端' },
+      { action: 'open', ref: 'c1' },
+      { action: 'collect', ref: 'c1', why: 'x', company: '猎聘' },
+      { action: 'finish' },
+    ]);
+    const run = ucAgent.startAgentRun(goal(['web']));
+    const v = await runAll(run, deps);
+    expect(v.steps[1]).toMatchObject({ ok: false });
+    expect(v.steps[1]!.result).toContain('要登录的招聘站');
+    expect(v.steps[2]).toMatchObject({ ok: false });
+    expect(v.collected).toEqual([]);
+    expect(f.landed).toEqual([expect.stringMatching(/google\.com\/search/), 'https://www.liepin.com/job/1.shtml']);
+  });
+
+  it('面包屑截断、认不出是官网详情页：跳转落地后按官网那一套读，公司名不靠模型', async () => {
+    const hits: GoogleResult[] = [{ target: BD1, title: 'AI Agent开发实习生', source: '字节跳动', cite: 'https://jobs.bytedance.com › campus › position › ...' }];
+    const { deps } = harness(webRoute(hits), [
+      { action: 'search', site: 'web', keyword: 'agent 实习' },
+      { action: 'open', ref: 'c1' },
+      { action: 'collect', ref: 'c1', why: 'Go 后端' },
+      { action: 'finish' },
+    ]);
+    const run = ucAgent.startAgentRun(goal(['web']));
+    const v = await runAll(run, deps);
+    expect(run.candidates[0]).toMatchObject({ kind: 'portal', url: BD1, company: '字节跳动' });
+    expect(v.collected).toEqual([expect.objectContaining({ company: '字节跳动', title: 'AI Agent开发实习生-计算' })]);
+  });
+
   it('撞上验证页：这个站这一轮不再开', async () => {
-    const hits = [{ mu: BLOCKED_URL, title: '岗位一' }, { mu: BLOCKED_URL2, title: '岗位二' }];
+    const hits: GoogleResult[] = [{ target: BLOCKED_URL, title: '岗位一' }, { target: BLOCKED_URL2, title: '岗位二' }];
     const { f, deps } = harness(webRoute(hits), [
       { action: 'search', site: 'web', keyword: '后端' },
       { action: 'open', ref: 'c1' },
@@ -499,12 +577,12 @@ describe('全网：在百度上搜，按地址分成能读的几类', () => {
     const v = await runAll(run, deps);
     expect(v.steps[1]!.result).toContain('要验证或登录');
     expect(v.steps[2]!.result).toContain('撞过验证页');
-    expect(f.opened.filter((u) => u.includes('walled.example'))).toEqual([BLOCKED_URL]);
+    expect(f.landed.filter((u) => u.includes('walled.example'))).toEqual([BLOCKED_URL]);
   });
 
-  it('百度要人机验证：这一轮不再用它搜，不绕', async () => {
-    const f2 = fakeWebHost((u) => (u.startsWith('https://www.baidu.com/s?')
-      ? '<html><head><title>百度安全验证</title></head><body><div>请完成验证</div></body></html>' : null));
+  it('Google 要人机验证：这一轮不再用它搜，不绕', async () => {
+    const SORRY = 'https://www.google.com/sorry/index?continue=x';
+    const f2 = fakeWebHost((u) => (GOOGLE_SEARCH.test(u) ? { redirect: SORRY } : u === SORRY ? GOOGLE_SORRY_HTML : null));
     const s = scripted([
       { action: 'search', site: 'web', keyword: '后端' },
       { action: 'search', site: 'web', keyword: '后端 实习' },
@@ -515,6 +593,6 @@ describe('全网：在百度上搜，按地址分成能读的几类', () => {
     const v = await runAll(run, deps);
     expect(v.steps[0]!.result).toContain('人机验证');
     expect(v.steps[1]!.result).toContain('不再用它搜');
-    expect(f2.opened.filter((u) => u.includes('baidu.com'))).toHaveLength(1);
+    expect(f2.opened.filter((u) => u.includes('google.com'))).toHaveLength(1);
   });
 });

@@ -55,7 +55,6 @@ import {
   currentProfileVersion,
   engineStatus,
   installSystemModel,
-  detectBackend,
   drillBoard,
   dueToday,
   endSession,
@@ -79,7 +78,7 @@ import {
   loadReposOnly,
   deleteRecordingAudio,
   gatherProbeContext,
-  getPassword,
+  getSecret,
   gradeQuestion,
   knownDomainsFromApplications,
   generateProbes,
@@ -92,7 +91,7 @@ import {
   loadRegistry,
   loadSources,
   logApplicationEvent,
-  setPassword,
+  setSecret,
   openDb,
   pastedPosting,
   parseSplitOutput,
@@ -275,7 +274,7 @@ program
     if (cfgError) console.log(C.red(`模型配置读不了：${cfgError}`));
 
     console.log(C.bold('provider              类型    最高敏感级  可用  说明'));
-    // 用户配的必须用 buildUserProvider —— 它按 protocol 分派并且从钥匙串取 key。
+    // 用户配的必须用 buildUserProvider —— 它按 protocol 分派并且从密钥文件取 key。
     const rows: { spec: ProviderSpec; provider: Provider; note: string }[] = [];
     for (const e of cfg) {
       const spec = providerSpecOf(e);
@@ -519,11 +518,11 @@ const profileGithub = (): string | null => {
 
 repo
   .command('token')
-  .description('存一个 GitHub 细粒度 PAT 到系统钥匙串（没装 gh 时用这条）')
-  .option('--forget', '从钥匙串删掉', false)
+  .description('存一个 GitHub 细粒度 PAT 到密钥文件（没装 gh 时用这条）')
+  .option('--forget', '删掉存着的令牌', false)
   .action(async (opts) => {
     if (opts.forget) {
-      console.log(ghForgetToken() ? C.green('✓ 已从钥匙串删除') : C.dim('钥匙串里本来就没有'));
+      console.log(ghForgetToken() ? C.green('✓ 已删除') : C.dim('本来就没存'));
       return;
     }
     // 从 stdin 读，不做成命令行参数 —— argv 会进 shell 历史，
@@ -533,7 +532,7 @@ repo
     }
     const token = fs.readFileSync(0, 'utf8').trim();
     const r = await ghSaveToken(token);
-    console.log(C.green('✓') + ` 已存进系统钥匙串，身份：${r.login}`);
+    console.log(C.green('✓') + ` 已存进密钥文件，身份：${r.login}`);
     console.log(C.dim('  它不进数据库、不进配置文件、不进日志，也读不回来 —— 只能删了重存。'));
   });
 
@@ -544,7 +543,7 @@ repo
     const st = await ghStatus({ profileGithub: profileGithub() });
     const TIER: Record<string, string> = {
       gh: 'GitHub CLI（凭据不经我们的手）',
-      pat: '个人访问令牌（在系统钥匙串里）',
+      pat: '个人访问令牌（在密钥文件里）',
       anonymous: '匿名（只看得到公开仓库）',
       none: '不可用',
     };
@@ -2045,20 +2044,13 @@ program
 
 program
   .command('mail [action] [arg]')
-  .description('邮箱：login 存凭据到系统钥匙串，scan 只读扫一遍并提议事件')
+  .description('邮箱：login 把密码存进密钥文件，scan 只读扫一遍并提议事件')
   .option('--host <h>', 'IMAP 主机，如 imap.qq.com')
   .option('--days <n>', 'scan：看最近几天', '7')
   .option('--apply', 'scan：把提议的事件写进 application_events（仍是**待确认**）', false)
   .action(async (action, arg, opts) => {
     if (action === 'login') {
       if (!arg) throw new Error('用法：assit mail login <邮箱>');
-      if (detectBackend() === 'none') {
-        console.log(C.red('找不到系统钥匙串。'));
-        console.log(C.dim('  不会退化成明文文件 —— data/ 会被备份、同步到云盘、'));
-        console.log(C.dim('  在你打包日志发给别人排查时一起出去。'));
-        console.log(C.dim('  Linux：apt install libsecret-tools'));
-        return;
-      }
       const pw = await new Promise<string>((resolve) => {
         process.stdout.write('应用专用密码（不回显，直接粘贴后回车）：');
         const stdin = process.stdin;
@@ -2080,8 +2072,8 @@ program
           }
         });
       });
-      setPassword(arg, pw);
-      console.log(`${C.green('ok')} 已存入系统钥匙串（服务名 assit-interview）`);
+      setSecret(arg, pw);
+      console.log(`${C.green('ok')} 已存进密钥文件（数据目录的 secrets/，不进备份）`);
       console.log(C.dim('  凭据不进 SQLite、不进配置文件、不进环境变量。'));
       console.log(C.dim(`  扫信：assit mail scan --host imap.xxx.com ${arg}`));
       return;
@@ -2090,7 +2082,7 @@ program
     if (action === 'scan') {
       if (!arg) throw new Error('用法：assit mail scan --host <imap 主机> <邮箱>');
       if (!opts.host) throw new Error('--host 必填，如 imap.qq.com / imap.gmail.com');
-      if (!getPassword(arg)) throw new Error(`钥匙串里没有 ${arg} 的密码。先跑 assit mail login ${arg}`);
+      if (!getSecret(arg)) throw new Error(`还没存 ${arg} 的密码。先跑 assit mail login ${arg}`);
 
       const db = openDb();
       try {
@@ -2566,7 +2558,7 @@ program
     console.log(`${C.green('ok')} ${r.dest}`);
     if (r.movedAside) console.log(C.dim(`  原来的目录挪到了 ${r.movedAside}`));
     for (const line of r.invalidated) console.log(C.yellow(`  ${line}`));
-    console.log(C.dim('  API key 和 GitHub token 要重新填一次：它们在系统钥匙串里，不跟着备份走。'));
+    console.log(C.dim('  API key、邮箱密码和 GitHub token 要重新填一次：它们不跟着备份走。'));
   });
 
 program

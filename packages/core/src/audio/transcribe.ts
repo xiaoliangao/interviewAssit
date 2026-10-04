@@ -649,7 +649,7 @@ export interface TranscribeRecordingOptions extends TranscribeOptions, CloudTran
    * 没传就是本机，本机不在就报本机不在，**不会**自己去找一个声明过的云端接入点
    */
   via?: 'local' | { cloud: string };
-  /** 注入用：读 key。默认读系统钥匙串 */
+  /** 注入用：读 key。默认读密钥文件 */
   readKey?: (id: string) => string | null;
 }
 

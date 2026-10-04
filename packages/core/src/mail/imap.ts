@@ -1,5 +1,5 @@
 import type { Db } from '../db/index.js';
-import { getPassword } from '../util/keychain.js';
+import { getSecret } from '../util/secrets.js';
 import { redactMailBody, shouldInspect, type FilterOptions, type MailHeader } from './classify.js';
 
 /**
@@ -17,7 +17,7 @@ import { redactMailBody, shouldInspect, type FilterOptions, type MailHeader } fr
  */
 
 export interface MailAccount {
-  /** 邮箱地址，同时是钥匙串里的 account */
+  /** 邮箱地址，同时是密钥文件里的引用名 */
   user: string;
   host: string;
   port?: number;
@@ -64,7 +64,7 @@ const defaultFactory: ClientFactory = (acct, password) => {
 export class NoMailPassword extends Error {
   constructor(user: string) {
     super(
-      `钥匙串里没有 ${user} 的密码。\n` +
+      `还没存 ${user} 的密码。\n` +
         '  先存进去：assit mail login <邮箱>\n' +
         '  注意多数邮箱要用**应用专用密码**，不是登录密码。',
     );
@@ -107,7 +107,7 @@ function textOf(source: Buffer | undefined): string {
 }
 
 export async function fetchRecent(acct: MailAccount, opts: MailFetchOptions = {}): Promise<FetchSummary> {
-  const password = opts.password ?? getPassword(acct.user);
+  const password = opts.password ?? getSecret(acct.user);
   if (!password) throw new NoMailPassword(acct.user);
 
   const client = (opts.factory ?? defaultFactory)(acct, password);

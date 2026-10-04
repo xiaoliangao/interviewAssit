@@ -3,7 +3,7 @@ import type { Provider, ProviderSpec } from '../types.js';
 /**
  * Anthropic `/messages` 协议。
  *
- * key 一律由 `keyLoader` 提供，调用方传的是读系统钥匙串的闭包。
+ * key 一律由 `keyLoader` 提供，调用方传的是读密钥文件的闭包。
  * 默认值返回 null 而不是去读环境变量：一个能从 env 里自己捡到 key 的
  * provider，会让这台机器上恰好设过 `ANTHROPIC_API_KEY` 的人凭空多出
  * 一个他从没在界面上配过的云端出口。

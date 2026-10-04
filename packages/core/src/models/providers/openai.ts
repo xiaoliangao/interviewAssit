@@ -10,6 +10,35 @@ import type { FetchLike } from '../probe.js';
  *
  * endpoint 由 normalizeBaseUrl() 保证已经带上版本段，这里只拼最后一段路径。
  */
+/**
+ * 新一代 OpenAI 模型（推理模型）不认 `max_tokens`、要 `max_completion_tokens`，有的还只认默认 temperature ——
+ * 400 里会点名是哪个参数（2026-10-04 用户的接入点就是这样，每个任务都失败）。而 DeepSeek、Ollama 这些兼容口
+ * 只认 `max_tokens`。所以不按模型名猜：先照老写法发，被点名拒绝了再改那一处，按「地址 + 模型」记住
+ */
+const quirks = new Map<string, { completionTokens: boolean; noTemperature: boolean }>();
+
+/** 推理模型的输出上限至少给这么多：它想的那一截也算在里面 */
+const REASONING_FLOOR = 8000;
+
+/** 400 的正文点名拒绝了哪个参数 */
+function rejected(body: string): 'max_tokens' | 'temperature' | null {
+  let param = '';
+  let message = body;
+  try {
+    const j = JSON.parse(body) as { error?: { param?: string; message?: string } };
+    param = j.error?.param ?? '';
+    message = j.error?.message ?? body;
+  } catch { /* 不是 JSON，按原文认 */ }
+  if (param === 'max_tokens' || /max_completion_tokens/.test(message)) return 'max_tokens';
+  if (param === 'temperature' || /\btemperature\b/.test(message) && /unsupported|not support/i.test(message)) return 'temperature';
+  return null;
+}
+
+/** 测试用：清掉记住的那几条 */
+export function resetOpenaiQuirks(): void {
+  quirks.clear();
+}
+
 export function openaiProvider(
   spec: ProviderSpec,
   keyLoader: () => string | null,
@@ -33,32 +62,54 @@ export function openaiProvider(
     },
     async complete(req) {
       const key = keyLoader();
-      const res = await fetchImpl(`${base}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...(key ? { authorization: `Bearer ${key}` } : {}),
-        },
-        body: JSON.stringify({
-          model: req.model,
-          max_tokens: req.maxTokens,
-          ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
-          messages: [
-            ...(req.system ? [{ role: 'system', content: req.system }] : []),
-            { role: 'user', content: req.prompt },
-          ],
-        }),
-      });
-      if (!res.ok) throw new Error(`${spec.id} ${res.status}: ${(await res.text()).slice(0, 300)}`);
-      const json = (await res.json()) as {
-        choices?: { message?: { content?: string } }[];
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
-      };
-      return {
-        text: json.choices?.[0]?.message?.content ?? '',
-        inputTokens: json.usage?.prompt_tokens,
-        outputTokens: json.usage?.completion_tokens,
-      };
+      const memo = `${base}|${req.model}`;
+      const quirk = { ...(quirks.get(memo) ?? { completionTokens: false, noTemperature: false }) };
+      // 最多三次：每次只因为服务端点名拒绝了某个参数而改一处，改过的记下来，下次第一下就对
+      for (let attempt = 0; ; attempt++) {
+        const res = await fetchImpl(`${base}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(key ? { authorization: `Bearer ${key}` } : {}),
+          },
+          body: JSON.stringify({
+            model: req.model,
+            // 推理模型的上限里含它自己想的那一截：照原样给 300，常常想完就没额度了、回一个空答案
+            ...(quirk.completionTokens
+              ? { max_completion_tokens: Math.max(req.maxTokens, REASONING_FLOOR) }
+              : { max_tokens: req.maxTokens }),
+            ...(req.temperature !== undefined && !quirk.noTemperature ? { temperature: req.temperature } : {}),
+            messages: [
+              ...(req.system ? [{ role: 'system', content: req.system }] : []),
+              { role: 'user', content: req.prompt },
+            ],
+          }),
+        });
+        if (!res.ok) {
+          const text = (await res.text()).slice(0, 600);
+          if (res.status === 400 && attempt < 2) {
+            const fix = rejected(text);
+            if (fix === 'max_tokens' && !quirk.completionTokens) { quirk.completionTokens = true; quirks.set(memo, { ...quirk }); continue; }
+            if (fix === 'temperature' && req.temperature !== undefined && !quirk.noTemperature) { quirk.noTemperature = true; quirks.set(memo, { ...quirk }); continue; }
+          }
+          throw new Error(`${spec.id} ${res.status}: ${text.slice(0, 300)}`);
+        }
+        const json = (await res.json()) as {
+          choices?: { message?: { content?: string }; finish_reason?: string }[];
+          usage?: { prompt_tokens?: number; completion_tokens?: number };
+        };
+        const choice = json.choices?.[0];
+        const content = choice?.message?.content ?? '';
+        // 一个字都没出来、因为长度停下：说清楚，别让上层拿一个空字符串去解析，报成「模型给的动作不合规矩」
+        if (!content.trim() && choice?.finish_reason === 'length') {
+          throw new Error(`${spec.id}：回答被长度上限截断，一个字都没出来（多半是推理模型想得太久）`);
+        }
+        return {
+          text: content,
+          inputTokens: json.usage?.prompt_tokens,
+          outputTokens: json.usage?.completion_tokens,
+        };
+      }
     },
   };
 }

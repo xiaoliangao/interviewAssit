@@ -1,10 +1,15 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   BadToken,
   gitAuthEnv,
   loginFromUrl,
   saveToken,
   setFetcher,
+  setSecret,
+  useLegacyKeychain,
 } from '../packages/core/src/index.js';
 
 /**
@@ -24,8 +29,20 @@ import {
 const SHAPED = 'ghp_this_one_is_bogus_but_shaped_right_0000000000';
 
 // 不打真网络：每次 pnpm test 都调一次 api.github.com，会占掉匿名档
-// 共享的 60 次/小时额度，而且没网的机器上会挂
-afterEach(() => setFetcher(null));
+// 共享的 60 次/小时额度，而且没网的机器上会挂。
+// 也不碰真的数据目录和钥匙串：token 存在数据目录的密钥文件里，读一下就可能触发搬家（2026-10-04 真碰过一次）
+let dir: string;
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cv-gh-'));
+  process.env.ASSIT_DATA_DIR = dir;
+  useLegacyKeychain({ read: () => null, remove: () => undefined });
+});
+afterEach(() => {
+  setFetcher(null);
+  useLegacyKeychain(null);
+  delete process.env.ASSIT_DATA_DIR;
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 
 function reject401(): void {
   setFetcher(async () =>
@@ -82,26 +99,19 @@ describe('token 的形态校验：拒绝在验证前就落盘', () => {
 
 describe('git 凭据：不进 URL，不进 argv', () => {
   it('没有 token 时返回 null —— 不构造一个空的 Authorization 头', () => {
-    // 钥匙串里没有时必须是 null。给 git 发一个 `Authorization: Basic <空>`
-    // 会得到一个跟真实原因毫无关系的 401
-    const env = gitAuthEnv();
-    if (env !== null) {
-      // 本机钥匙串里恰好存着 token 时，验它的形状而不是跳过
-      expect(env.GIT_CONFIG_COUNT).toBe('1');
-      expect(env.GIT_CONFIG_KEY_0).toBe('http.https://github.com/.extraheader');
-      expect(env.GIT_CONFIG_VALUE_0).toMatch(/^Authorization: Basic /);
-      // 交互式提示要关掉：桌面端里 git 等待输入 = 整个界面无响应
-      expect(env.GIT_TERMINAL_PROMPT).toBe('0');
-    } else {
-      expect(env).toBeNull();
-    }
+    // 给 git 发一个 `Authorization: Basic <空>` 会得到一个跟真实原因毫无关系的 401
+    expect(gitAuthEnv()).toBeNull();
   });
 
-  it('凭据走的是 GIT_CONFIG_* 环境变量，不是可以被 ps 看到的 argv', () => {
-    // 这条是形状约束：只要还从 gitAuthEnv 走环境变量，
-    // 就不会有人把它改成 `git -c http.extraHeader=...`
-    const env = gitAuthEnv();
-    if (env === null) return;
+  it('有 token 时：凭据走 GIT_CONFIG_* 环境变量，不是可以被 ps 看到的 argv；关掉交互式提示', () => {
+    setSecret('github:pat', SHAPED);
+    const env = gitAuthEnv()!;
+    expect(env.GIT_CONFIG_COUNT).toBe('1');
+    expect(env.GIT_CONFIG_KEY_0).toBe('http.https://github.com/.extraheader');
+    expect(env.GIT_CONFIG_VALUE_0).toMatch(/^Authorization: Basic /);
+    expect(env.GIT_CONFIG_VALUE_0).not.toContain(SHAPED);
+    // 桌面端里 git 等待输入 = 整个界面无响应
+    expect(env.GIT_TERMINAL_PROMPT).toBe('0');
     expect(Object.keys(env).every((k) => k.startsWith('GIT_'))).toBe(true);
   });
 });

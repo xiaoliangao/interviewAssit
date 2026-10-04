@@ -134,7 +134,6 @@ export interface SettingsView {
    */
   local: LocalInferenceView;
   configError: string | null;
-  keychain: 'macos-security' | 'libsecret' | 'none';
   /** 只用来给「在访达中显示」这个按钮用，不往界面上印 */
   dbPath: string;
 }

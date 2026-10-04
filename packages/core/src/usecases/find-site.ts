@@ -6,14 +6,14 @@ import { parseLdTexts } from '../collectors/_shared/jsonld.js';
 import type { Db } from '../db/index.js';
 import { complete, type CompleteOptions } from '../models/complete.js';
 import { newId } from '../util/hash.js';
-import { fence, firstJson, searchBaidu, show, waitFor, type AgentStepView, type PageOpts } from './agent-kit.js';
+import { SearchWalled, fence, firstJson, follow, searchGoogle, show, waitFor, type AgentStepView, type PageOpts } from './agent-kit.js';
 import { resolveTarget } from './ingest.js';
 
 /**
  * 给一个公司名，让助手在内置浏览器里找它的招聘官网（2026-10-04 用户要求「给一个公司名让 agent 用内置浏览器去订阅网站」）。
  *
  * 官网订阅本来就是「认出它跑在什么招聘系统上、存成一个采集源」（collectors/detect.ts）。认不出来的多半卡在第一步：
- * 只有公司名、内置的公司表里没有它，不知道招聘页在哪。这一步交给模型：在百度上搜、打开几页、顺着「校园招聘」
+ * 只有公司名、内置的公司表里没有它，不知道招聘页在哪。这一步交给模型：在 Google 上搜、打开几页、顺着「校园招聘」
  * 那颗链接走一跳，直到看见一个认得的招聘系统。
  *
  * 规矩和采集助手一样：动作表固定（搜、开、选定、放弃），模型给不出网址（只能挑搜索结果和页面链接的编号），
@@ -35,7 +35,11 @@ export interface FindSiteView {
 
 interface Ref {
   ref: string;
+  /** 真地址；exact 为 false 时是 Google 结果上那行面包屑拼回来的近似地址（站是真的，路径可能截断） */
   url: string;
+  exact: boolean;
+  /** 开它时导航到哪：真地址，或 Google 的跳转 */
+  via: string;
   title: string;
   /** 打开过才有：这一页跑在什么上面 */
   verdict: DetectResult | null;
@@ -55,7 +59,7 @@ export interface FindSiteRun {
   tabId: string | null;
   lastObservation: string;
   result: DetectResult | null;
-  baiduBlocked: boolean;
+  searchBlocked: boolean;
 }
 
 export const FIND_LIMITS = { steps: 16, searches: 4, opens: 8 } as const;
@@ -66,7 +70,7 @@ export function startFindSite(company: string): FindSiteRun {
   return {
     id: newId('fsr_'), company: name, refs: [], steps: [], searches: 0, opens: 0, invalid: 0,
     done: false, stopReason: null, provider: null, tabId: null,
-    lastObservation: '还没有动作。先在百度上搜一下这家公司的招聘官网。', result: null, baiduBlocked: false,
+    lastObservation: '还没有动作。先在 Google 上搜一下这家公司的招聘官网。', result: null, searchBlocked: false,
   };
 }
 
@@ -97,7 +101,7 @@ type Action = z.infer<typeof Action>;
 const SYSTEM = `你是求职工作台里的「找招聘官网」助手。用户给你一个公司名，你要找到这家公司官方的招聘网站 —— 岗位列表所在的那个站 —— 好让工作台订阅它。
 
 你每一步只能输出一个 JSON 对象，不要输出任何别的字。可用的动作只有这四种：
-{"action":"search","thought":"…","query":"<百度搜索词>"}
+{"action":"search","thought":"…","query":"<Google 搜索词>"}
 {"action":"open","thought":"…","ref":"<编号，如 r2 或 l5>"}
 {"action":"pick","thought":"…","ref":"<编号>","why":"<一句话>"}
 {"action":"give_up","thought":"…","summary":"<找了哪些、为什么没找到>"}
@@ -105,6 +109,7 @@ const SYSTEM = `你是求职工作台里的「找招聘官网」助手。用户�
 规矩：
 - thought 是给用户看的一句话，20 字以内
 - 只能用列出来的编号（r 开头是搜索结果，l 开头是打开的页面上的链接）；你不能自己写网址
+- 地址前面带「≈」的是搜索结果上显示的地址（可能被截断）：要订阅的得先 open 过才能 pick
 - 要的是公司自己的招聘站（careers.某某.com、某某.jobs.feishu.cn、jobs.某某.com、某某.zhiye.com 这类），不要第三方招聘平台、新闻、百科、公众号文章、学校就业网
 - 打开一页后会告诉你系统判断的结果：「能订阅」「要浏览器 UA 才能订阅」「采不了」或「认不出」，以及页面上和招聘有关的链接
 - 判断为「能订阅」或「要浏览器 UA」的那一页就 pick；只找得到「采不了」的（Moka、北森）也 pick，让用户知道这家只能去 BOSS 上找
@@ -117,7 +122,7 @@ const VERDICT_WORD: Record<DetectResult['verdict'], string> = {
 
 function promptOf(run: FindSiteRun, hire: string | undefined): string {
   const refs = run.refs.slice(-40).map((r) =>
-    `${r.ref} | ${fence(r.title, 50)} | ${fence(r.url, 90)}${r.verdict ? ` | 打开过：${VERDICT_WORD[r.verdict.verdict]}${r.verdict.system ? `（${r.verdict.system}）` : ''}` : ''}`,
+    `${r.ref} | ${fence(r.title, 50)} | ${r.exact ? '' : '≈'}${fence(r.url, 90)}${r.verdict ? ` | 打开过：${VERDICT_WORD[r.verdict.verdict]}${r.verdict.system ? `（${r.verdict.system}）` : ''}` : ''}`,
   ).join('\n') || '（还没有）';
   const recent = run.steps.slice(-6).map((s) => `第${s.n}步：${s.did} → ${s.result}`).join('\n') || '（还没有）';
   return [
@@ -189,21 +194,17 @@ export async function stepFindSite(db: Db, run: FindSiteRun, deps: FindSiteDeps)
         return finish(a.summary ? `没找到：${a.summary}` : '没找到');
 
       case 'search': {
-        if (run.baiduBlocked) return step(`想搜「${a.query}」`, '百度这一轮已经要验证了，不再用它搜', false);
+        if (run.searchBlocked) return step(`想搜「${a.query}」`, 'Google 这一轮已经要验证了，不再用它搜', false);
         if (run.searches >= FIND_LIMITS.searches) return step(`想搜「${a.query}」`, '这一轮的搜索次数用完了', false);
         run.searches += 1;
-        const page = await searchBaidu(run, deps.bridge, a.query, deps);
-        if (page.risk) {
-          run.baiduBlocked = true;
-          return step(`在百度搜「${a.query}」`, '百度要人机验证，这一轮不再用它搜（不绕过）', false);
-        }
+        const page = await searchGoogle(run, deps.bridge, a.query, deps);
+        if (page.risk) throw new SearchWalled();
         const added = page.hits
-          .filter((h) => !/(^|\.)baidu\.com$/i.test(hostOf(h.url)))
-          .map((h) => addRef(run, 'r', h.url, h.source ? `${h.title}（${h.source}）` : h.title))
+          .map((h) => addRef(run, 'r', h.url || h.shown, h.source ? `${h.title}（${h.source}）` : h.title, h.url ? undefined : h.via))
           .filter((r): r is Ref => r !== null);
-        if (added.length === 0) return step(`在百度搜「${a.query}」`, '没有新结果');
-        return step(`在百度搜「${a.query}」`, `${added.length} 条结果`, true,
-          added.map((r) => `${r.ref} ${r.title} — ${r.url}`).join('\n'));
+        if (added.length === 0) return step(`在 Google 搜「${a.query}」`, '没有新结果');
+        return step(`在 Google 搜「${a.query}」`, `${added.length} 条结果`, true,
+          added.map((r) => `${r.ref} ${r.title} — ${r.exact ? '' : '≈'}${r.url}`).join('\n'));
       }
 
       case 'open': {
@@ -223,6 +224,10 @@ export async function stepFindSite(db: Db, run: FindSiteRun, deps: FindSiteDeps)
         if (v.verdict === 'unknown') {
           return step(`想选定「${r.title}」`, '认不出这一页用的招聘系统，选不了 —— 先 open 看看，或者换一条', false);
         }
+        // 面包屑拼的近似地址：站是真的、路径可能截断。「采不了」只看站，照收；能订阅的要拿这个地址去订阅，得先开过、换成真地址
+        if (!r.exact && v.verdict !== 'unsupported') {
+          return step(`想选定「${r.title}」`, '这一条的地址是搜索结果上显示的、可能不全 —— 先 open，开过的才能选', false);
+        }
         run.result = v;
         step(`选定「${r.title}」`, `${VERDICT_WORD[v.verdict]}${v.system ? `（${v.system}）` : ''}`);
         return finish(v.verdict === 'unsupported'
@@ -231,7 +236,11 @@ export async function stepFindSite(db: Db, run: FindSiteRun, deps: FindSiteDeps)
       }
     }
   } catch (e) {
-    return step(a.action === 'search' ? `在百度搜「${a.query}」` : `打开 ${'ref' in a ? a.ref : ''}`, `出错了：${(e as Error).message.split('\n')[0]}`, false);
+    if (e instanceof SearchWalled) {
+      run.searchBlocked = true;
+      return step(a.action === 'search' ? `在 Google 搜「${a.query}」` : `打开 ${'ref' in a ? a.ref : ''}`, e.message, false);
+    }
+    return step(a.action === 'search' ? `在 Google 搜「${a.query}」` : `打开 ${'ref' in a ? a.ref : ''}`, `出错了：${(e as Error).message.split('\n')[0]}`, false);
   }
 }
 
@@ -239,17 +248,27 @@ function hostOf(url: string): string {
   try { return new URL(url).hostname.toLowerCase(); } catch { return ''; }
 }
 
-function addRef(run: FindSiteRun, prefix: 'r' | 'l', url: string, title: string): Ref | null {
-  if (run.refs.some((x) => x.url === url)) return null;
+/** `via` 只给 Google 只有跳转的那几条：url 是面包屑拼的近似地址，开的时候走 via */
+function addRef(run: FindSiteRun, prefix: 'r' | 'l', url: string, title: string, via?: string): Ref | null {
+  if (!url || run.refs.some((x) => x.url === url)) return null;
+  if (/(^|\.)google\.[a-z.]+$/i.test(hostOf(url))) return null;
   const n = run.refs.filter((x) => x.ref.startsWith(prefix)).length + 1;
-  const r: Ref = { ref: `${prefix}${n}`, url, title: title.slice(0, 80) || url, verdict: null };
+  const r: Ref = { ref: `${prefix}${n}`, url, exact: !via, via: via ?? url, title: title.slice(0, 80) || url, verdict: null };
   run.refs.push(r);
   return r;
 }
 
 /** 开一页：最终地址（跳转之后）、和招聘有关的链接、结构化岗位的条数 → 这一页跑在什么上面 */
 async function inspect(run: FindSiteRun, r: Ref, deps: FindSiteDeps): Promise<{ verdict: DetectResult; observation: string }> {
-  const tabId = await show(run, deps.bridge, r.url);
+  let tabId: string;
+  if (r.exact) tabId = await show(run, deps.bridge, r.url);
+  else {
+    // 只有 Google 的跳转：走过去，落地的地址就是这一条的真地址（近似地址作废）
+    const landed = await follow(run, deps.bridge, r.via, deps);
+    tabId = landed.tabId;
+    r.url = landed.url;
+    r.exact = true;
+  }
   const raw = (await waitFor(deps.bridge, tabId, PAGE_LINKS_JS,
     (v) => ((v as { links?: unknown[] } | null)?.links?.length ?? 0) > 0,
     { ...deps, readyTimeoutMs: deps.readyTimeoutMs ?? 6_000 })) as { url?: string; title?: string; links?: { href: string; text: string }[] } | null;

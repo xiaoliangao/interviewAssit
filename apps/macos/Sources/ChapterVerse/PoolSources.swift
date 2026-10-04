@@ -240,7 +240,7 @@ struct PortalSheet: View {
                 Button(model.findingSite ? "在找…" : "让助手找") { Task { await find() } }
                     .disabled(model.findingSite || finderGate?.ok != true || query.trimmingCharacters(in: .whitespaces).isEmpty)
                     .help(finderGate.flatMap { $0.ok ? nil : $0.message }
-                          ?? "只知道公司名时用：助手在内置浏览器里用百度搜它的招聘官网，认出用的是哪家招聘系统。找到了等你点订阅")
+                          ?? "只知道公司名时用：助手在内置浏览器里用 Google 搜它的招聘官网，认出用的是哪家招聘系统。找到了等你点订阅")
             }
             Text("认得出的：腾讯、字节的招聘站，飞书招聘建的官网（*.jobs.feishu.cn），Greenhouse / Lever / Ashby，自带结构化岗位数据的页面。Moka、北森这类加密的采不了。只知道公司名、认不出来时点「让助手找」。")
                 .font(D.tiny).foregroundStyle(D.faint).fixedSize(horizontal: false, vertical: true)

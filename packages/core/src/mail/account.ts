@@ -1,5 +1,5 @@
 import type { Db } from '../db/index.js';
-import { NoKeychain, deletePassword, detectBackend, getPassword, setPassword } from '../util/keychain.js';
+import { deleteSecret, getSecret, setSecret } from '../util/secrets.js';
 import { fetchRecent, knownDomainsFromApplications, type ClientFactory, type MailAccount } from './imap.js';
 import { applyEventProposals, proposeEvents, type EventProposal } from './propose.js';
 
@@ -14,8 +14,8 @@ import { applyEventProposals, proposeEvents, type EventProposal } from './propos
  *
  * ## 密码不在这里
  *
- * 表里没有密码字段，将来也不会有。密码只进系统钥匙串。
- * 没有钥匙串就**拒绝保存**，不退化成明文 —— `data/` 会被备份、
+ * 表里没有密码字段，将来也不会有。密码只进密钥文件（util/secrets.ts，不进备份）——
+ * 数据库会被备份、
  * 会同步到云盘、会在你打包日志发给别人排查时一起出去。
  *
  * ## 游标失败不推进
@@ -65,14 +65,14 @@ export interface SaveMailAccountInput {
   port?: number;
   secure?: boolean;
   mailbox?: string;
-  /** 一起存进钥匙串。不传就只改连接设置，不动已存的密码 */
+  /** 一起存进密钥文件。不传就只改连接设置，不动已存的密码 */
   password?: string;
 }
 
 /**
  * 保存账号。只有一个账号 —— 多账号不是这个阶段该有的复杂度。
  *
- * 传了密码就一并写进钥匙串；钥匙串不可用时**整个保存都失败**，
+ * 传了密码就一并写进密钥文件（util/secrets.ts）；写不进去时**整个保存都失败**，
  * 不会出现「连接设置存下了、密码没存」这种一半的状态。
  */
 export function saveMailAccount(db: Db, input: SaveMailAccountInput): MailAccountRow {
@@ -81,10 +81,9 @@ export function saveMailAccount(db: Db, input: SaveMailAccountInput): MailAccoun
   if (!input.host.trim()) throw new Error('IMAP 主机必填，比如 imap.qq.com');
 
   if (input.password !== undefined) {
-    if (detectBackend() === 'none') throw new NoKeychain();
     if (!input.password.trim()) throw new Error('密码是空的。多数邮箱要用「应用专用密码」，不是登录密码。');
-    // 先写钥匙串再写库：反过来的话钥匙串失败会留下一个连不上的账号
-    setPassword(user, input.password);
+    // 先写密钥文件再写库：反过来的话写密码失败会留下一个连不上的账号
+    setSecret(user, input.password);
   }
 
   const old = readMailAccount(db);
@@ -105,32 +104,26 @@ export function saveMailAccount(db: Db, input: SaveMailAccountInput): MailAccoun
   return readMailAccount(db)!;
 }
 
-/** 忘掉账号：库里的行和钥匙串里的密码一起删 */
+/** 忘掉账号：库里的行和密钥文件里的密码一起删 */
 export function forgetMailAccount(db: Db): boolean {
   const a = readMailAccount(db);
   if (!a) return false;
-  try {
-    deletePassword(a.user);
-  } catch {
-    // 钥匙串里本来就没有。库里那行照删
-  }
+  deleteSecret(a.user);
   db.prepare('DELETE FROM mail_accounts').run();
   return true;
 }
 
 export interface MailStatus {
   account: MailAccountRow | null;
-  /** 钥匙串里有没有这个账号的密码 */
+  /** 密钥文件里有没有这个账号的密码 */
   hasPassword: boolean;
-  keychain: ReturnType<typeof detectBackend>;
 }
 
 export function mailStatus(db: Db): MailStatus {
   const account = readMailAccount(db);
   return {
     account,
-    hasPassword: account ? Boolean(getPassword(account.user)) : false,
-    keychain: detectBackend(),
+    hasPassword: account ? Boolean(getSecret(account.user)) : false,
   };
 }
 

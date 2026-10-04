@@ -18,7 +18,7 @@ import { loadReposOnly } from './validate.js';
  * 1. 仍然不做 GitHub OAuth。 拉私有仓库靠你本机已有的凭据
  *    （`gh` 或 git 的 credential helper），我们不碰、不存、也不转发 token。
  *    带凭据的 URL 直接拒绝 —— repos.yaml 是明文文件，往里写 token
- *    等于把凭据落盘，而这个项目的规矩是凭据只进系统钥匙串。
+ *    等于把凭据落盘，而这个项目的规矩是凭据只进密钥文件（util/secrets.ts）。
  * 2. 默认 visibility 是 `private`。 这个字段决定代码能不能发给云端模型，
  *    是硬约束不是标签。默认选宽松的那一档，意味着某天有人漏改一次就把
  *    公司代码发出去了 —— 默认必须是安全的那一侧，由人显式放宽。
@@ -283,7 +283,7 @@ export async function cloneRepo(
           (via === 'gh'
             ? '  如果是私有仓库，先确认 `gh auth status` 是登录状态。'
             : auth
-              ? '  钥匙串里那个 token 对这个仓库可能没有权限。细粒度 PAT 要在\n' +
+              ? '  存着的那个 token 对这个仓库可能没有权限。细粒度 PAT 要在\n' +
                 '  「Repository access」里把这个仓库勾上，权限给到 Contents: Read-only。'
               : '  私有仓库需要凭据。三条路任选：装 `gh` 并 `gh auth login`\n' +
                 '  （最好，凭据留在 gh 那边我们不经手）；在设置里粘一个细粒度 PAT；\n' +

@@ -220,8 +220,8 @@ struct ReposPanel: View {
                         }
                         .controlSize(.small).disabled(ghToken.count < 10)
                     }
-                    // 令牌进系统钥匙串，库里只存引用名
-                    Prose(text: "令牌存进系统钥匙串，这里和数据库都不留明文。钥匙串不可用时会拒绝保存，不会退而写文件。",
+                    // 令牌进密钥文件（App 数据的 secrets/），库里只存引用名
+                    Prose(text: "令牌存在这台机器的 App 数据里（专门记密钥的那个文件，只有你能读、不进备份），数据库里不留。",
                           font: D.tiny).foregroundStyle(D.faint)
                 }
                 if !model.ghRepos.isEmpty {

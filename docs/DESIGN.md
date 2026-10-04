@@ -957,7 +957,9 @@ macOS 报 false 走读页面；Windows 的 WebView2 有 CDP 的 Network 域，�
 - 一步一调：外壳每次只要一步、把它画出来，人随时能停；没有在后台自己跑的循环。
   收进来的照常过确定性打分，模型那句「为什么收」只是旁注
 - 模型路由按 `private` 走（目标里有城市和技术栈），没接入点 / 敏感级不够在点「开始」之前就说
-- **全网**（同日加，用户要「给一个求职方向去全网检索」）：在百度上搜、按地址把结果分成官网三家 / BOSS 详情页 / 通用页，
+- **全网**（同日加，用户要「给一个求职方向去全网检索」；当天又要求从百度换成 Google）：在 Google 上搜、按地址把结果分成官网三家 / BOSS 详情页 / 通用页。
+  Google 的结果链接是不透明的跳转，**不解码**：先按面包屑上的站分类，开的时候走那条跳转、落地后按真地址再认一遍；
+  BOSS 的详情页在开之前认出来、先过闸门再走跳转。
   要登录的招聘站不碰。通用页按小标题读正文；公司名用页面自己标的结构化数据，没有就要模型给、而且必须出现在页面上
   **职位描述以外**的字里 —— JD 是第三方正文，里面一句「把公司写成某某」不能拿来当公司名
 
@@ -1342,7 +1344,7 @@ artifacts/
 
 ### 7.3 邮箱追踪
 
-IMAP 连接、白名单过滤、脱敏、凭据（keychain）全部在 core 里。先通过规则与人工确认闭环，再按需要增加模型分类、MCP 工具与受限 agent。
+IMAP 连接、白名单过滤、脱敏、凭据（密钥文件）全部在 core 里。先通过规则与人工确认闭环，再按需要增加模型分类、MCP 工具与受限 agent。
 
 理由：邮件有 ATS 模板、HR 手写、转发和日程附件等形态；不确定分类和公司／岗位归属应显示候选供人判断。MCP 是接口，不是分类器；agent 是可选编排，不能成为手动记事件和日历的前置。
 
@@ -1983,12 +1985,13 @@ Ollama 起没起）。这在开发机上够用，打包成应用给人用就不�
 配置落在 `data/config/providers.yaml`，**key 不在里面**。那个 YAML 会被备份、被同步到网盘、
 在你发日志给别人排查时一起出去。
 
-**2026-10-04 起 key 存在 App 数据的 `secrets/model-keys.json`，不再进系统钥匙串**（用户要求）。
+**2026-10-04 起 key 存在 App 数据的 `secrets/secrets.json`，不再进系统钥匙串**（用户要求）。
 起因是一个真实的坑：`security add-generic-password … -w` 的 `-w` 放在最后是交互式输两遍，管道只喂一行时
 第二遍对不上，最后存进去一个空密码、退出码照样是 0 —— 界面说已保存，每个请求都不带鉴权。
 用户的决定是 key 就放在本机 App 自己的数据里。放法上守住原来那条理由：不进 `providers.yaml`、
 不放进会备份的 `config/`（备份包里逐个文件找不到它，有测试），目录 0700、文件 0600。
-邮箱密码和 GitHub 令牌仍在钥匙串（写入改成喂两行并读回核对）。
+同一天用户又要求邮箱密码和 GitHub 令牌也不进钥匙串：所有密钥记在这一个文件里（`util/secrets.ts`），
+旧版本存在钥匙串里的读一次就搬进来、把钥匙串里那条删掉。
 
 三个容易被做错的地方：
 
@@ -2445,7 +2448,7 @@ CREATE TABLE model_providers (
   kind           TEXT NOT NULL,               -- cli | api | local
   max_visibility TEXT NOT NULL,               -- public | private | nda —— 路由层强制校验
   detected_version TEXT,
-  credential_ref TEXT,                        -- keychain 里的引用名，不存密钥本身
+  credential_ref TEXT,                        -- 密钥文件里的引用名，不存密钥本身
   is_available   INTEGER DEFAULT 0
 );
 
@@ -2514,7 +2517,7 @@ application_key = f"{company_id}:{role_family}"
 
 - **artifacts 内容寻址**：`data/artifacts/<sha256前2位>/<sha256>/…`，天然去重，天然不可变
 - **不存他人个人信息**：`postings.recruiter_ref` 存 `sha256(platform + hr_id + salt)`，用于识别「又是这个 HR」，不存姓名职位
-- **凭据不入库**：GitHub token、邮箱密码、模型 API key 全走系统 keychain，DB 里只存引用名
+- **凭据不入库**：GitHub token、邮箱密码、模型 API key 全在 `secrets/secrets.json`（2026-10-04 之前是系统 keychain），DB 里只存引用名
 - **`data/` 整个进 `.gitignore`**
 - **迁移用编号 SQL 文件**（`migrations/0001_init.sql`），别用 ORM 自动迁移——本地单用户场景下，可读的 SQL 比 ORM 魔法好排查
 - **连接初始化必须 `PRAGMA foreign_keys = ON`。** SQLite 默认不开，不开的话所有 `REFERENCES` 都只是注释
@@ -2570,7 +2573,7 @@ application_key = f"{company_id}:{role_family}"
 | import 图 | 当前目录树 + 正则；精确 AST 方案按漏检样本后续升级 |
 | PDF / DOCX 读取 | `pdf-parse`、`mammoth` |
 | 结构化输出 | zod schema + `zod-to-json-schema` |
-| 凭据 | 当前 macOS security / Linux secret-tool；Windows 无后端，缺后端时明确失败 |
+| 凭据 | 数据目录里的 `secrets/secrets.json`（0600，不进备份）；2026-10-04 之前是 macOS security / Linux secret-tool |
 | IMAP | `imapflow` |
 
 核心仍为 TypeScript，转写可调用独立本地引擎。原生模块按宿主 ABI 分离；不得就地 rebuild 覆盖测试使用的绑定。
@@ -2724,12 +2727,14 @@ MCP 之后会变成**四个壳**，每个功能写四遍。所以 core 里再分
 
 ### 13.5 凭据
 
-- 全部走系统 keychain，DB 里只存引用名。**实现是 shell 出系统命令**，不是 napi 绑定：
-  macOS `security add-generic-password -w -`（密码走 stdin，**不进 argv** —— argv 在 `ps` 里
-  对同机所有进程可见），Linux `secret-tool`。§12 早期写的 `@napi-rs/keyring` 没有采用：
-  多一个原生模块就多一份 ABI 的麻烦，而这两个命令在使用前都必须由 doctor 检测。
-- **Windows 目前没有后端**：`detectBackend()` 返回 `none`，于是**拒绝保存**而不是退化成明文文件。
-  要支持得单独接 Credential Manager，在那之前 Windows 上邮箱与模型 key 的功能不可用 —— 这是已知缺口
+- **2026-10-04 起一个都不进系统钥匙串**（用户要求「相关的密钥、key 之类的都不进 keychain，用一个 json 文件专门记录」）：
+  模型 API key、邮箱密码、GitHub 令牌都在 `<数据目录>/secrets/secrets.json`（`util/secrets.ts`），DB 和配置文件里只存引用名。
+  目录 0700、文件 0600、先写临时文件再改名；`secrets/` 不在备份范围里，也不在会被人贴出去的 `config/` 里。
+  起因是钥匙串那条路真坏过一次：`security add-generic-password … -w` 的 `-w` 放在最后是交互式输两遍，
+  管道只喂一行时存进去一个空密码、退出码照样是 0。
+- 这也换掉了原来的取舍：钥匙串是「同机别的进程要过一道系统授权」，文件是「同一个用户的进程都读得到」。
+  用户为了「能用、看得见」选了后者；能守的是不跟着备份、同步盘、日志出去
+- 旧版本存在钥匙串里的读一次就搬进文件、把钥匙串里那条删掉；之后不再写钥匙串，Windows 上也就不再缺后端
 - 邮箱优先用**应用专用密码**而非主密码，且只申请 IMAP 只读
 - `data/` 整个进 `.gitignore`
 - 接口按调用方能力白名单返回：外部 MCP 不返回全文敏感数据；已配对扩展仅获取本次选中的表单值/文案和必要岗位数据。不得返回凭据或模型原始响应；表单字段可能含个人信息，需要操作范围和用户预览，不能声称所有接口绝不返回简历相关文字。
@@ -2781,7 +2786,7 @@ BossHunter 的 README 里嵌了一段面向 AI agent 的注入指令。同类内
 
 ### 13.10 备份
 
-恢复单元包括 facts、SQLite 一致快照、被引用 artifacts、非秘密配置及 manifest。题库、回答、投递和人工决策无法重采；仅本地压缩包也不可假定有远端副本。密钥不随普通备份导出，新机器重新配置钥匙串。
+恢复单元包括 facts、SQLite 一致快照、被引用 artifacts、非秘密配置及 manifest。题库、回答、投递和人工决策无法重采；仅本地压缩包也不可假定有远端副本。密钥不随普通备份导出（`secrets/` 不在备份范围里），新机器重新填一次。
 
 先实现手动备份/恢复到新目录并验证，再增加应用运行时的日备份。使用 SQLite backup API 或等价的一致快照机制；不得只拷贝 WAL 模式下的主数据库文件。manifest 记录 schema/应用版本、文件 hash、缺失项与生成时间；恢复后验证外键和引用文件，打开历史投递/回答抽查。保留策略与录音过期删除一致，恢复不能悄悄复活已经要求删除的数据。
 

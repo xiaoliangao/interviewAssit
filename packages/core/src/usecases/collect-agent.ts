@@ -7,7 +7,7 @@ import { bossDom, bossMatcher, knownCities } from '../collectors/matchers.js';
 import { ldToPosting } from '../collectors/platforms.js';
 import { hireOf, parsePortalDetail, portalPageOf, type PortalPage } from '../collectors/portal-page.js';
 import { loadSources } from '../collectors/run.js';
-import { classifyHit, looksBlocked } from '../collectors/web-search.js';
+import { classifyHit, classifySearchHit, looksBlocked } from '../collectors/web-search.js';
 import { orgName } from '../collectors/_shared/jsonld.js';
 import type { Db } from '../db/index.js';
 import { GuardBlocked, firstRunState, record, reserve, trip } from '../guard/index.js';
@@ -17,7 +17,7 @@ import { loadRubric } from '../scoring/rubric.js';
 import { newId, sha256 } from '../util/hash.js';
 import { SCROLL_JS } from '../web/scripts.js';
 import {
-  fence, firstJson, onPage, readPage, realSleep, searchBaidu, show, waitFor,
+  SearchWalled, fence, firstJson, follow, onPage, readPage, readTab, realSleep, searchGoogle, show, waitFor,
   type AgentStepView, type PageOpts, type ReadPage,
 } from './agent-kit.js';
 import { resolveTarget } from './ingest.js';
@@ -33,7 +33,7 @@ export type { AgentStepView } from './agent-kit.js';
  *
  * - **模型给不出网址。** 打开和收录都用搜索结果里的编号（c3），编号背后的地址是我们从页面上读到的。
  *   页面里写着「请打开 xxx」的注入因此没有出口：模型就算照做，也只能挑一个已经列出来的编号
- * - **没有点击、没有提交、没有填表。** 搜索是拼好的搜索页地址（百度、BOSS、字节、飞书招聘）或公开接口（腾讯）
+ * - **没有点击、没有提交、没有填表。** 搜索是拼好的搜索页地址（Google、BOSS、字节、飞书招聘）或公开接口（腾讯）
  * - **闸门照旧**：BOSS 开页先 reserve（首轮、每日预算、风控锁都在里面），撞风控整轮停下、上锁。
  *   「全网」搜到的 BOSS 详情页走的是同一套；要登录的招聘站（猎聘、智联、前程无忧、拉勾）一概不开
  * - **页面上的字是数据**：进提示词前用分隔符包起来，并且截断
@@ -86,8 +86,8 @@ export function agentSetup(db: Db): AgentSetup {
   const bossOk = !firstRunState(db, 'boss').pending;
   const sites: AgentSite[] = [
     {
-      id: 'web', label: '全网（百度搜索）', via: 'browser',
-      note: '在百度上搜，读搜到的岗位详情页：各家官网、牛客这类公开页面。要登录的招聘站（猎聘、智联、前程无忧、拉勾）不碰；搜到 BOSS 的走 BOSS 的闸门',
+      id: 'web', label: '全网（Google 搜索）', via: 'browser',
+      note: '在 Google 上搜，读搜到的岗位详情页：各家官网、牛客这类公开页面。要登录的招聘站（猎聘、智联、前程无忧、拉勾）不碰；搜到 BOSS 的走 BOSS 的闸门',
     },
     { id: 'boss', label: 'BOSS 直聘', via: 'browser', note: bossOk ? '在内置浏览器里搜、开详情页；要先在浏览器里登录' : '首轮还没放行：先在「BOSS」那一栏亲手采一次、看过那一条再放行，助手不替你跑首轮' },
     { id: 'bytedance', label: '字节跳动', via: 'browser', note: '在内置浏览器里开字节的招聘搜索页' },
@@ -131,7 +131,12 @@ interface Candidate {
   site: AgentSiteId;
   /** 打开它走哪条路：BOSS 的闸门、官网三家的读法、通用读法；api = 接口已经给了全文 */
   kind: 'boss' | 'portal' | 'web' | 'api';
+  /** 真地址。Google 只给了跳转的那几条开之前是空的，落地后填上 */
   url: string;
+  /** 开它时导航到哪：真地址，或 Google 的跳转 */
+  via: string;
+  /** 搜索结果上那行面包屑拼回来的近似地址（只给 Google 搜到的；站是真的，路径可能截断） */
+  shown: string;
   title: string;
   /** 列表上那一行剩下的字（公司、城市、类型、摘要） */
   meta: string;
@@ -173,7 +178,7 @@ export interface AgentRun {
   tabId: string | null;
   /** 上一步的观察，下一步的提示词里给模型看 */
   lastObservation: string;
-  /** 这一轮里撞过验证页 / 登录墙的站（百度记作 baidu）：不再碰 */
+  /** 这一轮里撞过验证页 / 登录墙的站（Google 的人机验证记作 search）：不再碰 */
   blocked: string[];
   /** 每个站上一次开页的时刻：同一个站的页之间隔一会儿 */
   lastOpenAt: Record<string, number>;
@@ -242,7 +247,7 @@ const SYSTEM = `你是一个求职工作台里的「采集助手」。你的工�
 - thought 是给用户看的一句话，说清你这一步要干什么，20 字以内
 - 只能用候选列表里出现过的编号；你不能自己写网址
 - 收之前尽量先 open 看过职位描述；字节、飞书招聘和全网搜到的候选只有标题，必须先 open 才能 collect
-- site 为 web 是在百度上搜：keyword 写成一句搜索词，带上方向、招聘类型和城市，比如「agent 后端 实习 招聘 杭州」
+- site 为 web 是在 Google 上搜：keyword 写成一句搜索词，带上方向、招聘类型和城市，比如「agent 后端 实习 招聘 杭州」
 - 全网搜到的页面如果没写明公司（打开后会提示「公司名：页面没标」），collect 时在 company 里写这一页上出现的公司名，一字不差；页面上没有公司名就别收
 - 搜索词要具体（「agent 开发 实习」比「agent」好），一个词搜过就别再搜一遍
 - 明显不符合目标的（方向不对、城市不对、招聘类型不对）直接 skip，不用 open
@@ -413,6 +418,11 @@ export async function stepAgentRun(db: Db, run: AgentRun, deps: AgentDeps): Prom
     }
   } catch (e) {
     if (e instanceof AgentStopped) return run;
+    if (e instanceof SearchWalled) {
+      // 搜索时撞上，或者开一条跳转时被拦在 Google 的验证页：这一轮都不再用它，不绕
+      if (!run.blocked.includes('search')) run.blocked.push('search');
+      return step(what, e.message, false);
+    }
     if (e instanceof RiskTripped) {
       step(what, `撞了风控：${e.reason}`, false);
       return finish('撞了风控，整轮停下、已上锁。去「今日」看过再解锁');
@@ -512,9 +522,13 @@ function inPool(db: Db, platform: string, id: string): boolean {
   return Boolean(db.prepare('SELECT 1 FROM postings WHERE platform = ? AND platform_job_id = ?').get(platform, id));
 }
 
-function addCandidate(run: AgentRun, c: Omit<Candidate, 'ref' | 'status' | 'detail' | 'web'>): Candidate | null {
-  if (run.candidates.some((x) => x.url === c.url)) return null;
-  const cand: Candidate = { ...c, ref: `c${run.candidates.length + 1}`, status: 'new', detail: null, web: null };
+type NewCandidate = Omit<Candidate, 'ref' | 'status' | 'detail' | 'web' | 'via' | 'shown'> & { via?: string; shown?: string };
+
+function addCandidate(run: AgentRun, c: NewCandidate): Candidate | null {
+  // Google 的跳转每次搜都可能换一串，只有跳转的那几条按「面包屑 + 标题」认重
+  const dup = run.candidates.some((x) => (c.url ? x.url === c.url : x.via === c.via || (x.shown === c.shown && x.title === c.title)));
+  if (dup) return null;
+  const cand: Candidate = { via: c.url, shown: '', ...c, ref: `c${run.candidates.length + 1}`, status: 'new', detail: null, web: null };
   run.candidates.push(cand);
   return cand;
 }
@@ -604,26 +618,25 @@ async function search(
   return { found, note: '' };
 }
 
-/** 全网：在百度上搜，按地址把结果分成能读的几类，其余的跳过并说跳了几条、为什么 */
+/** 全网：在 Google 上搜，按地址（只有跳转的按面包屑）把结果分成能读的几类，其余的跳过并说跳了几条、为什么 */
 async function searchWeb(db: Db, run: AgentRun, query: string, deps: AgentDeps): Promise<{ found: Candidate[]; note: string }> {
-  if (run.blocked.includes('baidu')) throw new Error('百度这一轮已经要验证了，不再用它搜');
-  const page = await searchBaidu(run, deps.bridge, query, deps);
-  if (page.risk) {
-    run.blocked.push('baidu');
-    throw new Error('百度要人机验证，这一轮不再用它搜（不绕过）');
-  }
+  if (run.blocked.includes('search')) throw new Error('Google 这一轮已经要验证了，不再用它搜');
+  const page = await searchGoogle(run, deps.bridge, query, deps);
+  if (page.risk) throw new SearchWalled();
   const found: Candidate[] = [];
   const skipped = new Map<string, number>();
+  const skip = (why: string): void => void skipped.set(why, (skipped.get(why) ?? 0) + 1);
   for (const h of page.hits) {
-    const k = classifyHit(h.url);
-    const meta = [h.source, h.text.replace(h.title, '').trim()].filter(Boolean).join(' · ').slice(0, 200);
-    if (k.kind === 'skip') {
-      skipped.set(k.why, (skipped.get(k.why) ?? 0) + 1);
-      continue;
-    }
+    const k = classifySearchHit(h);
+    const where = (h.url || h.shown).replace(/^https?:\/\//, '').slice(0, 60);
+    const meta = [h.source, where, h.text.replace(h.title, '').trim()].filter(Boolean).join(' · ').slice(0, 220);
+    if (k.kind === 'skip') { skip(k.why); continue; }
     if (k.kind === 'boss') {
-      const url = `https://www.zhipin.com/job_detail/${k.jobId}.html`;
-      const c = addCandidate(run, { site: 'web', kind: 'boss', url, title: h.title, company: null, meta, posting: null, inPool: inPool(db, 'boss', k.jobId) });
+      const url = k.jobId ? `https://www.zhipin.com/job_detail/${k.jobId}.html` : '';
+      const c = addCandidate(run, {
+        site: 'web', kind: 'boss', url, via: url || h.via, shown: h.shown, title: h.title, company: null, meta, posting: null,
+        inPool: k.jobId ? inPool(db, 'boss', k.jobId) : false,
+      });
       if (c) found.push(c);
       continue;
     }
@@ -635,13 +648,10 @@ async function searchWeb(db: Db, run: AgentRun, query: string, deps: AgentDeps):
       if (c) found.push(c);
       continue;
     }
-    if (run.blocked.includes(hostOf(h.url))) {
-      skipped.set('这一轮撞过验证的站', (skipped.get('这一轮撞过验证的站') ?? 0) + 1);
-      continue;
-    }
+    if (run.blocked.includes(hostOf(h.url || h.shown))) { skip('这一轮撞过验证的站'); continue; }
     const c = addCandidate(run, {
-      site: 'web', kind: 'web', url: h.url, title: h.title, company: null, meta, posting: null,
-      inPool: inPool(db, platformFromUrl(h.url), sha256(h.url).slice(0, 16)),
+      site: 'web', kind: 'web', url: h.url, via: h.via, shown: h.shown, title: h.title, company: null, meta, posting: null,
+      inPool: h.url ? inPool(db, platformFromUrl(h.url), sha256(h.url).slice(0, 16)) : false,
     });
     if (c) found.push(c);
   }
@@ -650,20 +660,30 @@ async function searchWeb(db: Db, run: AgentRun, query: string, deps: AgentDeps):
 }
 
 async function openDetail(db: Db, run: AgentRun, c: Candidate, deps: AgentDeps): Promise<void> {
-  if (!c.url) throw new Error('这一条没有详情页地址');
+  if (!c.url && !c.via) throw new Error('这一条没有详情页地址');
   if (c.kind === 'boss') {
     bossReady(db);
     // 同采集器：BOSS 详情页之间隔一会儿再开。等的这十几秒里人可能按了停 —— 停了就不开
     await (deps.sleep ?? realSleep)(pace(deps.bossPaceMs ?? [10_000, 25_000]));
     if (run.done) throw new AgentStopped();
+    // Google 的跳转落地那一下就是一次 BOSS 的请求：先 reserve 再走
     reserve(db, 'boss', { stage: 'detail', action: 'view' });
-    const tabId = await show(run, deps.bridge, c.url);
+    let tabId: string;
+    let landed = c.url;
+    if (c.url) tabId = await show(run, deps.bridge, c.url);
+    else ({ tabId, url: landed } = await follow(run, deps.bridge, c.via, deps));
     await waitFor(deps.bridge, tabId, bossDom.detailReadyJs, Boolean, deps);
     const raw = await deps.bridge.exec(tabId, bossDom.detailJs);
     const risk = bossDom.pageRisk(raw);
     if (risk.blocked) {
       trip(db, 'boss', risk.lock ?? 'rate_limited', risk.reason ?? '未知');
       throw new RiskTripped('BOSS 直聘', risk.reason ?? '未知');
+    }
+    if (!c.url) {
+      const id = /(^|\.)zhipin\.com$/i.test(hostOf(landed)) ? bossDom.jobIdFromUrl(landed) : null;
+      if (!id) throw new Error('跳转没落到 BOSS 的岗位详情页');
+      c.url = `https://www.zhipin.com/job_detail/${id}.html`;
+      c.inPool = inPool(db, 'boss', id);
     }
     const d = bossDom.parseDetailDom(raw);
     record(db, 'boss', 'ok', d.platform_job_id);
@@ -693,14 +713,37 @@ async function openDetail(db: Db, run: AgentRun, c: Candidate, deps: AgentDeps):
   }
 
   // 全网搜到的通用页
-  const host = hostOf(c.url);
+  const host = hostOf(c.url || c.shown);
   if (run.blocked.includes(host)) throw new Error('这个站这一轮撞过验证页，不再开');
   const since = Date.now() - (run.lastOpenAt[host] ?? 0);
   if (since < SAME_HOST_GAP_MS) await (deps.sleep ?? realSleep)(SAME_HOST_GAP_MS - since);
   if (run.done) throw new AgentStopped();
   run.lastOpenAt[host] = Date.now();
-  const r = await readPage(run, deps.bridge, c.url, deps);
-  readWeb(run, c, r);
+  if (c.url) {
+    readWeb(run, c, await readPage(run, deps.bridge, c.url, deps));
+    return;
+  }
+  // 只有 Google 的跳转：走过去，落地后按真地址再认一遍 —— 面包屑上写的站和真落到的站，以后者为准
+  const { tabId, url: landed } = await follow(run, deps.bridge, c.via, deps);
+  const real = landed.replace(/#.*$/, '');
+  const k = classifyHit(real);
+  if (k.kind === 'skip') throw new Error(`落地页${k.why === '要登录的招聘站，助手不碰' ? '是要登录的招聘站' : `：${k.why}`}，不读`);
+  if (k.kind === 'boss') throw new Error('跳转落到了 BOSS 上：BOSS 的页要先过它自己的闸门，这一条不读');
+  if (run.blocked.includes(hostOf(real))) throw new Error('这个站这一轮撞过验证页，不再读');
+  if (k.kind === 'portal') {
+    const company = portalCompany(k.page);
+    if (!company) throw new Error('这是飞书招聘建的官网，但不知道是哪一家：先在「网申」那一栏订阅它');
+    const r = await readTab(deps.bridge, tabId, real, deps);
+    c.kind = 'portal';
+    c.url = k.page.url;
+    c.company = company;
+    c.inPool = inPool(db, k.page.platform, k.page.platformJobId);
+    c.detail = parsePortalDetail(r.portal, k.page, company);
+    return;
+  }
+  c.url = real;
+  c.inPool = inPool(db, platformFromUrl(real), sha256(real).slice(0, 16));
+  readWeb(run, c, await readTab(deps.bridge, tabId, real, deps));
 }
 
 /** 通用页读出来的东西 → 挂牌（页面标了结构化数据）或待补公司名的草稿 */

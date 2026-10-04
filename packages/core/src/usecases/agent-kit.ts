@@ -1,10 +1,10 @@
 import type { BrowserBridge } from '../collectors/bridge/types.js';
 import { parseLdTexts, type JobPostingLd } from '../collectors/_shared/jsonld.js';
 import { PORTAL_DETAIL_JS, type PortalDom } from '../collectors/portal-page.js';
-import { BAIDU_RESULTS_JS, PAGE_LD_JS, PAGE_TEXT_JS, baiduSearchUrl, parseBaidu, type SearchPage } from '../collectors/web-search.js';
+import { GOOGLE_RESULTS_JS, PAGE_LD_JS, PAGE_TEXT_JS, googleSearchUrl, parseGoogle, type SearchPage } from '../collectors/web-search.js';
 
 /**
- * 两个助手（采集助手、找官网）共用的那几样：开页、等页面画好、读一页、在百度上搜、把页面上的字包起来给模型。
+ * 两个助手（采集助手、找官网）共用的那几样：开页、等页面画好、读一页、在 Google 上搜、把页面上的字包起来给模型。
  *
  * 只有导航和读 DOM —— 没有一个函数会点页面上的东西。
  */
@@ -66,23 +66,48 @@ export async function waitFor(
 }
 
 /**
- * 百度两次搜索之间至少隔这么久（整个 sidecar 一份，两个助手共用）。
- * 一轮里搜几次由各自的预算管，这里管的是节奏 —— 人在浏览器里搜也不会一秒一次
+ * 两次搜索之间至少隔这么久（整个 sidecar 一份，两个助手共用）。
+ * 一轮里搜几次由各自的预算管，这里管的是节奏 —— 人在浏览器里搜也不会几秒一次，Google 对快的尤其敏感
  */
-const BAIDU_GAP_MS = 3_000;
-let lastBaiduAt = 0;
+const SEARCH_GAP_MS = 5_000;
+let lastSearchAt = 0;
 
-export async function searchBaidu(holder: TabHolder, bridge: BrowserBridge, query: string, opts: PageOpts): Promise<SearchPage> {
+export async function searchGoogle(holder: TabHolder, bridge: BrowserBridge, query: string, opts: PageOpts): Promise<SearchPage> {
   const sleep = opts.sleep ?? realSleep;
-  const wait = lastBaiduAt + BAIDU_GAP_MS - Date.now();
+  const wait = lastSearchAt + SEARCH_GAP_MS - Date.now();
   if (wait > 0) await sleep(wait);
-  lastBaiduAt = Date.now();
-  const tabId = await show(holder, bridge, baiduSearchUrl(query));
-  const raw = await waitFor(bridge, tabId, BAIDU_RESULTS_JS, (v) => {
+  lastSearchAt = Date.now();
+  const tabId = await show(holder, bridge, googleSearchUrl(query));
+  const raw = await waitFor(bridge, tabId, GOOGLE_RESULTS_JS, (v) => {
     const r = v as { risk?: boolean; results?: unknown[] } | null;
     return Boolean(r?.risk) || (r?.results?.length ?? 0) > 0;
   }, opts);
-  return parseBaidu(raw);
+  return parseGoogle(raw);
+}
+
+/** 落地之后还停在 Google 上：人机验证页 / 跳转提示页。前者整轮不再搜，后者只是这一条没走通 */
+export class SearchWalled extends Error {
+  constructor() { super('Google 要人机验证，这一轮不再用它搜（不绕过）'); this.name = 'SearchWalled'; }
+}
+
+/**
+ * 开一条搜索结果：导航到 `via`（真地址或 Google 的跳转），等它落地，返回标签页和落地后的真地址。
+ * 跳转不解码 —— 走一遍、读 location，和人点那条结果落到的是同一页
+ */
+export async function follow(holder: TabHolder, bridge: BrowserBridge, via: string, opts: PageOpts): Promise<{ tabId: string; url: string }> {
+  const tabId = await show(holder, bridge, via);
+  const r = (await waitFor(bridge, tabId, PAGE_TEXT_JS, (v) => !onGoogle(String((v as { url?: string } | null)?.url ?? '')),
+    { ...opts, readyTimeoutMs: opts.readyTimeoutMs ?? 10_000 })) as { url?: string } | null;
+  const url = String(r?.url ?? '');
+  if (!url || onGoogle(url)) {
+    if (/\/sorry\//.test(url)) throw new SearchWalled();
+    throw new Error('跳转没走完，还停在 Google 上');
+  }
+  return { tabId, url };
+}
+
+function onGoogle(url: string): boolean {
+  try { return /(^|\.)google\.[a-z.]+$/i.test(new URL(url).hostname); } catch { return true; }
 }
 
 export interface ReadPage {
@@ -98,7 +123,11 @@ export interface ReadPage {
 
 /** 开一页、等正文画出来、读三样。读不出正文照样返回（调用方决定怎么说） */
 export async function readPage(holder: TabHolder, bridge: BrowserBridge, url: string, opts: PageOpts): Promise<ReadPage> {
-  const tabId = await show(holder, bridge, url);
+  return readTab(bridge, await show(holder, bridge, url), url, opts);
+}
+
+/** 读已经开着的那一页（搜索结果跳转落地之后，不再开第二遍） */
+export async function readTab(bridge: BrowserBridge, tabId: string, url: string, opts: PageOpts): Promise<ReadPage> {
   const portal = (await waitFor(bridge, tabId, PORTAL_DETAIL_JS,
     (v) => ((v as PortalDom | null)?.sections?.length ?? 0) > 0, { ...opts, readyTimeoutMs: opts.readyTimeoutMs ?? 8_000 })) as PortalDom | null;
   const ld = (await bridge.exec(tabId, PAGE_LD_JS)) as { blocks?: string[] } | null;

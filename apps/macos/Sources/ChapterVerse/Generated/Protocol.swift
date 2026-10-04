@@ -2198,27 +2198,18 @@ public struct GhStatus: Codable, Sendable {
     public let login: String?
     public let canSeePrivate: Bool
     public let reason: String?
-    public let keychain: GhStatus_keychain
     public let hasToken: Bool
     public let rateRemaining: Double?
 
-    public init(tier: GhStatus_tier, available: Bool, login: String? = nil, canSeePrivate: Bool, reason: String? = nil, keychain: GhStatus_keychain, hasToken: Bool, rateRemaining: Double? = nil) {
+    public init(tier: GhStatus_tier, available: Bool, login: String? = nil, canSeePrivate: Bool, reason: String? = nil, hasToken: Bool, rateRemaining: Double? = nil) {
         self.tier = tier
         self.available = available
         self.login = login
         self.canSeePrivate = canSeePrivate
         self.reason = reason
-        self.keychain = keychain
         self.hasToken = hasToken
         self.rateRemaining = rateRemaining
     }
-}
-
-/// 取值来自 core，改了这里就编译不过
-public enum GhStatus_keychain: String, Codable, Sendable, CaseIterable {
-    case macos_security = "macos-security"
-    case libsecret = "libsecret"
-    case none = "none"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -3331,20 +3322,11 @@ public struct MailScanResult: Codable, Sendable {
 public struct MailStatus: Codable, Sendable {
     public let account: MailAccountRow?
     public let hasPassword: Bool
-    public let keychain: MailStatus_keychain
 
-    public init(account: MailAccountRow? = nil, hasPassword: Bool, keychain: MailStatus_keychain) {
+    public init(account: MailAccountRow? = nil, hasPassword: Bool) {
         self.account = account
         self.hasPassword = hasPassword
-        self.keychain = keychain
     }
-}
-
-/// 取值来自 core，改了这里就编译不过
-public enum MailStatus_keychain: String, Codable, Sendable, CaseIterable {
-    case macos_security = "macos-security"
-    case libsecret = "libsecret"
-    case none = "none"
 }
 
 public struct MaintenanceReport: Codable, Sendable {
@@ -3618,8 +3600,8 @@ public struct ModelGate: Codable, Sendable {
 
 /// 取值来自 core，改了这里就编译不过
 public enum ModelGate_reason: String, Codable, Sendable, CaseIterable {
-    case none = "none"
     case privacy = "privacy"
+    case none = "none"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -5022,23 +5004,14 @@ public struct SettingsView: Codable, Sendable {
     public let providers: [ProviderView]
     public let local: LocalInferenceView
     public let configError: String?
-    public let keychain: SettingsView_keychain
     public let dbPath: String
 
-    public init(providers: [ProviderView], local: LocalInferenceView, configError: String? = nil, keychain: SettingsView_keychain, dbPath: String) {
+    public init(providers: [ProviderView], local: LocalInferenceView, configError: String? = nil, dbPath: String) {
         self.providers = providers
         self.local = local
         self.configError = configError
-        self.keychain = keychain
         self.dbPath = dbPath
     }
-}
-
-/// 取值来自 core，改了这里就编译不过
-public enum SettingsView_keychain: String, Codable, Sendable, CaseIterable {
-    case macos_security = "macos-security"
-    case libsecret = "libsecret"
-    case none = "none"
 }
 
 public struct SourceDraft: Codable, Sendable {

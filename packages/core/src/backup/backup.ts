@@ -181,7 +181,7 @@ export async function createBackup(dest: string, opts: BackupOptions = {}): Prom
   const excluded: BackupManifest['excluded'] = [
     { what: 'repos/', why: '克隆的仓库，从远端能再拉一份' },
     { what: 'out/', why: '生成的 PDF 与地图，能重新生成' },
-    { what: '系统钥匙串里的凭据', why: '凭据不跟着备份走。恢复之后要重新填 API key 和 GitHub token' },
+    { what: '密钥（API key、邮箱密码、GitHub 令牌）', why: '密钥文件不跟着备份走。恢复之后要重新填一次' },
   ];
   if (!opts.withAudio) {
     excluded.push({
@@ -273,7 +273,7 @@ export interface RestoreOptions {
  *
  * ## 恢复不是「把文件拷回去」就完了
  *
- * 备份带着数据，但带不走授权 —— 凭据在系统钥匙串里，而钥匙串不属于
+ * 备份带着数据，但带不走授权 —— 凭据在密钥文件里，而那个文件不属于
  * 这份备份。恢复之后如果不做任何处理，你会得到一个看起来配好了模型、
  * 连着 GitHub、平台首轮也放行过的系统，而这三件事一件都不成立。
  *
@@ -342,7 +342,7 @@ export function restoreBackup(src: string, dest: string, opts: RestoreOptions = 
  * 恢复之后作废掉一切「未来的许可」。
  *
  * 判断标准只有一条：它是「已经发生过的事」还是「接下来可以做的事」。
- * 前者是历史，原样保留；后者跟着这台机器和这个钥匙串，不跟着数据走。
+ * 前者是历史，原样保留；后者跟着这台机器的密钥文件，不跟着数据走。
  *
  * 这里刻意用裸连接而不是 `openDb`：openDb 一打开就会跑 recoverFileOps，
  * 而那时 `staged_path` 还是源机器上的绝对路径 —— 要么补不完，
@@ -353,10 +353,10 @@ function invalidateAuthorizations(dbFile: string, sourceRoot: string, targetRoot
   const out: string[] = [];
   const db = new Database(dbFile) as unknown as Db;
   try {
-    // 模型接入点：key 在钥匙串里，没跟过来。不清掉 is_available 的话，
+    // 模型接入点：key 在密钥文件里，没跟过来。不清掉 is_available 的话，
     // 路由会挑中一个其实没有 key 的接入点，然后在最需要它的时候报 401
     const p = db.prepare('UPDATE model_providers SET is_available = 0 WHERE is_available = 1').run();
-    if (p.changes > 0) out.push(`${p.changes} 个模型接入点标为不可用（API key 在钥匙串里，没跟着备份走）`);
+    if (p.changes > 0) out.push(`${p.changes} 个模型接入点标为不可用（API key 没跟着备份走）`);
 
     // 平台首轮放行：换了机器就该重来一次，revokeFirstRun 的注释里写的就是这个场景
     const f = db

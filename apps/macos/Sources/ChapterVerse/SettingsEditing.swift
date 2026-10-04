@@ -80,7 +80,7 @@ extension AppModel {
         do {
             _ = try await client.mailSave(.init(user: user, host: host, password: password))
             await loadSettings()
-            toast = "已连上。密码存进了系统钥匙串"
+            toast = "已连上。密码存在这台机器的 App 数据里，不进备份"
         } catch { failure = error.localizedDescription }
     }
 

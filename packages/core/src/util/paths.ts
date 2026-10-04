@@ -105,7 +105,7 @@ export const paths = {
   /** 模型接入点配置。不含 key —— key 在 secrets/（models/keystore.ts）。 */
   get providers() { return path.join(dataDir(), 'config', 'providers.yaml'); },
   /**
-   * 模型 API key（2026-10-04 起不进系统钥匙串，用户要求存在 App 数据里）。
+   * 用户的密钥（模型 API key、邮箱密码、GitHub 令牌），util/secrets.ts。2026-10-04 起不进系统钥匙串（用户要求）。
    * 刻意不放 config/：config/ 进备份，key 不该跟着备份走
    */
   get secrets() { return path.join(dataDir(), 'secrets'); },

@@ -81,7 +81,7 @@ export interface ProviderSpec {
   max_visibility: Visibility;
   model: string;
   endpoint?: string;
-  /** keychain 里的引用名或环境变量名 —— 密钥本身永不入库 */
+  /** 密钥文件里的引用名 —— 密钥本身永不入库 */
   credential_ref?: string;
 }
 
