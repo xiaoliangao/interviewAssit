@@ -631,8 +631,12 @@ struct FieldEditor: View {
         TextEditor(text: $text)
             .scrollContentBackground(.hidden)
             .focused($focused)
+            // 不给行距，几行字上下贴在一起，像一块没排过的草稿（用户截图：「里面的内容太紧凑了」）
+            .lineSpacing(5)
             // TextEditor 里面自带 5 点的行首空白，再叠外壳的内边距字就比单行框缩进一截
             .padding(.horizontal, -5)
+            // 上下也留一口气：第一行不顶着框线
+            .padding(.vertical, 4)
             .frame(height: height - 8)
             .modifier(FieldChrome(focused: focused, onTap: { focused = true }))
     }

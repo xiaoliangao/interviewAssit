@@ -90,7 +90,7 @@ export function agentSetup(db: Db): AgentSetup {
       id: 'web', label: '全网（Google 搜索）', via: 'browser',
       note: '在 Google 上搜，读搜到的岗位详情页：各家官网、牛客这类公开页面。要登录的招聘站（猎聘、智联、前程无忧、拉勾）不碰；搜到 BOSS 的走 BOSS 的闸门',
     },
-    { id: 'boss', label: 'BOSS 直聘', via: 'browser', note: bossOk ? '在内置浏览器里搜、开详情页；要先在浏览器里登录' : '首轮还没放行：先在「BOSS」那一栏亲手采一次、看过那一条再放行，助手不替你跑首轮' },
+    { id: 'boss', label: 'BOSS 直聘', via: 'browser', note: bossOk ? '在内置浏览器里搜、开详情页；要先在浏览器里登录' : '首轮还没放行：先在下面「BOSS 直聘」那一块亲手采一次、在「今日」看过那一条再放行，助手不替你跑首轮' },
     { id: 'bytedance', label: '字节跳动', via: 'browser', note: '在内置浏览器里开字节的招聘搜索页' },
     { id: 'tencent', label: '腾讯', via: 'api', note: '腾讯的列表页点不出地址，搜索走公开接口，详情页在浏览器里开' },
   ];
@@ -581,7 +581,7 @@ function addCandidate(run: AgentRun, c: NewCandidate): Candidate | null {
  */
 function bossReady(db: Db): void {
   if (firstRunState(db, 'boss').pending) {
-    throw new GuardBlocked('boss', 'BOSS 的首轮还没放行：先在岗位池「BOSS」那一栏亲手采一次、看过那一条再放行。助手不替你跑首轮', 'first_run');
+    throw new GuardBlocked('boss', 'BOSS 的首轮还没放行：先在岗位池「找岗位」那一页亲手采一次、在「今日」看过那一条再放行。助手不替你跑首轮', 'first_run');
   }
 }
 
