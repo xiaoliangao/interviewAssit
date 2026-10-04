@@ -25,6 +25,21 @@ let package = Package(
                     "-Xlinker", "Info.plist",
                 ])
             ]
-        )
+        ),
+        // 本机转写（DESIGN §8.5）。core 像调 whisper-cli 一样起它，CLI 和外壳都能用；
+        // 打包时放在 .app 里外壳的旁边。它自己也要一份用途说明：老接口
+        // SFSpeechRecognizer 要语音识别权限，没有说明的可执行文件一请求就被系统杀掉
+        .executableTarget(
+            name: "cv-transcribe",
+            path: "Sources/cv-transcribe",
+            linkerSettings: [
+                .unsafeFlags([
+                    "-Xlinker", "-sectcreate",
+                    "-Xlinker", "__TEXT",
+                    "-Xlinker", "__info_plist",
+                    "-Xlinker", "Transcribe-Info.plist",
+                ])
+            ]
+        ),
     ]
 )

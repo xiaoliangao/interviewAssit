@@ -1103,6 +1103,7 @@ public struct EngineInfo: Codable, Sendable {
 
 /// 取值来自 core，改了这里就编译不过
 public enum EngineInfo_engine: String, Codable, Sendable, CaseIterable {
+    case apple_speech = "apple-speech"
     case whisper_cpp = "whisper-cpp"
     case faster_whisper = "faster-whisper"
 }
@@ -1111,11 +1112,15 @@ public struct EngineStatus: Codable, Sendable {
     public let engine: EngineInfo?
     public let label: String?
     public let hint: String
+    public let space: String?
+    public let canInstallSystemModel: Bool
 
-    public init(engine: EngineInfo? = nil, label: String? = nil, hint: String) {
+    public init(engine: EngineInfo? = nil, label: String? = nil, hint: String, space: String? = nil, canInstallSystemModel: Bool) {
         self.engine = engine
         self.label = label
         self.hint = hint
+        self.space = space
+        self.canInstallSystemModel = canInstallSystemModel
     }
 }
 
@@ -1820,18 +1825,16 @@ public struct ImportedRecording: Codable, Sendable {
     public let bytes: Double
     public let durationSec: Double
     public let deduped: Bool
-    public let transcodedFrom: String?
     public let needsConversion: Bool
     public let note: String?
 
-    public init(id: String, sha256: String, file: String, bytes: Double, durationSec: Double, deduped: Bool, transcodedFrom: String? = nil, needsConversion: Bool, note: String? = nil) {
+    public init(id: String, sha256: String, file: String, bytes: Double, durationSec: Double, deduped: Bool, needsConversion: Bool, note: String? = nil) {
         self.id = id
         self.sha256 = sha256
         self.file = file
         self.bytes = bytes
         self.durationSec = durationSec
         self.deduped = deduped
-        self.transcodedFrom = transcodedFrom
         self.needsConversion = needsConversion
         self.note = note
     }
@@ -4346,6 +4349,7 @@ public struct TranscribeRecordingResult: Codable, Sendable {
 
 /// 取值来自 core，改了这里就编译不过
 public enum TranscribeRecordingResult_engine: String, Codable, Sendable, CaseIterable {
+    case apple_speech = "apple-speech"
     case whisper_cpp = "whisper-cpp"
     case faster_whisper = "faster-whisper"
     case cloud = "cloud"
@@ -5591,6 +5595,12 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("rec:import-turns", args)
+    }
+
+    /// `rec:install-engine`
+    public func recInstallEngine() async throws -> EngineStatus {
+        let args: [JSONValue] = []
+        return try await call("rec:install-engine", args)
     }
 
     /// `rec:keep`

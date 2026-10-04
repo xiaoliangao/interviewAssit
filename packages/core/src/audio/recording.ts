@@ -1,10 +1,9 @@
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { putArtifact } from '../artifacts.js';
 import type { Db } from '../db/index.js';
 import { newId } from '../util/hash.js';
+import { probeAudio, type AudioProbe } from './convert.js';
 import { readWavInfo } from './wav.js';
 
 /**
@@ -44,10 +43,8 @@ export interface ImportRecordingInput {
   /** 这场面试是什么时候的。不填就用文件的修改时间 */
   recordedAt?: string;
   retentionDays?: number;
-  /** 注入用：把非 WAV 转成 16kHz 单声道 WAV。默认调本机 ffmpeg */
-  transcode?: (src: string, dst: string) => void;
-  /** 注入用：查一个命令在不在 PATH 上 */
-  which?: (bin: string) => string | null;
+  /** 注入用：读出非 WAV 的时长和采样率。默认用 ffprobe，macOS 上没装就用系统自带的 afinfo */
+  probe?: (file: string) => AudioProbe | null;
 }
 
 export interface ImportedRecording {
@@ -57,8 +54,6 @@ export interface ImportedRecording {
   bytes: number;
   durationSec: number;
   deduped: boolean;
-  /** 从哪个格式转过来的。没转码就是 null */
-  transcodedFrom: string | null;
   /**
    * 存进去了，但本机转写引擎读不了这个格式。
    *
@@ -69,31 +64,15 @@ export interface ImportedRecording {
   note: string | null;
 }
 
-function whichBin(bin: string): string | null {
-  try {
-    return execFileSync('which', [bin], { encoding: 'utf8' }).trim() || null;
-  } catch {
-    return null;
-  }
-}
-
-function ffmpegTranscode(src: string, dst: string): void {
-  // 16kHz 单声道 PCM16 —— whisper 系模型要的就是这个，
-  // 让 ffmpeg 一次到位，省得转写时再转一遍
-  execFileSync(
-    'ffmpeg',
-    ['-nostdin', '-y', '-i', src, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', dst],
-    { stdio: 'ignore', timeout: 10 * 60_000 },
-  );
-}
-
 /**
  * 导入一份录音。
  *
- * 非 WAV 的处理是这个函数里唯一需要判断的地方：
- * 有 ffmpeg 就转成 16kHz 单声道 WAV 再存（转写引擎认得，体积也小得多）；
- * 没有 ffmpeg 就**原样存档**并把话说明白 —— 而不是拒绝导入。
- * 存档和转写是两件事，后者缺条件不该连累前者：你手上那份录音可能
+ * **存的是原件**（2026-10-04 改）。以前非 WAV 一律转成 16kHz 单声道 WAV 再存，
+ * 每小时约 115MB；手机录的 m4a 原件每小时二三十 MB。转换挪到转写那一刻临时做
+ * （convert.ts），用完就删 —— 存档只留原件。
+ *
+ * 这里对非 WAV 只做一件事：读出时长和采样率。读不出来就**原样存档**并把话说明白，
+ * 而不是拒绝导入。存档和转写是两件事，后者缺条件不该连累前者：你手上那份录音可能
  * 三个月后才想起来要听，那时候再装 ffmpeg 也来得及。
  */
 export function importRecording(db: Db, input: ImportRecordingInput): ImportedRecording {
@@ -111,43 +90,29 @@ export function importRecording(db: Db, input: ImportRecordingInput): ImportedRe
   const label = (input.label ?? path.basename(src, ext)).trim();
   if (!label) throw new Error('录音要有名字，否则三天后你分不清哪场是哪场');
 
-  const which = input.which ?? whichBin;
-  const transcode = input.transcode ?? ffmpegTranscode;
-
-  let buf = fs.readFileSync(src);
-  let info = readWavInfo(buf);
-  let transcodedFrom: string | null = null;
+  const buf = fs.readFileSync(src);
+  const wav = readWavInfo(buf);
+  let durationSec = wav?.durationSec ?? 0;
+  // 采样率解析不出来就存 0，不拿默认值冒充。「未解析」和「16kHz」是两回事
+  let sampleRate = wav?.format.sampleRate ?? 0;
   let needsConversion = false;
   let note: string | null = null;
 
-  if (!info) {
-    if (which('ffmpeg')) {
-      const tmp = path.join(os.tmpdir(), `${newId('rec_')}.wav`);
-      try {
-        transcode(src, tmp);
-        const converted = fs.readFileSync(tmp);
-        const cInfo = readWavInfo(converted);
-        if (cInfo) {
-          buf = converted;
-          info = cInfo;
-          transcodedFrom = ext || '未知格式';
-          note = `导入时从 ${transcodedFrom} 转成了 16kHz 单声道 WAV`;
-        }
-      } catch {
-        // 转码失败照样存原文件。理由同上：存档不该被转写的前置条件拖垮
-      } finally {
-        fs.rmSync(tmp, { force: true });
-      }
-    }
-    if (!info) {
+  if (!wav) {
+    const p = (input.probe ?? probeAudio)(src);
+    if (p) {
+      durationSec = p.durationSec;
+      sampleRate = p.sampleRate;
+    } else {
       needsConversion = true;
       note =
-        `${ext || '这个格式'} 本机转写引擎读不了。音频已经存档，` +
-        '装上 ffmpeg 之后重新导入一次就能转写，或者先自己导出成 WAV。';
+        `${ext || '这个格式'} 读不出时长和格式，本机转写用不了它。音频已经存档，` +
+        '装上 ffmpeg 之后重新导入一次就能转写，或者先自己导出成 m4a / WAV。';
     }
   }
 
-  const stored = putArtifact(db, 'interview_audio', `interview${info ? '.wav' : ext}`, buf);
+  // 后缀跟着原件走：转写时要靠它认格式，存成 .wav 的 m4a 谁都读不了
+  const stored = putArtifact(db, 'interview_audio', `interview${ext || '.audio'}`, buf);
   const id = newId('rec_');
   const days = input.retentionDays ?? DEFAULT_RETENTION_DAYS;
   const purgeAfter = new Date(Date.now() + days * 86_400_000).toISOString();
@@ -163,9 +128,7 @@ export function importRecording(db: Db, input: ImportRecordingInput): ImportedRe
   ).run(
     id, input.jobId ?? null, label,
     input.consentConfirmedAt, recordedAt,
-    info?.durationSec ?? 0, stored.bytes,
-    // 采样率解析不出来就存 0，不拿默认值冒充。「未解析」和「16kHz」是两回事
-    info?.format.sampleRate ?? 0,
+    durationSec, stored.bytes, sampleRate,
     stored.sha256, stored.file, purgeAfter, note,
   );
 
@@ -174,9 +137,8 @@ export function importRecording(db: Db, input: ImportRecordingInput): ImportedRe
     sha256: stored.sha256,
     file: stored.file,
     bytes: stored.bytes,
-    durationSec: info?.durationSec ?? 0,
+    durationSec,
     deduped: stored.deduped,
-    transcodedFrom,
     needsConversion,
     note,
   };
@@ -202,9 +164,9 @@ export interface RecordingRow {
   error: string | null;
   /** 文件还在不在。过期清理跑过之后，行还在但文件没了 */
   fileExists: boolean;
-  /** 采样率没解析出来（非 WAV 又没 ffmpeg），转写会失败 */
+  /** 时长和采样率都没读出来（认不出的格式），转写会失败 */
   needsConversion: boolean;
-  /** 在哪转的写：whisper-cpp / faster-whisper / cloud:<接入点 id>。没转过、或老记录是 null */
+  /** 在哪转的写：apple-speech / whisper-cpp / faster-whisper / cloud:<接入点 id>。没转过、或老记录是 null */
   transcribedVia: string | null;
 }
 

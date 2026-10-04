@@ -52,6 +52,7 @@ import {
   clearLock,
   currentProfileVersion,
   engineStatus,
+  installSystemModel,
   detectBackend,
   drillBoard,
   dueToday,
@@ -1684,10 +1685,10 @@ program
     const e = st.engine;
     if (!e) {
       // 本机不在就说怎么装，不问「要不要试试云端」—— 云端不是本机的兜底
-      console.log(C.yellow(st.hint));
+      console.log(C.yellow(st.hint.replace('点「下载系统转写模型」', '跑 `assit transcribe-engine --install`')));
       return;
     }
-    console.log(C.dim(`引擎 ${st.label} · ${e.bin}`));
+    console.log(C.dim(`引擎 ${st.label} · ${e.bin}${st.space ? ` · ${st.space}` : ''}`));
     if (st.hint) console.log(C.dim(st.hint));
     const db = openDb();
     try {
@@ -1697,6 +1698,26 @@ program
     } finally {
       db.close();
     }
+  });
+
+program
+  .command('transcribe-engine')
+  .description('看本机转写引擎的状态；--install 让系统下载它那个为长录音做的中文识别模型（macOS 26+，由系统管理）')
+  .option('--install', '下载系统转写模型')
+  .action(async (opts) => {
+    let st = engineStatus();
+    if (opts.install) {
+      if (!st.canInstallSystemModel) {
+        console.log(C.dim('系统转写模型不需要下载（已经装了，或者这台机器上没有这个模型）。'));
+      } else {
+        console.log(C.dim('让系统下载中文转写模型…（下的是 Apple 的模型，不碰任何录音）'));
+        await installSystemModel();
+        st = engineStatus();
+      }
+    }
+    console.log(st.label ? `${C.green(' ✓')}  ${st.label}${st.space ? C.dim(`  ${st.space}`) : ''}` : C.yellow(' ✗  本机没有可用的转写引擎'));
+    if (st.hint) console.log(C.dim(st.hint.replace('点「下载系统转写模型」', '跑 `assit transcribe-engine --install`')));
+    if (st.engine && st.canInstallSystemModel) console.log(C.dim('  下载：assit transcribe-engine --install'));
   });
 
 program

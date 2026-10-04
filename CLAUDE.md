@@ -112,6 +112,8 @@ pnpm exec vitest run -t "同一场永远是同一个 UID"
 ```bash
 cd apps/macos && swift build
 ./.build/debug/ChapterVerse                 # 开发期直接跑，sidecar 用仓库里的 tsx 起
+./.build/debug/cv-transcribe status         # 本机转写小工具：系统语音识别现在能不能用（见「边界」里转写那条）
+./.build/debug/cv-transcribe transcribe <音频>   # 一行 JSON：按句切好的段，带起止秒数
 ```
 
 > **编不过的时候先看工具链，别改代码。** macOS 26+ 的 SDK 把 `@State` / `@Binding`
@@ -177,10 +179,10 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。174 个 handler，唯一打开数据库的进程，不认识任何外壳
-apps/macos/          SwiftUI 外壳（唯一的图形外壳）。.build/ 已 gitignore
+apps/sidecar/        领域进程。175 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/macos/          SwiftUI 外壳（唯一的图形外壳）+ cv-transcribe（本机转写的命令行小工具）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
-tests/               68 个测试文件，全部在根 tests/ 下，不与源码同目录
+tests/               69 个测试文件，全部在根 tests/ 下，不与源码同目录
 docs/                DESIGN / plan / code-review / review / spike / archive
                      plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
 data/                gitignore，见下
@@ -198,7 +200,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（180 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（181 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -290,6 +292,7 @@ plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**�
 | `ASSIT_SQLITE_NATIVE_BINDING` | 指定 better-sqlite3 的 `.node`。现在只有 Node ABI 那一份，这个口子留给将来换宿主 |
 | `ASSIT_SMOKE_OUT` / `ASSIT_GUI_LOG` | 把自检结果写进文件 —— macOS 上 `.app` 的 stdout 不一定回到终端 |
 | `ASSIT_WHISPER_MODEL` / `ASSIT_OLLAMA_MODEL` | 本地转写与本地模型的型号覆盖 |
+| `ASSIT_TRANSCRIBE_BIN` | `cv-transcribe` 在哪。外壳起 sidecar 时把**自己旁边那份**指过来（.app 里是 `Contents/MacOS`，开发期是 `.build/debug`）；没设时 core 找 `apps/macos/.build` 的产物（取新编的那份），再看 PATH |
 
 ### 个人知识库：只读的素材源
 
@@ -534,6 +537,7 @@ Windows（WebView2）要换的只有外壳那一侧：
 ```
 ChapterVerse.app/Contents/
   MacOS/ChapterVerse               swift build -c release
+  MacOS/cv-transcribe              同一次 release 编出来的转写小工具，约 300KB；识别模型由系统管，不在包里
   Resources/ChapterVerse.icns      由 apps/macos/AppIcon.png 现生成，见下
   Resources/node                   跑这个脚本的那个 node，106MB
   Resources/sidecar/sidecar.js     esbuild 打成一个文件，2.9MB
@@ -610,6 +614,7 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | `tests/web-scripts.test.ts` | 页面脚本守门（vm + 手写 DOM 桩 `tests/dom-stub.ts`，不引 jsdom）：按钮不给 ref、label 三种取法、原生 setter 让 React 那层追踪认得、`<select>` 选中、文件读回名字和大小 |
 | `tests/maintain.test.ts` | 生命周期守门：下架按站算不按日历、粘贴的不下架不过期、保护名单逐项（投递 / 批准 / 待投 / 忽略 / 简历 / 面试 / 录音）、每条指向岗位的外键都在 `JOB_REFERENCES` 里、投递冻结的 JD 文件不回收、首轮没放行的访问记账不删。逐条变异验过 |
 | `tests/collect-target.test.ts` | 采集目标守门：招聘类型进 BOSS 地址、腾讯 / 字节换校招站（断言的是「问了什么」：参数名、项目号、请求头、城市码）、多城市按你列的顺序落、`hire_type` 不被契约丢掉；自动采集首轮不跑、正在用时让一拍、手动刚跑过不重来 |
+| `tests/transcribe-engine.test.ts` | 本机转写守门：用户自己装的 whisper 排在系统识别前面、没有引擎时的指引不提云端、系统识别「资源没装」是 NoLocalEngine 而不是一次失败、临时 WAV 用完即删（出错也删）、已是 16k 单声道不白转、导入存原件且读不出格式时采样率记 0。系统识别的工具一律是假的（注入状态 / 临时 shell 脚本），不碰真机识别。逐条变异验过 |
 | `tests/boss-dom.test.ts` | 读页面守门：合成 BOSS 页（照真实结构拼）逐字段、新版列表页右边嵌的详情（id 取那一块的链接）、吸顶横幅抢不走公司名、薪资混淆记 null、HR 名字不进来、改版报错不返回空、风控页 / 登录页 / 弹层上锁、JD 里的「身份验证」不触发、首轮 / 详情预算 |
 
 §12.3 还规定了一组纪律测试（路由表里的任务必须有调用方、CLI 声明的 option 必须被 action 读、正文不得出现「还没做 / 暂不支持」、源码不得出现 `.submit(`）—— **这几条仍然只有 DESIGN 里的规定，没有对应测试文件**，`--ui-check` 只覆盖了路径泄漏那一条。`tests/protocol.test.ts` 是这一类里第一个落地的，但它管的是调用契约，不是上面那四条。别把它们当成已有的防线。
@@ -641,8 +646,10 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 - 默认不存 HR 姓名职位（存加盐的用途限定标识）；手动录入的面经带他人姓名时提示去标识化
 - 凭据全走系统 keychain（shell 出 `security` / `secret-tool`，密码走 stdin **不进 argv**），DB 里只存引用名。Windows 无后端，明确失败而非退化
 - **这个工具不录音**（§8.5，2026-09-18 从「应用内一键录制」改回来的）。只接受导入你自己录好的文件：
-  WAV 直接存，非 WAV 有 ffmpeg 就转成 16kHz 单声道、没有就照样存档并标明「格式读不了」——
-  存档和转写是两件事，后者缺条件不该连累前者。音频按 `nda` 处理；
+  **存原件**（2026-10-04 改；以前转成 16kHz WAV 再存，每小时 115MB，m4a 原件二三十 MB），
+  非 WAV 用 ffprobe 或系统自带的 afinfo 读出时长和采样率，读不出来就照样存档并标明「格式读不了」——
+  存档和转写是两件事，后者缺条件不该连累前者。转写时才临时转一份 16kHz 单声道 WAV
+  （ffmpeg，没有就用系统自带的 afconvert），用完就删（`audio/convert.ts`、`withEngineWav`）。音频按 `nda` 处理；
   确认的点在「导入」之前，每次一遍，而且**记下的是你的声明，不是对方的同意**
 - **唯一的例外是模拟面试（§8.5.1，2026-09-29）：那一场没有第二个人，所以可以开麦。**
   边界不在「能不能开麦」，在**音频去哪了** —— 麦克风缓冲只喂给系统听写，
@@ -651,6 +658,16 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
   不退回服务端识别** —— 理由是这一条自己的：它的承诺是音频不落盘、不出机器，
   和上面录音转写开了逐次确认的云端路径无关，别因为那边开了就把这边也放开。
   别把这条例外扩大到真实面试：那边的音频里有对方的声音
+- **本机转写不用下几个 GB（§8.5，2026-10-04）。** 引擎按这个顺序挑：whisper.cpp（**你自己下过模型**才算）
+  → faster-whisper → **系统语音识别**（`apple-speech`）。最后这条是 macOS 自带的本机识别，模型由系统管理、
+  不占应用空间，没装 whisper 时就是它。它经随 App 带的 `cv-transcribe`（`apps/macos/Sources/cv-transcribe/`）调用：
+  core 像调 whisper-cli 一样起子进程、读一行 JSON —— **刻意不做成 HostProtocol 反向能力**，转写不该依赖外壳在场，
+  CLI 一样能用。工具里三条后端：SpeechTranscriber（macOS 26+，长音频模型，中文要先由系统下载，
+  **只在用户点「下载系统转写模型」/ `assit transcribe-engine --install` 时才下**，转写从不触发）→
+  DictationTranscriber（macOS 26+，开过中文听写的机器上已经在；它的资源状态会误报「可下载」，以 `installedLocales` 为准）→
+  SFSpeechRecognizer + `requiresOnDeviceRecognition`（macOS 13–25 的退路，要语音识别权限）。
+  **三条都只在本机**，没有一条会退回 Apple 的服务器；都不可用时报的是「去系统设置打开中文听写」和 whisper 安装指引，
+  不是云端。系统给的一条结果动辄二三十秒、横跨问和答，所以工具按逐词时间戳在句末标点和 ≥1 秒的停顿处切段
 - **转写默认本机，云端逐次可选（§8.5，2026-09-30 改）。** 云端转写要三件事同时成立：
   对某一个接入点单独勾「允许把面试录音发给它」（`accepts_recordings`，只对 openai 协议有意义，
   和 `accepts_private` 是两栏）；每份录音每次转写都显式选云端并再确认一次，没有「不再提示」；

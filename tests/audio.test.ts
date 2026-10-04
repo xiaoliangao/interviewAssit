@@ -132,7 +132,8 @@ describe('导入录音', () => {
   });
 
   const consent = () => new Date().toISOString();
-  const noFfmpeg = () => null;
+  // WAV 走不到探测；非 WAV 的用例各自注入。默认的那个会去跑本机的 ffprobe / afinfo
+  const noProbe = () => null;
 
   function file(name: string, buf: Buffer): string {
     const p = path.join(src, name);
@@ -157,11 +158,10 @@ describe('导入录音', () => {
 
   it('WAV 直接进内容寻址存档，时长和采样率解析出来，原文件不动', () => {
     const p = file('一面.wav', wav(32_000 * 3));
-    const r = importRecording(db, { file: p, consentConfirmedAt: consent(), which: noFfmpeg });
+    const r = importRecording(db, { file: p, consentConfirmedAt: consent(), probe: noProbe });
 
     expect(r.durationSec).toBeCloseTo(3, 2);
     expect(r.needsConversion).toBe(false);
-    expect(r.transcodedFrom).toBeNull();
     expect(fs.existsSync(r.file)).toBe(true);
     expect(r.file).toContain('artifacts');
     // 原文件是你的，不许动
@@ -175,16 +175,16 @@ describe('导入录音', () => {
     expect(rows[0]!.needsConversion).toBe(false);
   });
 
-  // 存档和转写是两件事：没有 ffmpeg 不该连存档一起挡掉 ——
+  // 存档和转写是两件事：读不出格式不该连存档一起挡掉 ——
   // 三个月后再装 ffmpeg 也来得及，但那份录音只有现在能拿到
-  it('非 WAV 又没有 ffmpeg：照样存档，但明说转写引擎读不了', () => {
+  it('非 WAV 又读不出格式：照样存档，但明说转写用不了', () => {
     const r = importRecording(db, {
       file: file('二面.m4a', Buffer.from('假装这是 m4a 的字节')),
       consentConfirmedAt: consent(),
-      which: noFfmpeg,
+      probe: noProbe,
     });
     expect(r.needsConversion).toBe(true);
-    expect(r.note).toMatch(/ffmpeg|WAV/);
+    expect(r.note).toMatch(/ffmpeg/);
     expect(fs.existsSync(r.file)).toBe(true);
 
     const row = listRecordings(db)[0]!;
@@ -193,36 +193,32 @@ describe('导入录音', () => {
     expect(row.durationSec).toBe(0);
   });
 
-  it('有 ffmpeg 时转成 WAV 再存，并记下是从什么转来的', () => {
-    const converted = wav(32_000 * 2);
+  // 2026-10-04 起存原件：以前转成 16kHz WAV 再存，每小时 115MB；m4a 原件二三十 MB
+  it('非 WAV 存的是原件：字节不变、后缀跟着原件，时长和采样率从探测来', () => {
+    const original = Buffer.from('假装这是 mp3 的字节');
     const r = importRecording(db, {
-      file: file('三面.mp3', Buffer.from('假装这是 mp3')),
+      file: file('三面.mp3', original),
       consentConfirmedAt: consent(),
-      which: () => '/usr/bin/ffmpeg',
-      transcode: (_src, dst) => fs.writeFileSync(dst, converted),
+      probe: () => ({ durationSec: 1820.5, sampleRate: 44_100, channels: 2 }),
     });
-    expect(r.transcodedFrom).toBe('.mp3');
     expect(r.needsConversion).toBe(false);
-    expect(r.durationSec).toBeCloseTo(2, 2);
-    expect(fs.readFileSync(r.file).length).toBe(converted.length);
-  });
+    expect(r.durationSec).toBeCloseTo(1820.5, 1);
+    expect(r.bytes).toBe(original.length);
+    expect(fs.readFileSync(r.file)).toEqual(original);
+    // 存成 .wav 的 mp3 谁都读不了：转写时要靠后缀认格式
+    expect(path.basename(r.file)).toBe('interview.mp3');
+    expect(r.note).toBeNull();
 
-  // 转码失败不该把存档一起赔进去
-  it('ffmpeg 转码失败时退回存原文件，并标成读不了', () => {
-    const r = importRecording(db, {
-      file: file('四面.mp3', Buffer.from('假装这是 mp3')),
-      consentConfirmedAt: consent(),
-      which: () => '/usr/bin/ffmpeg',
-      transcode: () => { throw new Error('ffmpeg 挂了'); },
-    });
-    expect(r.needsConversion).toBe(true);
-    expect(fs.existsSync(r.file)).toBe(true);
+    const row = db.prepare('SELECT sample_rate FROM interview_recordings WHERE id=?').get(r.id) as any;
+    // 记的是原件的采样率，不是转写时要转成的 16k
+    expect(row.sample_rate).toBe(44_100);
+    expect(listRecordings(db)[0]!.needsConversion).toBe(false);
   });
 
   it('同一份文件导两次指向同一份存档', () => {
     const p = file('同一场.wav', wav(32_000));
-    const a = importRecording(db, { file: p, consentConfirmedAt: consent(), which: noFfmpeg });
-    const b = importRecording(db, { file: p, consentConfirmedAt: consent(), which: noFfmpeg });
+    const a = importRecording(db, { file: p, consentConfirmedAt: consent(), probe: noProbe });
+    const b = importRecording(db, { file: p, consentConfirmedAt: consent(), probe: noProbe });
     expect(b.sha256).toBe(a.sha256);
     expect(b.deduped).toBe(true);
     // 存档去重了，但这是两次导入 —— 两行都在
@@ -231,7 +227,7 @@ describe('导入录音', () => {
 
   it('删音频保留记录行', () => {
     const r = importRecording(db, {
-      file: file('一面.wav', wav(32_000)), consentConfirmedAt: consent(), which: noFfmpeg,
+      file: file('一面.wav', wav(32_000)), consentConfirmedAt: consent(), probe: noProbe,
     });
     expect(deleteRecordingAudio(db, r.id)).toBe(true);
     expect(fs.existsSync(r.file)).toBe(false);
@@ -246,10 +242,10 @@ describe('导入录音', () => {
 
   it('过期清理跳过标了保留的', () => {
     const keep = importRecording(db, {
-      file: file('要留的.wav', wav(32_000)), consentConfirmedAt: consent(), which: noFfmpeg,
+      file: file('要留的.wav', wav(32_000)), consentConfirmedAt: consent(), probe: noProbe,
     });
     const drop = importRecording(db, {
-      file: file('可删的.wav', wav(64_000)), consentConfirmedAt: consent(), which: noFfmpeg,
+      file: file('可删的.wav', wav(64_000)), consentConfirmedAt: consent(), probe: noProbe,
     });
     setRecordingKeep(db, keep.id, true);
 
@@ -292,7 +288,7 @@ describe('转写：默认本机，云端要逐次选', () => {
     const p = path.join(src2, '一面.wav');
     fs.writeFileSync(p, wav(32_000));
     return importRecording(db2, {
-      file: p, consentConfirmedAt: new Date().toISOString(), which: () => null,
+      file: p, consentConfirmedAt: new Date().toISOString(), probe: () => null,
     }).id;
   }
 
@@ -445,7 +441,7 @@ describe('转写：默认本机，云端要逐次选', () => {
   });
 
   it('中文的两个老毛病靠初始提示压：whisper.cpp 带 --prompt，faster-whisper 带 --initial_prompt 和 --vad_filter', async () => {
-    fs.writeFileSync(path.join(d2, 'c.wav'), 'x');
+    fs.writeFileSync(path.join(d2, 'c.wav'), wav(32_000));
     const seen: string[][] = [];
     const runner = async (_bin: string, args: string[]) => {
       seen.push(args);
@@ -462,7 +458,7 @@ describe('转写：默认本机，云端要逐次选', () => {
   });
 
   it('引擎状态：PATH 里什么都没有时 engine 为空，hint 是安装指引且不提云端', () => {
-    const st = engineStatus({}, () => null);
+    const st = engineStatus({}, () => null, () => null);
     expect(st.engine).toBeNull();
     expect(st.label).toBeNull();
     expect(st.hint).toMatch(/本地转写引擎/);
@@ -470,11 +466,11 @@ describe('转写：默认本机，云端要逐次选', () => {
   });
 
   it('引擎状态：faster-whisper 默认 large-v3，显示名不带路径', () => {
-    const st = engineStatus({}, (b) => (b === 'whisper-ctranslate2' ? '/opt/bin/whisper-ctranslate2' : null));
+    const st = engineStatus({}, (b) => (b === 'whisper-ctranslate2' ? '/opt/bin/whisper-ctranslate2' : null), () => null);
     expect(st.engine?.model).toBe('large-v3');
     expect(st.label).toBe('faster-whisper · large-v3');
     expect(st.hint).toBe('');
-    const medium = engineStatus({ ASSIT_WHISPER_MODEL: 'medium' }, (b) => (b === 'faster-whisper' ? '/x/fw' : null));
+    const medium = engineStatus({ ASSIT_WHISPER_MODEL: 'medium' }, (b) => (b === 'faster-whisper' ? '/x/fw' : null), () => null);
     expect(medium.hint).toContain('large-v3');
   });
 
@@ -518,14 +514,14 @@ describe('转写：默认本机，云端要逐次选', () => {
     await expect(
       transcribeFile(path.join(d2, 'a.wav'), { engine, runner: async () => ({ stdout: '  ', stderr: '' }) }),
     ).rejects.toThrow(/音频文件不存在/);
-    fs.writeFileSync(path.join(d2, 'a.wav'), 'x');
+    fs.writeFileSync(path.join(d2, 'a.wav'), wav(32_000));
     await expect(
       transcribeFile(path.join(d2, 'a.wav'), { engine, runner: async () => ({ stdout: '  ', stderr: '' }) }),
     ).rejects.toThrow(/产出为空/);
   });
 
   it('认不出时间戳就退回整段文本，但如实报告「没有分段」', async () => {
-    fs.writeFileSync(path.join(d2, 'b.wav'), 'x');
+    fs.writeFileSync(path.join(d2, 'b.wav'), wav(32_000));
     const t = await transcribeFile(path.join(d2, 'b.wav'), {
       engine, runner: async () => ({ stdout: '一整段没有时间戳的文字', stderr: '' }),
     });
