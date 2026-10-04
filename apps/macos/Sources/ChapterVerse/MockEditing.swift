@@ -31,6 +31,8 @@ extension AppModel {
             if let s = sessions.first(where: { $0.id == r.sessionId }) { await openSession(s) }
         } catch { failure = error.localizedDescription }
         warmUpInterviewer()
+        // 对话模式下按了「开始」就是要开口了 —— 不必再点一次「开始对话」
+        if voice.mode == .talk, session != nil { await voice.start() }
     }
 
     /// 把本机模型先叫醒，不等它。
@@ -43,6 +45,8 @@ extension AppModel {
     }
 
     func openSession(_ s: SessionRow) async {
+        voice.reset()
+        mockWrapUp = false
         do {
             session = s
             turns = try await client.ivTurns(s.id)
@@ -82,30 +86,76 @@ extension AppModel {
     }
 
     func endMock(_ id: String) async {
+        voice.reset()
+        mockWrapUp = false
         session = nil
         turns = []
         lastEffects = []
         await loadSessions()
     }
 
+    // MARK: 收尾：逐块过一遍
+    //
+    // 对话模式下自评留到一场结束后给（DESIGN §8.5.1）。打字模式下当场给的，这里只是摆出来
+
+    /// 这一场的全部块，按题的顺序
+    var mockBlocks: [[TurnRow]] {
+        turns.filter { $0.parentTurnId == nil }.map { block(of: $0) }
+    }
+
+    /// 这一块已经有你的判断了吗。
+    ///
+    /// 「跳过」分两种：一个字没说就跳过（对话模式点了「跳过这题」）不算判断 ——
+    /// 同一块前面几轮要是答过，那几轮还欠一个自评；答了字又选「跳过」才是判断
+    func blockVerdict(_ b: [TurnRow]) -> TurnRow_verdict? {
+        b.last { t in
+            guard let v = t.verdict else { return false }
+            return v != .skipped || !(t.answer ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }?.verdict
+    }
+
+    func owesVerdict(_ b: [TurnRow]) -> Bool {
+        blockVerdict(b) == nil && b.contains { !($0.answer ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    /// 给这一块一个自评。落在最后一条有回答的那一轮上 —— 反向边就在这一下走
+    func judgeBlock(_ b: [TurnRow], verdict: String) async {
+        guard let t = b.last(where: { !($0.answer ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        else { return }
+        await answerTurn(t.id, answer: t.answer ?? "", verdict: verdict)
+    }
+
+    /// 改一轮的转写。只改字，不碰自评
+    func saveAnswerText(_ turnId: String, _ text: String) async {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        do {
+            _ = try await client.mockSaveAnswer(.init(turnId: turnId, answer: t))
+            if let s = session { turns = try await client.ivTurns(s.id) }
+        } catch { failure = error.localizedDescription }
+    }
+
+    // MARK: 打字模式
+    //
+    // 对话模式在 MockVoice.swift。这里是退路：一来一回都是你点，面试官出不出声也是你点
+
     /// 说完这一轮，让他接着问。
     ///
-    /// 这是「像真实面试」的那一步：不在中间停下来自评，答完就接下一句。
-    /// 追问是在 sidecar 那侧生成并当场念出来的，所以回执回到这里时那句话已经在念了 ——
-    /// 于是**麦克风紧接着就开**，你可以抢在他念完之前接话，和真人对话一样
+    /// 不在中间停下来自评，答完就接下一句 —— 自评是一整块聊完之后的一次判断。
+    /// 追问不再自动念（2026-10-04 起声音归外壳）：打字模式是给不方便出声的时候用的，
+    /// 想听就点「念给我听」
     func askFollowUp(_ turnId: String) async {
+        // 听写还开着就先收 —— 收的那一下会把最后一句追加进答案框
+        if voice.dictating { voice.stopDictation() }
         let a = mockAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !a.isEmpty, !thinking else { return }
         thinking = true
         defer { thinking = false }
-        stopDictation()
         do {
             _ = try await client.mockFollowup(.init(turnId: turnId, answer: a))
             mockAnswer = ""
             followUpNote = nil
             if let s = session { turns = try await client.ivTurns(s.id) }
-            // 他已经在念了。趁这时候把麦克风打开 —— 真实面试里你也不必等他说完
-            if canBargeIn { await startDictation() }
         } catch {
             // 追满了、没问出像样的问题、本机模型没起来 —— 这三种都不是故障，
             // 是「这一块到此为止，该你给个自评了」。所以走提示位，不是红色的 failure
@@ -115,86 +165,11 @@ extension AppModel {
 
     /// 交答案。听写还开着就先收了 —— 一道题答完了，麦克风没有理由继续开着
     func submitAnswer(_ turnId: String, verdict: String) async {
-        stopDictation()
+        if voice.dictating { voice.stopDictation() }
+        voice.hush()
         let a = mockAnswer
         mockAnswer = ""
-        dictationPartial = ""
         followUpNote = nil
         await answerTurn(turnId, answer: a, verdict: verdict)
-    }
-
-    // MARK: 念题与开口说
-    //
-    // 这两件事是一件事的两面：面试官在说的时候你能插话，这才叫对话。
-    // 所以「念」和「听」共用一个停止入口，而不是各停各的。
-
-    /// 念这道题。**回声消除可用时会同时开着麦克风** ——
-    /// 你一开口它就停下来，不用伸手点「停」
-    func speakQuestion(_ text: String) async {
-        if canBargeIn && !dictating { await startDictation() }
-        do { _ = try await client.ttsSpeak(text, nil) }
-        catch { failure = error.localizedDescription }
-        // 念完了。你从头到尾没出声，就没有理由继续开着麦克风；
-        // 出过声说明你正在答，那就让它听下去
-        if dictating && !dictation.heardVoice { stopDictation() }
-    }
-
-    /// 全停：念的停，听的也停。「停」只停一半会让人以为麦克风已经关了
-    func hush() async {
-        _ = try? await client.ttsStop()
-        stopDictation()
-    }
-
-    func toggleDictation() async {
-        if dictating { stopDictation() } else { await startDictation() }
-    }
-
-    func startDictation() async {
-        dictationNote = nil
-        if let why = dictation.unavailableReason() { dictationNote = why; return }
-        if let why = await dictation.requestAccess() { dictationNote = why; return }
-
-        // 你开口了就把念题那侧停掉。这是打断，不是错误 ——
-        // 真实面试里打断面试官也不会有人报错
-        dictation.onVoiceStart = { [weak self] in
-            Task { @MainActor [weak self] in _ = try? await self?.client.ttsStop() }
-        }
-        dictation.onPartial = { [weak self] s in self?.dictationPartial = s }
-        dictation.onTrouble = { [weak self] why in
-            self?.dictationNote = why
-            self?.dictating = false
-            self?.dictationPartial = ""
-        }
-        dictation.onFinal = { [weak self] text in
-            guard let self else { return }
-            self.dictating = false
-            self.dictationPartial = ""
-            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !t.isEmpty else { return }
-            // 追加而不是覆盖：你可能先打了一段再补一句，
-            // 两种输入方式在同一个答案里应该能共存
-            if self.mockAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                self.mockAnswer = t
-            } else {
-                self.mockAnswer += "\n" + t
-            }
-            // 说完停两秒 = 这一轮结束，他接着问。
-            // **自评不在这里**：真实面试里没有人在每句话之后停下来给自己打分，
-            // 而这套系统的自评是那条反向边（改准备度，真实面试的还会进复核清单）——
-            // 一块聊完给一次判断，比每轮给一次要值钱得多
-            if let id = self.pendingTurn?.id { Task { await self.askFollowUp(id) } }
-        }
-
-        dictation.start()
-        dictating = dictation.running
-        // 回声消除到底开没开起来，只有真开过一次麦克风才知道。
-        // 知道之后「边念边听」才敢自动开 —— 在那之前打断得手动点
-        if dictating { canBargeIn = dictation.echoCancelled }
-    }
-
-    func stopDictation() {
-        dictation.stop()
-        dictating = false
-        dictationPartial = ""
     }
 }

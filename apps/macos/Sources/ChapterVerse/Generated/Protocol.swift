@@ -2500,6 +2500,28 @@ public enum MockQuestion_source: String, Codable, Sendable, CaseIterable {
     case closer = "closer"
 }
 
+public struct MockReplyArg0: Codable, Sendable {
+    public let turnId: String
+    public let answer: String
+    public let limit: Double?
+
+    public init(turnId: String, answer: String, limit: Double? = nil) {
+        self.turnId = turnId
+        self.answer = answer
+        self.limit = limit
+    }
+}
+
+public struct MockSaveAnswerArg0: Codable, Sendable {
+    public let turnId: String
+    public let answer: String
+
+    public init(turnId: String, answer: String) {
+        self.turnId = turnId
+        self.answer = answer
+    }
+}
+
 public struct MockStartArg0: Codable, Sendable {
     public let jobId: String?
     public let resumeVersionId: String?
@@ -4136,6 +4158,27 @@ public struct SyncReport: Codable, Sendable {
     }
 }
 
+public struct TalkStep: Codable, Sendable {
+    public let followUp: FollowUpResult?
+    public let stopKind: TalkStep_stopKind?
+    public let stopReason: String?
+
+    public init(followUp: FollowUpResult? = nil, stopKind: TalkStep_stopKind? = nil, stopReason: String? = nil) {
+        self.followUp = followUp
+        self.stopKind = stopKind
+        self.stopReason = stopReason
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TalkStep_stopKind: String, Codable, Sendable, CaseIterable {
+    case failed = "failed"
+    case closer = "closer"
+    case limit = "limit"
+    case nothing = "nothing"
+    case no_route = "no-route"
+}
+
 public struct TechRequirements: Codable, Sendable {
     public let all: [String]
     public let anyOf: [[String]]
@@ -5550,6 +5593,20 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("mock:plan", args)
+    }
+
+    /// `mock:reply`
+    public func mockReply(_ a0: MockReplyArg0) async throws -> TalkStep {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("mock:reply", args)
+    }
+
+    /// `mock:save-answer`
+    public func mockSaveAnswer(_ a0: MockSaveAnswerArg0) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("mock:save-answer", args)
     }
 
     /// `mock:start`

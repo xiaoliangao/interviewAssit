@@ -50,6 +50,8 @@ import {
   planMock,
   startMock,
   followUp,
+  continueTalk,
+  saveAnswerText,
   warmUpInterviewModel,
   chineseVoices,
   hasLocalVoice,
@@ -540,14 +542,16 @@ export function registerHandlers(): void {
     setPrepNote(getDb(), id, note);
     return true;
   });
-  // 追问。**念在这一侧做**：`say` 就在这个进程里，所以「你说完 → 听见下一问」
-  // 不含任何一次外壳往返。不等它念完就回执 —— 外壳要立刻把这句话画出来，
-  // 而且要趁它还在念的时候就把麦克风打开（你本来就可以抢在他说完之前接话）
-  on('mock:followup', async (input: { turnId: string; answer: string }) => {
-    const r = await followUp(getDb(), input);
-    speaking?.stop();
-    speaking = hasLocalVoice() ? speak(r.question, { rate: 180 }) : null;
-    return r;
+  // 追问。**不在这一侧念了**（2026-10-04）：回声消除只认和麦克风同一台音频引擎
+  // 放出来的声音，这个进程里的 `say` 对它来说是「房间里另一个人」——
+  // 外放时边念边听，每念一句就把自己当成你在插话。面试官的声音因此挪到外壳
+  on('mock:followup', (input: { turnId: string; answer: string }) => followUp(getDb(), input));
+  // 对话模式说完一轮。追不出来也存下这句话往下走 —— 自评挪到了一场结束后逐块给
+  on('mock:reply', (input: { turnId: string; answer: string; limit?: number }) =>
+    continueTalk(getDb(), input));
+  on('mock:save-answer', (input: { turnId: string; answer: string }) => {
+    saveAnswerText(getDb(), input.turnId, input.answer);
+    return true;
   });
   // 预热。外壳开场调一次，不等结果
   on('mock:warmup', () => warmUpInterviewModel(getDb()));
