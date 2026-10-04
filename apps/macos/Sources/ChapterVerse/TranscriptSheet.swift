@@ -119,9 +119,9 @@ struct TranscriptSheet: View {
                             .buttonStyle(.borderless).help("删掉这一问")
                         }
                         TextField("面试官问的", text: binding(i, \.question), axis: .vertical)
-                            .textFieldStyle(.roundedBorder).font(D.small)
+                            .textFieldStyle(.paper).font(D.small)
                         TextField("你答的（没答上就空着）", text: binding(i, \.answer), axis: .vertical)
-                            .textFieldStyle(.roundedBorder).font(D.small)
+                            .textFieldStyle(.paper).font(D.small)
                             .lineLimit(2...8)
                     }
                     Divider().overlay(D.rule)
@@ -131,7 +131,7 @@ struct TranscriptSheet: View {
         }
         HStack(spacing: D.inline) {
             Text("这场叫").font(D.small).foregroundStyle(D.quiet)
-            TextField("一面", text: $label).textFieldStyle(.roundedBorder).frame(width: 220)
+            TextField("一面", text: $label).textFieldStyle(.paper).frame(width: 220)
             Spacer()
             Button("回到脱敏稿") { turns = nil; problem = nil }
             Button(working ? "存着…" : "存成一场面经") { Task { await save() } }

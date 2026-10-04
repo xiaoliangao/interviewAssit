@@ -209,7 +209,7 @@ struct ReposPanel: View {
                 if showToken && !g.hasToken {
                     HStack(spacing: D.inline) {
                         SecureField("ghp_…", text: $ghToken)
-                            .textFieldStyle(.roundedBorder).frame(maxWidth: 320)
+                            .textFieldStyle(.paper).frame(maxWidth: 320)
                         Button("保存") {
                             let t = ghToken
                             ghToken = ""; showToken = false

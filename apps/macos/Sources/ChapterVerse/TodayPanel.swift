@@ -213,7 +213,7 @@ struct TodayPanel: View {
                       text: Binding(
                         get: { blessNote[g.platform] ?? "" },
                         set: { blessNote[g.platform] = $0 }))
-                .textFieldStyle(.roundedBorder).frame(maxWidth: 460)
+                .textFieldStyle(.paper).frame(maxWidth: 460)
             HStack(spacing: D.inline) {
                 Button("看过了，放行") {
                     Task { await model.bless(g.platform, blessNote[g.platform] ?? "") }

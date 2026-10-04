@@ -14,8 +14,10 @@ import SwiftUI
 struct FormGrid<Content: View>: View {
     @ViewBuilder var content: Content
 
+    private var rowGap: CGFloat { 14 }
+
     var body: some View {
-        Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 14) {
+        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: rowGap) {
             GridRow {
                 ForEach(0..<12, id: \.self) { _ in
                     Color.clear.frame(height: 0)
@@ -23,6 +25,9 @@ struct FormGrid<Content: View>: View {
             }
             content
         }
+        // 标尺那一行高度是零，行距却照算 —— 每张表顶上平白多出一截空，
+        // 「第 1 条」和它底下的框隔得比框和框之间还远
+        .padding(.top, -rowGap)
     }
 }
 
@@ -50,6 +55,9 @@ struct FactsPanel: View {
         var span = 3
     }
 
+    /// 每一行是一类事：称呼与生日 / 怎么联系你 / 身份登记 / 籍贯与户口 / 链接。
+    /// 以前按单个表单的先后排，15 格凑出五行半，最后一行只剩一个微信号吊在左边；
+    /// 按类分行之后正好五行，扫下来每一行回答一个问题
     private static let basic: [Field] = [
         .init(key: "name.zh", label: "姓名", required: true, placeholder: "身份证上的名字"),
         .init(key: "name.en", label: "英文名 / 拼音", placeholder: "San Zhang"),
@@ -57,17 +65,17 @@ struct FactsPanel: View {
         .init(key: "birth", label: "出生年月", placeholder: "1998-05"),
         .init(key: "phone", label: "手机", required: true, placeholder: "13800000000"),
         .init(key: "email", label: "邮箱", required: true, placeholder: "you@example.com", span: 6),
+        .init(key: "wechat", label: "微信号"),
         .init(key: "political", label: "政治面貌",
               options: ["", "群众", "共青团员", "中共党员", "民主党派", "其他"]),
-        .init(key: "city", label: "现居城市", placeholder: "杭州", span: 6),
-        .init(key: "hometown", label: "籍贯", placeholder: "浙江 杭州", span: 6),
-        .init(key: "github", label: "GitHub", placeholder: "https://github.com/…", span: 6),
-        .init(key: "website", label: "个人主页 / 博客", placeholder: "https://…", span: 6),
         .init(key: "ethnicity", label: "民族", placeholder: "汉族"),
         .init(key: "marital", label: "婚姻状况", options: ["", "未婚", "已婚", "保密"]),
-        // 籍贯和户口是两个字段，国企表单分开问 —— 别合并
+        .init(key: "city", label: "现居城市", placeholder: "杭州"),
+        // 籍贯和户口是两个字段，国企表单分开问 —— 别合并。并排放，差别一眼看得见
+        .init(key: "hometown", label: "籍贯", placeholder: "浙江 杭州", span: 6),
         .init(key: "hukou", label: "户口所在地", placeholder: "浙江 杭州", span: 6),
-        .init(key: "wechat", label: "微信号", span: 6),
+        .init(key: "github", label: "GitHub", placeholder: "https://github.com/…", span: 6),
+        .init(key: "website", label: "个人主页 / 博客", placeholder: "https://…", span: 6),
     ]
 
     /// 教育经历允许「其他」，rubric 的最高学历不允许 —— contract 里就是两个枚举。
@@ -123,7 +131,7 @@ struct FactsPanel: View {
                 ForEach(Self.rows(Self.basic), id: \.first!.key) { row in
                     GridRow {
                         ForEach(row, id: \.key) { f in
-                            fieldCell(f).gridCellColumns(f.span)
+                            fieldCell(v, f).gridCellColumns(f.span)
                         }
                     }
                 }
@@ -151,34 +159,39 @@ struct FactsPanel: View {
     @ViewBuilder private func cell<C: View>(
         _ label: String, _ span: Int, @ViewBuilder _ content: () -> C
     ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(D.tiny).foregroundStyle(D.quiet)
-            content()
-        }
-        .gridCellColumns(span)
+        FormField(label: label) { content() }
+            .gridCellColumns(span)
     }
 
-    @ViewBuilder private func fieldCell(_ f: Field) -> some View {
-        // 必填星标只在还空着的时候上朱 —— 填好了它就不欠你什么了
-        let owed = f.required && (model.draft.fields[f.key] ?? "").isEmpty
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 3) {
-                Text(f.label).font(D.tiny).foregroundStyle(D.quiet)
-                if f.required {
-                    Text("必填").font(D.tiny)
-                        .foregroundStyle(owed ? D.vermilion : D.faint)
-                }
-            }
+    @ViewBuilder private func fieldCell(_ v: FactsView, _ f: Field) -> some View {
+        let value = model.draft.fields[f.key] ?? ""
+        let issue = problem(v, "fields.\(f.key)", current: value, saved: v.profile.fields[f.key] ?? "")
+        FormField(label: f.label, required: f.required, owed: f.required && value.isEmpty) {
             if let opts = f.options {
-                Picker("", selection: model.fieldBinding(f.key)) {
-                    ForEach(opts, id: \.self) { Text($0.isEmpty ? "未填" : $0).tag($0) }
-                }
-                .labelsHidden()
+                FieldPicker(model.fieldBinding(f.key), options: opts)
             } else {
                 TextField(f.placeholder, text: model.fieldBinding(f.key))
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.paper)
             }
         }
+        .fieldInvalid(issue != nil)
+        .help(issue ?? "")
+    }
+
+    /// 校验挂到具体那一格上，框描成朱。
+    ///
+    /// 只认 error —— 提醒在底下是灰字，不该把框描红。也只在框里还是被校验的那个值时才描：
+    /// 校验跑的是文件，不是草稿，你改过的格子（哪怕还没保存）就不再喊 ——
+    /// 否则刚改对的那一格还红着，看着像没改进去。比的是值不是「改没改过」：
+    /// 删掉一条经历之后下标会错位，值对得上才说明说的是同一件事
+    private func problem(_ v: FactsView, _ path: String, current: String, saved: String) -> String? {
+        guard !current.isEmpty, current == saved else { return nil }
+        return v.findings.first {
+            // 两种写法都有：zod 给 `records.education.0.school`，手写规则给 `records.education[0].school`
+            $0.severity == .error
+                && ($0.where ?? "").replacingOccurrences(of: "[", with: ".")
+                    .replacingOccurrences(of: "]", with: "") == path
+        }?.message
     }
 
     // MARK: 求职偏好
@@ -189,41 +202,38 @@ struct FactsPanel: View {
                 GridRow {
                     cell("求职类型", 3) {
                         // 改的是打分口径，不是一个标签：实习/校招下「工作年限」这一维不适用
-                        Picker("", selection: model.rubricSeeking) {
-                            ForEach(["实习", "校招", "社招"], id: \.self) { Text($0).tag($0) }
-                        }.labelsHidden()
+                        FieldPicker(model.rubricSeeking, options: ["实习", "校招", "社招"])
                     }
                     cell("最高学历", 3) {
-                        Picker("", selection: model.rubricDegree) {
-                            Text("未填").tag("")
-                            // 只有这四档 —— 教育经历那边的「其他」在这里 schema 不收
-                            ForEach(RubricDraft_degree.allCasesList, id: \.self) { Text($0).tag($0) }
-                        }.labelsHidden()
+                        // 只有这四档 —— 教育经历那边的「其他」在这里 schema 不收
+                        FieldPicker(model.rubricDegree, options: [""] + RubricDraft_degree.allCasesList)
                     }
                     cell("工作年限", 3) {
                         TextField("3", text: model.rubricExpYears)
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.paper)
                     }
                     // 勾选框自带标签，上面再挂一个「接受远程」就是同一句话说两遍。
-                    // 标签位留空是为了让它和同一行的输入框底边对齐
+                    // 标签位留空、勾选框占一个输入框那么高，是为了让它和同一行的框居中对齐
                     cell(" ", 3) {
                         Toggle(isOn: model.rubricRemote) {
-                            Text("接受远程").font(D.small)
+                            Text("接受远程").font(D.body)
                         }
+                        .toggleStyle(.paper)
+                        .frame(height: D.fieldHeight)
                     }
                 }
                 GridRow {
                     cell("月薪下限", 3) {
                         TextField("25000", text: model.rubricSalaryFloor)
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.paper)
                     }
                     cell("月薪目标", 3) {
                         TextField("40000", text: model.rubricSalaryTarget)
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.paper)
                     }
                     cell("意向城市（逗号分隔）", 6) {
                         TextField("杭州, 上海", text: model.rubricCities)
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.paper)
                     }
                 }
                 // 说明跟着它解释的那一行走，不吊在整段末尾 ——
@@ -234,13 +244,13 @@ struct FactsPanel: View {
                 GridRow {
                     cell("意向职能（逗号分隔，空 = 不限）", 12) {
                         TextField("backend, sre", text: model.rubricRoles)
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.paper)
                     }
                 }
                 GridRow {
                     cell("\(v.domain.skillLabel)（逗号分隔）", 12) {
                         TextField("Go, Kubernetes, PostgreSQL", text: model.rubricStack)
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.paper)
                     }
                 }
                 GridRow {
@@ -263,22 +273,20 @@ struct FactsPanel: View {
                 GridRow {
                     cell("每周可实习天数", 3) {
                         TextField("4", text: model.preferenceBinding("intern_days_per_week"))
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.paper)
                     }
                     cell("可实习月数", 3) {
                         TextField("6", text: model.preferenceBinding("intern_months"))
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.paper)
                     }
                     cell("最早到岗", 3) {
                         TextField("2026-07-01", text: model.preferenceBinding("available_from"))
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.paper)
                     }
                     cell("接受岗位 / 城市调剂", 3) {
-                        Picker("", selection: model.preferenceBinding("accept_adjustment")) {
-                            Text("未填").tag("")
-                            Text("接受").tag("true")
-                            Text("不接受").tag("false")
-                        }.labelsHidden()
+                        FieldPicker(model.preferenceBinding("accept_adjustment"),
+                                    options: ["", "true", "false"],
+                                    titles: ["true": "接受", "false": "不接受"])
                     }
                 }
             }
@@ -323,7 +331,7 @@ struct FactsPanel: View {
     /// 于是一条填好的教育经历是两个日期框，你分不出哪个是入学哪个是毕业。
     /// 这些值会被原样抄进简历和网申表单，抄错的代价不是「不好看」。
     @ViewBuilder private func recordCard(kind: RecordKind, index: Int) -> some View {
-        VStack(alignment: .leading, spacing: D.inline) {
+        VStack(alignment: .leading, spacing: D.group) {
             // 删除挪到卡片抬头。它以前占着网格最后一列，于是那一行只能凑到 11 列，
             // 右边缘和上下两行差一格 —— 一个按钮把整段的对齐搅了
             HStack {
@@ -398,15 +406,36 @@ struct FactsPanel: View {
         _ kind: RecordKind, _ i: Int, _ key: String, _ label: String,
         _ placeholder: String?, _ span: Int, opts: [String]? = nil
     ) -> some View {
+        let rows = model.records(kind)
+        let saved = savedRecords(kind)
+        let issue = model.facts.flatMap {
+            problem($0, "records.\(kind).\(i).\(key)",
+                    current: i < rows.count ? rows[i].text(key) : "",
+                    saved: i < saved.count ? RecordDraft(original: saved[i]).text(key) : "")
+        }
         cell(label, span) {
-            if let opts {
-                Picker("", selection: model.recordBinding(kind, i, key)) {
-                    ForEach(opts, id: \.self) { Text($0).tag($0) }
-                }.labelsHidden()
-            } else {
-                TextField(placeholder ?? "", text: model.recordBinding(kind, i, key))
-                    .textFieldStyle(.roundedBorder)
+            Group {
+                if let opts {
+                    FieldPicker(model.recordBinding(kind, i, key), options: opts)
+                } else {
+                    TextField(placeholder ?? "", text: model.recordBinding(kind, i, key))
+                        .textFieldStyle(.paper)
+                }
             }
+            .fieldInvalid(issue != nil)
+            .help(issue ?? "")
+        }
+    }
+
+    /// 读回来的那份（校验跑的就是它），用来判断框里的值是不是被校验的那个
+    private func savedRecords(_ kind: RecordKind) -> [[String: JSONValue?]] {
+        guard let r = model.facts?.profile.records else { return [] }
+        switch kind {
+        case .education: return r.education
+        case .employment: return r.employment
+        case .certificate: return r.certificate
+        case .language: return r.language
+        case .award: return r.award
         }
     }
 
@@ -448,11 +477,12 @@ struct FactsPanel: View {
     ///
     /// 之前四段是平铺的，25 个输入框连成一堵墙，视线找不到落脚点 ——
     /// 而这四段本来就是四件事（照抄进表单的 / 决定打分的 / 两段履历）。
-    /// 底色沉一档，输入框自带的浅底就浮出来了，不用再加边框。
+    /// 底色沉一档，输入框那块更浅的纸就自己浮出来了（深色下反过来，框凹下去）。
     @ViewBuilder private func section<C: View>(
         _ title: String, note: String? = nil, count: Int? = nil, @ViewBuilder _ content: () -> C
     ) -> some View {
-        VStack(alignment: .leading, spacing: D.group) {
+        // 抬头和第一行框之间要比行与行之间宽一档，不然抬头读起来像是第一行的标签
+        VStack(alignment: .leading, spacing: D.between - D.inline) {
             VStack(alignment: .leading, spacing: 2) {
                 SectionHead(text: title, count: count)
                 if let note {

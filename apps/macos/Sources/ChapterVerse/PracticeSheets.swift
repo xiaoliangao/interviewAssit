@@ -36,7 +36,7 @@ struct AddQuestionSheet: View {
 
             if topic.isEmpty {
                 TextField("主题（如 MySQL，可留空）", text: $typedTopic)
-                    .textFieldStyle(.roundedBorder).frame(width: 240)
+                    .textFieldStyle(.paper).frame(width: 240)
             }
 
             HStack(spacing: D.inline) {
@@ -45,7 +45,7 @@ struct AddQuestionSheet: View {
                 }
                 .labelsHidden().frame(width: 160)
                 TextField("来源 *（如「2026-09-12 某某科技一面」或链接）", text: $sourceRef)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.paper)
             }
 
             if model.practiceKind == .algorithm {
@@ -58,7 +58,7 @@ struct AddQuestionSheet: View {
                     }
                     .labelsHidden().frame(width: 140)
                     TextField("原题链接（可留空）", text: $url)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.paper)
                 }
             }
 

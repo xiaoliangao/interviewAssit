@@ -143,7 +143,7 @@ struct SettingsPanel: View {
             Grid(alignment: .leading, horizontalSpacing: D.inline, verticalSpacing: D.inline) {
                 GridRow {
                     Text("名字").font(D.small).foregroundStyle(D.quiet)
-                    TextField("我的 GPT", text: $model.pLabel).textFieldStyle(.roundedBorder)
+                    TextField("我的 GPT", text: $model.pLabel).textFieldStyle(.paper)
                 }
                 GridRow {
                     Text("协议").font(D.small).foregroundStyle(D.quiet)
@@ -154,16 +154,16 @@ struct SettingsPanel: View {
                 }
                 GridRow {
                     Text("地址").font(D.small).foregroundStyle(D.quiet)
-                    TextField("https://…", text: $model.pBaseUrl).textFieldStyle(.roundedBorder)
+                    TextField("https://…", text: $model.pBaseUrl).textFieldStyle(.paper)
                 }
                 GridRow {
                     Text("模型").font(D.small).foregroundStyle(D.quiet)
-                    TextField("gpt-4o-mini", text: $model.pModel).textFieldStyle(.roundedBorder)
+                    TextField("gpt-4o-mini", text: $model.pModel).textFieldStyle(.paper)
                 }
                 GridRow {
                     Text("Key").font(D.small).foregroundStyle(D.quiet)
                     SecureField(p.hasKey == true ? "不填就保持原样" : "sk-…", text: $key)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.paper)
                 }
                 // 只在回环地址上问。非回环地址问了也没用 ——
                 // 那种情况下字节确实离开了这台机器，声明什么都不改变它
@@ -214,7 +214,7 @@ struct SettingsPanel: View {
                         .font(D.small)
                     if model.pAcceptsRecordings {
                         TextField("转写用的模型，如 whisper-1 / gpt-4o-transcribe", text: $model.pAudioModel)
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.paper)
                     }
                     Prose(text: "这和「允许处理私有内容」是两个不同的决定：私有内容是你自己的东西；录音里有对方的声音，这是你替对方做的决定，工具证实不了对方同意过。所以单独一栏、单独勾，勾了之后每次转写还要再确认一遍。",
                           font: D.tiny)
@@ -267,15 +267,15 @@ struct SettingsPanel: View {
                     Grid(alignment: .leading, horizontalSpacing: D.inline, verticalSpacing: D.inline) {
                         GridRow {
                             Text("邮箱").font(D.small).foregroundStyle(D.quiet)
-                            TextField("you@example.com", text: $mailUser).textFieldStyle(.roundedBorder)
+                            TextField("you@example.com", text: $mailUser).textFieldStyle(.paper)
                         }
                         GridRow {
                             Text("IMAP 服务器").font(D.small).foregroundStyle(D.quiet)
-                            TextField("imap.example.com", text: $mailHost).textFieldStyle(.roundedBorder)
+                            TextField("imap.example.com", text: $mailHost).textFieldStyle(.paper)
                         }
                         GridRow {
                             Text("密码").font(D.small).foregroundStyle(D.quiet)
-                            SecureField("应用专用密码", text: $mailPass).textFieldStyle(.roundedBorder)
+                            SecureField("应用专用密码", text: $mailPass).textFieldStyle(.paper)
                         }
                     }
                     .frame(maxWidth: 420)
