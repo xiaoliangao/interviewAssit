@@ -102,8 +102,13 @@ export const paths = {
   /** 采集源订阅。和 facts 一起走，因为它是「我想采哪几家」——你的私人配置，不是共享事实 */
   get sources() { return path.join(dataDir(), 'facts', 'sources.yaml'); },
   get out() { return path.join(dataDir(), 'out'); },
-  /** 模型接入点配置。不含 key —— key 在系统钥匙串。 */
+  /** 模型接入点配置。不含 key —— key 在 secrets/（models/keystore.ts）。 */
   get providers() { return path.join(dataDir(), 'config', 'providers.yaml'); },
+  /**
+   * 模型 API key（2026-10-04 起不进系统钥匙串，用户要求存在 App 数据里）。
+   * 刻意不放 config/：config/ 进备份，key 不该跟着备份走
+   */
+  get secrets() { return path.join(dataDir(), 'secrets'); },
   /**
    * App 内维护的知识库（DESIGN §9.7）：raw/ 原件、wiki/ 页面、RULES.md、index.md、log.md。
    *

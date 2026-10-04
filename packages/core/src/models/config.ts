@@ -4,7 +4,7 @@ import YAML from 'yaml';
 import { z } from 'zod';
 import type { Visibility } from '@assit/contract';
 import { ensureDir, paths } from '../util/paths.js';
-import { getPassword, setPassword, deletePassword } from '../util/keychain.js';
+import { deleteModelKey, readModelKey, writeModelKey } from './keystore.js';
 import type { ProviderKind, ProviderSpec } from './types.js';
 
 /**
@@ -15,7 +15,7 @@ import type { ProviderKind, ProviderSpec } from './types.js';
  *   - `anthropic` —— Anthropic 官方口
  * 再加第三种协议的收益远小于维护成本。
  *
- * key 不在这个文件里，在系统钥匙串（account = `model:<id>`）。
+ * key 不在这个文件里，在 `<数据目录>/secrets/`（models/keystore.ts，不进备份）。
  * 这个 YAML 会被备份、被同步到云盘、在你发日志给别人排查时一起出去。
  */
 
@@ -144,7 +144,7 @@ export function providerVisibility(e: ProviderEntry): { kind: ProviderKind; max:
   return e.local_engine ? addr : cloud;
 }
 
-/** 钥匙串账号名。带前缀是为了和邮箱账号（就是邮箱地址）分开。 */
+/** key 的引用名（旧版本的钥匙串账号名，keystore 读旧 key 时还用它）。带前缀是为了和邮箱账号分开。 */
 export function keyAccount(id: string): string {
   return `model:${id}`;
 }
@@ -184,7 +184,7 @@ export function readProviderConfig(file = providersFile()): ProviderConfig {
   return parsed.data;
 }
 
-const HEADER = `# 模型接入点。key 不在这里 —— 在系统钥匙串。
+const HEADER = `# 模型接入点。key 不在这里 —— 在这台机器的 App 数据里（secrets/，不进备份）。
 #
 # 能处理的最高敏感级由两件事决定，不是一个偏好：
 #   - nda    只走本机：回环地址 + 声明了 local_engine。这一档没有开关
@@ -205,24 +205,19 @@ export function saveProviderConfig(cfg: ProviderConfig, file = providersFile()):
 }
 
 /**
- * 存 key。存不进钥匙串就报错，不退化成写文件。
+ * 存 key（存在 App 数据里，见 keystore.ts 为什么不再进钥匙串）。
  * 空字符串等于「删掉这个 key」，不是「存一个空 key」。
  */
 export function saveProviderKey(id: string, key: string): void {
-  const k = key.trim();
-  if (!k) {
-    deletePassword(keyAccount(id));
-    return;
-  }
-  setPassword(keyAccount(id), k);
+  writeModelKey(id, key);
 }
 
 export function readProviderKey(id: string): string | null {
-  return getPassword(keyAccount(id));
+  return readModelKey(id);
 }
 
 export function forgetProvider(id: string): void {
-  deletePassword(keyAccount(id));
+  deleteModelKey(id);
 }
 
 /** key 只用来显示「配没配」和尾四位，完整 key 永远不回渲染进程。 */

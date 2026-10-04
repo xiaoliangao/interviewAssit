@@ -196,6 +196,8 @@ struct PortalSheet: View {
     @State private var company = ""
     /// 刚订阅上的那一个，给「现在查一次」用
     @State private var justAdded: String?
+    /// 「让助手找」走不走得通（按 public 问：载荷只有公司名和公开网页）
+    @State private var finderGate: ModelGate?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -205,6 +207,7 @@ struct PortalSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: D.group) {
                     ask
+                    if let run = model.siteFind { FindSiteLog(model: model, run: run) }
                     if let r = result { verdict(r) }
                     Divider().overlay(D.rule)
                     subscriptions
@@ -215,6 +218,14 @@ struct PortalSheet: View {
         .padding(16)
         .frame(width: 640, height: 600)
         .onAppear { model.failure = nil }
+        .task { finderGate = try? await model.client.providersGate(.site_finder, .public) }
+        // 助手找到了：结果摆进和「认一下」同一块，那里有「订阅」钮 —— 订阅仍由人点
+        .onChange(of: model.siteFind?.done) { done in
+            guard done == true, let r = model.siteFind?.result else { return }
+            result = r
+            company = r.company ?? r.draft?.company ?? model.siteFind?.company ?? ""
+            justAdded = nil
+        }
     }
 
     private var ask: some View {
@@ -226,9 +237,17 @@ struct PortalSheet: View {
                 Button(detecting ? "在认…" : "认一下") { Task { await detect() } }
                     .buttonStyle(.ink)
                     .disabled(detecting || query.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(model.findingSite ? "在找…" : "让助手找") { Task { await find() } }
+                    .disabled(model.findingSite || finderGate?.ok != true || query.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .help(finderGate.flatMap { $0.ok ? nil : $0.message }
+                          ?? "只知道公司名时用：助手在内置浏览器里用百度搜它的招聘官网，认出用的是哪家招聘系统。找到了等你点订阅")
             }
-            Text("认得出的：腾讯、字节的招聘站，飞书招聘建的官网（*.jobs.feishu.cn），Greenhouse / Lever / Ashby，自带结构化岗位数据的页面。Moka、北森这类加密的采不了。")
+            Text("认得出的：腾讯、字节的招聘站，飞书招聘建的官网（*.jobs.feishu.cn），Greenhouse / Lever / Ashby，自带结构化岗位数据的页面。Moka、北森这类加密的采不了。只知道公司名、认不出来时点「让助手找」。")
                 .font(D.tiny).foregroundStyle(D.faint).fixedSize(horizontal: false, vertical: true)
+            if let g = finderGate, !g.ok {
+                Text(g.message ?? "「让助手找」要一个模型接入点。").font(D.tiny).foregroundStyle(D.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -347,7 +366,18 @@ struct PortalSheet: View {
         }
     }
 
+    /// 官网页开在内置浏览器里，不开系统浏览器（2026-10-04 用户要求）
     private func visit(_ url: String) {
-        if let u = URL(string: url) { NSWorkspace.shared.open(u) }
+        open = false
+        model.poolSource = .portal
+        model.openInBrowser(url)
+    }
+
+    private func find() async {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        result = nil
+        justAdded = nil
+        await model.startFindSite(q)
     }
 }

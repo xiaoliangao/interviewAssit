@@ -120,7 +120,8 @@ export const PORTAL_DETAIL_JS = `(() => {
   // 在页面上找字一样的那个元素（横线、空格不计）；「岗位详情」这类通用标题不算，找不到才退回 h1
   const norm = (s) => String(s || '').replace(/[–—－-]/g, '-').replace(/\\s+/g, '');
   const GENERIC = /^(岗位详情|职位详情|职位|岗位|首页|社会招聘|校园招聘|加入.*|.*招聘)$/;
-  const segs = String(document.title || '').split(/\\s[-–—|｜]\\s/).map((x) => x.trim()).filter(Boolean);
+  // 「_」也是分隔：牛客这类站的标题是「职位_公司实习_牛客网」
+  const segs = String(document.title || '').split(/\\s[-–—|｜]\\s|_/).map((x) => x.trim()).filter(Boolean);
   let titleEl = null;
   for (let k = segs.length; k >= 1 && !titleEl; k--) {
     const cand = norm(segs.slice(0, k).join(' - '));
@@ -168,14 +169,32 @@ export const PORTAL_DETAIL_JS = `(() => {
       if (t) { meta = t.slice(0, 300); break; }
     }
   }
-  return { url: location.href, title: document.title, h1: text(titleEl), meta, sections };
+  // 职位名和第一个小标题之间那几行：通用详情页的城市、招聘类型常散在这里（牛客是薪资 / 城市 / 学历各占一行），
+  // meta 只取紧挨着的那一行，不够用。只给「全网」那条路认城市用 —— 官网三家照旧只看 meta
+  // 再往上找装着职位名、但还没装进任何小标题的最大那一块（不超过 500 字）：牛客的城市、学历在隔壁那一行里，
+  // 只看兄弟节点够不着
+  let head = '';
+  if (titleEl) {
+    const top = lift(titleEl);
+    for (let n = nextSib(top), i = 0; n && i < 6 && head.length < 400; n = nextSib(n), i++) {
+      if (heads.some((x) => within(n, x))) break;
+      const t = text(n);
+      if (t) head += t + '\\n';
+    }
+    let box = top;
+    while (box.parentElement && box.parentElement !== document.body && !heads.some((x) => within(box.parentElement, x))
+      && text(box.parentElement).length <= 500) box = box.parentElement;
+    if (box !== top) head += text(box).replace(text(titleEl), '');
+  }
+  return { url: location.href, title: document.title, h1: text(titleEl), meta, head: head.slice(0, 400), sections };
 })()`;
 
-interface PortalDom {
+export interface PortalDom {
   url?: string;
   title?: string;
   h1?: string;
   meta?: string;
+  head?: string;
   sections?: { heading: string; text: string }[];
 }
 
@@ -187,7 +206,7 @@ export class PortalPageUnreadable extends Error {
 }
 
 /** 页面上写的招聘类型。实习 > 校招 > 社招：「2027届校园招聘 · 实习」是实习 */
-function hireOf(s: string): SeekingKind | null {
+export function hireOf(s: string): SeekingKind | null {
   if (/实习/.test(s)) return '实习';
   if (/校园招聘|校招|应届/.test(s)) return '校招';
   if (/社会招聘|社招/.test(s)) return '社招';

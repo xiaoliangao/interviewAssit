@@ -58,11 +58,6 @@ struct SettingsPanel: View {
                 if let e = s.configError {
                     Prose(text: e, font: D.small).foregroundStyle(D.vermilion)
                 }
-                if s.keychain == .none {
-                    // 钥匙串不可用时拒绝保存，不退化成写文件
-                    Prose(text: "这台机器上的系统钥匙串不可用，所以没法保存 key。不会退而把它写进文件里。",
-                          font: D.small).foregroundStyle(D.vermilion)
-                }
 
                 ForEach(s.providers, id: \.id) { p in
                     LedgerRow(dense: true, leadWidth: 96) {
@@ -283,7 +278,7 @@ struct SettingsPanel: View {
                 Button("从备份恢复…") { Task { await model.pickBackup() } }.controlSize(.small)
             }
             // 凭据不跟着备份走
-            Prose(text: "投递记录、事件、题库、复习进度这些重采不回来的东西都在备份里。API key 和邮箱密码不在——它们在系统钥匙串里，恢复之后要重新填一次。",
+            Prose(text: "投递记录、事件、题库、复习进度这些重采不回来的东西都在备份里。API key 和邮箱密码不在备份里，恢复之后要重新填一次。",
                   font: D.tiny).foregroundStyle(D.faint)
             if let b = model.backupPicked {
                 Prose(text: b, font: D.small).foregroundStyle(D.quiet)

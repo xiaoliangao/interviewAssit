@@ -78,6 +78,23 @@ export function parseJobPostingHtml(html: string): JobPostingLd[] {
   return findJobPostings(extractLdBlocks(html));
 }
 
+/** 已经从页面里取出来的 ld+json 原文（内置浏览器读的）→ JobPosting。宽松解析同 extractLdBlocks */
+export function parseLdTexts(texts: string[]): JobPostingLd[] {
+  const blocks: unknown[] = [];
+  for (const t of texts) {
+    const raw = t.trim();
+    if (!raw) continue;
+    try {
+      blocks.push(JSON.parse(raw));
+    } catch {
+      try {
+        blocks.push(JSON.parse(raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/,\s*([}\]])/g, '$1')));
+      } catch { /* 跳过这一块 */ }
+    }
+  }
+  return findJobPostings(blocks);
+}
+
 // ── 字段归一化 ─────────────────────────────────────────────────────────────
 
 export function orgName(ld: JobPostingLd): string | null {

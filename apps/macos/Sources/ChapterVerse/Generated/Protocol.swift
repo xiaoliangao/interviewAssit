@@ -1784,6 +1784,46 @@ public enum Finding_severity: String, Codable, Sendable, CaseIterable {
     case info = "info"
 }
 
+public struct FindSiteView: Codable, Sendable {
+    public let id: String
+    public let company: String
+    public let done: Bool
+    public let stopReason: String?
+    public let steps: [AgentStepView]
+    public let result: DetectResult?
+    public let budget: FindSiteView_budget
+    public let provider: String?
+
+    public init(id: String, company: String, done: Bool, stopReason: String? = nil, steps: [AgentStepView], result: DetectResult? = nil, budget: FindSiteView_budget, provider: String? = nil) {
+        self.id = id
+        self.company = company
+        self.done = done
+        self.stopReason = stopReason
+        self.steps = steps
+        self.result = result
+        self.budget = budget
+        self.provider = provider
+    }
+}
+
+public struct FindSiteView_budget: Codable, Sendable {
+    public let steps: Double
+    public let stepsMax: Double
+    public let searches: Double
+    public let searchesMax: Double
+    public let opens: Double
+    public let opensMax: Double
+
+    public init(steps: Double, stepsMax: Double, searches: Double, searchesMax: Double, opens: Double, opensMax: Double) {
+        self.steps = steps
+        self.stepsMax = stepsMax
+        self.searches = searches
+        self.searchesMax = searchesMax
+        self.opens = opens
+        self.opensMax = opensMax
+    }
+}
+
 public struct FollowUpResult: Codable, Sendable {
     public let turnId: String
     public let question: String
@@ -3597,6 +3637,7 @@ public enum ModelGate_task: String, Codable, Sendable, CaseIterable {
     case practice_digest = "practice_digest"
     case md_extract = "md_extract"
     case collect_agent = "collect_agent"
+    case site_finder = "site_finder"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -4056,6 +4097,7 @@ public enum ProvidersGateArg0: String, Codable, Sendable, CaseIterable {
     case practice_digest = "practice_digest"
     case md_extract = "md_extract"
     case collect_agent = "collect_agent"
+    case site_finder = "site_finder"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -6088,6 +6130,27 @@ public struct WebPageContext_resume: Codable, Sendable {
 public struct NoResult: Codable, Sendable {}
 
 public extension SidecarClient {
+    /// `agent:find-site-start`
+    public func agentFindSiteStart(_ a0: String) async throws -> FindSiteView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("agent:find-site-start", args)
+    }
+
+    /// `agent:find-site-step`
+    public func agentFindSiteStep(_ a0: String) async throws -> FindSiteView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("agent:find-site-step", args)
+    }
+
+    /// `agent:find-site-stop`
+    public func agentFindSiteStop(_ a0: String) async throws -> FindSiteView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("agent:find-site-stop", args)
+    }
+
     /// `agent:setup`
     public func agentSetup() async throws -> AgentSetup {
         let args: [JSONValue] = []

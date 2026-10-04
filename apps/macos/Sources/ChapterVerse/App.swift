@@ -180,6 +180,9 @@ final class AppModel: ObservableObject {
     /// 浏览器右栏显示助手的进度还是「这一页」。助手跑起来时默认看进度
     @Published var agentPane = true
     var agentLoop: Task<Void, Never>?
+    /// 给公司名找招聘官网的那一轮（官网订阅里点「让助手找」）。找到了摆回订阅表，订阅仍由人点
+    @Published var siteFind: FindSiteView?
+    var siteFindLoop: Task<Void, Never>?
     /// 事实库还没建起来。**这是首次启动的正常状态，不是故障** ——
     /// 打包后的应用没有命令行，所以「缺了就补一份」必须能在界面里发生
     @Published var needsSetup = false
@@ -2181,6 +2184,14 @@ struct Main {
             app.setActivationPolicy(.regular)
             installMainMenu()
             Task { @MainActor in exit(await runWebCheck()) }
+            app.run()
+            return
+        }
+        // 照真的那条路跑一轮助手（CollectAgent.swift）。WebKit 要真窗口才画，所以是 regular
+        if args.contains("--agent-check") {
+            app.setActivationPolicy(.regular)
+            installMainMenu()
+            Task { @MainActor in exit(await runAgentCheck(args)) }
             app.run()
             return
         }

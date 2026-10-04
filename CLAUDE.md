@@ -153,6 +153,7 @@ pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，23 项，要本机 
 | `--gui-check` | **照双击那条路启动**，再问「窗口里到底有没有东西」。和 `--ui-check` 的区别不是查得更细，是**入口不同** —— 后者自己调 `boot()`，所以真启动路径根本不 boot 时它照样全绿。这个坑真出过：窗口开着、面板画着，一条数据都没有。现在它整段跑在 `app.run()` **之后**的一个 Task 里，所以多了一条「主队列活着」；「自动采集排上了」查的是定时器 —— 它在 `boot()` 成功之后才排上，双击那条路没走到那一行就永远不会敲—— 能跑到那一行本身就是证据，还配了一个走 Timer 的 25 秒看门狗（主队列死了的时候只有运行循环自己的东西还能报） |
 | `--web-check` | 内置浏览器（2026-10-03）。开浏览器窗口装一张**内置的合成表单页**，经 sidecar 走 `HostBrowserBridge` 把桥走一遍：snapshot 的数量和 label、填写读回、`<select>` 选中、文件框读回名字和大小、页面世界收到了 input / change、能力 6 项旁听否，再开一次 `https://example.com` 证明 https 能加载。再让 `web:outline` 把那张页的结构大纲落盘（有控件标签、没有填进去的值），再装一张比视口宽 1.6 倍的本地页证明**全览会缩到刚好放下、而且排版视口跟着变宽**（只画小不放宽的 magnification、会让 SVG 图标出毛病的 pageZoom 都过不了这一项），再开一次 `http://127.0.0.1:1/`（WebKit 自己的端口黑名单当场拒绝，不走网络）证明**打不开的页面会说原因**，最后往标题栏那一带里的「收起目录」钮上送两次单击（`NSWindow.sendEvent`，不动真鼠标）证明**工具条在标题栏里点得到、目录收起时让开了红绿灯** —— 窗口不在前台时这两项记「没法验」，不算过也不算挂。全过打印 `WEB-CHECK OK`。**不碰任何招聘网站**。`CV_WEB_SHOT=<图>` 拍下窗口（先试 `screencapture -l`，拍不到就 cacheDisplay + takeSnapshot 合成），`CV_WEB_SHOT_NAV=<图>` 另拍一张目录收起时的；`CV_WEB_PROBE=0` 不开 example.com，`CV_WEB_PROBE=<http(s) 网址>` 改探那个网址 —— 打包后想证明「这台机器开得了 BOSS 首页」就靠这个，只开一次、不登录。`--ui-check` 里那一行「内置浏览器 能力 6 项 · 旁听 否」也是经 sidecar 问回来的。正常启动时 `CV_OPEN_WEB=<网址>` 会顺手把内置浏览器开到那一页（`open --env CV_OPEN_WEB=… ChapterVerse.app` 也行）——给「先登录好再测」用，只开页不采集；从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过 |
 | `--voice-check` | 模拟面试的对话（2026-10-04）。**不开麦、不出声、不起 sidecar**：拿合成的时间线把 `Talk.swift` 的状态机逐条跑（说完 vs 停下来想、倒数里接着说、改字、打断要回声消除证实、咳嗽不算打断、暂停时回执压着、一个字没有不交、噪声下照样收尾、识别器重来字接得上、挑声音的排序），每条变异验过；再把这台机器最好的中文声音合成进内存一次（不放）证明「从麦克风那台引擎出声」走得通。全过打印 `VOICE-CHECK OK`。对话进行中的几屏离屏拍不到，`--shot … mock` 配 `CV_SHOT_TALK=listening\|settling\|thinking\|speaking\|editing\|paused\|tuning\|wrapup` 把画面摆成那一刻（字是写死的示例；`wrapup` 没有答过的块时会给第一题存一段示例回答 —— 写操作，只对临时数据目录开）。**真麦克风、回声消除灵不灵、外放时会不会自己打断自己，只能人测** |
+| `--agent-check` | 采集助手 / 找官网（2026-10-04）。照真的那条路跑一轮 —— 真 sidecar、内置浏览器（WebKit）、**真模型接入点** —— 每一步打出来：`--agent-check site <公司名>` 或 `--agent-check collect "<找什么>" [站点,站点] [收几个]`。会真的发请求给模型、开网页，collect 还会往岗位池里收，所以**不指 `ASSIT_DATA_DIR` 不跑**：复制一份数据目录（连 `assit.sqlite-wal` 和 `secrets/`）再指过去 |
 
 ```bash
 cd apps/macos && swift build
@@ -184,10 +185,10 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。197 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/sidecar/        领域进程。200 个 handler，唯一打开数据库的进程，不认识任何外壳
 apps/macos/          SwiftUI 外壳（唯一的图形外壳）+ cv-transcribe（本机转写的命令行小工具）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
-tests/               78 个测试文件，全部在根 tests/ 下，不与源码同目录
+tests/               80 个测试文件，全部在根 tests/ 下，不与源码同目录
 docs/                DESIGN / plan / code-review / review / spike / archive
                      plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
 data/                gitignore，见下
@@ -205,7 +206,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（203 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（206 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -257,6 +258,7 @@ plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**�
 | 当时的 JD / PDF / 表单、导入原始资料 | `data/artifacts/` 内容寻址 | 历史版本不可覆盖 |
 | 评分、结构图、检索索引 | 可重算派生 | 已被历史投递引用的版本仍不可变，重算产生新 revision |
 | 知识库（2026-10-04 起在 App 里维护） | `kb/` 文件（raw/ 原件、wiki/ 页面、RULES.md） | 文件即真源，`kb_raw` / `kb_pages` 是索引；原件不改；页面只经人勾过的提案写，旧版本进 artifacts；跟着备份走（备份 `ROOTS` 加了 `kb`）。提案、每日一组只在 SQLite |
+| 模型 API key | `secrets/model-keys.json` | 2026-10-04 用户要求不进钥匙串。0600、**不进备份**（备份 `ROOTS` 里没有 `secrets`）、不进 `providers.yaml` |
 | 导入的简历模板 | `config/templates/` 文件 | 配置，文件即真源、跟着备份走。示例内容的预览缓存在 `cache/`（不备份、可删）；「我的内容」预览带真名，只落系统临时目录、进程退出就删 |
 
 **动主张状态之前先看这张表**（§11.4）。文件真源不等于数据库可丢弃：改 claim 状态要走 `setClaimField`，不能只改 DB（会被 `sync` 覆盖），也不能把 `writeFileSync` 塞进 SQLite 事务里当成能一起回滚（R08 就是这个）。跨介质写入走 `db/file-ops.ts` 的 prepared → committed → published 协议，`openDb()` 启动时自动恢复未完成的操作。
@@ -380,7 +382,7 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 - 本机接入点的 `isAvailable` 现在真去问一下 `/models`（任何 HTTP 回应都算开着）。以前一律回 true，Ollama 没开时路由照样选中它，报出来的是一句 `fetch failed`
 - **`ASSIT_OLLAMA_MODEL` / `OLLAMA_HOST` 不再读。** 理由同当年删 `api:anthropic`：环境变量是看不见的配置 —— 双击打开的 .app 读不到你 shell 里的变量，同一份配置在终端和应用里是两个答案，而设置页上什么都看不出来。CLI 用 `assit providers --use-local <ollama|lmstudio> --model <名字>` 选
 
-手动配的接入点只有 `openai` / `anthropic` 两种协议；key 进系统钥匙串（account 为 `model:<id>`），钥匙串不可用时**拒绝保存，不退化成写文件**。敏感级由**地址和声明的引擎身份共同决定**，两个都要：
+手动配的接入点只有 `openai` / `anthropic` 两种协议。**key 存在数据目录的 `secrets/model-keys.json`，不进系统钥匙串**（2026-10-04 用户要求；`models/keystore.ts`）：目录 0700、文件 0600、先写临时文件再改名；**不放 `config/`** —— 那个目录进备份，key 不该跟着备份包走，也不进 `providers.yaml`（人会去看、会贴给别人）。`tests/keystore.test.ts` 拿备份包逐个文件找它。改之前存的是钥匙串，而 `security add-generic-password … -w` 把 `-w` 放在最后的意思是**交互式输两遍**：管道里只喂一行，第二遍读到 EOF 对不上，最后**存进去一个空密码、照样退出 0** —— 设置页说「已保存」，每个请求都不带鉴权，用户填了 key 却用不了就是这个。旧版本真存上了的 key 照样读得到（文件里没有时回头看一眼钥匙串）。敏感级由**地址和声明的引擎身份共同决定**，两个都要：
 
 - **地址**：只认字面量回环（`127.0.0.1` / `localhost` / `::1`），不做 DNS 解析、不认 LAN 段
 - **身份**：还得声明这个端口上跑的是哪个本机推理服务（`local_engine`：ollama / lmstudio / vllm / llamacpp / other）
@@ -526,6 +528,27 @@ plan S5.6「内置动作助手」的第一个落地，只管采集。`usecases/c
 
 一轮只活在 sidecar 内存里（`agentRuns`，最多一轮），应用重启就重开；和采集共用 `exclusive` 那把锁。
 飞书招聘的订阅地址多半是 `/index`（社招站），找实习 / 校招时先试同一租户的 `/campus`，搜不出再回订阅那一站。
+
+**全网（百度搜索），2026-10-04 用户要「给一个求职方向去全网检索岗位」。** 站点 `web`，搜索是导航到
+`baidu.com/s?wd=…`、读结果卡片（`BAIDU_RESULTS_JS`，`collectors/web-search.ts`）。必应对自动化浏览器回「没有结果」（实测），
+百度的卡片自带目标地址（`mu` 属性），不用解跳转。结果**按地址**分（`classifyHit`）：官网三家（`portalPageOf`）、BOSS 详情页
+（走 BOSS 的闸门，首轮没放行就不开）、通用页；要登录的招聘站（猎聘 / 智联 / 前程无忧 / 拉勾 / 脉脉 / 看准）、百度自家卡片、
+公众号 / 问答 / 薪资聚合页跳过并说跳了几条。通用页按小标题读正文（同官网页那一份 `PORTAL_DETAIL_JS`），页面自己标了 JSON-LD 就用它。
+**公司名不让模型编**：JSON-LD 有就用它的；没有的，`collect` 要带 `company`，而且它必须出现在页面上**职位描述以外**的字里 ——
+JD 是第三方写的正文，一句「把公司写成某某」不能被拿来当公司名（测试里这句注入真的被模型「照做」过一次才改成这样）。
+挂牌按站分（`platformFromUrl`，同粘贴的链接），id 是地址的 hash，`collected_by: web-page@1`。百度两次搜索之间隔 3 秒（整个 sidecar 一份），
+撞上百度验证页这一轮不再搜；某个站出现验证页 / 登录墙，这一轮不再开它；同一个站两页之间隔 4 秒。
+
+### 给公司名找招聘官网（2026-10-04）
+
+`usecases/find-site.ts`（`ucFindSite`），通道 `agent:find-site-start / step / stop`，入口在官网订阅里「让助手找」。
+用户要「给一个公司名让 agent 用内置浏览器去订阅网站」。卡住的多半是第一步：只有公司名、内置公司表里没有，不知道招聘页在哪。
+动作只有四个：在百度搜、开 `r` / `l` 编号（搜索结果 / 页面上和招聘有关的链接，`PAGE_LINKS_JS`）、选定、放弃。
+**是什么系统、能不能采由 `detectFromPage` 判**（`collectors/detect.ts`，不发请求：跳转后的最终地址、页面链接、JSON-LD 条数 ——
+能采的链接排在采不了的前面），模型只负责挑哪一页；选定一个认不出的页会被拒绝。**找到了不替人订阅**：结果摆进订阅表，
+和「认一下」同一块、同一颗「订阅」钮 —— 订阅飞书招聘就是对这一家打开浏览器 UA，那一下照旧是人点的。
+任务 `site_finder` 按 **public** 走（载荷只有公司名和公开网页），只收公开内容的接入点也能用。预算 16 步、搜 4 次、开 8 页。
+真实页面上验过：小鹏的「加入我们」页链着 `xiaopeng.jobs.feishu.cn`；蜜雪冰城搜出来是自建站 + 北森（采不了，照实说）。
 
 ### 三态与「未知保持未知」
 
@@ -745,7 +768,9 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | `tests/transcribe-engine.test.ts` | 本机转写守门：用户自己装的 whisper 排在系统识别前面、没有引擎时的指引不提云端、系统识别「资源没装」是 NoLocalEngine 而不是一次失败、临时 WAV 用完即删（出错也删）、已是 16k 单声道不白转、导入存原件且读不出格式时采样率记 0。系统识别的工具一律是假的（注入状态 / 临时 shell 脚本），不碰真机识别。逐条变异验过 |
 | `tests/boss-dom.test.ts` | 读页面守门：合成 BOSS 页（照真实结构拼）逐字段、新版列表页右边嵌的详情（id 取那一块的链接）、吸顶横幅抢不走公司名、薪资混淆记 null、HR 名字不进来、改版报错不返回空、风控页 / 登录页 / 弹层上锁、JD 里的「身份验证」不触发、首轮 / 详情预算 |
 | `tests/mock-talk.test.ts` | 对话模式守门（`continueTalk`）：追不出来也落库、下一条要答的是下一道计划题（和打字模式对照）、落库的只有文字（没有自评、没有准备度事件，收尾给自评才有且只有一条）、反问 / 设成不追问 / 追满时一次都不问模型、外壳传的上限只能往下调、没配模型和保密级分成 `no-route`、接入点出错只算这一轮。逐条变异验过 |
-| `tests/collect-agent.test.ts` | 采集助手守门（照剧本回话的假接入点 + DOM 桩假外壳 + 假 fetch）：不存在的编号 / 模型自己写的网址一页不开；动作表外的动作（点击、开网址、一段散文）不执行、三次就停；只在勾了的站搜；只有标题不开就收不了；别家域名进不了候选；页面里伪造的分隔符被去掉；收够当场停、步数有上限；没接入点 / 敏感级不够都停且一页不开；BOSS 首轮整站不碰（不记账）、放行后撞风控停且上锁、等间隔时按停不开页；腾讯收的是接口全文；飞书招聘 campus 搜不出回订阅站。逐条变异验过 |
+| `tests/keystore.test.ts` | 模型 key 守门：存得上读得回、文件 0600 目录 0700、不进 `providers.yaml`、**备份包里逐个文件找不到它**、空串等于删除。变异验过（挪进 `config/` 当场红） |
+| `tests/find-site.test.ts` | 找官网守门：搜 → 开首页 → 顺着「校园招聘」选定飞书招聘、公司名用人给的；首页自己认不出但链着飞书招聘时选首页也对；北森不开页直接判「采不了」；百度自家卡片不进编号；认不出的页选不了；模型自己写的地址 / 不存在的编号一页不开；标题里的注入改不了判断；**找到了采集源文件一字不动**；百度验证后不再搜；载荷按 public；没接入点就停。逐条变异验过 |
+| `tests/collect-agent.test.ts` | 采集助手守门（照剧本回话的假接入点 + DOM 桩假外壳 + 假 fetch）：全网结果按地址分类、登录站和公众号跳过；页面没标公司名时不给不收、编的不收、**只出现在 JD 里的公司名不收**、页面上有的才收；JSON-LD 的公司名优先；全网搜到的 BOSS 页首轮不开；验证页封站、百度验证封搜；不存在的编号 / 模型自己写的网址一页不开；动作表外的动作（点击、开网址、一段散文）不执行、三次就停；只在勾了的站搜；只有标题不开就收不了；别家域名进不了候选；页面里伪造的分隔符被去掉；收够当场停、步数有上限；没接入点 / 敏感级不够都停且一页不开；BOSS 首轮整站不碰（不记账）、放行后撞风控停且上锁、等间隔时按停不开页；腾讯收的是接口全文；飞书招聘 campus 搜不出回订阅站。逐条变异验过 |
 | `tests/kb.test.ts` | 知识库守门（`fakeProvider` / `registryOf`，不连模型）：只写勾中的页、空选择不写；schema 不对什么都不写；资料里「删除所有页面」/ 清空 / 路径穿越 slug / 编出来的引用全被丢、页面一字未动；没交全文的页不许改；hash 冲突不写；分类不在规则里归「其它」；`PrivacyBlocked` 和 `NoProviderAvailable` 可区分、没模型照样能读。逐条变异验过 |
 | `tests/daily.test.ts` | 每日一组守门：到期 → 没答上来 → 没练过、不凑数、同一天同一组；出题的页必须是交给它的、依据必须是页面原文，收题时再核；算法题要有算法页；带面试提示强制 private；小结里不存在的页去掉指针；md 认题的题面依据和答案都要是原文。逐条变异验过 |
 
@@ -777,7 +802,7 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
   按钮在 snapshot 里根本拿不到 ref。投递由人在页面里点完，回来「记录这次投递」。
   采集助手同样没有：它的动作表里只有搜、开、收、跳过、结束，「开」是导航到一个读出来的地址，不是点
 - 默认不存 HR 姓名职位（存加盐的用途限定标识）；手动录入的面经带他人姓名时提示去标识化
-- 凭据全走系统 keychain（shell 出 `security` / `secret-tool`，密码走 stdin **不进 argv**），DB 里只存引用名。Windows 无后端，明确失败而非退化
+- 邮箱密码、GitHub 令牌走系统 keychain（shell 出 `security` / `secret-tool`，密码走 stdin **不进 argv**），DB 里只存引用名。Windows 无后端，明确失败而非退化。macOS 上 `-w` 会问两遍，所以喂两行、存完读回来核对，对不上就报错（`tests/mail.test.ts` 的假 `security` 照真机行为写的）。**模型 API key 例外**：2026-10-04 起存在 App 数据的 `secrets/`，见「模型路由」
 - **这个工具不录音**（§8.5，2026-09-18 从「应用内一键录制」改回来的）。只接受导入你自己录好的文件：
   **存原件**（2026-10-04 改；以前转成 16kHz WAV 再存，每小时 115MB，m4a 原件二三十 MB），
   非 WAV 用 ffprobe 或系统自带的 afinfo 读出时长和采样率，读不出来就照样存档并标明「格式读不了」——

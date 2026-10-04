@@ -13,3 +13,4 @@ export * from './registry.js';
 export * from './registry-sync.js';
 export * from './run.js';
 export * from './sources-edit.js';
+export * from './web-search.js';

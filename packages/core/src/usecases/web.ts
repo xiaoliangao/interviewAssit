@@ -246,7 +246,7 @@ export async function ingestCurrent(db: Db, bridge: BrowserBridge, tabId: string
 }
 
 /** 飞书招聘的页面不报公司名：注册表认得这个租户就用它的，否则看订阅里有没有这一家 */
-function portalCompany(page: PortalPage): string | null {
+export function portalCompany(page: PortalPage): string | null {
   if (page.company) return page.company;
   if (!page.tenant) return null;
   try {

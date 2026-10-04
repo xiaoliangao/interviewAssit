@@ -51,6 +51,89 @@ extension AppModel {
     }
 }
 
+// MARK: - 给公司名找招聘官网
+
+extension AppModel {
+    var findingSite: Bool { siteFind.map { !$0.done } ?? false }
+
+    func startFindSite(_ company: String) async {
+        failure = nil
+        do {
+            let v = try await client.agentFindSiteStart(company)
+            siteFind = v
+            // 关掉订阅表就能看见它在浏览器里开的页：右边先摆成浏览器，左边在「网申」
+            poolSource = .portal
+            poolBrowser = true
+            siteFindLoop?.cancel()
+            siteFindLoop = Task { [weak self] in await self?.driveFindSite(v.id) }
+        } catch { failure = error.localizedDescription }
+    }
+
+    func stopFindSite() async {
+        guard let r = siteFind, !r.done else { return }
+        if let v = try? await client.agentFindSiteStop(r.id) { siteFind = v }
+    }
+
+    private func driveFindSite(_ id: String) async {
+        while let r = siteFind, r.id == id, !r.done, !Task.isCancelled {
+            do {
+                let v = try await client.agentFindSiteStep(id)
+                guard siteFind?.id == id else { return }
+                siteFind = v
+            } catch {
+                failure = error.localizedDescription
+                if let v = try? await client.agentFindSiteStop(id) { siteFind = v }
+                break
+            }
+        }
+    }
+}
+
+/// 官网订阅里那一块：助手在找的时候一步一行，找到了把结果交回订阅表（那边有「订阅」钮）
+struct FindSiteLog: View {
+    @ObservedObject var model: AppModel
+    let run: FindSiteView
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: D.inline) {
+            HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                Text("助手在找「\(run.company)」的招聘官网").font(D.bodyEmph)
+                Spacer(minLength: D.inline)
+                if run.done {
+                    Button("收起") { model.siteFind = nil }.buttonStyle(.note)
+                } else {
+                    Button("停下") { Task { await model.stopFindSite() } }
+                }
+            }
+            if run.done {
+                StateWord(text: run.stopReason ?? "停了", owed: run.result == nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("第 \(Int(run.budget.steps)) / \(Int(run.budget.stepsMax)) 步 · 搜了 \(Int(run.budget.searches)) 次 · 开了 \(Int(run.budget.opens)) 页。浏览器在这张表后面开着。")
+                    .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(run.steps.reversed(), id: \.n) { s in
+                    LedgerRow(dense: true, leadWidth: 22) {
+                        Text("\(Int(s.n))").font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
+                    } content: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(s.thought.isEmpty ? s.did : "\(s.thought) · \(s.did)").font(D.small).lineLimit(2)
+                            Text(s.result).font(D.tiny).foregroundStyle(s.ok ? D.faint : D.quiet).lineLimit(2)
+                        }
+                    }
+                    Divider().overlay(D.rule)
+                }
+                if run.steps.isEmpty && !run.done {
+                    Text("在想第一步…").font(D.small).foregroundStyle(D.faint).padding(.vertical, 4)
+                }
+            }
+        }
+        .padding(D.group)
+        .background(D.sunken, in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
 // MARK: - 开一轮
 
 struct AgentCollectSheet: View {
@@ -350,5 +433,80 @@ extension AgentRunView {
                                                    why: "职位描述写着 Go 与 Kubernetes，杭州，实习")],
             budget: AgentRunView_budget(steps: 6, stepsMax: 40, opens: 2, opensMax: 15, collected: 1, collectMax: 8),
             provider: "api:mine")
+    }
+}
+
+// MARK: - `--agent-check`
+
+/// `--agent-check site <公司名>` / `--agent-check collect "<找什么>" [站点,站点] [收几个]`：
+/// 照真的那条路跑一轮助手 —— 真 sidecar、内置浏览器（WebKit）、真模型接入点 —— 每一步打出来。
+///
+/// 和 `--ui-check` 的写路径一样危险：会真的发请求给模型、真的开网页，collect 还会真的往岗位池里收。
+/// 所以**不指 `ASSIT_DATA_DIR` 不跑** —— 复制一份数据目录（连 `assit.sqlite-wal` 和 `secrets/`）再指过去
+@MainActor
+func runAgentCheck(_ args: [String]) async -> Int32 {
+    guard ProcessInfo.processInfo.environment["ASSIT_DATA_DIR"] != nil else {
+        print("AGENT-CHECK 不跑：先复制一份数据目录（连 assit.sqlite-wal 和 secrets/），用 ASSIT_DATA_DIR 指过去")
+        return 2
+    }
+    guard let i = args.firstIndex(of: "--agent-check"), args.count > i + 2 else {
+        print("用法：--agent-check site <公司名>　或　--agent-check collect \"<找什么>\" [站点,站点] [收几个]")
+        return 2
+    }
+    let mode = args[i + 1], text = args[i + 2]
+    let model = AppModel()
+    await model.boot()
+    if let f = model.failure, !model.needsSetup {
+        print("AGENT-CHECK FAIL 启动就失败了：\(f)")
+        return 1
+    }
+    _ = BrowserPanel.show(model, source: nil)
+    let started = Date()
+    func stamp() -> String { String(format: "%5.1fs", Date().timeIntervalSince(started)) }
+    func line(_ s: AgentStepView) {
+        print("\(stamp())  \(Int(s.n)). \(s.ok ? "✓" : "✗") \(s.thought.isEmpty ? "" : "「\(s.thought)」")\(s.did) → \(s.result)")
+    }
+    let deadline = Date().addingTimeInterval(8 * 60)
+    do {
+        if mode == "site" {
+            var v = try await model.client.agentFindSiteStart(text)
+            print("找「\(text)」的招聘官网")
+            var shown = 0
+            while !v.done {
+                if Date() > deadline { v = try await model.client.agentFindSiteStop(v.id); break }
+                v = try await model.client.agentFindSiteStep(v.id)
+                for s in v.steps.dropFirst(shown) { line(s) }
+                shown = v.steps.count
+            }
+            print("停下：\(v.stopReason ?? "")　用的是 \(v.provider ?? "—")")
+            if let r = v.result {
+                print("结果：\(r.verdict.rawValue) · \(r.system ?? "—") · 公司 \(r.company ?? "—")")
+                print("  订阅草稿：\(r.draft.map { "\($0.platform.rawValue) \($0.url ?? $0.adapter ?? $0.board ?? "") 浏览器UA=\($0.browserUa == true)" } ?? "（没有：采不了）")")
+                print("  \(r.explain)")
+            }
+            print(v.result != nil ? "AGENT-CHECK OK" : "AGENT-CHECK 没找到")
+            return v.result != nil ? 0 : 1
+        }
+        let setup = try await model.client.agentSetup()
+        let sites = args.count > i + 3 ? args[i + 3].split(separator: ",").map(String.init) : setup.defaultSites
+        let n = args.count > i + 4 ? Double(args[i + 4]) ?? 3 : 3
+        var v = try await model.client.agentStart(AgentGoal(brief: text, sites: sites, maxCollect: n))
+        print("采集：\(text.replacingOccurrences(of: "\n", with: " / "))　站点 \(sites.joined(separator: ","))　收 \(Int(n)) 个")
+        var shown = 0
+        while !v.done {
+            if Date() > deadline { v = try await model.client.agentStop(v.id); break }
+            v = try await model.client.agentStep(v.id)
+            for s in v.steps.dropFirst(shown) { line(s) }
+            shown = v.steps.count
+        }
+        print("停下：\(v.stopReason ?? "")　用的是 \(v.provider ?? "—")")
+        for c in v.collected {
+            print("  收了 \(c.finalScore.map { "\(Int($0)) 分" } ?? "— 分")  \(c.company) · \(c.title) —— \(c.why)")
+        }
+        print(v.collected.isEmpty ? "AGENT-CHECK 一个都没收" : "AGENT-CHECK OK")
+        return v.collected.isEmpty ? 1 : 0
+    } catch {
+        print("AGENT-CHECK FAIL \(error.localizedDescription)")
+        return 1
     }
 }

@@ -26,6 +26,7 @@ import type { WebIngestResult, WebOutlineResult, WebPageContext } from '../useca
 import type { AutoTickResult, CollectTargetView } from '../usecases/ingest.js';
 import type { DetectResult } from '../collectors/detect.js';
 import type { AgentGoal, AgentRunView, AgentSetup } from '../usecases/collect-agent.js';
+import type { FindSiteView } from '../usecases/find-site.js';
 // usecases/index.ts 用的是 `export * as ucClaims` 命名空间导出，
 // 裸名字在 core 根上取不到 —— 直接连源模块，省掉一层限定名噪音。
 import type { IgnoreReason, ResponsibilityLevel, Visibility } from '@assit/contract';
@@ -454,6 +455,11 @@ export interface IpcProtocol {
   'agent:step': { params: [runId: string]; result: AgentRunView };
   /** 停下。已经收进来的留着 */
   'agent:stop': { params: [runId: string]; result: AgentRunView };
+  /** 给公司名找招聘官网：开一轮（只建状态）。找到了不替人订阅，结果和「认一下」同一个形状 */
+  'agent:find-site-start': { params: [company: string]; result: FindSiteView };
+  /** 走一步。和采集共用一把锁 */
+  'agent:find-site-step': { params: [runId: string]; result: FindSiteView };
+  'agent:find-site-stop': { params: [runId: string]; result: FindSiteView };
 }
 
 
@@ -769,4 +775,7 @@ export const CHANNELS = [
   'agent:start',
   'agent:step',
   'agent:stop',
+  'agent:find-site-start',
+  'agent:find-site-step',
+  'agent:find-site-stop',
 ] as const satisfies readonly Channel[];

@@ -72,6 +72,62 @@ export async function detectCareerSite(input: string, deps: CareerDetectDeps = {
   return probePage(url, entry?.name ?? null, deps);
 }
 
+/**
+ * 内置浏览器里开着的一页 → 它跑在什么招聘系统上（2026-10-04，「给公司名，让助手去找官网」用）。
+ *
+ * 和 `detectCareerSite` 的区别是**不发请求**：用的是浏览器已经渲染出来的东西 —— 跳转之后的最终地址、
+ * 页面上的链接、页面里 JobPosting 结构化数据的条数。很多官网首页是进页面之后才拼出来的，
+ * 诚实 UA 打一次只拿到一个空壳；在浏览器里看到的才是人看到的那一页。
+ *
+ * 公司名：飞书招聘和 JSON-LD 的草稿里常是空的（接口不报公司名），这时用人给的那个 —— 人说了「找某某的官网」
+ */
+export function detectFromPage(
+  page: { url: string; links: string[]; jobPostings: number; company?: string | null },
+  deps: { registry?: EmployerEntry[] } = {},
+): DetectResult {
+  const registry = deps.registry ?? safeRegistry();
+  const company = page.company?.trim() || null;
+  const url = asUrl(page.url);
+  if (!url) return unknown('这一页的地址认不出。');
+
+  const own = fromHost(url, registry);
+  if (own) return named(own, company);
+  // 页面上链出去的招聘系统：先找能采的；采不了的也要说清是哪家系统，但排在后面 ——
+  // 一个首页同时链着「社招（飞书招聘）」和「校招（北森）」时，先给能用的那个
+  const found = page.links
+    .map((l) => asUrl(l))
+    .filter((u): u is URL => u !== null)
+    .map((u) => fromHost(u, registry))
+    .filter((r): r is DetectResult => r !== null);
+  const usable = found.find((r) => r.verdict === 'ready' || r.verdict === 'needs_ua');
+  if (usable) return named(usable, company);
+
+  const entry = registry.find((e) => sameHost(e.homepage, url));
+  if (entry) {
+    const r = fromRegistry(entry);
+    if (r.verdict !== 'unknown') return r;
+  }
+  if (page.jobPostings > 0) {
+    return ready('网页里的结构化岗位（JSON-LD）', company, url.href, {
+      ...blank(slug(url.hostname), 'jsonld'), urls: [url.href], company,
+    }, `这一页自己标了 ${page.jobPostings} 个岗位的结构化数据。订阅就是以后每次再读一遍这一页。`);
+  }
+  const closedOne = found.find((r) => r.verdict === 'unsupported');
+  if (closedOne) return named(closedOne, company);
+  return {
+    ...unknown('这一页上看不出用的是哪家招聘系统，也没有结构化的岗位数据。'),
+    company,
+    homepage: url.href,
+  };
+}
+
+/** 草稿里缺公司名、而人给过的，补上。Lever 的 company 是看板名，不碰 */
+function named(r: DetectResult, company: string | null): DetectResult {
+  if (!company) return r;
+  const draft = r.draft && !r.draft.company && r.draft.platform !== 'lever' ? { ...r.draft, company } : r.draft;
+  return { ...r, company: r.company ?? company, draft };
+}
+
 // ── 域名就是证据 ─────────────────────────────────────────────────────────
 
 function fromHost(url: URL, registry: EmployerEntry[]): DetectResult | null {

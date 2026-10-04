@@ -100,7 +100,14 @@ describe('钥匙串：不退化成明文', () => {
       run: (bin, args, input) => {
         argvs.push([bin, ...args]);
         const acct = args[args.indexOf('-a') + 1] ?? args[args.indexOf('account') + 1] ?? '';
-        if (args.includes('add-generic-password') || args.includes('store')) {
+        if (args.includes('add-generic-password')) {
+          // 照真 security 的样子：`-w` 在最后是交互式输两遍，两遍对不上就存成空的、照样退出 0
+          // （2026-10-04 真机上探出来的；只喂一行就是这个结果）
+          const [a, b] = (input ?? '').split('\n');
+          store.set(acct, a !== undefined && a === b ? a : '');
+          return '';
+        }
+        if (args.includes('store')) {
           store.set(acct, input ?? '');
           return '';
         }
@@ -128,6 +135,16 @@ describe('钥匙串：不退化成明文', () => {
     setPassword('a@b.com', 'super-secret', r);
     expect(r.argvs.flat()).not.toContain('super-secret');
     expect(getPassword('a@b.com', r)).toBe('super-secret');
+  });
+
+  it('macOS：密码要喂两遍（security 会再问一遍确认），存完读回来核对；对不上就报错，不假装存好了', () => {
+    const r = fakeRunner(['security']);
+    if (process.platform !== 'darwin') return;
+    setPassword('a@b.com', 'super-secret', r);
+    expect(r.store.get('a@b.com')).toBe('super-secret');
+    // 读回来对不上（钥匙串锁着、被别的东西改了）：抛，而不是让界面说「已保存」
+    const broken: KeychainRunner = { has: r.has, run: (bin, args, input) => (args.includes('find-generic-password') ? 'other\n' : r.run(bin, args, input)) };
+    expect(() => setPassword('a@b.com', 'super-secret', broken)).toThrow(/读回来对不上/);
   });
 
   it('读不到返回 null 而不是抛', () => {

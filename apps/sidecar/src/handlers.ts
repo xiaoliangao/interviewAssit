@@ -13,6 +13,7 @@ import {
   ucResume,
   ucWeb,
   ucAgent,
+  ucFindSite,
   HostBrowserBridge,
   webSelfCheck,
   allTemplates,
@@ -226,6 +227,14 @@ function agentRunOf(id: string): ucAgent.AgentRun {
   return r;
 }
 
+/** 找招聘官网的那一轮（最多一轮） */
+const findRuns = new Map<string, ucFindSite.FindSiteRun>();
+function findRunOf(id: string): ucFindSite.FindSiteRun {
+  const r = findRuns.get(id);
+  if (!r) throw new Error('这一轮已经不在了（应用重启过），重新开一轮');
+  return r;
+}
+
 let db: Db | null = null;
 function getDb(): Db {
   if (!db) db = openDb();
@@ -399,6 +408,18 @@ export function registerHandlers(): void {
       ucAgent.agentView(await ucAgent.stepAgentRun(getDb(), agentRunOf(runId), { bridge: webBridge() }))));
   // 不进锁：停下要在一步跑到一半的时候也能按（那一步会在下一个检查点自己收手）
   on('agent:stop', (runId: string) => ucAgent.agentView(ucAgent.stopAgentRun(agentRunOf(runId))));
+  // 给公司名找招聘官网。同上：一轮在内存里、一步一调、和采集共用锁；找到了不替人订阅
+  on('agent:find-site-start', (company: string) => {
+    for (const r of findRuns.values()) ucFindSite.stopFindSite(r, '开了新的一轮');
+    findRuns.clear();
+    const r = ucFindSite.startFindSite(company);
+    findRuns.set(r.id, r);
+    return ucFindSite.findSiteView(r);
+  });
+  on('agent:find-site-step', (runId: string) =>
+    exclusive('找招聘官网', async () =>
+      ucFindSite.findSiteView(await ucFindSite.stepFindSite(getDb(), findRunOf(runId), { bridge: webBridge() }))));
+  on('agent:find-site-stop', (runId: string) => ucFindSite.findSiteView(ucFindSite.stopFindSite(findRunOf(runId))));
 
   on('score:run', (force?: boolean) => ucIngest.scoreAll(getDb(), { force: Boolean(force) }));
 

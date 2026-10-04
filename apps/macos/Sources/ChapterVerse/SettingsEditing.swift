@@ -55,7 +55,7 @@ extension AppModel {
         do {
             _ = try await client.providersSave(providerDraft, key)
             await loadSettings()
-            toast = "已保存。key 进了系统钥匙串"
+            toast = "已保存。key 存在这台机器的 App 数据里，不进备份"
         } catch { failure = error.localizedDescription }
     }
 
@@ -126,7 +126,7 @@ extension AppModel {
                     Panels.confirm(.object([
                         "title": .string("确认恢复"),
                         "message": .string("用这份备份替换当前数据？"),
-                        "detail": .string("当前数据会被整个挪到旁边（不会删），然后应用重启。钥匙串里的 key 和密码不在备份里，恢复后要重新填。"),
+                        "detail": .string("当前数据会被整个挪到旁边（不会删），然后应用重启。API key 和邮箱密码不在备份里，恢复后要重新填。"),
                         "confirmLabel": .string("恢复并重启"),
                     ]))
                 }

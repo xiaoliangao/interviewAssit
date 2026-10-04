@@ -57,11 +57,15 @@ export function setPassword(account: string, password: string, runner: KeychainR
   const backend = detectBackend(runner);
   if (backend === 'none') throw new NoKeychain();
   if (backend === 'macos-security') {
-    // -U 覆盖已有项；-w - 从 stdin 读密码，不放进 argv
-    // （argv 在 ps 里对同机所有进程可见）
-    runner.run('security', ['add-generic-password', '-a', account, '-s', SERVICE, '-U', '-w'], password);
+    // -U 覆盖已有项。`-w` 放在最后是「交互式输入」，密码不进 argv（argv 在 ps 里对同机所有进程可见）——
+    // 但它会**问两遍**（再输一遍确认）。只喂一行的话第二遍读到 EOF、对不上，最后存进去一个空密码，
+    // 退出码照样是 0（2026-10-04 真机上踩到：设置页说存好了，钥匙串里是空的）。所以喂两行，存完再读回来核一遍
+    runner.run('security', ['add-generic-password', '-a', account, '-s', SERVICE, '-U', '-w'], `${password}\n${password}\n`);
   } else {
     runner.run('secret-tool', ['store', '--label', SERVICE, 'service', SERVICE, 'account', account], password);
+  }
+  if (getPassword(account, runner) !== password) {
+    throw new Error('存进系统钥匙串之后读回来对不上，这一次没存成。再试一次；还不行就看看钥匙串是不是锁着。');
   }
 }
 
