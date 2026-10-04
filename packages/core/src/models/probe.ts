@@ -1,4 +1,5 @@
 import { normalizeBaseUrl, providerVisibility, visibilityForEndpoint, type ProviderEntry } from './config.js';
+import { postChat } from './providers/openai.js';
 
 /**
  * 「测试连接」和「探测模型列表」。
@@ -99,31 +100,29 @@ export async function probeProvider(
     return { ok: false, latencyMs: 0, detail: '还没填模型名。点「探测模型」挑一个，或者手填。' };
   }
   const isAnthropic = entry.protocol === 'anthropic';
-  const url = `${base}/${isAnthropic ? 'messages' : 'chat/completions'}`;
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
-  if (isAnthropic) {
-    headers['x-api-key'] = key ?? '';
-    headers['anthropic-version'] = '2023-06-01';
-  } else if (key) {
-    headers.authorization = `Bearer ${key}`;
-  }
-  const body = {
-    model: entry.model,
-    max_tokens: 16,
-    messages: [{ role: 'user', content: '回一个字：好' }],
-  };
   try {
-    const res = await fetchImpl(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const latencyMs = Date.now() - started;
-    if (!res.ok) {
-      return { ok: false, latencyMs, detail: explain(res.status, await res.text(), entry) };
+    let status: number;
+    let raw: string;
+    if (isAnthropic) {
+      const res = await fetchImpl(`${base}/messages`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': key ?? '', 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model: entry.model, max_tokens: 16, messages: [{ role: 'user', content: '回一个字：好' }] }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      status = res.status;
+      raw = await res.text();
+    } else {
+      // 和真生成走同一条路：参数被点名拒绝时怎么改、改过的记住，两边一致 —— 测试连接通了，生成就该通
+      const r = await postChat(fetchImpl, base, key, { model: entry.model, maxTokens: 16, prompt: '回一个字：好' }, AbortSignal.timeout(60_000));
+      status = r.status;
+      raw = r.body;
     }
-    const json = (await res.json()) as {
+    const latencyMs = Date.now() - started;
+    if (status < 200 || status >= 300) {
+      return { ok: false, latencyMs, detail: explain(status, raw, entry) };
+    }
+    const json = JSON.parse(raw) as {
       choices?: { message?: { content?: string } }[];
       content?: { type: string; text?: string }[];
     };
@@ -137,10 +136,12 @@ export async function probeProvider(
     const spec = providerVisibility(entry);
     const note =
       addr.kind !== 'local'
-        ? '这是云端接入点，只会拿到 public 级内容。'
+        ? (spec.max === 'private'
+          ? '这是云端接入点，你允许了它处理私有内容（简历、面试回答）；标了保密的永远到不了它。'
+          : '这是云端接入点，只会拿到 public 级内容。')
         : spec.kind === 'local'
           ? `回环地址，且你声明了跑的是 ${entry.local_engine} —— 按本机算，可以处理私有代码和 NDA 内容。这条声明系统证实不了。`
-          : '回环地址，但没说明跑的是哪个本机推理服务，所以仍然只按 public 对待 —— ' +
+          : `回环地址，但没说明跑的是哪个本机推理服务，所以仍然按云端对待（最多到 ${spec.max}，到不了 NDA）—— ` +
             '这个地址上也可能是一条转发到云端的中转。去设置里补上引擎身份。';
     return {
       ok: true,

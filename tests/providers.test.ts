@@ -8,7 +8,9 @@ import {
   keyHint,
   listModels,
   normalizeBaseUrl,
+  openaiProvider,
   probeProvider,
+  resetOpenaiQuirks,
   providerSpecOf,
   readProviderConfig,
   routesWithConfig,
@@ -331,6 +333,30 @@ describe('测试连接', () => {
       },
     );
     expect(r.ok).toBe(true);
+  });
+
+  it('模型不认 max_tokens：测试连接和真生成走同一条路，改发 max_completion_tokens 就通，不说「模型名不对」', async () => {
+    // 2026-10-04 用户的接入点：生成那边修好了，测试连接自己拼请求照样 400、还怪模型名
+    resetOpenaiQuirks();
+    const bodies: Record<string, unknown>[] = [];
+    const fetchImpl = async (_url: string, init?: RequestInit): Promise<Response> => {
+      const b = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      bodies.push(b);
+      return 'max_tokens' in b
+        ? res(400, { error: { message: "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.", param: 'max_tokens' } })
+        : res(200, { choices: [{ message: { content: '好' } }] });
+    };
+    const e = entry({ base_url: 'https://api.example.test/v1', model: 'gpt-x', accepts_private: true });
+    const r = await probeProvider(e, 'sk-1', fetchImpl);
+    expect(r.ok).toBe(true);
+    expect(r.detail).not.toMatch(/模型名/);
+    expect(r.detail).toMatch(/允许了它处理私有内容/);
+    expect(bodies.map((b) => 'max_completion_tokens' in b)).toEqual([false, true]);
+    // 测试连接学到的，真生成第一下就用上
+    const p = openaiProvider(providerSpecOf(e), () => 'sk-1', fetchImpl);
+    expect((await p.complete({ prompt: 'hi', model: 'gpt-x', maxTokens: 300 })).text).toBe('好');
+    expect(bodies).toHaveLength(3);
+    resetOpenaiQuirks();
   });
 
   it('401 说的是 key，404 说的是地址或模型名', async () => {

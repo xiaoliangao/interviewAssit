@@ -384,7 +384,7 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 
 手动配的接入点只有 `openai` / `anthropic` 两种协议。**key 存在数据目录的 `secrets/secrets.json`，不进系统钥匙串**（2026-10-04 用户要求；和邮箱密码、GitHub 令牌同一个文件，见「边界」）：目录 0700、文件 0600、先写临时文件再改名；**不放 `config/`** —— 那个目录进备份，key 不该跟着备份包走，也不进 `providers.yaml`（人会去看、会贴给别人）。`tests/secrets.test.ts` 拿备份包逐个文件找它。改之前存的是钥匙串，而 `security add-generic-password … -w` 把 `-w` 放在最后的意思是**交互式输两遍**：管道里只喂一行，第二遍读到 EOF 对不上，最后**存进去一个空密码、照样退出 0** —— 设置页说「已保存」，每个请求都不带鉴权，用户填了 key 却用不了就是这个。旧版本真存上了的照样读得到：文件里没有时回头看一眼钥匙串，读到就搬进文件、把钥匙串里那条删掉。
 
-**openai 协议的参数按服务端点名的改**（`providers/openai.ts`，2026-10-04）：新一代 OpenAI 模型（用户那个就是）不认 `max_tokens`、要 `max_completion_tokens`，有的只认默认 temperature，400 里会点名是哪个参数；DeepSeek / Ollama 这些兼容口反过来只认 `max_tokens`。所以不按模型名猜：先照老写法发，被点名拒绝了只改那一处再发，按「地址 + 模型」记住。改成 `max_completion_tokens` 时上限至少给 8000 —— 推理模型想的那一截也算在里面，照原样给 300 常常想完就没额度、回一个空答案；一个字都没出来就报「被长度上限截断」，不回空字符串。敏感级由**地址和声明的引擎身份共同决定**，两个都要：
+**openai 协议的参数按服务端点名的改**（`providers/openai.ts`，2026-10-04）：新一代 OpenAI 模型（用户那个就是）不认 `max_tokens`、要 `max_completion_tokens`，有的只认默认 temperature，400 里会点名是哪个参数；DeepSeek / Ollama 这些兼容口反过来只认 `max_tokens`。所以不按模型名猜：先照老写法发，被点名拒绝了只改那一处再发，按「地址 + 模型」记住。**设置里的「测试连接」走同一条路**（`postChat`）—— 它以前自己拼请求，生成修好了它照样 400、还说「多半是模型名不对」。改成 `max_completion_tokens` 时上限至少给 8000 —— 推理模型想的那一截也算在里面，照原样给 300 常常想完就没额度、回一个空答案；一个字都没出来就报「被长度上限截断」，不回空字符串。敏感级由**地址和声明的引擎身份共同决定**，两个都要：
 
 - **地址**：只认字面量回环（`127.0.0.1` / `localhost` / `::1`），不做 DNS 解析、不认 LAN 段
 - **身份**：还得声明这个端口上跑的是哪个本机推理服务（`local_engine`：ollama / lmstudio / vllm / llamacpp / other）
