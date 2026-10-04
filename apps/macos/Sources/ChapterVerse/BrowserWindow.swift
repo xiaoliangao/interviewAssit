@@ -14,7 +14,8 @@ import WebKit
 enum BrowserPanel {
     /// 让 WebHost 知道怎么把页面摆出来。启动时装一次；之后 sidecar 开页时面板会自己切过来
     @MainActor static func install(_ model: AppModel) {
-        WebHost.shared.present = { background in show(model, activate: !background) }
+        // 不换栏：这里每开一张页、每切一次标签都会进来，换栏的话在网申栏点开一张官网页会被甩到 BOSS 栏
+        WebHost.shared.present = { background in show(model, activate: !background, source: nil) }
     }
 
     /// 切到岗位池、右边换成浏览器，并把主窗口叫出来。activate = 切到前台；不切时只是摆到前面，不抢焦点。
@@ -485,6 +486,9 @@ struct BrowserSidebar: View {
     @State private var outline: WebOutlineResult?
     @State private var problem: String?
     @State private var working = false
+    /// 这一页对应的池里那个岗位的详情。只在认出来的时候有 —— 认不出就不拿左边选中的那个凑，
+    /// 不然网页上是一个岗位、旁边写的是另一个
+    @State private var detail: JobDetail?
 
     private var tab: WebHost.Tab? { web.tabs.first { $0.id == web.currentId } }
     private var url: String { tab?.url ?? "" }
@@ -492,7 +496,7 @@ struct BrowserSidebar: View {
     var body: some View {
         PageVerdict(
             title: tab?.title, url: url, ctx: ctx, result: result, outline: outline, problem: problem, working: working,
-            band: band,
+            detail: detail, band: band,
             onIngest: { Task { await ingest() } },
             onOutline: { Task { await saveOutline() } },
             onRecord: { jobId in
@@ -502,6 +506,11 @@ struct BrowserSidebar: View {
                 }
             })
         .background(D.paper)
+        .task(id: ctx?.job?.jobId) {
+            guard let id = ctx?.job?.jobId else { detail = nil; return }
+            if model.detail?.jobId == id { detail = model.detail }
+            else { detail = try? await model.client.jobsDetail(id) }
+        }
         .task(id: url) {
             result = nil
             outline = nil
@@ -591,6 +600,8 @@ struct PageVerdict: View {
     let outline: WebOutlineResult?
     let problem: String?
     let working: Bool
+    /// 这一页对应的岗位详情（逐项证据、JD）。用户要「中间网页、右边详细的岗位信息」
+    var detail: JobDetail? = nil
     /// 标题栏那一带的高度。侧栏也从窗口上沿开始排，第一个小节标题就坐在这一带里、和工具条同一行 ——
     /// 不然侧栏顶上是一条什么都没有的空白，正好和左边那条刚挪走的一样
     var band: CGFloat = 0
@@ -610,6 +621,9 @@ struct PageVerdict: View {
                     if let r = result { receipt(r) }
                     if let p = problem {
                         Prose(text: p, font: D.small).foregroundStyle(D.vermilion)
+                    }
+                    if let d = detail, d.jobId == ctx?.job?.jobId {
+                        JobDetailSections(detail: d, compact: true)
                     }
                 }
                 .padding(.horizontal, inset).padding(.top, band > 0 ? 0 : D.group).padding(.bottom, D.between)
@@ -981,6 +995,9 @@ func runWebCheck() async -> Int32 {
         return win.isKeyWindow
     }
     func unverified(_ label: String) { out.append("  \(label)  –  窗口不在最前，没法验（点下去只会把窗口叫到前面）") }
+    // 开浏览器时目录会自己收起来；这两项要从「目录开着」量起
+    model.sidebarCollapsed = false
+    try? await Task.sleep(nanoseconds: 700_000_000)
     if let before = navFrame() {
         if await front() {
             await click(win, at: NSPoint(x: before.midX, y: before.midY))

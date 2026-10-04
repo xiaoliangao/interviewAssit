@@ -20,8 +20,22 @@ final class AppModel: ObservableObject {
         didSet { if oldValue != poolSource { Task { await loadGroups() } } }
     }
     /// 岗位池右边放浏览器还是岗位详情。浏览器不再单独占一个面板（2026-10-04 用户要求）：
-    /// 它在岗位池右边，两栏都有 —— 网申在官网上填表，BOSS 采集时看它翻哪一页、投递时在里面打招呼
-    @Published var poolBrowser = false
+    /// 它在岗位池右边，两栏都有 —— 网申在官网上填表，BOSS 采集时看它翻哪一页、投递时在里面打招呼。
+    ///
+    /// 开浏览器时把左边的目录收起来，排成「岗位池 | 网页 | 这个岗位的详情」三栏（用户要求）：
+    /// 网页要宽，而目录在那时候用不上。换回详情时再放出来 —— 只放我们收的那一次，你自己收的不动
+    @Published var poolBrowser = false {
+        didSet {
+            guard oldValue != poolBrowser else { return }
+            if poolBrowser {
+                if !sidebarCollapsed { sidebarCollapsed = true; navFoldedForBrowser = true }
+            } else if navFoldedForBrowser {
+                sidebarCollapsed = false
+                navFoldedForBrowser = false
+            }
+        }
+    }
+    private var navFoldedForBrowser = false
     /// 收起来的那几堆。默认全展开 —— 一进来就看见岗位，而不是看见一排文件夹
     @Published var collapsed: Set<String> = []
     @Published var sources: [SourceRow] = []
@@ -1248,8 +1262,6 @@ struct JobDetailView: View {
     @State private var reason: JobsIgnoreArg1 = .技术栈不对口
     @State private var note = ""
 
-    private static func dim(_ k: String) -> String { Words.dim(k) }
-
     private var summary: String {
         [detail.company, detail.city ?? "", detail.salaryRaw ?? "薪资未披露"]
             .filter { !$0.isEmpty }.joined(separator: "　")
@@ -1277,69 +1289,7 @@ struct JobDetailView: View {
                     }
                 }
 
-                if let t = detail.trace {
-                    VStack(alignment: .leading, spacing: D.group) {
-                        SectionHead(text: "逐项证据", count: t.components.count)
-                        // 分数说的是「这个岗位对你合不合适」，不是「这个岗位好不好」
-                        ForEach(t.components.keys.sorted(), id: \.self) { k in
-                            if let c = t.components[k] {
-                                LedgerRow(dense: true) {
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(Self.dim(k)).font(D.small).foregroundStyle(D.quiet)
-                                        Text("\(Int(c.score))/\(Int(c.max_score))")
-                                            .font(D.small).monospacedDigit()
-                                    }
-                                } content: {
-                                    Prose(text: c.evidence, font: D.small)
-                                }
-                                Divider().overlay(D.rule)
-                            }
-                        }
-                        // 三种「没分」必须长得不一样，否则它们互相冒充。
-                        // 未披露上朱（这份 JD 说得不够，分数别当真，值得你去问一句）；
-                        // 不适用是灰的（已经有结论的事，不欠你判断）；
-                        // 评了 0 分则老老实实待在上面的逐项证据里
-                        if !t.unknown_dims.isEmpty {
-                            Text("没披露，不计入分母：\(t.unknown_dims.map { Self.dim($0.rawValue) }.joined(separator: "、"))")
-                                .font(D.small).foregroundStyle(D.vermilion)
-                        }
-                        if let na = t.na_dims, !na.isEmpty {
-                            Text("对你不成立，分母里也去掉：\(na.map { Self.dim($0.rawValue) }.joined(separator: "、"))")
-                                .font(D.small).foregroundStyle(D.quiet)
-                        }
-
-                        // 封顶要说出来。不说的话，上面逐项加起来是 85，
-                        // 标题上却写着 60 —— 那个差额没有任何地方解释得了，
-                        // 而「分数可追溯」正是这个面板存在的理由。
-                        //
-                        // 这里用灰不用朱：封顶是一条已经生效的规则，是解释，
-                        // 不是「你还欠一个判断」。真正欠判断的是上面那行未披露
-                        if let by = t.capped_by, !by.isEmpty {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("封顶规则「\(by)」把分数从 \(Int(t.raw_score)) 压到 \(Int(t.final_score))")
-                                    .font(D.small).foregroundStyle(D.ink)
-                                if t.caps.count > 1 {
-                                    // 触发 ≠ 真的封住了：分数本来就更低时不会生效
-                                    Text("同时触发但没生效：\(t.caps.filter { $0 != by }.joined(separator: "、"))")
-                                        .font(D.tiny).foregroundStyle(D.faint)
-                                }
-                            }
-                        } else if !t.caps.isEmpty {
-                            Text("触发了封顶规则但没压到分：\(t.caps.joined(separator: "、"))")
-                                .font(D.tiny).foregroundStyle(D.faint)
-                        }
-                    }
-                } else {
-                    Empty(text: "这个岗位还没有当前规则下的分数。回岗位池点「打分」。")
-                }
-
-                if let jd = detail.jdText, !jd.isEmpty {
-                    VStack(alignment: .leading, spacing: D.group) {
-                        SectionHead(text: "当时的 JD")
-                        Prose(text: jd, font: D.small)
-                            .textSelection(.enabled)
-                    }
-                }
+                JobDetailSections(detail: detail)
             }
             .panelSurface()
         }
@@ -1382,6 +1332,84 @@ struct JobDetailView: View {
             }
         }
         .padding(D.page).frame(width: 420)
+    }
+}
+
+/// 岗位详情的正文：逐项证据、三种「没分」、封顶，和当时的 JD。
+/// 岗位池的详情和内置浏览器右边那一栏共用这一份 —— 两处说的是同一个岗位，不该长两个样子
+struct JobDetailSections: View {
+    let detail: JobDetail
+    /// 浏览器右边那一栏窄：账本行左栏收窄
+    var compact = false
+
+    private static func dim(_ k: String) -> String { Words.dim(k) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: D.between) {
+            if let t = detail.trace {
+                VStack(alignment: .leading, spacing: D.group) {
+                    SectionHead(text: "逐项证据", count: t.components.count)
+                    // 分数说的是「这个岗位对你合不合适」，不是「这个岗位好不好」
+                    ForEach(t.components.keys.sorted(), id: \.self) { k in
+                        if let c = t.components[k] {
+                            LedgerRow(dense: true, leadWidth: compact ? 56 : 72) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(Self.dim(k)).font(D.small).foregroundStyle(D.quiet)
+                                    Text("\(Int(c.score))/\(Int(c.max_score))")
+                                        .font(D.small).monospacedDigit()
+                                }
+                            } content: {
+                                Prose(text: c.evidence, font: D.small)
+                            }
+                            Divider().overlay(D.rule)
+                        }
+                    }
+                    // 三种「没分」必须长得不一样，否则它们互相冒充。
+                    // 未披露上朱（这份 JD 说得不够，分数别当真，值得你去问一句）；
+                    // 不适用是灰的（已经有结论的事，不欠你判断）；
+                    // 评了 0 分则老老实实待在上面的逐项证据里
+                    if !t.unknown_dims.isEmpty {
+                        Text("没披露，不计入分母：\(t.unknown_dims.map { Self.dim($0.rawValue) }.joined(separator: "、"))")
+                            .font(D.small).foregroundStyle(D.vermilion)
+                    }
+                    if let na = t.na_dims, !na.isEmpty {
+                        Text("对你不成立，分母里也去掉：\(na.map { Self.dim($0.rawValue) }.joined(separator: "、"))")
+                            .font(D.small).foregroundStyle(D.quiet)
+                    }
+
+                    // 封顶要说出来。不说的话，上面逐项加起来是 85，
+                    // 标题上却写着 60 —— 那个差额没有任何地方解释得了，
+                    // 而「分数可追溯」正是这个面板存在的理由。
+                    //
+                    // 这里用灰不用朱：封顶是一条已经生效的规则，是解释，
+                    // 不是「你还欠一个判断」。真正欠判断的是上面那行未披露
+                    if let by = t.capped_by, !by.isEmpty {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("封顶规则「\(by)」把分数从 \(Int(t.raw_score)) 压到 \(Int(t.final_score))")
+                                .font(D.small).foregroundStyle(D.ink)
+                            if t.caps.count > 1 {
+                                // 触发 ≠ 真的封住了：分数本来就更低时不会生效
+                                Text("同时触发但没生效：\(t.caps.filter { $0 != by }.joined(separator: "、"))")
+                                    .font(D.tiny).foregroundStyle(D.faint)
+                            }
+                        }
+                    } else if !t.caps.isEmpty {
+                        Text("触发了封顶规则但没压到分：\(t.caps.joined(separator: "、"))")
+                            .font(D.tiny).foregroundStyle(D.faint)
+                    }
+                }
+            } else {
+                Empty(text: "这个岗位还没有当前规则下的分数。回岗位池点「打分」。")
+            }
+
+            if let jd = detail.jdText, !jd.isEmpty {
+                VStack(alignment: .leading, spacing: D.group) {
+                    SectionHead(text: "当时的 JD")
+                    Prose(text: jd, font: D.small)
+                        .textSelection(.enabled)
+                }
+            }
+        }
     }
 }
 
@@ -2118,9 +2146,9 @@ struct Main {
             if guiCheck { exit(await runGuiCheck(model)) }
             // CV_OPEN_WEB=<网址>：启动就把内置浏览器开到那一页。给「先登录好再测」和外部驱动用 ——
             // 从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过。只开页，不采集、不登录
+            // 走的是详情里「在官网上打开」同一条路：不换栏，右边换成浏览器、目录收起来
             if let u = ProcessInfo.processInfo.environment["CV_OPEN_WEB"], u.hasPrefix("http") {
-                BrowserPanel.show(model)
-                WebHost.shared.userOpen(u, newTab: true)
+                model.openInBrowser(u)
             }
         }
         app.run()
