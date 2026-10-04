@@ -35,6 +35,14 @@ final class AppModel: ObservableObject {
     @Published var factsDirty = false
     @Published var templates: [ResumeTemplate] = []
     @Published var latexProbe: LatexProbe?
+    // 模板预览（TemplatesEditing.swift）。键是「内容来源:模板」，排出来一张填一张
+    @Published var templatePreviews: [String: TemplatePreview] = [:]
+    @Published var previewSource: TemplatesPreviewArg1 = .sample
+    /// 「我的内容」排不了的原因。那不是某一套模板的事，只说一次
+    @Published var previewProblem: String?
+    /// 生成用哪一套（空串 = 默认）。放这里不放面板：导入完、点开大图之后都要能把它选上
+    @Published var resumeTemplate = ""
+    var previewTask: Task<Void, Never>?
     @Published var versions: [ResumeVersionRow] = []
     @Published var lastResume: GenerateForJobResult?
     /// BOSS 在线简历文案。和 lastResume 分开放：那一份按岗位出，这一份给所有 HR 看
@@ -1366,6 +1374,9 @@ func runUICheck() async -> Int32 {
         out.append("BOSS 文案     没出来：\(await model.failure ?? "没有结果")")
         await MainActor.run { model.failure = nil }
     }
+    let tplCheck = await model.checkTemplatePreviews()
+    out.append("模板预览      \(tplCheck.line)")
+    if !tplCheck.ok { return done(1) }
 
     out.append("今日待办      "
         + "排期 \(await model.upcoming.count) 场 · 待确认事件 "
@@ -1548,8 +1559,21 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
         }
         print("SHOT FAIL 备战包没生成出来：\(model.failure ?? "")"); return 1
     }
-    // BOSS 文案要点一下才出。同理预先点一次，否则拍到的只是一个按钮
-    if panel == .resume { await model.makeBossCopy() }
+    // BOSS 文案要点一下才出。同理预先点一次，否则拍到的只是一个按钮。
+    // 模板缩略图也先排好 —— 不然拍到的是一排「排版中」
+    if panel == .resume {
+        await model.makeBossCopy()
+        await model.loadTemplatePreviews()
+        // 模板的两张 sheet 没有面板入口，离屏也拍不到 sheet —— 单独摆出来拍。
+        // `resume.template` 拍点开的大图（CV_SHOT_TEMPLATE=<模板 id>，默认经典），`resume.import` 拍导入
+        let tid = ProcessInfo.processInfo.environment["CV_SHOT_TEMPLATE"] ?? "classic"
+        if subTab == "template", let t = model.templates.first(where: { $0.id == tid }) {
+            return await shoot(TemplatePreviewSheet(model: model, template: t), size: shotSize(), to: path, model: model)
+        }
+        if subTab == "import" {
+            return await shoot(TemplateImportSheet(model: model, open: .constant(true)), size: shotSize(), to: path, model: model)
+        }
+    }
     // 「这一版」那几块（没进这一版的、进了但上次没讲清的）要生成过一版才画得出来。
     // 生成是写操作 —— 会往库里落一版简历 —— 所以默认不做，只在显式开了
     // CV_SHOT_GENERATE=1 的时候做，而且应该指向一个临时数据目录（同 CV_WRITE_CHECK）
@@ -1806,6 +1830,8 @@ func runGuiCheck(_ model: AppModel) async -> Int32 {
     check("主队列活着", alive, "app.run() 之后 Task / DispatchQueue.main 仍被排空")
     // 常驻式滚动条会在内置浏览器的页面右边、下边各画一条灰杠
     check("滚动条覆盖式", NSScroller.preferredScrollerStyle == .overlay, "只在滚动时出现，不常驻")
+    let queue = await AppModel.checkRendererQueue()
+    check("排版器排队", queue.ok, queue.detail)
     // 自动采集的定时器是 boot() 成功之后才排上的 —— 双击那条路没走到那一行，它就永远不会敲
     let target = try? await model.client.sourcesTarget()
     check("自动采集排上了", model.autoTask != nil && target != nil,

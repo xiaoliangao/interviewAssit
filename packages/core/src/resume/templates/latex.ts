@@ -204,7 +204,7 @@ function entriesTex(doc: ResumeDoc, only?: (title: string) => boolean): string {
  * 挑不到才退回 ctex 默认。`\IfFontExistsTF` 来自 fontspec，
  * 在三个平台上都能用，所以这条链是可移植的。
  */
-function fontChain(serif: boolean): string {
+export function fontChain(serif: boolean): string {
   // 每一项：[字体名, 粗体名]。顺序 = 优先级。
   const mac = serif
     ? [['Songti SC', 'Songti SC Bold'], ['STSong', '']]
@@ -233,6 +233,51 @@ function fontChain(serif: boolean): string {
   }
   return expr;
 }
+
+/** 待补占位符在 LaTeX 里的画法。内置模板和导入模板共用这一份 */
+const TODO_TEX = '\\colorbox{todobg}{\\textcolor{todofg}{#1}}';
+
+/**
+ * 导入的 .tex 用 `{{body}}` 接正文：只有小节，不含导言区和抬头。
+ *
+ * 正文前后包一个组，组里把 `\todoph` 重新定义成我们的样子。放在这里而不是导言区，
+ * 是因为导言区之后模板还有 `\AtBeginDocument` 能改它 —— 待补占位符是「这份还不能发」
+ * 的信号，模板能决定它周围长什么样，不能把它定义成空的。
+ */
+export function renderLatexBody(doc: ResumeDoc): string {
+  return `\\begingroup\n\\def\\todoph#1{${TODO_TEX}}\n${entriesTex(doc)}\n\\endgroup`;
+}
+
+/**
+ * 插在导入模板的 `\begin{document}` 前面：正文要用的宏，模板没定义的给个默认。
+ *
+ * 用 `\providecommand` / `\providecolor`：模板自己定义过的照用模板的 ——
+ * 条目标题怎么排是版式，归模板。只有颜色包是硬要的，占位符的黄底要靠它画。
+ * 不写注释：生成的代码里一个散落的 `%` 就能吃掉后半行（见 fontChain 那段）。
+ *
+ * 模板没自己挑中文字体时，套上和内置模板同一条字体链。不套的话 ctex 在 macOS 上
+ * 默认的粗体（STHeiti）提不出文字：小节标题、公司名在 ATS 眼里全是乱码 ——
+ * 导入的模板第一次真编译就撞上了这个。
+ */
+export function customPreamble(opts: { fonts: boolean }): string {
+  return CUSTOM_PREAMBLE + (opts.fonts ? `${fontChain(false)}\n` : '');
+}
+
+const CUSTOM_PREAMBLE = [
+  '\\makeatletter',
+  '\\@ifpackageloaded{xcolor}{}{\\usepackage{xcolor}}',
+  '\\makeatother',
+  '\\providecolor{accent}{rgb}{0.12,0.32,0.47}',
+  '\\providecolor{muted}{rgb}{0.38,0.42,0.47}',
+  '\\providecolor{todobg}{rgb}{1,0.953,0.804}',
+  '\\providecolor{todofg}{rgb}{0.54,0.35,0}',
+  '\\providecommand{\\entryhead}[2]{\\noindent\\textbf{#1}\\hfill{\\small\\color{muted}#2}\\par}',
+  '\\providecommand{\\entrysub}[1]{\\noindent{\\small\\color{muted}#1}\\par\\vspace{0.15em}}',
+  '\\makeatletter',
+  '\\@ifundefined{rbullets}{\\newenvironment{rbullets}{\\begin{itemize}\\setlength{\\itemsep}{0.12em}\\setlength{\\parsep}{0pt}}{\\end{itemize}}}{}',
+  '\\makeatother',
+  '',
+].join('\n');
 
 /** 左栏放哪些小节。双栏版式里教育和证书靠边，经历占主栏。 */
 const SIDE_SECTIONS = new Set(['教育经历', '证书与语言']);
@@ -276,7 +321,7 @@ ${st.extraPreamble ?? ''}
 \\newcommand{\\entrysub}[1]{\\noindent{\\small\\color{muted}#1}\\par\\vspace{0.15em}}
 % 待补占位符。和 HTML 那边同一个意思：它是「这份还不能发出去」的信号，
 % 印成和正文一样就等于没有信号。
-\\newcommand{\\todoph}[1]{\\colorbox{todobg}{\\textcolor{todofg}{#1}}}
+\\newcommand{\\todoph}[1]{${TODO_TEX}}
 \\begin{document}
 ${st.head(doc)}
 
