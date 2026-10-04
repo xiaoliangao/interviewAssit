@@ -3,9 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  DEFAULT_PROVIDERS,
-  DEFAULT_ROUTES,
   EMPTY_CONFIG,
+  buildRegistry,
   keyHint,
   listModels,
   normalizeBaseUrl,
@@ -226,17 +225,15 @@ describe('配置文件', () => {
 describe('路由插入', () => {
   const cfg = (providers: ProviderEntry[]): ProviderConfig => ({ version: 1, providers });
 
-  it('没配任何接入点时路由表原样不动', () => {
-    expect(routesWithConfig(cfg([]))).toEqual(DEFAULT_ROUTES);
+  it('没配任何接入点时路由表是空的 —— 不填一个谁都没配过的默认 id', () => {
+    expect(routesWithConfig(cfg([]))).toEqual({});
   });
 
-  it('配了就真的用得上 —— 排在内置的前面', () => {
+  it('配了就真的用得上 —— 每个任务都走它', () => {
     const r = routesWithConfig(cfg([entry()]));
-    expect(r.resume_rewrite.provider).toBe('api:deepseek');
-    // 内置的那个仍然在降级链里。断言「还留着内置项」而不是它的具体 id ——
-    // 默认接入点换过一次（去掉了从环境变量读 key 的 api:anthropic），
-    // 钉死 id 的断言会因为改默认值而红，但它要测的其实是插入顺序
-    expect(r.resume_rewrite.fallback).toContain(DEFAULT_ROUTES.resume_rewrite.provider);
+    expect(r.resume_rewrite?.provider).toBe('api:deepseek');
+    // 降级链里不再有一个内置的本机接入点垫底：那个写死 qwen 的 local:ollama 已经去掉了
+    expect(r.resume_rewrite?.fallback).toEqual([]);
   });
 
   it('代码解析和邮件分类让本机接入点优先', () => {
@@ -245,27 +242,33 @@ describe('路由插入', () => {
       // 这一条本来要测的是路由优先级，不是可见级规则本身
       cfg([entry(), entry({ id: 'lmstudio', base_url: 'http://127.0.0.1:1234', model: 'qwen', local_engine: 'lmstudio' })]),
     );
-    expect(r.code_analysis.provider).toBe('local:lmstudio');
-    expect(r.resume_rewrite.provider).toBe('api:deepseek');
+    expect(r.code_analysis?.provider).toBe('local:lmstudio');
+    expect(r.resume_rewrite?.provider).toBe('api:deepseek');
   });
 
   it('没填模型名的不进链 —— 第一跳固定失败比没有更糟', () => {
     const r = routesWithConfig(cfg([entry({ model: '' })]));
-    expect(r.resume_rewrite.provider).toBe(DEFAULT_ROUTES.resume_rewrite.provider);
-    expect(r.resume_rewrite.provider).not.toBe('api:deepseek');
+    expect(r.resume_rewrite).toBeUndefined();
   });
 
   it('停用的不进链', () => {
     const r = routesWithConfig(cfg([entry({ enabled: false })]));
-    expect(r.resume_rewrite.provider).toBe(DEFAULT_ROUTES.resume_rewrite.provider);
-    expect(r.resume_rewrite.provider).not.toBe('api:deepseek');
+    expect(r.resume_rewrite).toBeUndefined();
   });
 
-  it('内置接入点里没有任何从环境变量读 key 的云端出口', () => {
+  it('没有内置接入点：空配置就是空注册表，环境变量也长不出一个出口', () => {
     // 从 env 捡 key 的 provider 会让恰好设过 ANTHROPIC_API_KEY 的人
-    // 凭空多出一个他从没在界面上配过的云端出口
-    for (const spec of DEFAULT_PROVIDERS) {
-      expect(spec.kind, `${spec.id} 是内置的云端接入点`).toBe('local');
+    // 凭空多出一个他从没在界面上配过的云端出口；
+    // 从 env 捡模型名的本机槽位会让设置页列着一个他从没选过的模型
+    const saved = { ...process.env };
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-should-not-be-used';
+    process.env.ASSIT_OLLAMA_MODEL = 'qwen2.5-coder:7b';
+    process.env.OLLAMA_HOST = 'http://127.0.0.1:11434';
+    try {
+      expect(buildRegistry(cfg([])).size).toBe(0);
+      expect(routesWithConfig(cfg([]))).toEqual({});
+    } finally {
+      process.env = saved;
     }
   });
 });

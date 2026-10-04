@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_PROVIDERS,
+  EMPTY_CONFIG,
   NoProviderAvailable,
   PrivacyBlocked,
+  buildRegistry,
   canHandle,
   complete,
+  providerSpecOf,
   route,
 } from '@assit/core';
 import { registryOf } from './helpers.js';
@@ -21,10 +23,25 @@ const LOCAL = { id: 'local:ollama', kind: 'local', max_visibility: 'nda', model:
  * 靠用户在设置页选对模型是不够的 —— 人会忘，赶时间时尤其会忘。
  */
 describe('路由守门：visibility 是闸门，不是提示', () => {
-  it('只有本机接入点能处理 public 以上的载荷', () => {
-    for (const spec of DEFAULT_PROVIDERS) {
-      if (spec.kind === 'local') expect(spec.max_visibility).toBe('nda');
-      else expect(spec.max_visibility, `${spec.id} 不该能处理 public 以上`).toBe('public');
+  it('没有任何内置接入点 —— 空配置下注册表是空的', () => {
+    // 内置的东西你不知道它在：从环境变量读 key 的云端出口、写死模型名的本机槽位都去掉过。
+    // 这条断言是那两次删除的回归：哪天再加一个内置的，它先红
+    expect(buildRegistry(EMPTY_CONFIG).size).toBe(0);
+  });
+
+  it('只有本机接入点能处理 public 以上的载荷，云端最多到 private 且要显式打开', () => {
+    const base = { label: '', protocol: 'openai' as const, model: 'm', enabled: true, accepts_recordings: false };
+    const cases = [
+      { e: { ...base, id: 'c', base_url: 'https://api.x.com', accepts_private: false }, max: 'public' },
+      { e: { ...base, id: 'c', base_url: 'https://api.x.com', accepts_private: true }, max: 'private' },
+      // 回环地址但没声明引擎：按 api 算，可能是一条转发到云端的中转
+      { e: { ...base, id: 'l', base_url: 'http://127.0.0.1:11434', accepts_private: true }, max: 'private' },
+      { e: { ...base, id: 'l', base_url: 'http://127.0.0.1:11434', accepts_private: false, local_engine: 'ollama' as const }, max: 'nda' },
+    ];
+    for (const { e, max } of cases) {
+      const spec = providerSpecOf(e);
+      expect(spec.max_visibility, `${e.base_url} accepts_private=${e.accepts_private}`).toBe(max);
+      expect(spec.id.startsWith(spec.kind === 'local' ? 'local:' : 'api:')).toBe(true);
     }
   });
 
@@ -32,8 +49,12 @@ describe('路由守门：visibility 是闸门，不是提示', () => {
     // 曾经支持探测本机的 claude / codex 命令行。它是个坏抽象：
     // 跑在本机、读起来像"本地"，实际上把内容发到云端；而它的模型、版本、
     // 计费、留存策略都在视野之外。要走云端就明确配一个 API 接入点。
-    expect(DEFAULT_PROVIDERS.every((p) => p.kind !== ('cli' as never))).toBe(true);
-    expect(DEFAULT_PROVIDERS.some((p) => p.id.startsWith('cli:'))).toBe(false);
+    const spec = providerSpecOf({
+      id: 'claude', label: '', protocol: 'anthropic', base_url: 'https://api.anthropic.com', model: 'm',
+      enabled: true, accepts_private: false, accepts_recordings: false,
+    });
+    expect(spec.kind).toBe('api');
+    expect(spec.id.startsWith('cli:')).toBe(false);
   });
 
   it('只有云端 provider 时，private 载荷抛 PrivacyBlocked', async () => {

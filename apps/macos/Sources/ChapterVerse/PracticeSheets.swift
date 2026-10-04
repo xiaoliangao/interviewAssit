@@ -36,7 +36,7 @@ struct AddQuestionSheet: View {
 
             if topic.isEmpty {
                 TextField("主题（如 MySQL，可留空）", text: $typedTopic)
-                    .textFieldStyle(.roundedBorder).frame(width: 240)
+                    .textFieldStyle(.paper).frame(width: 240)
             }
 
             HStack(spacing: D.inline) {
@@ -45,7 +45,7 @@ struct AddQuestionSheet: View {
                 }
                 .labelsHidden().frame(width: 160)
                 TextField("来源 *（如「2026-09-12 某某科技一面」或链接）", text: $sourceRef)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.paper)
             }
 
             if model.practiceKind == .algorithm {
@@ -58,7 +58,7 @@ struct AddQuestionSheet: View {
                     }
                     .labelsHidden().frame(width: 140)
                     TextField("原题链接（可留空）", text: $url)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.paper)
                 }
             }
 
@@ -309,6 +309,7 @@ struct ImportMdSheet: View {
             Toggle(isOn: $isPublic) {
                 Text("这份笔记是公开资料（公开博客、官方文档）").font(D.small)
             }
+            .toggleStyle(.paper)
             Text("不勾就按私有处理：只走你允许处理私有内容的接入点或本机模型。")
                 .font(D.tiny).foregroundStyle(D.faint)
             if let g, model.blocked(.md_extract, publicPayload: isPublic) {
@@ -359,7 +360,7 @@ struct ImportMdSheet: View {
                                 Toggle("", isOn: Binding(
                                     get: { llmPicked.contains(q.id) },
                                     set: { on in if on { llmPicked.insert(q.id) } else { llmPicked.remove(q.id) } }))
-                                    .labelsHidden().disabled(q.duplicate)
+                                    .labelsHidden().toggleStyle(.paper).disabled(q.duplicate)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Prose(text: q.content, font: D.small)
                                         .foregroundStyle(q.duplicate ? D.faint : D.ink)
@@ -381,6 +382,7 @@ struct ImportMdSheet: View {
                     }
                 }
                 Toggle(isOn: $real) { Text("这份笔记记的是我自己面到的真题").font(D.small) }
+                    .toggleStyle(.paper)
                 HStack(spacing: D.inline) {
                     Button("收进题库（\(llmPicked.count) 道）") {
                         let chosen = r.questions.filter { llmPicked.contains($0.id) }

@@ -1364,6 +1364,7 @@ public struct EngineInfo: Codable, Sendable {
 
 /// 取值来自 core，改了这里就编译不过
 public enum EngineInfo_engine: String, Codable, Sendable, CaseIterable {
+    case apple_speech = "apple-speech"
     case whisper_cpp = "whisper-cpp"
     case faster_whisper = "faster-whisper"
 }
@@ -1372,11 +1373,15 @@ public struct EngineStatus: Codable, Sendable {
     public let engine: EngineInfo?
     public let label: String?
     public let hint: String
+    public let space: String?
+    public let canInstallSystemModel: Bool
 
-    public init(engine: EngineInfo? = nil, label: String? = nil, hint: String) {
+    public init(engine: EngineInfo? = nil, label: String? = nil, hint: String, space: String? = nil, canInstallSystemModel: Bool) {
         self.engine = engine
         self.label = label
         self.hint = hint
+        self.space = space
+        self.canInstallSystemModel = canInstallSystemModel
     }
 }
 
@@ -2081,18 +2086,16 @@ public struct ImportedRecording: Codable, Sendable {
     public let bytes: Double
     public let durationSec: Double
     public let deduped: Bool
-    public let transcodedFrom: String?
     public let needsConversion: Bool
     public let note: String?
 
-    public init(id: String, sha256: String, file: String, bytes: Double, durationSec: Double, deduped: Bool, transcodedFrom: String? = nil, needsConversion: Bool, note: String? = nil) {
+    public init(id: String, sha256: String, file: String, bytes: Double, durationSec: Double, deduped: Bool, needsConversion: Bool, note: String? = nil) {
         self.id = id
         self.sha256 = sha256
         self.file = file
         self.bytes = bytes
         self.durationSec = durationSec
         self.deduped = deduped
-        self.transcodedFrom = transcodedFrom
         self.needsConversion = needsConversion
         self.note = note
     }
@@ -3019,6 +3022,56 @@ public struct LatexProbe_engine: Codable, Sendable {
     }
 }
 
+public struct LocalChoice: Codable, Sendable {
+    public let id: String
+    public let model: String
+    public let enabled: Bool
+    public let missing: Bool
+
+    public init(id: String, model: String, enabled: Bool, missing: Bool) {
+        self.id = id
+        self.model = model
+        self.enabled = enabled
+        self.missing = missing
+    }
+}
+
+public struct LocalEngineView: Codable, Sendable {
+    public let engine: LocalEngineView_engine
+    public let label: String
+    public let running: Bool
+    public let models: [String]
+    public let site: String
+    public let chosen: LocalChoice?
+
+    public init(engine: LocalEngineView_engine, label: String, running: Bool, models: [String], site: String, chosen: LocalChoice? = nil) {
+        self.engine = engine
+        self.label = label
+        self.running = running
+        self.models = models
+        self.site = site
+        self.chosen = chosen
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum LocalEngineView_engine: String, Codable, Sendable, CaseIterable {
+    case ollama = "ollama"
+    case lmstudio = "lmstudio"
+}
+
+public struct LocalInferenceView: Codable, Sendable {
+    public let engines: [LocalEngineView]
+    public let others: [String]
+    public let configured: Bool
+
+    public init(engines: [LocalEngineView], others: [String], configured: Bool) {
+        self.engines = engines
+        self.others = others
+        self.configured = configured
+    }
+}
+
 public struct MailAccountRow: Codable, Sendable {
     public let user: String
     public let host: String
@@ -3845,6 +3898,22 @@ public struct ProvidersModelsResult: Codable, Sendable {
     public init(models: [String], note: String) {
         self.models = models
         self.note = note
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ProvidersUseLocalArg0: String, Codable, Sendable, CaseIterable {
+    case ollama = "ollama"
+    case lmstudio = "lmstudio"
+}
+
+public struct ProvidersUseLocalResult: Codable, Sendable {
+    public let id: String
+    public let model: String
+
+    public init(id: String, model: String) {
+        self.id = id
+        self.model = model
     }
 }
 
@@ -4735,31 +4804,17 @@ public enum SessionRow_kind: String, Codable, Sendable, CaseIterable {
 
 public struct SettingsView: Codable, Sendable {
     public let providers: [ProviderView]
-    public let builtins: [SettingsView_builtinsItem]
+    public let local: LocalInferenceView
     public let configError: String?
     public let keychain: SettingsView_keychain
     public let dbPath: String
 
-    public init(providers: [ProviderView], builtins: [SettingsView_builtinsItem], configError: String? = nil, keychain: SettingsView_keychain, dbPath: String) {
+    public init(providers: [ProviderView], local: LocalInferenceView, configError: String? = nil, keychain: SettingsView_keychain, dbPath: String) {
         self.providers = providers
-        self.builtins = builtins
+        self.local = local
         self.configError = configError
         self.keychain = keychain
         self.dbPath = dbPath
-    }
-}
-
-public struct SettingsView_builtinsItem: Codable, Sendable {
-    public let id: String
-    public let kind: String
-    public let model: String
-    public let available: Bool
-
-    public init(id: String, kind: String, model: String, available: Bool) {
-        self.id = id
-        self.kind = kind
-        self.model = model
-        self.available = available
     }
 }
 
@@ -5041,6 +5096,70 @@ public struct TemplateCredit: Codable, Sendable {
     }
 }
 
+public struct TemplateImportResult: Codable, Sendable {
+    public let template: ResumeTemplate
+    public let warnings: [String]
+    public let preview: TemplatePreview
+
+    public init(template: ResumeTemplate, warnings: [String], preview: TemplatePreview) {
+        self.template = template
+        self.warnings = warnings
+        self.preview = preview
+    }
+}
+
+public struct TemplatePreview: Codable, Sendable {
+    public let templateId: String
+    public let source: TemplatePreview_source
+    public let ok: Bool
+    public let pdfPath: String?
+    public let needs: String?
+    public let error: String?
+    public let cached: Bool
+    public let note: String?
+
+    public init(templateId: String, source: TemplatePreview_source, ok: Bool, pdfPath: String? = nil, needs: String? = nil, error: String? = nil, cached: Bool, note: String? = nil) {
+        self.templateId = templateId
+        self.source = source
+        self.ok = ok
+        self.pdfPath = pdfPath
+        self.needs = needs
+        self.error = error
+        self.cached = cached
+        self.note = note
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TemplatePreview_source: String, Codable, Sendable, CaseIterable {
+    case sample = "sample"
+    case mine = "mine"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TemplatesImportFileArg0: String, Codable, Sendable, CaseIterable {
+    case html = "html"
+    case latex = "latex"
+}
+
+public struct TemplatesImportFileArg1: Codable, Sendable {
+    public let name: String?
+    public let source: String?
+    public let license: String?
+
+    public init(name: String? = nil, source: String? = nil, license: String? = nil) {
+        self.name = name
+        self.source = source
+        self.license = license
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TemplatesPreviewArg1: String, Codable, Sendable, CaseIterable {
+    case sample = "sample"
+    case mine = "mine"
+}
+
 public struct TimelineEntry: Codable, Sendable {
     public let id: Double
     public let type: String
@@ -5284,6 +5403,7 @@ public struct TranscribeRecordingResult: Codable, Sendable {
 
 /// 取值来自 core，改了这里就编译不过
 public enum TranscribeRecordingResult_engine: String, Codable, Sendable, CaseIterable {
+    case apple_speech = "apple-speech"
     case whisper_cpp = "whisper-cpp"
     case faster_whisper = "faster-whisper"
     case cloud = "cloud"
@@ -6489,6 +6609,14 @@ public extension SidecarClient {
         return try await call("providers:test", args)
     }
 
+    /// `providers:use-local`
+    public func providersUseLocal(_ a0: ProvidersUseLocalArg0, _ a1: String) async throws -> ProvidersUseLocalResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("providers:use-local", args)
+    }
+
     /// `queue:add`
     public func queueAdd(_ a0: String, _ a1: String?) async throws -> Bool {
         var args: [JSONValue] = []
@@ -6542,6 +6670,12 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("rec:import-turns", args)
+    }
+
+    /// `rec:install-engine`
+    public func recInstallEngine() async throws -> EngineStatus {
+        let args: [JSONValue] = []
+        return try await call("rec:install-engine", args)
     }
 
     /// `rec:keep`
@@ -6853,6 +6987,14 @@ public extension SidecarClient {
         return try await call("tasks:cancel", args)
     }
 
+    /// `templates:import-file`
+    public func templatesImportFile(_ a0: TemplatesImportFileArg0, _ a1: TemplatesImportFileArg1?) async throws -> TemplateImportResult? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("templates:import-file", args)
+    }
+
     /// `templates:latex-probe`
     public func templatesLatexProbe() async throws -> LatexProbe {
         let args: [JSONValue] = []
@@ -6863,6 +7005,21 @@ public extension SidecarClient {
     public func templatesList() async throws -> [ResumeTemplate] {
         let args: [JSONValue] = []
         return try await call("templates:list", args)
+    }
+
+    /// `templates:preview`
+    public func templatesPreview(_ a0: String, _ a1: TemplatesPreviewArg1?) async throws -> TemplatePreview {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("templates:preview", args)
+    }
+
+    /// `templates:remove`
+    public func templatesRemove(_ a0: String) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("templates:remove", args)
     }
 
     /// `today:get`

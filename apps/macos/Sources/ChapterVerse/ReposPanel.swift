@@ -20,14 +20,17 @@ struct ReposPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: D.between) {
                 PanelHeader(title: "代码仓库", summary: summary) {
-                    Menu("接一个仓库") {
-                        Button("本地目录…") { Task { await model.addLocalRepo() } }
-                        Button("压缩包…") { Task { await model.importArchive() } }
+                    // 三条路直接摆成三颗按钮，不收进「接一个仓库」菜单：SwiftUI 的 Menu 在这个 App 里
+                    // 不认自定义按钮样式（根上传的、直接挂的都不认，永远画成系统的白胶囊 + 蓝箭头；
+                    // 同样的代码放进一个空白小程序里却认得，2026-10-04 没查出差在哪）。
+                    // 只有三项，摊开还省一次点击
+                    HStack(spacing: D.inline) {
+                        Button("接本地目录…") { Task { await model.addLocalRepo() } }
+                        Button("导入压缩包…") { Task { await model.importArchive() } }
                         if model.ghStatus?.available == true {
                             Button("从 GitHub 拉取…") { Task { await model.loadGhRepos() } }
                         }
                     }
-                    .menuStyle(.borderlessButton).frame(width: 110)
                 }
 
                 if model.repos.isEmpty {
@@ -200,7 +203,7 @@ struct ReposPanel: View {
                     }
                     Spacer()
                     if g.hasToken {
-                        Button("忘掉令牌") { Task { await model.ghForget() } }.controlSize(.small)
+                        Button("忘掉令牌", role: .destructive) { Task { await model.ghForget() } }.controlSize(.small)
                     } else {
                         Button(showToken ? "取消" : "填个人令牌") { showToken.toggle() }
                             .controlSize(.small)
@@ -209,7 +212,7 @@ struct ReposPanel: View {
                 if showToken && !g.hasToken {
                     HStack(spacing: D.inline) {
                         SecureField("ghp_…", text: $ghToken)
-                            .textFieldStyle(.roundedBorder).frame(maxWidth: 320)
+                            .textFieldStyle(.paper).frame(maxWidth: 320)
                         Button("保存") {
                             let t = ghToken
                             ghToken = ""; showToken = false

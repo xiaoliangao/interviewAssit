@@ -28,8 +28,7 @@ enum WebPdf {
     }
 
     static func render(html: String, to out: URL) async -> Result {
-        await MainActor.run { Renderer.shared.enqueue(html: html, out: out) }
-        return await Renderer.shared.wait()
+        await Renderer.shared.render(html: html, out: out)
     }
 
     /// `break-inside:avoid` / `break-after:avoid` 这两条 CSS，createPDF 完全不认。
@@ -102,43 +101,67 @@ enum WebPdf {
     }
 }
 
-/// 排版用的那个 WKWebView 必须活在主线程上，而且一次只能排一份 ——
-/// 共用一个实例，排队来
+/// 排版用的那个 WKWebView 必须活在主线程上，而且一次只能排一份 —— 排队来。
+///
+/// 这里早先名为排队、实为覆盖：第二份进来直接换掉 webView 和输出路径，
+/// 两个等着的调用方都拿到第二份的结果。生成简历一次只要一份时看不出来；
+/// 模板预览一打开就连着要十几份，生成也可能在这时候插进来 —— 那样拿到的 PDF
+/// 是另一套模板的，文件名却是这一套的。
 @MainActor
 final class Renderer: NSObject, WKNavigationDelegate {
     static let shared = Renderer()
 
-    private var webView: WKWebView!
-    private var out: URL!
-    private var conts: [CheckedContinuation<WebPdf.Result, Never>] = []
-    private var finished: WebPdf.Result?
+    private struct Job {
+        let id = UUID()
+        let html: String
+        let out: URL
+        let done: CheckedContinuation<WebPdf.Result, Never>
+    }
 
-    func enqueue(html: String, out: URL) {
-        self.out = out
-        finished = nil
+    private var webView: WKWebView?
+    private var queue: [Job] = []
+    private var current: Job?
+
+    func render(html: String, out: URL) async -> WebPdf.Result {
+        await withCheckedContinuation { c in
+            queue.append(Job(html: html, out: out, done: c))
+            startNext()
+        }
+    }
+
+    private func startNext() {
+        guard current == nil, !queue.isEmpty else { return }
+        let job = queue.removeFirst()
+        current = job
         let cfg = WKWebViewConfiguration()
         // 量高度和量元素位置都要 JS，WKWebView 没有不靠 JS 拿这些的公开 API。
         // Electron 侧那个窗口是 javascript:false 的，这里做不到 —— 代价写在 D 阶段报告里
         cfg.defaultWebpagePreferences.allowsContentJavaScript = true
-        webView = WKWebView(frame: NSRect(origin: .zero, size: WebPdf.a4css), configuration: cfg)
-        webView.navigationDelegate = self
-        webView.loadHTMLString(html, baseURL: nil)
+        let view = WKWebView(frame: NSRect(origin: .zero, size: WebPdf.a4css), configuration: cfg)
+        view.navigationDelegate = self
+        webView = view
+        view.loadHTMLString(job.html, baseURL: nil)
+        // 一份卡住（WebKit 一个回调都不给）不该把后面排着的全堵死
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 45_000_000_000)
+            self?.settle(job.id, .init(ok: false, reason: "排版 45 秒没有结果"))
+        }
     }
 
-    func wait() async -> WebPdf.Result {
-        if let finished { return finished }
-        return await withCheckedContinuation { c in conts.append(c) }
-    }
-
-    private func settle(_ r: WebPdf.Result) {
-        finished = r
-        for c in conts { c.resume(returning: r) }
-        conts.removeAll()
+    /// 只结算还在排的那一份。超时之后旧的 WebView 才姗姗来迟的回调，
+    /// 不该把下一份的结果顶掉
+    private func settle(_ id: UUID, _ r: WebPdf.Result) {
+        guard let job = current, job.id == id else { return }
+        current = nil
+        webView = nil
+        job.done.resume(returning: r)
+        startNext()
     }
 
     func webView(_ w: WKWebView, didFinish nav: WKNavigation!) {
+        guard w === webView, let job = current else { return }
         w.evaluateJavaScript(WebPdf.measureJS) { [weak self] v, _ in
-            guard let self else { return }
+            guard let self, self.current?.id == job.id else { return }
             var total = WebPdf.a4css.height
             var boxes: [(CGFloat, CGFloat)] = []
             if let s = v as? String, let d = s.data(using: .utf8),
@@ -148,36 +171,44 @@ final class Renderer: NSObject, WKNavigationDelegate {
                     boxes = raw.compactMap { $0.count == 2 ? (CGFloat($0[0]), CGFloat($0[1])) : nil }
                 }
             }
-            self.webView.frame = NSRect(x: 0, y: 0, width: WebPdf.a4css.width, height: total)
+            w.frame = NSRect(x: 0, y: 0, width: WebPdf.a4css.width, height: total)
             let pages = WebPdf.pageBreaks(total: total, boxes: boxes, pageH: WebPdf.a4css.height)
-            self.slice(pages: pages)
+            self.slice(w, job, pages: pages)
         }
     }
 
     func webView(_ w: WKWebView, didFail nav: WKNavigation!, withError e: Error) {
-        settle(.init(ok: false, reason: "加载失败：\(e.localizedDescription)"))
+        guard w === webView, let job = current else { return }
+        settle(job.id, .init(ok: false, reason: "加载失败：\(e.localizedDescription)"))
     }
 
-    private func slice(pages: [(CGFloat, CGFloat)]) {
+    func webView(_ w: WKWebView, didFailProvisionalNavigation nav: WKNavigation!, withError e: Error) {
+        guard w === webView, let job = current else { return }
+        settle(job.id, .init(ok: false, reason: "加载失败：\(e.localizedDescription)"))
+    }
+
+    private func slice(_ view: WKWebView, _ job: Job, pages: [(CGFloat, CGFloat)]) {
         let doc = PDFDocument()
+        let out = job.out
         var i = 0
         func next() {
+            guard current?.id == job.id else { return }
             guard i < pages.count else {
                 do {
                     try FileManager.default.createDirectory(
                         at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
                 } catch {}
                 if doc.write(to: out) {
-                    settle(.init(ok: true, pdfPath: out.path))
+                    settle(job.id, .init(ok: true, pdfPath: out.path))
                 } else {
-                    settle(.init(ok: false, reason: "写不进 \(out.path)"))
+                    settle(job.id, .init(ok: false, reason: "写不进 \(out.path)"))
                 }
                 return
             }
             let cfg = WKPDFConfiguration()
             let (top, bottom) = pages[i]
             cfg.rect = CGRect(x: 0, y: top, width: WebPdf.a4css.width, height: bottom - top)
-            webView.createPDF(configuration: cfg) { [weak self] r in
+            view.createPDF(configuration: cfg) { [weak self] r in
                 guard let self else { return }
                 switch r {
                 case .success(let d):
@@ -185,7 +216,7 @@ final class Renderer: NSObject, WKNavigationDelegate {
                     i += 1
                     next()
                 case .failure(let e):
-                    self.settle(.init(ok: false, reason: "第 \(i + 1) 页：\(e.localizedDescription)"))
+                    self.settle(job.id, .init(ok: false, reason: "第 \(i + 1) 页：\(e.localizedDescription)"))
                 }
             }
         }

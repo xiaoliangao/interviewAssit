@@ -35,6 +35,14 @@ final class AppModel: ObservableObject {
     @Published var factsDirty = false
     @Published var templates: [ResumeTemplate] = []
     @Published var latexProbe: LatexProbe?
+    // 模板预览（TemplatesEditing.swift）。键是「内容来源:模板」，排出来一张填一张
+    @Published var templatePreviews: [String: TemplatePreview] = [:]
+    @Published var previewSource: TemplatesPreviewArg1 = .sample
+    /// 「我的内容」排不了的原因。那不是某一套模板的事，只说一次
+    @Published var previewProblem: String?
+    /// 生成用哪一套（空串 = 默认）。放这里不放面板：导入完、点开大图之后都要能把它选上
+    @Published var resumeTemplate = ""
+    var previewTask: Task<Void, Never>?
     @Published var versions: [ResumeVersionRow] = []
     @Published var lastResume: GenerateForJobResult?
     /// BOSS 在线简历文案。和 lastResume 分开放：那一份按岗位出，这一份给所有 HR 看
@@ -163,6 +171,8 @@ final class AppModel: ObservableObject {
     @Published var recordings: [RecordingRow] = []
     /// 本机转写引擎的状态。以前只有点了转写、失败了才知道装没装
     @Published var recEngine: EngineStatus?
+    /// 系统转写模型正在下。可能要几分钟，单独一个标志，不占着 busy 让别的按钮都灰掉
+    @Published var installingModel = false
     @Published var transcript: SavedTranscript?
     var practiceTimer: Task<Void, Never>?
     /// 生成简历要跑模板、可能还要调模型和排 PDF，不是一瞬间的事。
@@ -212,6 +222,14 @@ final class AppModel: ObservableObject {
     /// 裸二进制（`swift build` 出来那个）的 `Bundle.main.resourceURL` 指向
     /// 可执行文件所在目录，那里没有这个文件，所以同一个判断对两边都成立
     static func launchPlan() -> Launch? {
+        // 本机转写的小工具（cv-transcribe）和外壳的可执行文件放在一起 —— .app 里是 Contents/MacOS，
+        // 开发期是 .build/debug，两种布局同一个判断。告诉 core 它在哪，core 才能像调 whisper 一样调它
+        var transcribe: [String: String] = [:]
+        if let tool = Bundle.main.executableURL?.absoluteURL.deletingLastPathComponent()
+            .appendingPathComponent("cv-transcribe"),
+           FileManager.default.isExecutableFile(atPath: tool.path) {
+            transcribe["ASSIT_TRANSCRIBE_BIN"] = tool.path
+        }
         if let res = Bundle.main.resourceURL {
             let script = res.appendingPathComponent("sidecar/sidecar.js")
             let node = res.appendingPathComponent("node")
@@ -225,7 +243,7 @@ final class AppModel: ObservableObject {
                             res.appendingPathComponent("sidecar/better_sqlite3.node").path,
                         "ASSIT_REGISTRY_DIR":
                             res.appendingPathComponent("vendor/employer-registry").path,
-                    ],
+                    ].merging(transcribe) { a, _ in a },
                     packaged: true)
             }
         }
@@ -236,7 +254,7 @@ final class AppModel: ObservableObject {
         return Launch(
             node: tsx,
             script: root.appendingPathComponent("apps/sidecar/src/index.ts"),
-            cwd: root, packaged: false)
+            cwd: root, env: transcribe, packaged: false)
     }
 
     func boot() async {
@@ -610,7 +628,7 @@ struct ContentView: View {
             }
         }
         // 备战包从三个面板都能打开，所以 sheet 挂在这一层
-        .sheet(item: $model.prepPack) { v in PrepSheet(model: model, view: v) }
+        .paperSheet(item: $model.prepPack) { v in PrepSheet(model: model, view: v) }
     }
 }
 
@@ -777,65 +795,88 @@ struct SidebarView: View {
 struct JobsPanel: View {
     @ObservedObject var model: AppModel
     @Binding var selected: String?
+
+    var body: some View {
+        HSplitView {
+            JobsColumn(model: model, selected: $selected)
+                .frame(minWidth: 320, idealWidth: 360)
+            DetailPane(model: model).frame(minWidth: 360)
+        }
+    }
+}
+
+/// 岗位池左边那一栏：抬头、分法、列表。
+///
+/// 单独成一个视图是为了截图能装**同一块**内容。以前截图只装了下面的列表，
+/// 于是用户嫌「挤成两行」的那排按钮，偏偏是截图里唯一看不见的东西。
+///
+/// 抬头两行各管一件事：第一行是「往池子里添岗位」的两颗按钮；第二行左边是看法，
+/// 右边是三件低频的事，写成旁注 —— 在那儿、找得到，不和上面两颗争视线。
+/// 五颗按钮挤在 320 宽里的时候，它们在一屏上的分量和岗位本身一样重
+struct JobsColumn: View {
+    @ObservedObject var model: AppModel
+    @Binding var selected: String?
     @State private var pasting = false
     @State private var reviewing = false
     @State private var collecting = false
 
     var body: some View {
-        HSplitView {
-            VStack(spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
+        VStack(spacing: 0) {
+            HStack(spacing: D.inline) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("岗位池").font(D.sectionTitle)
                     Text("\(model.jobs.count)").font(D.small).monospacedDigit()
                         .foregroundStyle(D.faint)
-                    Spacer()
-                    Button("口径复盘") {
-                        reviewing = true
-                        Task { await model.loadReview() }
-                    }
-                    .controlSize(.small)
-                    Button("粘贴岗位") { pasting = true }
-                        .controlSize(.small)
-                    // 选中的岗位有 BOSS 地址就开它，没有就开 BOSS 首页（BrowserWindow.swift）
-                    Button("内置浏览器") { model.openBrowser() }
-                        .controlSize(.small)
                 }
-                .padding(.horizontal, D.group).padding(.vertical, D.inline)
-                Divider().overlay(D.rule)
-                grouping
-                Divider().overlay(D.rule)
-                GroupedJobList(model: model, selected: $selected)
+                Spacer(minLength: D.inline)
+                Button("粘贴岗位") { pasting = true }
+                Button(model.busy ? "采集中…" : "采一遍") { Task { await model.collect() } }
+                    .disabled(model.busy)
             }
-            .background(D.paper)
-            .frame(minWidth: 320, idealWidth: 360)
-
-            DetailPane(model: model).frame(minWidth: 360)
+            .controlSize(.small)
+            .padding(.horizontal, D.group).padding(.top, D.group).padding(.bottom, D.inline)
+            grouping
+            Divider().overlay(D.rule)
+            GroupedJobList(model: model, selected: $selected)
         }
-        .sheet(isPresented: $pasting) { PasteJobSheet(model: model, open: $pasting) }
-        .sheet(isPresented: $reviewing) { ReviewSheet(model: model, open: $reviewing) }
-        .sheet(isPresented: $collecting) { SourcesSheet(model: model, open: $collecting) }
+        .background(D.paper)
+        .paperSheet(isPresented: $pasting) { PasteJobSheet(model: model, open: $pasting) }
+        .paperSheet(isPresented: $reviewing) { ReviewSheet(model: model, open: $reviewing) }
+        .paperSheet(isPresented: $collecting) { SourcesSheet(model: model, open: $collecting) }
     }
 
-    /// 分法切换 + 采集入口。
+    /// 分法切换 + 三件低频的事。
     ///
     /// 两种分法各自回答一个问题，不是同一个问题的两种皮肤：
     /// 按公司答「哪家有好岗位」，按渠道答「今天这批要花多久」——
     /// 打招呼 30 秒一个，网申 15 分钟一张表，混在一起排不出今天的日程。
     @ViewBuilder private var grouping: some View {
-        HStack(spacing: D.inline) {
-            Picker("", selection: Binding(
-                get: { model.groupBy },
-                set: { model.groupBy = $0 })) {
-                Text("按公司").tag(JobsGroupedArg1.company)
-                Text("按渠道").tag(JobsGroupedArg1.channel)
+        let broken = model.today?.brokenSources.count ?? 0
+        HStack(spacing: D.group) {
+            TextTabs(
+                selection: Binding(get: { model.groupBy }, set: { model.groupBy = $0 }),
+                options: [(.company, "按公司"), (.channel, "按渠道")],
+                font: D.small, selectedFont: .system(size: 12, weight: .medium))
+            Spacer(minLength: D.inline)
+            Button("内置浏览器") { model.openBrowser() }
+                .help("选中的岗位有 BOSS 地址就开它，没有就开 BOSS 首页")
+            Button("口径复盘") {
+                reviewing = true
+                Task { await model.loadReview() }
             }
-            .pickerStyle(.segmented).labelsHidden().frame(width: 150)
-            Spacer()
-            Button("采集源") { collecting = true }.controlSize(.small)
-            Button(model.busy ? "采集中…" : "采一遍") { Task { await model.collect() } }
-                .controlSize(.small).disabled(model.busy)
+            .help("打分规则和你的真实取舍差在哪")
+            // 采集源排在最后，正好落在「采一遍」底下。源坏了要在看岗位池的时候撞见 ——
+            // 降成旁注之后它不再显眼，所以坏了几个用朱写在旁边（同侧栏「源异常」）
+            Button { collecting = true } label: {
+                HStack(spacing: 3) {
+                    Text("采集源")
+                    if broken > 0 { Text("\(broken)").monospacedDigit().foregroundStyle(D.vermilion) }
+                }
+            }
+            .help(broken > 0 ? "有 \(broken) 个源出了问题" : "配了哪几个源、跑得怎么样")
         }
-        .padding(.horizontal, D.group).padding(.vertical, 6)
+        .buttonStyle(.note)
+        .padding(.horizontal, D.group).padding(.top, 2).padding(.bottom, D.group)
     }
 }
 
@@ -1088,9 +1129,9 @@ struct ShotView: View {
                 // 采集源是岗位池上的一张 sheet，sheet 离屏拍不到 —— 直接把它的内容摆进来
                 SourcesSheet(model: model, open: .constant(true)).frame(maxWidth: .infinity)
             case .jobs:
-                // 用的就是真界面那个列表控件，不再在这里另抄一份 ——
-                // 抄的那份漂移了，截图就再也拍不出真实的样子（已经发生过）
-                GroupedJobList(model: model, selected: $selected).frame(width: 320)
+                // 用的就是真界面那一栏（抬头 + 列表），不再在这里另抄一份 ——
+                // 抄的那份漂移了，截图就再也拍不出真实的样子（已经发生过两次）
+                JobsColumn(model: model, selected: $selected).frame(width: 320)
                 Divider()
                 DetailPane(model: model).frame(maxWidth: .infinity)
             case .claims:
@@ -1248,7 +1289,7 @@ struct JobDetailView: View {
             .panelSurface()
         }
         .background(D.paper)
-        .sheet(isPresented: $ignoring) { ignoreSheet }
+        .paperSheet(isPresented: $ignoring) { ignoreSheet }
     }
 
     /// 忽略一个岗位。
@@ -1268,7 +1309,7 @@ struct JobDetailView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("备注（可不填）").font(D.small).foregroundStyle(D.quiet)
-                TextField("具体是什么情况", text: $note).textFieldStyle(.roundedBorder)
+                TextField("具体是什么情况", text: $note).textFieldStyle(.paper)
             }
 
             Prose(text: "原因会进「口径复盘」：高分却被你忽略的，说明打分规则高估了某些维度。规则仍然由你自己改 —— 这里不会替你调。",
@@ -1322,6 +1363,18 @@ func runUICheck() async -> Int32 {
     out.append("数据目录      \(ctx.dataDir)")
     out.append("档案版本      \(ctx.profileVersion) · rubric \(ctx.rubricVersion ?? "(未配置)")")
     out.append("今日          新增 \(Int(today.newToday))，未打分 \(Int(today.unscored))，异常源 \(today.brokenSources.count)")
+    // 本机推理是读设置那一跳里现探的。打出结论 + 每一家的状态，
+    // 好对得上设置页那一节画的是不是同一件事（以前那里列着一个写死模型名的内置接入点）
+    if let l = await model.settings?.local {
+        let rows = l.engines.map { e in
+            "\(e.label) " + (e.running ? "开着 \(e.models.count) 个模型" : "没开")
+                + (e.chosen.map { " · 选了 \($0.model)" + ($0.missing ? "（已不在）" : "") } ?? "")
+        }
+        out.append("本机推理      " + (l.configured ? "已选" : "没选") + " · " + rows.joined(separator: " · ")
+            + (l.others.isEmpty ? "" : " · 手动加的 \(l.others.count) 个"))
+    } else {
+        out.append("本机推理      ✗ 没读到")
+    }
     let jobs = await model.jobs
     out.append("岗位池        \(jobs.count) 行")
     for j in jobs.prefix(3) {
@@ -1391,6 +1444,9 @@ func runUICheck() async -> Int32 {
         out.append("BOSS 文案     没出来：\(await model.failure ?? "没有结果")")
         await MainActor.run { model.failure = nil }
     }
+    let tplCheck = await model.checkTemplatePreviews()
+    out.append("模板预览      \(tplCheck.line)")
+    if !tplCheck.ok { return done(1) }
 
     out.append("今日待办      "
         + "排期 \(await model.upcoming.count) 场 · 待确认事件 "
@@ -1443,7 +1499,10 @@ func runUICheck() async -> Int32 {
         + " · 音频已删 \(await model.recordings.filter { !$0.fileExists }.count)")
     // 只印引擎名，不印 hint —— 没装时那段是安装指引，里面有命令
     await model.loadSettings()
-    out.append("转写引擎      " + (await model.recEngine.map { $0.label ?? "本机没装" } ?? "(没读到)")
+    out.append("转写引擎      " + (await model.recEngine.map { e in
+            (e.label ?? "本机没装") + (e.space.map { " · \($0)" } ?? "")
+                + (e.canInstallSystemModel ? " · 系统转写模型可下载" : "")
+        } ?? "(没读到)")
         + " · 声明过可转写录音的接入点 \(await model.settings?.providers.filter { $0.acceptsRecordings == true }.count ?? 0) 个")
     // 备战包：按投递一条条问。真实数据没有投递时是 0，照样要走得通
     var packs = 0, stalePacks = 0
@@ -1614,8 +1673,21 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
         }
         print("SHOT FAIL 备战包没生成出来：\(model.failure ?? "")"); return 1
     }
-    // BOSS 文案要点一下才出。同理预先点一次，否则拍到的只是一个按钮
-    if panel == .resume { await model.makeBossCopy() }
+    // BOSS 文案要点一下才出。同理预先点一次，否则拍到的只是一个按钮。
+    // 模板缩略图也先排好 —— 不然拍到的是一排「排版中」
+    if panel == .resume {
+        await model.makeBossCopy()
+        await model.loadTemplatePreviews()
+        // 模板的两张 sheet 没有面板入口，离屏也拍不到 sheet —— 单独摆出来拍。
+        // `resume.template` 拍点开的大图（CV_SHOT_TEMPLATE=<模板 id>，默认经典），`resume.import` 拍导入
+        let tid = ProcessInfo.processInfo.environment["CV_SHOT_TEMPLATE"] ?? "classic"
+        if subTab == "template", let t = model.templates.first(where: { $0.id == tid }) {
+            return await shoot(TemplatePreviewSheet(model: model, template: t), size: shotSize(), to: path, model: model)
+        }
+        if subTab == "import" {
+            return await shoot(TemplateImportSheet(model: model, open: .constant(true)), size: shotSize(), to: path, model: model)
+        }
+    }
     // 「这一版」那几块（没进这一版的、进了但上次没讲清的）要生成过一版才画得出来。
     // 生成是写操作 —— 会往库里落一版简历 —— 所以默认不做，只在显式开了
     // CV_SHOT_GENERATE=1 的时候做，而且应该指向一个临时数据目录（同 CV_WRITE_CHECK）
@@ -1637,7 +1709,7 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     if model.needsSetup {
         return await shoot(SetupView(model: model), size: size, to: path, model: model)
     }
-    let view = NSHostingView(rootView: ShotView(
+    let view = paperHost(ShotView(
         model: model, selected: first, panel: panel, subTab: subTab))
     view.frame = NSRect(origin: .zero, size: size)
     let win = ShotWindow(contentRect: view.frame,
@@ -1705,7 +1777,7 @@ func applyAppearance(_ win: NSWindow) {
 /// 和上面走的是同一条路：真窗口 + cacheDisplay，不用 ImageRenderer
 @MainActor
 func shoot<V: View>(_ root: V, size: NSSize, to path: String, model: AppModel) async -> Int32 {
-    let view = NSHostingView(rootView: root)
+    let view = paperHost(root)
     view.frame = NSRect(origin: .zero, size: size)
     let win = ShotWindow(contentRect: view.frame,
                          styleMask: [.titled, .resizable], backing: .buffered, defer: false)
@@ -1809,7 +1881,7 @@ func openMainWindow(_ model: AppModel) -> NSWindow {
     // CV_APPEARANCE=light|dark：真窗口也认，不只 --shot 认。内置浏览器的网页是另一个进程画的，
     // 离屏截图拍不到它 —— 要看两种外观下网页和侧栏摆在一起的样子，只能拍真窗口。没设就跟系统
     applyAppearance(w)
-    w.contentView = NSHostingView(rootView: ContentView(model: model))
+    w.contentView = paperHost(ContentView(model: model))
     w.center()
     // 记住上次的大小和位置。没存过时 center() 的结果就是初值
     w.setFrameAutosaveName("main")
@@ -1872,6 +1944,8 @@ func runGuiCheck(_ model: AppModel) async -> Int32 {
     check("主队列活着", alive, "app.run() 之后 Task / DispatchQueue.main 仍被排空")
     // 常驻式滚动条会在内置浏览器的页面右边、下边各画一条灰杠
     check("滚动条覆盖式", NSScroller.preferredScrollerStyle == .overlay, "只在滚动时出现，不常驻")
+    let queue = await AppModel.checkRendererQueue()
+    check("排版器排队", queue.ok, queue.detail)
     // 自动采集的定时器是 boot() 成功之后才排上的 —— 双击那条路没走到那一行，它就永远不会敲
     let target = try? await model.client.sourcesTarget()
     check("自动采集排上了", model.autoTask != nil && target != nil,

@@ -69,7 +69,7 @@ struct ReviewPanel: View {
             .panelSurface()
         }
         .background(D.paper)
-        .sheet(isPresented: $creating) { newSessionSheet }
+        .paperSheet(isPresented: $creating) { newSessionSheet }
     }
 
     private var summary: String {
@@ -199,7 +199,7 @@ struct ReviewPanel: View {
 
             HStack(spacing: D.inline) {
                 TextField("面试官问了什么？", text: $question)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.paper)
                 Picker("", selection: $claimId) {
                     Text("不挂主张（八股题）").tag("")
                     ForEach(model.drillClaims, id: \.claimId) { c in
@@ -324,7 +324,7 @@ struct ReviewPanel: View {
             }
             .pickerStyle(.segmented).frame(width: 300)
             TextField("名称，如「某某科技 · 后端一面」", text: $newLabel)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.paper)
             // 类型不是标签，它改变后果
             Prose(text: "类型不是标签，它改变后果。真实面试里没讲清会进主张账本的复核清单 —— 那是关于「你现在讲不讲得清」最强的证据；模拟里答砸只标准备不足。账本都不会被自动改：讲不清不等于没做过。",
                   font: D.small).foregroundStyle(D.quiet)
@@ -384,7 +384,7 @@ struct RecordingsView: View {
             // 云端菜单要知道哪些接入点声明过可以处理录音
             if model.settings == nil { await model.loadSettings() }
         }
-        .sheet(item: $extracting) { r in
+        .paperSheet(item: $extracting) { r in
             TranscriptSheet(model: model, recording: r, onSaved: showSession)
         }
         .alert(asking.map { "发给「\(name($0.provider))」转写？" } ?? "",
@@ -408,14 +408,28 @@ struct RecordingsView: View {
         }
     }
 
-    /// 本机引擎装没装，导入之前就说出来 —— 以前只有点了转写、失败了才知道
+    /// 本机引擎装没装、占多少地方，导入之前就说出来 —— 以前只有点了转写、失败了才知道。
+    /// 系统识别的模型由系统管理，那一行就说「不占应用空间」：用户问的正是这个
     @ViewBuilder private var engineLine: some View {
         if let e = model.recEngine {
-            if let l = e.label {
-                Text("本机转写：\(l)" + (e.hint.isEmpty ? "" : "　\(e.hint)"))
-                    .font(D.tiny).foregroundStyle(D.quiet)
-            } else {
-                Prose(text: e.hint, font: D.tiny).foregroundStyle(D.vermilion)
+            VStack(alignment: .leading, spacing: 4) {
+                if let l = e.label {
+                    Text("本机转写：\(l)" + (e.space.map { " · \($0)" } ?? ""))
+                        .font(D.tiny).foregroundStyle(D.quiet)
+                    if !e.hint.isEmpty {
+                        Prose(text: e.hint, font: D.tiny).foregroundStyle(D.faint)
+                    }
+                } else {
+                    Prose(text: e.hint, font: D.tiny).foregroundStyle(D.vermilion)
+                }
+                if e.canInstallSystemModel {
+                    // 下载是一次明确的动作：转写本身从不触发它
+                    Button(model.installingModel ? "系统正在下载…" : "下载系统转写模型") {
+                        Task { await model.installTranscribeModel() }
+                    }
+                    .controlSize(.small).disabled(model.installingModel)
+                    .help("由系统下载和管理，不占这个应用的空间；下的是识别模型，不会上传任何录音")
+                }
             }
         }
     }
@@ -425,7 +439,7 @@ struct RecordingsView: View {
             SectionHead(text: "导入一份录音")
             HStack(spacing: D.inline) {
                 TextField("这场叫什么（不填就用文件名）", text: $label)
-                    .textFieldStyle(.roundedBorder).frame(maxWidth: 280)
+                    .textFieldStyle(.paper).frame(maxWidth: 280)
                 Picker("", selection: $jobId) {
                     Text("不关联岗位").tag("")
                     ForEach(model.jobs.prefix(60), id: \.jobId) { j in
@@ -452,7 +466,7 @@ struct RecordingsView: View {
                     Task { await model.importRecording(label: l, jobId: j.isEmpty ? nil : j) }
                 }
                 .buttonStyle(.ink).disabled(!consent || model.busy)
-                Text("WAV 直接可用；其它格式装了 ffmpeg 会自动转成 16kHz 单声道。原文件不会被改动。")
+                Text("手机录的 m4a、mp3、WAV 都行。存的是原件，转写时才临时转换；你那份原文件不会被改动。")
                     .font(D.tiny).foregroundStyle(D.faint)
             }
             engineLine
@@ -548,6 +562,11 @@ struct RecordingsView: View {
         return "已转写 · 云端 \(p.map(name) ?? id)"
     }
 
+    private func transcribedBy(_ via: String) -> String {
+        if via.hasPrefix("cloud:") { return "云端接入点转的" }
+        return via == "apple-speech" ? "系统语音识别在本机转的" : "本机模型转的"
+    }
+
     private func dur(_ sec: Double) -> String {
         let s = Int(sec)
         return String(format: "%02d:%02d", s / 60, s % 60)
@@ -565,7 +584,7 @@ struct RecordingsView: View {
                 Button("收起") { model.transcript = nil }.controlSize(.small)
             }
             // 会有错字 —— 说清楚它是线索不是记录，以及是在哪转的
-            Text("\(t.via.map { $0.hasPrefix("cloud:") ? "云端接入点转的" : "本机模型转的" } ?? "转写出来的")，会有错字。它是给你复盘用的线索，不是逐字记录。")
+            Text("\(t.via.map(transcribedBy) ?? "转写出来的")，会有错字。它是给你复盘用的线索，不是逐字记录。")
                 .font(D.tiny).foregroundStyle(D.faint)
             Prose(text: t.text, font: D.small).textSelection(.enabled)
         }

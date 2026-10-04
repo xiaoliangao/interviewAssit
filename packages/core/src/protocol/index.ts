@@ -1,11 +1,11 @@
 import type {
   ApplicationProvenance, AttemptResult, BackupCounts, AttemptRow, BossCopy, ClaimDrillStat, ClaimFieldChange,
   EngineStatus, ExtractedTurns, ImportedRecording, RedactedTranscript, SavedTranscript, TranscribeRecordingResult,
-  ConnectionTest, DrillBoard, DueQuestion, EventProposal, ExpandResult,
+  ConnectionTest, DetectableEngine, DrillBoard, DueQuestion, EventProposal, ExpandResult,
   FollowUpResult, FunnelBucket, GhRepo, GhStatus, GroupBy, JobDetail, JobFilter, JobGroup, JobRow, MailAccountRow,
   MailScanResult, MailStatus, MdParseResult, MockPlan, PipelineRow,
   PracticeBoard, PracticeItem, PracticeQuery, Preflight, ProfileDraft, QuestionKind,
-  QueuedJob, RecordingRow, RepoStatus, ResumeTemplate, ResumeVersionRow,
+  QueuedJob, RecordingRow, RepoStatus, ResumeTemplate, ResumeVersionRow, TemplateImportResult, TemplatePreview,
   ReverseEdgeEffect, RubricDraft, SaveResult, SavedWriteup, ScheduleRevision, ScheduleRow,
   BridgeStatus, ScreenResult, ScreenRow, SessionRow, SourceDraft, SourceHealth,
   SourceRow, SourceRunResult, SyncReport,
@@ -212,6 +212,8 @@ export interface IpcProtocol {
   'providers:remove': { params: [id: string]; result: boolean };
   'providers:save': { params: [p: ProviderView, key: string | null]; result: boolean };
   'providers:test': { params: [p: ProviderView]; result: ConnectionTest };
+  /** 用本机这一家的这个模型。只收现探到的模型名；写进 providers.yaml 并带上引擎声明 */
+  'providers:use-local': { params: [engine: DetectableEngine, model: string]; result: { id: string; model: string } };
 
   // ── prep ────────────────────────────────────────────────────
   /**
@@ -251,6 +253,11 @@ export interface IpcProtocol {
     params: [input: { label?: string; jobId?: string | null; recordedAt?: string }];
     result: ImportedRecording | null;
   };
+  /**
+   * 让系统下载那个为长录音做的中文识别模型（macOS 26+，由系统管理、不占应用空间）。
+   * 只在用户点了之后才调 —— 转写本身从不触发下载。返回下完之后的引擎状态
+   */
+  'rec:install-engine': { params: []; result: EngineStatus };
   'rec:keep': { params: [id: string, keep: boolean]; result: boolean };
   'rec:link-job': { params: [id: string, jobId: string | null]; result: boolean };
   'rec:list': { params: []; result: RecordingRow[] };
@@ -348,9 +355,12 @@ export interface IpcProtocol {
   'tasks:list': { params: []; result: string[] };   // 目前没有调用方
 
   // ── templates ───────────────────────────────────────────────
-  'templates:import-file': { params: [engine: 'html' | 'latex']; result: ResumeTemplate | null };
+  // 选文件、校验、试排、落盘一步做完；meta 是你声明的名字、来源、许可。取消选文件回 null
+  'templates:import-file': { params: [engine: 'html' | 'latex', meta?: { name?: string; source?: string; license?: string }]; result: TemplateImportResult | null };
   'templates:latex-probe': { params: []; result: LatexProbe };
   'templates:list': { params: []; result: ResumeTemplate[] };
+  // 排一张预览。sample = 编出来的示例档案；mine = 你的档案 + 最近一版正文（只落临时目录）
+  'templates:preview': { params: [id: string, source?: 'sample' | 'mine']; result: TemplatePreview };
   'templates:remove': { params: [id: string]; result: boolean };
 
   // ── today ───────────────────────────────────────────────────
@@ -632,6 +642,7 @@ export const CHANNELS = [
   'providers:remove',
   'providers:save',
   'providers:test',
+  'providers:use-local',
   'prep:create',
   'prep:for-job',
   'prep:get',
@@ -646,6 +657,7 @@ export const CHANNELS = [
   'rec:extract-turns',
   'rec:import-turns',
   'rec:import',
+  'rec:install-engine',
   'rec:keep',
   'rec:link-job',
   'rec:list',
@@ -707,6 +719,7 @@ export const CHANNELS = [
   'templates:import-file',
   'templates:latex-probe',
   'templates:list',
+  'templates:preview',
   'templates:remove',
   'today:get',
   'tracks:add-exercise',

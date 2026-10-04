@@ -57,20 +57,40 @@ struct BrowserView: View {
     @AppStorage("browser.sidebarWidth") private var sidebarWidth: Double = Double(BrowserSidebar.width)
 
     var body: some View {
-        // 量一次可用宽度：侧栏再宽也得给网页留够地方，不然窗口窄的时候整块内容会被挤出视口
-        GeometryReader { geo in
-            content(range: BrowserSidebar.widthRange(total: geo.size.width))
-                .frame(width: geo.size.width, height: geo.size.height)
+        // 工具条住进标题栏那一带（和红绿灯同一行），不再在它底下另起一行。
+        // 那一带原来是空的：主窗口标题栏透明、内容铺到顶，但 SwiftUI 默认把它当安全区让出来 ——
+        // 别的面板让出来没关系（面板头本来就有上边距），这里让出来就是网页上方白白一条 28 点的空。
+        // 外层量标题栏多高（安全区）、在窗口里的横向位置；里层不让安全区，从窗口上沿开始排。
+        // 只量不排的那一层必须在外面 —— 不让安全区的那层读到的安全区是 0
+        GeometryReader { outer in
+            let band = outer.safeAreaInsets.top
+            let x = outer.frame(in: .global).minX
+            GeometryReader { geo in
+                // 量一次可用宽度：侧栏再宽也得给网页留够地方，不然窗口窄的时候整块内容会被挤出视口
+                content(range: BrowserSidebar.widthRange(total: geo.size.width), band: band,
+                        lead: Self.clearLights(band: band, x: x))
+                    .frame(width: geo.size.width, height: geo.size.height)
+            }
+            .ignoresSafeArea(.container, edges: .top)
         }
         .background(D.paper)
     }
 
-    private func content(range: ClosedRange<CGFloat>) -> some View {
+    /// 工具条左端得从哪儿开始才不压红绿灯。目录收起时这一面板贴着窗口左缘，红绿灯就在工具条头上。
+    /// 量窗口自己的缩放钮，不写死 —— 各版系统红绿灯的大小、间距不一样。
+    /// 没有标题栏那一带（截图窗口、全屏）就不用让
+    static func clearLights(band: CGFloat, x: CGFloat) -> CGFloat {
+        guard band > 0, let b = MainWindow.current?.standardWindowButton(.zoomButton), let sv = b.superview else { return 0 }
+        return sv.convert(b.frame, to: nil).maxX + D.group - x
+    }
+
+    private func content(range: ClosedRange<CGFloat>, band: CGFloat, lead: CGFloat) -> some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
+                BrowserToolbar(web: web, sidebarShown: $sidebarShown, band: band, lead: lead,
+                               collapseNav: { model.sidebarCollapsed.toggle() })
                 // 一个标签都没有时不留一条空的标签栏 —— 空栏看着像少画了什么
                 if !web.tabs.isEmpty { TabStrip(web: web) }
-                BrowserToolbar(web: web, sidebarShown: $sidebarShown, collapseNav: { model.sidebarCollapsed.toggle() })
                 Divider().overlay(D.rule)
                 if web.currentId == nil {
                     BrowserEmpty { web.userOpen("https://www.zhipin.com/", newTab: true) }
@@ -82,13 +102,11 @@ struct BrowserView: View {
             }
             .frame(minWidth: BrowserSidebar.webMinWidth)
             if sidebarShown {
-                // 通到窗口上沿：标题栏是透明的，竖线停在半空会让顶上那一截看着像少画了一笔
-                Divider().overlay(D.rule).ignoresSafeArea(.container, edges: .top)
-                BrowserSidebar(model: model, web: web)
+                Divider().overlay(D.rule)
+                BrowserSidebar(model: model, web: web, band: band)
                     .frame(width: min(max(CGFloat(sidebarWidth), range.lowerBound), range.upperBound))
                     .overlay(alignment: .leading) {
                         SidebarGrip(width: $sidebarWidth, range: range)
-                            .ignoresSafeArea(.container, edges: .top)
                     }
             }
         }
@@ -243,7 +261,9 @@ private struct TabItem: View {
             .help("关掉这个标签页")
         }
         .padding(.leading, 12).padding(.trailing, 6)
-        .frame(height: 30)
+        // 和标签条一样高：当前那一签的墨线正好压在底下那道分隔线上，像书边的索引签贴着页边。
+        // 以前工具条夹在标签条和分隔线之间，这两道线碰不到；工具条挪上去之后差两点就成了一高一低两道线
+        .frame(height: 32)
         .frame(maxWidth: 200, alignment: .leading)
         .background(alignment: .bottom) {
             Rectangle().fill(on ? D.ink : Color.clear).frame(height: 2)
@@ -261,9 +281,17 @@ private struct TabItem: View {
 struct BrowserToolbar: View {
     @ObservedObject var web: WebHost
     @Binding var sidebarShown: Bool
+    /// 标题栏那一带的高度。工具条就排在这一带里，控件的中线和红绿灯对齐；0 = 没有标题栏（截图窗口）
+    var band: CGFloat = 0
+    /// 左端至少从这里开始（目录收起时给红绿灯让位，见 BrowserView.clearLights）
+    var lead: CGFloat = 0
     /// 折叠主窗口左边的目录（⌃⌘S 同效）
     var collapseNav: () -> Void = {}
     @State private var address = ""
+
+    /// 「收起目录」那颗钮在窗口里的位置（SwiftUI 的 global 坐标，左上角为原点）。只给 `--web-check` 用 ——
+    /// SwiftUI 的辅助功能树要有辅助功能客户端连着才建，进程内问不到按钮在哪，只好让它自己报
+    static var navFrame: CGRect = .zero
 
     private var currentURL: String { web.tabs.first { $0.id == web.currentId }?.url ?? "" }
 
@@ -271,6 +299,11 @@ struct BrowserToolbar: View {
         HStack(spacing: 2) {
             Button(action: collapseNav) { Image(systemName: "sidebar.left") }
                 .keyboardShortcut("s", modifiers: [.command, .control]).help("收起 / 展开左边的目录（⌃⌘S）")
+                .background(GeometryReader { g in
+                    Color.clear
+                        .onAppear { Self.navFrame = g.frame(in: .global) }
+                        .onChange(of: g.frame(in: .global)) { Self.navFrame = $0 }
+                })
                 .padding(.trailing, 6)
             Button { web.goBack() } label: { Image(systemName: "chevron.left") }
                 .disabled(!web.canGoBack).help("后退")
@@ -294,7 +327,9 @@ struct BrowserToolbar: View {
                 .help(sidebarShown ? "收起右边的侧栏" : "展开右边的侧栏")
         }
         .buttonStyle(.icon)
-        .padding(.horizontal, D.inline).padding(.vertical, 6)
+        .padding(.leading, max(D.inline, lead)).padding(.trailing, D.inline)
+        .padding(.vertical, band > 0 ? 0 : 6)
+        .frame(height: band > 0 ? band : nil)
         .onAppear { address = currentURL }
         .onChange(of: currentURL) { address = $0 }
     }
@@ -314,7 +349,8 @@ private struct AddressField: View {
             .focused($focused)
             .onSubmit(submit)
             .padding(.horizontal, 10)
-            .frame(height: 26)
+            // 22 而不是更高：工具条排在 28 点的标题栏那一带里，上下各留三点
+            .frame(height: 22)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(D.sunken))
             // 焦点不用系统的蓝环，描一道深一点的墨线就够看出「现在在这里打字」
             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -398,6 +434,8 @@ struct BrowserSidebar: View {
 
     @ObservedObject var model: AppModel
     @ObservedObject var web: WebHost
+    /// 见 PageVerdict.band
+    var band: CGFloat = 0
     @State private var ctx: WebPageContext?
     @State private var result: WebIngestResult?
     @State private var outline: WebOutlineResult?
@@ -410,6 +448,7 @@ struct BrowserSidebar: View {
     var body: some View {
         PageVerdict(
             title: tab?.title, url: url, ctx: ctx, result: result, outline: outline, problem: problem, working: working,
+            band: band,
             onIngest: { Task { await ingest() } },
             onOutline: { Task { await saveOutline() } },
             onRecord: { jobId in
@@ -508,6 +547,9 @@ struct PageVerdict: View {
     let outline: WebOutlineResult?
     let problem: String?
     let working: Bool
+    /// 标题栏那一带的高度。侧栏也从窗口上沿开始排，第一个小节标题就坐在这一带里、和工具条同一行 ——
+    /// 不然侧栏顶上是一条什么都没有的空白，正好和左边那条刚挪走的一样
+    var band: CGFloat = 0
     let onIngest: () -> Void
     let onOutline: () -> Void
     let onRecord: (String) -> Void
@@ -526,7 +568,7 @@ struct PageVerdict: View {
                         Prose(text: p, font: D.small).foregroundStyle(D.vermilion)
                     }
                 }
-                .padding(.horizontal, inset).padding(.top, D.group).padding(.bottom, D.between)
+                .padding(.horizontal, inset).padding(.top, band > 0 ? 0 : D.group).padding(.bottom, D.between)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider().overlay(D.rule)
@@ -541,6 +583,7 @@ struct PageVerdict: View {
     private var page: some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionHead(text: "这一页")
+                .frame(height: band > 0 ? band : nil)
             if let title {
                 Text(title).font(D.bodyEmph).lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -871,6 +914,65 @@ func runWebCheck() async -> Int32 {
     // 留着窗口给外面拍的时候，拍的就是这一页；平时关掉它，截图还是合成表单页
     if ProcessInfo.processInfo.environment["CV_WEB_HOLD"] == nil, let bad { WebHost.shared.close(bad) }
 
+    // 工具条住在标题栏那一带。那一带默认归窗口管（拖窗口、双击缩放），点下去的事件要是被标题栏截走，
+    // 工具条就是一排画得好好、按不动的按钮 —— 截图上一模一样。所以真点一下：往「收起目录」那颗钮上
+    // 送一次按下 / 抬起，看目录真的收起了；收起之后它挪到窗口左缘，看它让开了红绿灯、还在那一带里，
+    // 再点一次展开回来。往自己的窗口送事件 —— 不要辅助功能授权，也不动真实的鼠标
+    let band = win.frame.height - win.contentLayoutRect.height
+    let lights = win.standardWindowButton(.zoomButton).flatMap { b in b.superview.map { $0.convert(b.frame, to: nil) } } ?? .zero
+    // global 是左上角为原点，窗口坐标是左下角为原点（内容铺满整扇窗，两者只差一次翻转）
+    func navFrame() -> NSRect? {
+        let g = BrowserToolbar.navFrame
+        guard g.width > 0, let h = win.contentView?.bounds.height else { return nil }
+        return NSRect(x: g.minX, y: h - g.maxY, width: g.width, height: g.height)
+    }
+    let inBand = { (r: NSRect) in r.midY > win.contentLayoutRect.maxY && r.maxY <= win.frame.height + 1 }
+    // 窗口不在前台时，第一下只用来把它叫到前面、点不到按钮 —— 那测的是激活，不是工具条。
+    // 自检跑的时候人可能正在用别的应用，抢一次焦点，抢不到就老实说这一项没验，不算过、也不算挂
+    func front() async -> Bool {
+        if win.isKeyWindow { return true }
+        NSApp.activate(ignoringOtherApps: true)
+        win.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        return win.isKeyWindow
+    }
+    func unverified(_ label: String) { out.append("  \(label)  –  窗口不在最前，没法验（点下去只会把窗口叫到前面）") }
+    if let before = navFrame() {
+        if await front() {
+            await click(win, at: NSPoint(x: before.midX, y: before.midY))
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            let collapsed = model.sidebarCollapsed
+            check("标题栏里点得到", inBand(before) && collapsed,
+                  "标题栏高 \(Int(band)) · 钮离窗口上沿 \(Int(win.frame.height - before.maxY)) · 点完目录\(collapsed ? "收起了" : "没动")")
+        } else {
+            unverified("标题栏里点得到")
+            model.sidebarCollapsed = true
+            try? await Task.sleep(nanoseconds: 900_000_000)
+        }
+        if let after = navFrame(), model.sidebarCollapsed {
+            let clear = inBand(after) && after.minX >= lights.maxX
+            check("收起目录时让开红绿灯", clear, "红绿灯右缘 \(Int(lights.maxX)) · 钮左缘 \(Int(after.minX))")
+            // 目录收起时的样子只有真窗口拍得到（离屏截图没有标题栏那一带）
+            if let path = ProcessInfo.processInfo.environment["CV_WEB_SHOT_NAV"] {
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                out.append("  截图（目录收起）  " + (await shootBrowser(win, to: path) ?? "✗ 没拍下来"))
+            }
+            // 没让开就不点：那一下会落在真的红绿灯上 —— 关窗就是退出应用
+            if !clear {
+                out.append("  红绿灯旁边也点得到  –  上一项没过，不点")
+            } else if await front() {
+                await click(win, at: NSPoint(x: after.midX, y: after.midY))
+                try? await Task.sleep(nanoseconds: 900_000_000)
+                check("红绿灯旁边也点得到", !model.sidebarCollapsed, model.sidebarCollapsed ? "目录还收着" : "点完目录回来了")
+            } else {
+                unverified("红绿灯旁边也点得到")
+            }
+        }
+        model.sidebarCollapsed = false
+    } else {
+        check("标题栏里点得到", false, "工具条没画出来（找不到「收起目录」那颗钮）")
+    }
+
     // 截图：给回执留一张「合成表单页 + 侧栏」。先让侧栏和页面画完
     try? await Task.sleep(nanoseconds: 1_200_000_000)
     out.append("  窗口号  \(win.windowNumber)")
@@ -886,6 +988,21 @@ func runWebCheck() async -> Int32 {
     print((ok ? "WEB-CHECK OK" : "WEB-CHECK FAIL") + "\n" + out.joined(separator: "\n"))
     await model.client.stop()
     return ok ? 0 : 1
+}
+
+/// 往窗口里送一次单击，走的是 NSWindow.sendEvent —— 和真实点击进同一个分发口（标题栏、命中测试都在这条路上）。
+/// 抬起先排进队列：按下之后要是有人开了自己的事件循环等抬起（拖窗口就是这样），它等得到，不会卡死
+@MainActor
+private func click(_ win: NSWindow, at p: NSPoint) async {
+    func event(_ type: NSEvent.EventType) -> NSEvent? {
+        NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                           windowNumber: win.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                           pressure: type == .leftMouseDown ? 1 : 0)
+    }
+    guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
+    NSApp.postEvent(up, atStart: false)
+    win.sendEvent(down)
+    try? await Task.sleep(nanoseconds: 200_000_000)
 }
 
 /// 拍内置浏览器窗口。先试系统的 `screencapture -l`（要屏幕录制权限）；拍不到就自己合成：

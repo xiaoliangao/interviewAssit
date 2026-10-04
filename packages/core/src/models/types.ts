@@ -112,6 +112,19 @@ export interface Provider {
 }
 
 /**
+ * 本机推理那一步该怎么做。两种错误都会用到：保密级内容的出路只有这一条，
+ * 而「没装」和「装了没开」要做的事不一样 —— 前者去设置里装一个、挑个模型，
+ * 后者把它打开就行。混成一句的话，开着设置页找半天也找不到要改的地方。
+ *
+ * 不写安装命令：这句话原样显示在界面上（「界面文案说人话」管的也是抛出来的错误）。
+ */
+function localRemedy(localDown: string[]): string {
+  return localDown.length > 0
+    ? `你选的本机推理服务现在连不上（${localDown.join('、')}）：把 Ollama / LM Studio 打开，再试一次。`
+    : '这台机器上还没有可用的本机推理服务：去设置里「本机推理」那一栏 —— 装 Ollama 或 LM Studio、在里面下载一个模型，回来选上它。';
+}
+
+/**
  * 载荷的敏感级超过了所有可用 provider 的承受上限。
  *
  * 这是正确行为，不是故障。宁可硬失败让你去配一个本地模型，
@@ -122,6 +135,8 @@ export class PrivacyBlocked extends Error {
     readonly task: Task,
     readonly visibility: Visibility,
     readonly rejected: { id: string; max: Visibility }[],
+    /** 链上够得上这个敏感级、却连不上的本机接入点。非空 = 装过了，只是没开 */
+    readonly localDown: string[] = [],
   ) {
     // 这句话会原样显示在界面上，而且它是**唯一**告诉人「下一步做什么」的地方。
     // 两种情况的出路完全不同，混成一句的后果是按着错的那条去弄：
@@ -131,8 +146,10 @@ export class PrivacyBlocked extends Error {
     const out =
       visibility === 'nda'
         ? '保密级内容只走本机推理服务，这一条没有开关 —— 那是你对别人的承诺，不是你一个人能免除的。\n' +
-          '配一个本机推理服务（在设置里填回环地址并说明跑的是哪个引擎），或者改掉这条主张的可披露范围。'
-        : '去设置里给你想用的那个接入点打开「允许处理私有内容」，或者配一个本机推理服务。';
+          `${localRemedy(localDown)}或者改掉这条内容的可披露范围。`
+        : localDown.length > 0
+          ? localRemedy(localDown) + '或者去设置里给你想用的那个接入点打开「允许处理私有内容」。'
+          : '去设置里给你想用的那个接入点打开「允许处理私有内容」，或者用一个本机推理服务（设置里「本机推理」那一栏）。';
     super(
       `「${TASK_LABEL[task] ?? task}」这一步的内容是${label[visibility] ?? visibility}的，现在配着的接入点都处理不了：\n` +
         rejected.map((r) => `  - ${r.id} 最高只能处理${label[r.max] ?? r.max}的内容`).join('\n') +
@@ -142,11 +159,29 @@ export class PrivacyBlocked extends Error {
   }
 }
 
+/**
+ * 压根没有能走的接入点。
+ *
+ * 和 PrivacyBlocked 分开：那个是「有，但都扛不住这个敏感级」，这个是「一个能用的都没有」。
+ * 但出路要看敏感级 —— 保密级的内容去配一个云端 key 也没用，那条路永远不通，
+ * 这时候只能指向本机推理；可公开 / 私有的内容才是「去配一个接入点」。
+ */
 export class NoProviderAvailable extends Error {
-  constructor(readonly task: Task) {
+  constructor(
+    readonly task: Task,
+    readonly visibility: Visibility = 'public',
+    /** 链上配过、但连不上的本机接入点 */
+    readonly localDown: string[] = [],
+  ) {
     // 这句话会原样显示在界面上（模拟面试追不下去时就是它），所以不能写命令行调用 ——
     // 「界面文案说人话」那条规矩管的不只是静态文案，也管抛出来的错误
-    super(`「${TASK_LABEL[task] ?? task}」这一步没有可用的模型接入点。去设置里配一个，或者把本机推理服务启动起来。`);
+    super(
+      visibility === 'nda'
+        ? `「${TASK_LABEL[task] ?? task}」这一步的内容是保密的，只能交给这台机器上的推理服务。${localRemedy(localDown)}没有它时这一步会被拦下 —— 这是正确行为，不是故障。`
+        : localDown.length > 0
+          ? `「${TASK_LABEL[task] ?? task}」这一步没有可用的模型接入点。${localRemedy(localDown)}或者去设置里配一个接入点。`
+          : `「${TASK_LABEL[task] ?? task}」这一步没有可用的模型接入点。去设置里配一个，或者在「本机推理」那一栏选一个本机模型。`,
+    );
     this.name = 'NoProviderAvailable';
   }
 }

@@ -31,7 +31,7 @@ struct KbPanel: View {
             KbTree(model: model).frame(width: 260)
         }
         .background(D.paper)
-        .sheet(item: $model.kbProposal) { v in KbProposalSheet(model: model, view: v) }
+        .paperSheet(item: $model.kbProposal) { v in KbProposalSheet(model: model, view: v) }
     }
 
     @ViewBuilder private var reader: some View {
@@ -684,7 +684,7 @@ struct KbProposalSheet: View {
             Toggle("", isOn: Binding(
                 get: { picked.contains(op.slug) },
                 set: { on in if on { picked.insert(op.slug) } else { picked.remove(op.slug) } }))
-                .labelsHidden()
+                .labelsHidden().toggleStyle(.paper)
                 .disabled(view.status != .pending)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: D.inline) {

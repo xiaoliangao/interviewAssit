@@ -23,7 +23,7 @@ struct DailyView: View {
                 Empty(text: "读取中…")
             }
         }
-        .sheet(isPresented: $adding) {
+        .paperSheet(isPresented: $adding) {
             AddQuestionSheet(model: model, topic: "") { adding = false }
         }
         .onChange(of: model.quiz?.proposals.count) { _ in picked = [] }
@@ -147,7 +147,7 @@ struct DailyView: View {
                     Toggle("", isOn: Binding(
                         get: { picked.contains(idx) },
                         set: { on in if on { picked.insert(idx) } else { picked.remove(idx) } }))
-                        .labelsHidden().disabled(p.duplicate)
+                        .labelsHidden().toggleStyle(.paper).disabled(p.duplicate)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                             Prose(text: p.question, font: D.small).foregroundStyle(p.duplicate ? D.faint : D.ink)

@@ -112,6 +112,8 @@ pnpm exec vitest run -t "同一场永远是同一个 UID"
 ```bash
 cd apps/macos && swift build
 ./.build/debug/ChapterVerse                 # 开发期直接跑，sidecar 用仓库里的 tsx 起
+./.build/debug/cv-transcribe status         # 本机转写小工具：系统语音识别现在能不能用（见「边界」里转写那条）
+./.build/debug/cv-transcribe transcribe <音频>   # 一行 JSON：按句切好的段，带起止秒数
 ```
 
 > **编不过的时候先看工具链，别改代码。** macOS 26+ 的 SDK 把 `@State` / `@Binding`
@@ -149,7 +151,7 @@ pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，23 项，要本机 
 | `--ui-check` | 起真的 sidecar、走真实调用、把读回来的正文打出来。**「没有报错」不等于「渲染出了内容」**，一棵空的视图树同样安安静静。顺带扫路径泄漏（`/Users/`、`assit `、`.yaml`、`sqlite`、`CLI`、`终端`） |
 | `--shot <图> [面板]` | 离屏渲染成 PNG。视觉问题读代码看不出来 —— 对比度、一屏挤不挤、哪块文字糊了，只有看图才知道。`CV_APPEARANCE=light\|dark` 指定外观，`CV_SHOT_SIZE=宽x高` 改画布（默认 1180×760，事实库那种长表单要 1700 以上才拍得全 —— **拍不全等于没拍**）。`CV_SHOT_GENERATE=1` 让简历面板先生成一版最终稿再拍（「这一版」那几块只有生成过才画得出来）；`CV_SHOT_PREP=1` 为第一条投递生成（或取回）一版备战包，拍的是那张 sheet —— 两个都是写操作，只对临时数据目录开 |
 | `--gui-check` | **照双击那条路启动**，再问「窗口里到底有没有东西」。和 `--ui-check` 的区别不是查得更细，是**入口不同** —— 后者自己调 `boot()`，所以真启动路径根本不 boot 时它照样全绿。这个坑真出过：窗口开着、面板画着，一条数据都没有。现在它整段跑在 `app.run()` **之后**的一个 Task 里，所以多了一条「主队列活着」；「自动采集排上了」查的是定时器 —— 它在 `boot()` 成功之后才排上，双击那条路没走到那一行就永远不会敲—— 能跑到那一行本身就是证据，还配了一个走 Timer 的 25 秒看门狗（主队列死了的时候只有运行循环自己的东西还能报） |
-| `--web-check` | 内置浏览器（2026-10-03）。开浏览器窗口装一张**内置的合成表单页**，经 sidecar 走 `HostBrowserBridge` 把桥走一遍：snapshot 的数量和 label、填写读回、`<select>` 选中、文件框读回名字和大小、页面世界收到了 input / change、能力 6 项旁听否，再开一次 `https://example.com` 证明 https 能加载。再让 `web:outline` 把那张页的结构大纲落盘（有控件标签、没有填进去的值），再装一张比视口宽 1.6 倍的本地页证明**全览会缩到刚好放下、而且排版视口跟着变宽**（只画小不放宽的 magnification、会让 SVG 图标出毛病的 pageZoom 都过不了这一项），最后开一次 `http://127.0.0.1:1/`（WebKit 自己的端口黑名单当场拒绝，不走网络）证明**打不开的页面会说原因**。全过打印 `WEB-CHECK OK`。**不碰任何招聘网站**。`CV_WEB_SHOT=<图>` 拍下窗口（先试 `screencapture -l`，拍不到就 cacheDisplay + takeSnapshot 合成）；`CV_WEB_PROBE=0` 不开 example.com，`CV_WEB_PROBE=<http(s) 网址>` 改探那个网址 —— 打包后想证明「这台机器开得了 BOSS 首页」就靠这个，只开一次、不登录。`--ui-check` 里那一行「内置浏览器 能力 6 项 · 旁听 否」也是经 sidecar 问回来的。正常启动时 `CV_OPEN_WEB=<网址>` 会顺手把内置浏览器开到那一页（`open --env CV_OPEN_WEB=… ChapterVerse.app` 也行）——给「先登录好再测」用，只开页不采集；从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过 |
+| `--web-check` | 内置浏览器（2026-10-03）。开浏览器窗口装一张**内置的合成表单页**，经 sidecar 走 `HostBrowserBridge` 把桥走一遍：snapshot 的数量和 label、填写读回、`<select>` 选中、文件框读回名字和大小、页面世界收到了 input / change、能力 6 项旁听否，再开一次 `https://example.com` 证明 https 能加载。再让 `web:outline` 把那张页的结构大纲落盘（有控件标签、没有填进去的值），再装一张比视口宽 1.6 倍的本地页证明**全览会缩到刚好放下、而且排版视口跟着变宽**（只画小不放宽的 magnification、会让 SVG 图标出毛病的 pageZoom 都过不了这一项），再开一次 `http://127.0.0.1:1/`（WebKit 自己的端口黑名单当场拒绝，不走网络）证明**打不开的页面会说原因**，最后往标题栏那一带里的「收起目录」钮上送两次单击（`NSWindow.sendEvent`，不动真鼠标）证明**工具条在标题栏里点得到、目录收起时让开了红绿灯** —— 窗口不在前台时这两项记「没法验」，不算过也不算挂。全过打印 `WEB-CHECK OK`。**不碰任何招聘网站**。`CV_WEB_SHOT=<图>` 拍下窗口（先试 `screencapture -l`，拍不到就 cacheDisplay + takeSnapshot 合成），`CV_WEB_SHOT_NAV=<图>` 另拍一张目录收起时的；`CV_WEB_PROBE=0` 不开 example.com，`CV_WEB_PROBE=<http(s) 网址>` 改探那个网址 —— 打包后想证明「这台机器开得了 BOSS 首页」就靠这个，只开一次、不登录。`--ui-check` 里那一行「内置浏览器 能力 6 项 · 旁听 否」也是经 sidecar 问回来的。正常启动时 `CV_OPEN_WEB=<网址>` 会顺手把内置浏览器开到那一页（`open --env CV_OPEN_WEB=… ChapterVerse.app` 也行）——给「先登录好再测」用，只开页不采集；从外面用辅助功能去点工具条上那颗按钮极不可靠，踩过 |
 
 ```bash
 cd apps/macos && swift build
@@ -159,6 +161,7 @@ cd apps/macos && swift build
 ./.build/debug/ChapterVerse --shot out.png             # 离屏渲染成图（默认岗位池）
 CV_SHOT_SIZE=1180x1700 ./.build/debug/ChapterVerse --shot out.png facts   # 长表单要加高才拍得全
 ./.build/debug/ChapterVerse --shot out.png practice.tracks   # 指定面板；练习底下四栏写成 practice.<栏>
+CV_SHOT_TEMPLATE=tex-deedy ./.build/debug/ChapterVerse --shot out.png resume.template   # 模板点开的大图；resume.import 拍导入那张 sheet
 ./.build/debug/ChapterVerse --shot out.png jobs.sources      # 采集源面板（岗位池上的 sheet，离屏拍不到 sheet，所以单独摆）
 CV_WRITE_CHECK=1 ASSIT_DATA_DIR=<临时目录> ./.build/debug/ChapterVerse --ui-check   # 连写路径一起验
 ```
@@ -177,10 +180,10 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。174 个 handler，唯一打开数据库的进程，不认识任何外壳
-apps/macos/          SwiftUI 外壳（唯一的图形外壳）。.build/ 已 gitignore
+apps/sidecar/        领域进程。175 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/macos/          SwiftUI 外壳（唯一的图形外壳）+ cv-transcribe（本机转写的命令行小工具）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
-tests/               68 个测试文件，全部在根 tests/ 下，不与源码同目录
+tests/               69 个测试文件，全部在根 tests/ 下，不与源码同目录
 docs/                DESIGN / plan / code-review / review / spike / archive
                      plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
 data/                gitignore，见下
@@ -198,7 +201,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（180 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（181 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（12 项反向能力：前六条是 PDF / 对话框 / 重启，后六条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -250,6 +253,7 @@ plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**�
 | 当时的 JD / PDF / 表单、导入原始资料 | `data/artifacts/` 内容寻址 | 历史版本不可覆盖 |
 | 评分、结构图、检索索引 | 可重算派生 | 已被历史投递引用的版本仍不可变，重算产生新 revision |
 | 个人知识库（Obsidian 等） | **别人的目录** | 只读。CV 存的只有一个路径和扫描规则，内容不复制、不同步、不写回 |
+| 导入的简历模板 | `config/templates/` 文件 | 配置，文件即真源、跟着备份走。示例内容的预览缓存在 `cache/`（不备份、可删）；「我的内容」预览带真名，只落系统临时目录、进程退出就删 |
 
 **动主张状态之前先看这张表**（§11.4）。文件真源不等于数据库可丢弃：改 claim 状态要走 `setClaimField`，不能只改 DB（会被 `sync` 覆盖），也不能把 `writeFileSync` 塞进 SQLite 事务里当成能一起回滚（R08 就是这个）。跨介质写入走 `db/file-ops.ts` 的 prepared → committed → published 协议，`openDb()` 启动时自动恢复未完成的操作。
 
@@ -289,7 +293,8 @@ plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**�
 | `ASSIT_REGISTRY_DIR` | 雇主注册表目录（`util/paths.ts`）。打包后指向 resources，开发时指 `vendor/employer-registry` |
 | `ASSIT_SQLITE_NATIVE_BINDING` | 指定 better-sqlite3 的 `.node`。现在只有 Node ABI 那一份，这个口子留给将来换宿主 |
 | `ASSIT_SMOKE_OUT` / `ASSIT_GUI_LOG` | 把自检结果写进文件 —— macOS 上 `.app` 的 stdout 不一定回到终端 |
-| `ASSIT_WHISPER_MODEL` / `ASSIT_OLLAMA_MODEL` | 本地转写与本地模型的型号覆盖 |
+| `ASSIT_WHISPER_MODEL` | 本地转写的型号覆盖 |
+| `ASSIT_TRANSCRIBE_BIN` | `cv-transcribe` 在哪。外壳起 sidecar 时把**自己旁边那份**指过来（.app 里是 `Contents/MacOS`，开发期是 `.build/debug`）；没设时 core 找 `apps/macos/.build` 的产物（取新编的那份），再看 PATH |
 
 ### 个人知识库：只读的素材源
 
@@ -329,7 +334,16 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 
 `max_visibility` 硬编码，设置页不提供放开的开关：`api:*` / `cli:*` 只能到 `public`，`local:*` 可到 `nda`。**`cli:*` 不是「本地」** —— 那些 CLI 照样把内容发到各自云端。
 
-`router.ts` 的两种失败必须分开：`PrivacyBlocked`（有候选但都扛不住这个敏感级 → 去配本地模型）vs `NoProviderAvailable`（压根没有可用的 → 去配 key）。降级链里不合格的 provider 是**跳过**，不是「降级到弱模型」；全都不满足就硬失败。**没配本地模型时私有仓库解析硬失败是正确行为，不是故障。**
+`router.ts` 的两种失败必须分开：`PrivacyBlocked`（有候选但都扛不住这个敏感级 → 去配本地模型）vs `NoProviderAvailable`（压根没有可用的 → 去配 key）。降级链里不合格的 provider 是**跳过**，不是「降级到弱模型」；全都不满足就硬失败。**没配本地模型时私有仓库解析硬失败是正确行为，不是故障。** 保密级的 `NoProviderAvailable` 不说「去配 key」—— 配云端 key 救不了 nda，它指向设置里的「本机推理」；两种错误都带 `localDown`（链上选过、但此刻连不上的本机接入点），好把「没装」和「装了没开」说成两句话。
+
+**本机推理没有内置接入点（2026-10-04）。** 以前 `registry.ts` 里写死一个 `local:ollama`、模型 `qwen2.5-coder:7b`（可被 `ASSIT_OLLAMA_MODEL` 覆盖），所有任务的默认路由都指着它。机器上什么都没装时，设置页照样列着「local:ollama　qwen2.5-coder:7b　没装」—— 像一个配好了却坏掉的接入点，还点名了一个用户从没选过的模型，用户因此问「我本机有 qwen 吗」。现在：
+
+- **注册表里只有你配过的东西**，空配置就是空注册表、空路由表（`routesWithConfig` 返回 `{}`，任务不在表里 = `NoProviderAvailable`）。`DEFAULT_PROVIDERS` / `DEFAULT_ROUTES` 已删，任务清单看 `ALL_TASKS`
+- `models/local.ts` 探两家默认端口：Ollama 的 `127.0.0.1:11434/api/tags`、LM Studio 的 `127.0.0.1:1234/v1/models`。**只认这一家自己的返回形状**（端口上随便什么回了 200 不算），嵌入模型按名字筛掉（挑了它第一次生成就失败）。探测在 `settings:read` 里跑，**从不写配置、从不替人挑模型**
+- 人在那一行亲手挑了模型才写进 `providers.yaml`（`providers:use-local`，写之前现探一次、只收此刻真有的模型名）：`protocol: openai`、回环地址、`local_engine` 同时写上 —— 那一下点击就是「引擎声明」，系统照样证实不了端口后面不是中转。两家都走 OpenAI 兼容口，原来那个走 Ollama 原生 `/api/chat` 的 provider 删了
+- 改过端口的 Ollama、vLLM、llama.cpp 不猜，走「加一个接入点」手填回环地址并声明引擎
+- 本机接入点的 `isAvailable` 现在真去问一下 `/models`（任何 HTTP 回应都算开着）。以前一律回 true，Ollama 没开时路由照样选中它，报出来的是一句 `fetch failed`
+- **`ASSIT_OLLAMA_MODEL` / `OLLAMA_HOST` 不再读。** 理由同当年删 `api:anthropic`：环境变量是看不见的配置 —— 双击打开的 .app 读不到你 shell 里的变量，同一份配置在终端和应用里是两个答案，而设置页上什么都看不出来。CLI 用 `assit providers --use-local <ollama|lmstudio> --model <名字>` 选
 
 手动配的接入点只有 `openai` / `anthropic` 两种协议；key 进系统钥匙串（account 为 `model:<id>`），钥匙串不可用时**拒绝保存，不退化成写文件**。敏感级由**地址和声明的引擎身份共同决定**，两个都要：
 
@@ -433,6 +447,7 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 - `metrics.status=待补` → 渲染成占位符，**永不由模型填数字**
 - 档案字段永不经过改写模型
 - 结构扫描不调模型；模型只能给 `analyzeStructure` 算出来的节点贴标签、分类、排序，**加不进一个框，也连不出一条线**
+- **导入的模板只管排版**（`resume/templates/check.ts`）。模板印的字不过任何闸门、对每条经历都生效，一句 `::before{content:"主导："}` 就把全部「参与」升了级。所以 CSS 里会画到纸上的字符串只许标点（属性白名单之外一律查）、不许 `counter()` / `:has()` / 碰 `.r-todo` / 外链 `url()`，占位符样式写在行内 `!important`；LaTeX 是代码挡不住一切，能保证的是正文由我们生成、`\todoph` 在 `{{body}}` 处重新定义、模板自带的字里没有越级词。导入先用示例档案试排，排不出来不落盘
 
 四个维度是独立的，不要互相顶替：`verification_status`（事实核没核过）/ `responsibility_level`（历史责任）/ `readiness`（备战状态）/ `visibility`（可披露范围）。答不上来只降 readiness，不改历史责任。
 
@@ -455,7 +470,12 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
   要在这里单独登录），UA 用本机 Safari 的版本号、不冒充 Chrome；网站弹文件框时默认停在采用中的简历
 - `BrowserWindow.swift` —— 内置浏览器**面板**（`Panel.browser`，左网页、右侧栏；2026-10-03 从独立窗口
   收进主窗口，用户要求「一个窗口内完成」）、`BrowserPanel.show` 切面板并把主窗口叫出来、岗位池「内置浏览器」
-  入口、`--web-check`。目录可折叠（⌃⌘S / 工具条左端）、右侧栏可收起（工具条右端），右侧栏左缘能拖宽窄
+  入口、`--web-check`。**工具条住在标题栏那一带**（2026-10-04，和红绿灯同一行，控件中线对齐红绿灯；
+  标签条在它下面，当前那一签的墨线压在网页上沿那道分隔线上），右侧栏也从窗口上沿排、「这一页」坐在同一行 ——
+  做法是外层 GeometryReader 量安全区（标题栏高、横向位置），里层 `ignoresSafeArea` 从上沿排；量的那层必须在外面，
+  不让安全区的那层读到的是 0。只动这一个面板，别的面板照旧让出标题栏。目录收起时按窗口自己缩放钮的右缘让位
+  （不写死，各版系统红绿灯不一样）。那一带空着的地方照样能拖窗口（SwiftUI 宿主视图 `mouseDownCanMoveWindow` 为真），
+  点在按钮上照样是点按钮 —— `--web-check` 真点过。目录可折叠（⌃⌘S / 工具条左端）、右侧栏可收起（工具条右端），右侧栏左缘能拖宽窄
   （240–560，且给网页留至少 480，记住宽度；拖动带压在侧栏这一侧 —— 叠在 WKWebView 上的 SwiftUI 手势收不到鼠标）。**默认全览**
   （用户要求「不管面板多宽，默认看到整站」）：页面横向溢出时记下这个站的最小排版宽度（存偏好，下次第一眼就对），
   网页视图做成「可见尺寸 ÷ 缩放」那么大、贴框左上角（框裁掉超出部分），再用 `magnification` 按同一比例画小 ——
@@ -474,6 +494,10 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
   整体按一张校样排：标题宋体（`D.display`，只用在 ≥16 号）、数字衬线、底色暖纸、
   正文进 780 宽的版心（`panelSurface()`）。主操作用 `.buttonStyle(.ink)`，
   不用 `.borderedProminent` —— 后者是系统强调色（多半是蓝）。
+  **其余按钮不写样式，默认就是纸色按钮 `.paper`**（细墨线空心框，和 `.ink` 同尺寸；删除不上朱，字退成灰），
+  低频的写成旁注 `.note`，纯图标 `.icon`。按钮样式只能从树根往下传，而 sheet 是另一棵树、根上的进不去 ——
+  所以**弹 sheet 一律 `.paperSheet`、装视图树一律 `paperHost`**（`tests/shell-style.test.ts` 拦裸 `.sheet(` /
+  `NSHostingView(` 和系统按钮样式）。SwiftUI 的 `Menu` 在这个 App 里不认自定义按钮样式，能摊开就摊成按钮。
   core 的英文枚举（sent / chat / core_stack）过 `Words` 再上屏
 - 面板一个文件，重的那几个再拆一个 `*Editing.swift` 放 `AppModel` 的扩展
 
@@ -534,6 +558,7 @@ Windows（WebView2）要换的只有外壳那一侧：
 ```
 ChapterVerse.app/Contents/
   MacOS/ChapterVerse               swift build -c release
+  MacOS/cv-transcribe              同一次 release 编出来的转写小工具，约 300KB；识别模型由系统管，不在包里
   Resources/ChapterVerse.icns      由 apps/macos/AppIcon.png 现生成，见下
   Resources/node                   跑这个脚本的那个 node，106MB
   Resources/sidecar/sidecar.js     esbuild 打成一个文件，2.9MB
@@ -602,14 +627,18 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | 文件 | 断言 |
 |---|---|
 | `tests/guard.test.ts` | 渲染守门：待确认 claim 的最终 PDF 抛错；待补指标渲染成占位符；「参与」的 bullet 不含「主导/负责/Owner/led」 |
-| `tests/router.test.ts` | 路由守门：`private` 载荷在只有 `api:*`/`cli:*` 时抛 `PrivacyBlocked`；降级链跳过而非降级；「没配 key」和「敏感级不够」是两种可区分的错误 |
+| `tests/template-preview.test.ts` | 模板守门：导入的 CSS 加不了字（含转义、计数器、quotes）、藏不了占位符；LaTeX 模板自带越级词拒绝、`\todoph` 定义成空也藏不掉（真编译 + 提取文字）；试排失败不落盘；预览缓存键跟着排出来的全文走。逐条变异验过 |
+| `tests/router.test.ts` | 路由守门：`private` 载荷在只有 `api:*`/`cli:*` 时抛 `PrivacyBlocked`；降级链跳过而非降级；「没配 key」和「敏感级不够」是两种可区分的错误；空配置下没有任何内置接入点 |
+| `tests/local-inference.test.ts` | 本机推理守门（假 fetch、假钥匙串，不连任何端口）：没装 / 只有 Ollama / 只有 LM Studio / 两家都有；探测只碰 127.0.0.1、不写配置、不替人挑；选了模型才进路由并能处理 nda；没装说「去装」、装了没开说「连不上」；没声明引擎的回环地址到不了 nda。逐条变异验过 |
 | `tests/dedup.test.ts` | 去重守门：同岗位不同平台合并；同公司不同 `role_family` 放行；90 天内同 key 告警 |
 | `tests/redact.test.ts` | 脱敏守门：输入含 `AKIA…` / 内网 IP / 连接串 / 私钥块，断言输出不含 |
 | `tests/protocol.test.ts` | 契约守门：协议里每个通道都有实现、纯外壳通道没被 sidecar 也接一遍、反向能力外壳都给了、sidecar 不认识外壳、Swift 生成物没漂移 |
 | `tests/sidecar.test.ts` | 传输守门：真起一个 sidecar 进程走真实帧 —— 一来一回、异常变成结构化错误、反向调用、二进制（PCM）过 JSON 不坏、帧在任意字节位置被切开都能拼回来 |
+| `tests/shell-style.test.ts` | 外壳按钮守门（读 Swift 源码）：sheet / NSHostingView 只经 `paperSheet` / `paperHost`、两个入口确实挂了纸色按钮和纸底、不出现系统按钮样式（bordered / borderless / link…）。逐条变异验过 |
 | `tests/web-scripts.test.ts` | 页面脚本守门（vm + 手写 DOM 桩 `tests/dom-stub.ts`，不引 jsdom）：按钮不给 ref、label 三种取法、原生 setter 让 React 那层追踪认得、`<select>` 选中、文件读回名字和大小 |
 | `tests/maintain.test.ts` | 生命周期守门：下架按站算不按日历、粘贴的不下架不过期、保护名单逐项（投递 / 批准 / 待投 / 忽略 / 简历 / 面试 / 录音）、每条指向岗位的外键都在 `JOB_REFERENCES` 里、投递冻结的 JD 文件不回收、首轮没放行的访问记账不删。逐条变异验过 |
 | `tests/collect-target.test.ts` | 采集目标守门：招聘类型进 BOSS 地址、腾讯 / 字节换校招站（断言的是「问了什么」：参数名、项目号、请求头、城市码）、多城市按你列的顺序落、`hire_type` 不被契约丢掉；自动采集首轮不跑、正在用时让一拍、手动刚跑过不重来 |
+| `tests/transcribe-engine.test.ts` | 本机转写守门：用户自己装的 whisper 排在系统识别前面、没有引擎时的指引不提云端、系统识别「资源没装」是 NoLocalEngine 而不是一次失败、临时 WAV 用完即删（出错也删）、已是 16k 单声道不白转、导入存原件且读不出格式时采样率记 0。系统识别的工具一律是假的（注入状态 / 临时 shell 脚本），不碰真机识别。逐条变异验过 |
 | `tests/boss-dom.test.ts` | 读页面守门：合成 BOSS 页（照真实结构拼）逐字段、新版列表页右边嵌的详情（id 取那一块的链接）、吸顶横幅抢不走公司名、薪资混淆记 null、HR 名字不进来、改版报错不返回空、风控页 / 登录页 / 弹层上锁、JD 里的「身份验证」不触发、首轮 / 详情预算 |
 
 §12.3 还规定了一组纪律测试（路由表里的任务必须有调用方、CLI 声明的 option 必须被 action 读、正文不得出现「还没做 / 暂不支持」、源码不得出现 `.submit(`）—— **这几条仍然只有 DESIGN 里的规定，没有对应测试文件**，`--ui-check` 只覆盖了路径泄漏那一条。`tests/protocol.test.ts` 是这一类里第一个落地的，但它管的是调用契约，不是上面那四条。别把它们当成已有的防线。
@@ -641,8 +670,10 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 - 默认不存 HR 姓名职位（存加盐的用途限定标识）；手动录入的面经带他人姓名时提示去标识化
 - 凭据全走系统 keychain（shell 出 `security` / `secret-tool`，密码走 stdin **不进 argv**），DB 里只存引用名。Windows 无后端，明确失败而非退化
 - **这个工具不录音**（§8.5，2026-09-18 从「应用内一键录制」改回来的）。只接受导入你自己录好的文件：
-  WAV 直接存，非 WAV 有 ffmpeg 就转成 16kHz 单声道、没有就照样存档并标明「格式读不了」——
-  存档和转写是两件事，后者缺条件不该连累前者。音频按 `nda` 处理；
+  **存原件**（2026-10-04 改；以前转成 16kHz WAV 再存，每小时 115MB，m4a 原件二三十 MB），
+  非 WAV 用 ffprobe 或系统自带的 afinfo 读出时长和采样率，读不出来就照样存档并标明「格式读不了」——
+  存档和转写是两件事，后者缺条件不该连累前者。转写时才临时转一份 16kHz 单声道 WAV
+  （ffmpeg，没有就用系统自带的 afconvert），用完就删（`audio/convert.ts`、`withEngineWav`）。音频按 `nda` 处理；
   确认的点在「导入」之前，每次一遍，而且**记下的是你的声明，不是对方的同意**
 - **唯一的例外是模拟面试（§8.5.1，2026-09-29）：那一场没有第二个人，所以可以开麦。**
   边界不在「能不能开麦」，在**音频去哪了** —— 麦克风缓冲只喂给系统听写，
@@ -651,12 +682,22 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
   不退回服务端识别** —— 理由是这一条自己的：它的承诺是音频不落盘、不出机器，
   和上面录音转写开了逐次确认的云端路径无关，别因为那边开了就把这边也放开。
   别把这条例外扩大到真实面试：那边的音频里有对方的声音
+- **本机转写不用下几个 GB（§8.5，2026-10-04）。** 引擎按这个顺序挑：whisper.cpp（**你自己下过模型**才算）
+  → faster-whisper → **系统语音识别**（`apple-speech`）。最后这条是 macOS 自带的本机识别，模型由系统管理、
+  不占应用空间，没装 whisper 时就是它。它经随 App 带的 `cv-transcribe`（`apps/macos/Sources/cv-transcribe/`）调用：
+  core 像调 whisper-cli 一样起子进程、读一行 JSON —— **刻意不做成 HostProtocol 反向能力**，转写不该依赖外壳在场，
+  CLI 一样能用。工具里三条后端：SpeechTranscriber（macOS 26+，长音频模型，中文要先由系统下载，
+  **只在用户点「下载系统转写模型」/ `assit transcribe-engine --install` 时才下**，转写从不触发）→
+  DictationTranscriber（macOS 26+，开过中文听写的机器上已经在；它的资源状态会误报「可下载」，以 `installedLocales` 为准）→
+  SFSpeechRecognizer + `requiresOnDeviceRecognition`（macOS 13–25 的退路，要语音识别权限）。
+  **三条都只在本机**，没有一条会退回 Apple 的服务器；都不可用时报的是「去系统设置打开中文听写」和 whisper 安装指引，
+  不是云端。系统给的一条结果动辄二三十秒、横跨问和答，所以工具按逐词时间戳在句末标点和 ≥1 秒的停顿处切段
 - **转写默认本机，云端逐次可选（§8.5，2026-09-30 改）。** 云端转写要三件事同时成立：
   对某一个接入点单独勾「允许把面试录音发给它」（`accepts_recordings`，只对 openai 协议有意义，
   和 `accepts_private` 是两栏）；每份录音每次转写都显式选云端并再确认一次，没有「不再提示」；
   走哪里转的写进 `interview_recordings.transcribed_via`。**它永远不是本机失败后的自动兜底** ——
   本机引擎不在时报安装指引，不问「要不要试试云端」。`transcribe` 不经 `complete()` 路由，
-  所以别把它加进 `Task` / `DEFAULT_ROUTES`（§12.3「路由表里的任务必须有调用方」会名不副实）
+  所以别把它加进 `Task` / `ALL_TASKS`（§12.3「路由表里的任务必须有调用方」会名不副实）
 - 借用第三方代码前先核许可，并在 `vendor/THIRD_PARTY_NOTICES.md` 记一笔（来源、commit、许可、用在哪、借了什么）。BossHunter 是 PolyForm Noncommercial，**只读架构不碰代码**
 
 ## 写代码时

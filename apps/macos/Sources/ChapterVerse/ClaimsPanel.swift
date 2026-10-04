@@ -183,7 +183,7 @@ struct ClaimsPanel: View {
 
             HStack(spacing: D.inline) {
                 TextField("为什么（记进账本）", text: $note)
-                    .textFieldStyle(.roundedBorder).frame(maxWidth: 320)
+                    .textFieldStyle(.paper).frame(maxWidth: 320)
                 if c.status != "已确认" {
                     Button("确认") { Task { await model.setStatus(c.id, "已确认", note) } }
                         .buttonStyle(.ink).controlSize(.small)
@@ -253,7 +253,7 @@ struct ClaimsPanel: View {
                                 TextField("为什么（记进账本）", text: Binding(
                                     get: { autoNotes[e.eventId] ?? "" },
                                     set: { autoNotes[e.eventId] = $0 }))
-                                    .textFieldStyle(.roundedBorder).frame(maxWidth: 260)
+                                    .textFieldStyle(.paper).frame(maxWidth: 260)
                                 Button("撤销") { Task { await model.reviewAutoEdit(e.eventId, .reverted, why) } }
                                     .controlSize(.small).disabled(why.isEmpty)
                                 Button("维持") { Task { await model.reviewAutoEdit(e.eventId, .kept, why) } }

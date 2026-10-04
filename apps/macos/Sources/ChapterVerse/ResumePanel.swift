@@ -10,7 +10,6 @@ struct ResumePanel: View {
     @ObservedObject var model: AppModel
     @State private var mode = "draft"
     @State private var rewrite = false
-    @State private var template = ""
     @State private var jdText = ""
 
     var body: some View {
@@ -21,7 +20,7 @@ struct ResumePanel: View {
                 if let r = model.lastResume { result(r) }
                 boss
                 versions
-                templates
+                TemplateGallery(model: model)
             }
             .panelSurface()
         }
@@ -56,7 +55,7 @@ struct ResumePanel: View {
                     Text("最终稿").tag("final")
                 }.labelsHidden().frame(width: 130)
 
-                Picker("", selection: $template) {
+                Picker("", selection: $model.resumeTemplate) {
                     Text("默认模板").tag("")
                     ForEach(model.templates, id: \.id) { t in
                         Text(t.name).tag(t.id)
@@ -69,7 +68,7 @@ struct ResumePanel: View {
                     Task {
                         await model.generateResume(
                             mode: mode, rewrite: rewrite,
-                            template: template.isEmpty ? nil : template,
+                            template: model.resumeTemplate.isEmpty ? nil : model.resumeTemplate,
                             jdText: model.detail == nil ? jdText : nil)
                     }
                 }
@@ -322,28 +321,6 @@ struct ResumePanel: View {
                     }
                     Divider().overlay(D.rule)
                 }
-            }
-        }
-    }
-
-    @ViewBuilder private var templates: some View {
-        VStack(alignment: .leading, spacing: D.inline) {
-            SectionHead(text: "模板", count: model.templates.count)
-            ForEach(model.templates, id: \.id) { t in
-                LedgerRow(dense: true, leadWidth: 84) {
-                    Text(t.name).font(D.small)
-                } content: {
-                    HStack(alignment: .top, spacing: D.inline) {
-                        Prose(text: t.note, font: D.small).foregroundStyle(D.quiet)
-                        Spacer(minLength: D.inline)
-                        if let c = t.credit {
-                            // 借来的东西要记一笔来源和许可
-                            Text("\(c.source)　\(c.license)")
-                                .font(D.tiny).foregroundStyle(D.faint)
-                        }
-                    }
-                }
-                Divider().overlay(D.rule)
             }
         }
     }

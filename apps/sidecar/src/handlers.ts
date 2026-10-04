@@ -1,7 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import pathMod from 'node:path';
 import {
-  DEFAULT_PROVIDERS,
   bossCopy,
   screenResume,
   screensFor,
@@ -16,7 +15,10 @@ import {
   HostBrowserBridge,
   webSelfCheck,
   allTemplates,
-  importTemplate,
+  dropPreviews,
+  freeTemplateId,
+  importTemplateChecked,
+  previewTemplate,
   removeTemplate,
   probeLatex,
   ucGuard,
@@ -82,7 +84,8 @@ import {
   currentProfileVersion,
   drillBoard,
   dueToday,
-  buildProvider,
+  localInferenceStatus,
+  useLocalModel,
   detectBackend,
   facets,
   funnel,
@@ -137,6 +140,7 @@ import {
   latestPrepPackForJob,
   setPrepNote,
   engineStatus,
+  installSystemModel,
   redactTranscript,
   extractTurns,
   importTurns,
@@ -387,6 +391,11 @@ export function registerHandlers(): void {
   on('rec:transcribe', (id: string, via?: { cloud: string }) =>
     transcribeRecording(getDb(), id, { via: via?.cloud ? { cloud: via.cloud } : 'local' }));
   on('rec:engine', () => engineStatus());
+  // 下的是 Apple 的模型，不碰录音；可能要几分钟，期间别的调用照常走（子进程是异步的）
+  on('rec:install-engine', async () => {
+    await installSystemModel();
+    return engineStatus();
+  });
   // 录音 → 面经。两处人审在外壳里；这里的每一步都只做它那一件事
   on('rec:redact', (id: string) => redactTranscript(getDb(), id));
   on('rec:extract-turns', (input: { recordingId: string; redactedText: string }) =>
@@ -786,10 +795,15 @@ export function registerHandlers(): void {
   // 界面据此说明白该装什么，生成时会退回 HTML 排版而不是报错。
   on('templates:list', () => allTemplates());
   on('templates:latex-probe', () => probeLatex());
-  // 选文件、读、导入，一步在主进程里做完。
-  // 不开一个「读任意文本文件」的通道给渲染层 —— 那是 plan S0.6 明确要挡的
-  // 「拒绝任意本地路径」。路径从对话框来，到 importTemplate 结束，渲染层碰不到。
-  on('templates:import-file', async (engine: string) => {
+  // 预览和生成走同一条排版路径：网页模板由外壳排（host:pdf），LaTeX 由本机 TeX 排。
+  // 预览长什么样，生成出来就长什么样 —— 换一个「只为预览」的渲染器，两者迟早对不上
+  const hostPdf = (html: string, outPdf: string) => host('host:pdf', [html, outPdf]);
+  on('templates:preview', (id: string, source?: 'sample' | 'mine') =>
+    previewTemplate(getDb(), id, { source: source ?? 'sample', pdf: hostPdf, renderer: 'webkit' }));
+  // 选文件、读、校验、试排、导入，一步在 sidecar 里做完。
+  // 不开一个「读任意文本文件」的通道给外壳 —— 那是 plan S0.6 明确要挡的
+  // 「拒绝任意本地路径」。路径从对话框来，到这里结束，外壳碰不到。
+  on('templates:import-file', async (engine: 'html' | 'latex', meta?: { name?: string; source?: string; license?: string }) => {
     const latex = engine === 'latex';
     const file = await host('host:pick-file', [
       { title: latex ? '选择一个 .tex 模板' : '选择一段 CSS', extensions: [latex ? 'tex' : 'css'] },
@@ -799,15 +813,23 @@ export function registerHandlers(): void {
     // 一份简历模板不该有兆字节。超了多半是选错了文件
     if (st.size > 512 * 1024) throw new Error(`${(st.size / 1024).toFixed(0)}KB，太大了 —— 模板文件通常几 KB。选错文件了？`);
     const base = (file.split(/[/\\]/).pop() ?? 'tpl').replace(/\.(tex|css)$/i, '');
-    const id = base.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 39);
-    return importTemplate({
-      id: id || 'tpl',
-      name: base,
-      engine: latex ? 'latex' : 'html',
-      content: readFileSync(file, 'utf8'),
-    });
+    return importTemplateChecked(
+      {
+        id: freeTemplateId(base),
+        name: meta?.name?.trim() || base,
+        engine: latex ? 'latex' : 'html',
+        content: readFileSync(file, 'utf8'),
+        source: meta?.source,
+        license: meta?.license,
+      },
+      { pdf: hostPdf, renderer: 'webkit' },
+    );
   });
-  on('templates:remove', (id: string) => removeTemplate(id));
+  on('templates:remove', (id: string) => {
+    const gone = removeTemplate(id);
+    if (gone) dropPreviews(id);
+    return gone;
+  });
 
   // ── 简历版本与采用（plan S1.2）─────────────────────────────────────────
   //
@@ -1151,20 +1173,12 @@ export function registerHandlers(): void {
       };
     });
 
-    const builtins = [];
-    for (const spec of DEFAULT_PROVIDERS) {
-      let available = false;
-      try {
-        available = await buildProvider(spec).isAvailable();
-      } catch {
-        available = false;
-      }
-      builtins.push({ id: spec.id, kind: spec.kind, model: spec.model, available });
-    }
+    // 配置读不了时照样探：「这台机器上有没有 Ollama」和那个 YAML 坏没坏是两件事
+    const local = await localInferenceStatus({ version: 1, providers: entries });
 
     return {
       providers,
-      builtins,
+      local,
       configError,
       keychain: detectBackend(),
       // 只回 dbPath，而且只给「在访达中显示」用。
@@ -1234,6 +1248,10 @@ export function registerHandlers(): void {
     const e = toEntry(p);
     return listModels(e, readProviderKey(e.id));
   });
+
+  // 本机推理只有这一个写入口：人在「Ollama」那一行亲手挑了一个模型。
+  // 探测（settings:read）从不写配置 —— 探到了也不替人挑
+  on('providers:use-local', (engine, model) => useLocalModel(engine, model));
 
   // ── 专项练习（DESIGN §9.4）──────────────────────────────────────────────
   // 职能族从 rubric 的 target_roles 来：你投后端，就先看后端那几块，
