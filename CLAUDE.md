@@ -161,6 +161,7 @@ cd apps/macos && swift build
 ./.build/debug/ChapterVerse --shot out.png             # 离屏渲染成图（默认岗位池）
 CV_SHOT_SIZE=1180x1700 ./.build/debug/ChapterVerse --shot out.png facts   # 长表单要加高才拍得全
 ./.build/debug/ChapterVerse --shot out.png practice.tracks   # 指定面板；练习底下四栏写成 practice.<栏>
+CV_SHOT_TEMPLATE=tex-deedy ./.build/debug/ChapterVerse --shot out.png resume.template   # 模板点开的大图；resume.import 拍导入那张 sheet
 ./.build/debug/ChapterVerse --shot out.png jobs.sources      # 采集源面板（岗位池上的 sheet，离屏拍不到 sheet，所以单独摆）
 CV_WRITE_CHECK=1 ASSIT_DATA_DIR=<临时目录> ./.build/debug/ChapterVerse --ui-check   # 连写路径一起验
 ```
@@ -252,6 +253,7 @@ plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**�
 | 当时的 JD / PDF / 表单、导入原始资料 | `data/artifacts/` 内容寻址 | 历史版本不可覆盖 |
 | 评分、结构图、检索索引 | 可重算派生 | 已被历史投递引用的版本仍不可变，重算产生新 revision |
 | 个人知识库（Obsidian 等） | **别人的目录** | 只读。CV 存的只有一个路径和扫描规则，内容不复制、不同步、不写回 |
+| 导入的简历模板 | `config/templates/` 文件 | 配置，文件即真源、跟着备份走。示例内容的预览缓存在 `cache/`（不备份、可删）；「我的内容」预览带真名，只落系统临时目录、进程退出就删 |
 
 **动主张状态之前先看这张表**（§11.4）。文件真源不等于数据库可丢弃：改 claim 状态要走 `setClaimField`，不能只改 DB（会被 `sync` 覆盖），也不能把 `writeFileSync` 塞进 SQLite 事务里当成能一起回滚（R08 就是这个）。跨介质写入走 `db/file-ops.ts` 的 prepared → committed → published 协议，`openDb()` 启动时自动恢复未完成的操作。
 
@@ -445,6 +447,7 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 - `metrics.status=待补` → 渲染成占位符，**永不由模型填数字**
 - 档案字段永不经过改写模型
 - 结构扫描不调模型；模型只能给 `analyzeStructure` 算出来的节点贴标签、分类、排序，**加不进一个框，也连不出一条线**
+- **导入的模板只管排版**（`resume/templates/check.ts`）。模板印的字不过任何闸门、对每条经历都生效，一句 `::before{content:"主导："}` 就把全部「参与」升了级。所以 CSS 里会画到纸上的字符串只许标点（属性白名单之外一律查）、不许 `counter()` / `:has()` / 碰 `.r-todo` / 外链 `url()`，占位符样式写在行内 `!important`；LaTeX 是代码挡不住一切，能保证的是正文由我们生成、`\todoph` 在 `{{body}}` 处重新定义、模板自带的字里没有越级词。导入先用示例档案试排，排不出来不落盘
 
 四个维度是独立的，不要互相顶替：`verification_status`（事实核没核过）/ `responsibility_level`（历史责任）/ `readiness`（备战状态）/ `visibility`（可披露范围）。答不上来只降 readiness，不改历史责任。
 
@@ -624,6 +627,7 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | 文件 | 断言 |
 |---|---|
 | `tests/guard.test.ts` | 渲染守门：待确认 claim 的最终 PDF 抛错；待补指标渲染成占位符；「参与」的 bullet 不含「主导/负责/Owner/led」 |
+| `tests/template-preview.test.ts` | 模板守门：导入的 CSS 加不了字（含转义、计数器、quotes）、藏不了占位符；LaTeX 模板自带越级词拒绝、`\todoph` 定义成空也藏不掉（真编译 + 提取文字）；试排失败不落盘；预览缓存键跟着排出来的全文走。逐条变异验过 |
 | `tests/router.test.ts` | 路由守门：`private` 载荷在只有 `api:*`/`cli:*` 时抛 `PrivacyBlocked`；降级链跳过而非降级；「没配 key」和「敏感级不够」是两种可区分的错误；空配置下没有任何内置接入点 |
 | `tests/local-inference.test.ts` | 本机推理守门（假 fetch、假钥匙串，不连任何端口）：没装 / 只有 Ollama / 只有 LM Studio / 两家都有；探测只碰 127.0.0.1、不写配置、不替人挑；选了模型才进路由并能处理 nda；没装说「去装」、装了没开说「连不上」；没声明引擎的回环地址到不了 nda。逐条变异验过 |
 | `tests/dedup.test.ts` | 去重守门：同岗位不同平台合并；同公司不同 `role_family` 放行；90 天内同 key 告警 |

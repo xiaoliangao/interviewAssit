@@ -4160,6 +4160,70 @@ public struct TemplateCredit: Codable, Sendable {
     }
 }
 
+public struct TemplateImportResult: Codable, Sendable {
+    public let template: ResumeTemplate
+    public let warnings: [String]
+    public let preview: TemplatePreview
+
+    public init(template: ResumeTemplate, warnings: [String], preview: TemplatePreview) {
+        self.template = template
+        self.warnings = warnings
+        self.preview = preview
+    }
+}
+
+public struct TemplatePreview: Codable, Sendable {
+    public let templateId: String
+    public let source: TemplatePreview_source
+    public let ok: Bool
+    public let pdfPath: String?
+    public let needs: String?
+    public let error: String?
+    public let cached: Bool
+    public let note: String?
+
+    public init(templateId: String, source: TemplatePreview_source, ok: Bool, pdfPath: String? = nil, needs: String? = nil, error: String? = nil, cached: Bool, note: String? = nil) {
+        self.templateId = templateId
+        self.source = source
+        self.ok = ok
+        self.pdfPath = pdfPath
+        self.needs = needs
+        self.error = error
+        self.cached = cached
+        self.note = note
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TemplatePreview_source: String, Codable, Sendable, CaseIterable {
+    case sample = "sample"
+    case mine = "mine"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TemplatesImportFileArg0: String, Codable, Sendable, CaseIterable {
+    case html = "html"
+    case latex = "latex"
+}
+
+public struct TemplatesImportFileArg1: Codable, Sendable {
+    public let name: String?
+    public let source: String?
+    public let license: String?
+
+    public init(name: String? = nil, source: String? = nil, license: String? = nil) {
+        self.name = name
+        self.source = source
+        self.license = license
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum TemplatesPreviewArg1: String, Codable, Sendable, CaseIterable {
+    case sample = "sample"
+    case mine = "mine"
+}
+
 public struct TimelineEntry: Codable, Sendable {
     public let id: Double
     public let type: String
@@ -5972,6 +6036,14 @@ public extension SidecarClient {
         return try await call("tasks:cancel", args)
     }
 
+    /// `templates:import-file`
+    public func templatesImportFile(_ a0: TemplatesImportFileArg0, _ a1: TemplatesImportFileArg1?) async throws -> TemplateImportResult? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("templates:import-file", args)
+    }
+
     /// `templates:latex-probe`
     public func templatesLatexProbe() async throws -> LatexProbe {
         let args: [JSONValue] = []
@@ -5982,6 +6054,21 @@ public extension SidecarClient {
     public func templatesList() async throws -> [ResumeTemplate] {
         let args: [JSONValue] = []
         return try await call("templates:list", args)
+    }
+
+    /// `templates:preview`
+    public func templatesPreview(_ a0: String, _ a1: TemplatesPreviewArg1?) async throws -> TemplatePreview {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("templates:preview", args)
+    }
+
+    /// `templates:remove`
+    public func templatesRemove(_ a0: String) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("templates:remove", args)
     }
 
     /// `today:get`

@@ -26,10 +26,26 @@ import { splitPlaceholders, type ResumeBullet, type ResumeDoc } from '../doc.js'
  *       .r-entry-head > .r-what / .r-when
  *       .r-sub
  *     .r-bullets > .r-bullet
- *       .r-todo          待补占位符 —— 必须显眼，它是「这份还不能发」的信号
+ *       .r-todo          待补占位符 —— 必须显眼，它是「这份还不能发」的信号。
+ *                        样子写死在行内，不属于这份契约：导入的 CSS 不能碰它
  *       .r-claimref      对照表用的 claim id（只在草稿模式出现）
  * ```
  */
+
+/**
+ * 待补占位符的样子，写在行内、带 `!important`。
+ *
+ * 它是「这份还不能发出去」的信号，所以不归模板管：导入的 CSS 能换掉别的一切，
+ * 唯独不能把它藏起来或印得和正文一样。行内的 `!important` 是作者样式里优先级
+ * 最高的一层 —— 写在 `<style>` 里的话，一条够长的选择器链就能压过去。
+ * 能从祖先那边继承过来把它弄没的几项（字号 0、透明字色、`visibility`）在这里一并钉住。
+ */
+const TODO_LOCK = [
+  'display:inline', 'visibility:visible', 'opacity:1', 'position:static',
+  'font-size:max(1em,8pt)', 'color:#8a5a00', '-webkit-text-fill-color:#8a5a00',
+  'background:#fff3cd', 'border-bottom:1px dashed #c9911d', 'padding:0 2px',
+  'clip-path:none', 'filter:none', 'transform:none', 'text-indent:0', 'letter-spacing:normal',
+].map((d) => `${d}!important`).join(';');
 
 export function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -44,7 +60,7 @@ export function esc(s: string): string {
  */
 function bulletHtml(b: ResumeBullet, showClaimRefs: boolean): string {
   const body = splitPlaceholders(b)
-    .map((p) => (p.placeholder ? `<span class="r-todo">${esc(p.text)}</span>` : esc(p.text)))
+    .map((p) => (p.placeholder ? `<span class="r-todo" style="${TODO_LOCK}">${esc(p.text)}</span>` : esc(p.text)))
     .join('');
   const ref = showClaimRefs && b.claimId ? ` <span class="r-claimref">[${esc(b.claimId)}]</span>` : '';
   return body + ref;
@@ -124,9 +140,6 @@ body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
    得到的印象是「这人排版都做不好」，而那不是你的锅 */
 .r-entry{break-inside:avoid;page-break-inside:avoid}
 .r-section-title{break-after:avoid;page-break-after:avoid}
-/* 待补占位符必须显眼。它是「这份还不能发出去」的信号，
-   印成和正文一样的颜色等于没有信号 */
-.r-todo{background:#fff3cd;color:#8a5a00;border-bottom:1px dashed #c9911d;padding:0 2px}
 .r-claimref{color:#9aa0a6;font-size:8pt}
 `;
 

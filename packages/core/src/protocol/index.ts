@@ -5,7 +5,7 @@ import type {
   FollowUpResult, FunnelBucket, GhRepo, GhStatus, GroupBy, JobDetail, JobFilter, JobGroup, JobRow, MailAccountRow,
   MailScanResult, MailStatus, MdParseResult, MockPlan, PipelineRow,
   PracticeBoard, PracticeItem, PracticeQuery, Preflight, ProfileDraft, QuestionKind,
-  QueuedJob, RecordingRow, RepoStatus, ResumeTemplate, ResumeVersionRow,
+  QueuedJob, RecordingRow, RepoStatus, ResumeTemplate, ResumeVersionRow, TemplateImportResult, TemplatePreview,
   ReverseEdgeEffect, RubricDraft, SaveResult, SavedWriteup, ScheduleRevision, ScheduleRow,
   BridgeStatus, ScreenResult, ScreenRow, SessionRow, SourceDraft, SourceHealth,
   SourceRow, SourceRunResult, SyncReport,
@@ -343,9 +343,12 @@ export interface IpcProtocol {
   'tasks:list': { params: []; result: string[] };   // 目前没有调用方
 
   // ── templates ───────────────────────────────────────────────
-  'templates:import-file': { params: [engine: 'html' | 'latex']; result: ResumeTemplate | null };
+  // 选文件、校验、试排、落盘一步做完；meta 是你声明的名字、来源、许可。取消选文件回 null
+  'templates:import-file': { params: [engine: 'html' | 'latex', meta?: { name?: string; source?: string; license?: string }]; result: TemplateImportResult | null };
   'templates:latex-probe': { params: []; result: LatexProbe };
   'templates:list': { params: []; result: ResumeTemplate[] };
+  // 排一张预览。sample = 编出来的示例档案；mine = 你的档案 + 最近一版正文（只落临时目录）
+  'templates:preview': { params: [id: string, source?: 'sample' | 'mine']; result: TemplatePreview };
   'templates:remove': { params: [id: string]; result: boolean };
 
   // ── today ───────────────────────────────────────────────────
@@ -663,6 +666,7 @@ export const CHANNELS = [
   'templates:import-file',
   'templates:latex-probe',
   'templates:list',
+  'templates:preview',
   'templates:remove',
   'today:get',
   'tracks:add-exercise',
