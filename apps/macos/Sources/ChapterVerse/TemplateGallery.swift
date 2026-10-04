@@ -2,13 +2,17 @@ import AppKit
 import PDFKit
 import SwiftUI
 
-/// 简历面板底部的模板一栏：每一套都是一张真实排出来的缩略图，点开看整页。
+/// 简历面板底部的模板一栏：左边一列卡片（缩略图 + 简介，自己滚），右边是选中那一套的整页。
 ///
-/// 以前这里只有名字和一句描述。「深蓝小标题配细下划线」读十遍也想象不出那张纸 ——
+/// 照 BOSS 列表页的样子排：左边扫一眼挑，右边细看。以前是一张点开就比窗口还高的 sheet，
+/// 后来是铺满版心的两列大缩略图 —— 挑到第五排时右边那一页早就滚出屏幕了。
+/// 现在两栏各自滚、整块高度固定：挑哪张都看得见它的整页。
+///
+/// 只有名字和一句描述是不够的。「深蓝小标题配细下划线」读十遍也想象不出那张纸 ——
 /// 选模板是一个看图的决定。
 ///
 /// 缩略图的底一律是白的，深色模式下也是：它画的是要打印出来的那张纸，
-/// 不是界面的一部分。所以格子里的字用固定的灰，不用随外观变的 `D.quiet` ——
+/// 不是界面的一部分。所以纸上的字用固定的灰，不用随外观变的 `D.quiet` ——
 /// 那个在深色下是浅色，印在白纸上就看不见了。
 struct TemplateGallery: View {
     @ObservedObject var model: AppModel
@@ -16,8 +20,9 @@ struct TemplateGallery: View {
     @State private var viewing: String?
     @State private var importing = false
 
-    /// 左边两列缩略图的宽度。剩下的给右边那一页：版心 780 减掉它，页面约 470 宽，字还读得清
-    private static let listWidth = TemplateCard.width * 2 + D.group
+    static let listWidth: CGFloat = 300
+    /// 整块的高度。一屏放得下、又让右边那页至少露出大半张；再高就得滚面板才看得到底
+    static let height: CGFloat = 660
 
     var body: some View {
         VStack(alignment: .leading, spacing: D.group) {
@@ -33,31 +38,35 @@ struct TemplateGallery: View {
                 Button("导入模板…") { importing = true }.controlSize(.small)
             }
             Prose(text: model.previewSource == .sample
-                  ? "示例内容是编出来的，只为看版式。点左边一张，右边就是它的整页。"
+                  ? "示例内容是编出来的，只为看版式。在左边挑一套，右边就是它的整页。"
                   : "用你的档案和最近一版简历的正文排。只在这台机器上排，不存档，退出就删。",
                   font: D.small)
                 .foregroundStyle(D.quiet)
             if let p = model.previewProblem {
                 Prose(text: p, font: D.small).foregroundStyle(D.vermilion)
             }
-            // 就地看，不弹窗：以前点开是一张比窗口还高的 sheet，整页 A4 按 600 宽画，
-            // 小屏上连「关闭」都在屏幕外面
-            HStack(alignment: .top, spacing: D.group) {
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.fixed(TemplateCard.width), spacing: D.group, alignment: .topLeading),
-                                   count: 2),
-                    alignment: .leading, spacing: D.group
-                ) {
-                    ForEach(model.templates, id: \.id) { t in
-                        TemplateCard(model: model, template: t, viewing: t.id == current?.id) { viewing = t.id }
+            HStack(spacing: 0) {
+                ScrollView {
+                    LazyVStack(spacing: D.inline) {
+                        ForEach(model.templates, id: \.id) { t in
+                            TemplateCard(model: model, template: t, selected: t.id == current?.id) { viewing = t.id }
+                        }
                     }
+                    .padding(D.inline + 2)
                 }
-                .frame(width: Self.listWidth, alignment: .topLeading)
+                .frame(width: Self.listWidth)
+                .background(D.well)
+                Rectangle().fill(D.rule).frame(width: 1)
                 if let t = current {
                     TemplatePreviewPane(model: model, template: t)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    Spacer()
                 }
             }
+            .frame(height: Self.height)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(D.rule))
         }
         // 切「示例 / 我的」就重新要一遍；进面板时也要一遍（命中缓存的很快）
         .task(id: model.previewSource) { await model.loadTemplatePreviews() }
@@ -72,39 +81,58 @@ struct TemplateGallery: View {
     }
 }
 
-/// 一张模板：缩略图 + 名字 + 一行小字（引擎、是不是自己导入的、生成是不是用它）
+/// 左边一张卡片：小缩略图 + 名字 + 引擎 + 两行说明。
+///
+/// 选中的那张换沉一档的底、描一道墨线（和 BOSS 左栏的选中态一个意思）；
+/// 「生成用它」是另一件事，写成名字旁边的一个小标 —— 两件事别用同一个记号
 struct TemplateCard: View {
-    static let width: CGFloat = 120
+    static let thumbWidth: CGFloat = 60
     @ObservedObject var model: AppModel
     let template: ResumeTemplate
-    /// 右边正在看它。描边跟着「在看哪张」走；「生成用哪张」写在小字里 —— 两件事别用同一个记号
-    let viewing: Bool
+    let selected: Bool
     let open: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         let p = model.templatePreviews[model.previewKey(template.id)]
         let chosen = (model.resumeTemplate.isEmpty ? "classic" : model.resumeTemplate) == template.id
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 6) {
-                // 选中的那张在纸外面隔一圈再描边：描在纸边上的话，深色模式下白线压在白纸上就没了
-                TemplatePage(template: template, preview: p, width: Self.width - 6)
+            HStack(alignment: .top, spacing: D.group) {
+                TemplatePage(template: template, preview: p, width: Self.thumbWidth, compact: true)
                     .overlay(Rectangle().stroke(Color.black.opacity(0.12)))
-                    .padding(3)
-                    .overlay(Rectangle().stroke(viewing ? D.ink.opacity(0.8) : Color.clear, lineWidth: 1.5))
-                Text(template.name).font(D.small).foregroundStyle(D.ink).lineLimit(1)
-                Text(caption(chosen)).font(D.tiny).foregroundStyle(D.faint).lineLimit(1)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(template.name).font(D.bodyEmph).foregroundStyle(D.ink).lineLimit(1)
+                        Spacer(minLength: 4)
+                        if chosen {
+                            Text("生成用它").font(D.tiny).foregroundStyle(D.ink)
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .overlay(RoundedRectangle(cornerRadius: 3).stroke(D.ink.opacity(0.5)))
+                        }
+                    }
+                    Text(engineLine).font(D.tiny).foregroundStyle(D.faint).lineLimit(1)
+                    Text(template.note).font(D.small).foregroundStyle(D.quiet)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(width: Self.width, alignment: .leading)
+            .padding(D.inline + 2)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(selected ? D.sunken : (hovering ? D.paper.opacity(0.9) : D.paper)))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(selected ? D.ink.opacity(0.7) : D.rule, lineWidth: selected ? 1.2 : 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(template.note)
+        .onHover { hovering = $0 }
     }
 
-    private func caption(_ chosen: Bool) -> String {
+    private var engineLine: String {
         var parts = [template.engine == .latex ? "LaTeX" : "网页"]
         if template.custom == true { parts.append("自己导入的") }
-        if chosen { parts.append("生成用它") }
+        else if let c = template.credit { parts.append(c.source) }
         return parts.joined(separator: " · ")
     }
 }
@@ -114,6 +142,8 @@ struct TemplatePage: View {
     let template: ResumeTemplate
     let preview: TemplatePreview?
     let width: CGFloat
+    /// 卡片里那种 60 宽的小图：两行说明塞不下，只留一两个字，原因写在右边那栏
+    var compact = false
 
     /// 白纸上的字。固定的灰，见 TemplateGallery 顶上那段
     static let onPaper = Color(white: 0.42)
@@ -124,13 +154,14 @@ struct TemplatePage: View {
             if let p = preview, p.ok, let path = p.pdfPath {
                 PdfThumbView(path: path, width: width)
             } else if let p = preview, p.needs == "tex" {
-                note("需要先装 TeX\n才能预览这一个", color: Self.onPaper)
+                note(compact ? "要 TeX" : "需要先装 TeX\n才能预览这一个", color: Self.onPaper)
             } else if let p = preview {
                 // 自己导入的排不出来是你要修的；内置的排不出来是我们的问题，不上朱
-                note("排不出来", color: template.custom == true ? D.vermilion : Self.onPaper)
+                note(compact ? "排不出" : "排不出来", color: template.custom == true ? D.vermilion : Self.onPaper)
                     .help(p.error ?? "")
             } else {
-                note(template.engine == .latex ? "排版中…\nLaTeX 要十几秒" : "排版中…", color: Self.onPaper)
+                note(compact ? "排版中" : (template.engine == .latex ? "排版中…\nLaTeX 要十几秒" : "排版中…"),
+                     color: Self.onPaper)
             }
         }
         .frame(width: width, height: (width * 1.4142).rounded())
@@ -182,8 +213,8 @@ enum PdfThumb {
     }
 }
 
-/// 右边那一栏：这一套的整页（几页就往下排几页），加上来源、许可，和「生成时用这一套」。
-/// 页面宽度跟着这一栏走，不定死 —— 窗口多宽它就多宽，不会比窗口高出一截
+/// 右边那一栏：顶上一条固定的抬头（名字、说明、来源、「生成时用这一套」），底下整页自己滚。
+/// 页面宽度跟着这一栏量出来再画，不定死 —— 窗口多宽它就多宽
 struct TemplatePreviewPane: View {
     @ObservedObject var model: AppModel
     let template: ResumeTemplate
@@ -192,53 +223,62 @@ struct TemplatePreviewPane: View {
     var body: some View {
         let p = model.templatePreviews[model.previewKey(template.id)]
         let chosen = (model.resumeTemplate.isEmpty ? "classic" : model.resumeTemplate) == template.id
-        VStack(alignment: .leading, spacing: D.inline) {
-            HStack(alignment: .firstTextBaseline, spacing: D.inline) {
-                Text(template.name).font(D.bodyEmph)
-                Text(template.engine == .latex ? "LaTeX" : "网页").font(D.tiny).foregroundStyle(D.faint)
-                if template.custom == true { Text("自己导入的").font(D.tiny).foregroundStyle(D.faint) }
-                Spacer(minLength: D.inline)
-                Button(chosen ? "生成时已经用它" : "生成时用这一套") {
-                    model.resumeTemplate = template.id == "classic" ? "" : template.id
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                    Text(template.name).font(D.sectionTitle)
+                    Text(template.engine == .latex ? "LaTeX" : "网页").font(D.tiny).foregroundStyle(D.faint)
+                    if template.custom == true { Text("自己导入的").font(D.tiny).foregroundStyle(D.faint) }
+                    Spacer(minLength: D.inline)
+                    Button(chosen ? "生成时已经用它" : "生成时用这一套") {
+                        model.resumeTemplate = template.id == "classic" ? "" : template.id
+                    }
+                    .buttonStyle(.ink).controlSize(.small)
+                    .disabled(chosen)
                 }
-                .buttonStyle(.ink).controlSize(.small)
-                .disabled(chosen)
+                Text(template.note).font(D.small).foregroundStyle(D.quiet)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: D.group) {
+                    if let c = template.credit {
+                        // 借来的东西要记一笔来源和许可。自己导入的那份是你填的 —— 记下的是声明，不是证明
+                        Text((template.custom == true ? "你填的来源：" : "版式参考：") + "\(c.source)　许可：\(c.license)")
+                            .font(D.tiny).foregroundStyle(D.faint).textSelection(.enabled).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    if let p, p.ok, let path = p.pdfPath {
+                        Button("在「预览」里打开") { model.openFile(path) }.buttonStyle(.note)
+                            .help("要放大、选字或者打印的话")
+                    }
+                    if template.custom == true {
+                        Button("删掉这一套") { confirmDelete = true }.buttonStyle(.note)
+                    }
+                }
+                if model.previewSource == .mine, let n = p?.note {
+                    Text(n).font(D.tiny).foregroundStyle(D.faint)
+                }
             }
-            Prose(text: template.note, font: D.small).foregroundStyle(D.quiet)
-            HStack(spacing: D.group) {
-                if let c = template.credit {
-                    // 借来的东西要记一笔来源和许可。自己导入的那份是你填的 —— 记下的是声明，不是证明
-                    Text((template.custom == true ? "你填的来源：" : "版式参考：") + "\(c.source)　许可：\(c.license)")
-                        .font(D.tiny).foregroundStyle(D.faint).textSelection(.enabled).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                if let p, p.ok, let path = p.pdfPath {
-                    Button("在「预览」里打开") { model.openFile(path) }.buttonStyle(.note)
-                        .help("要放大、选字或者打印的话")
-                }
-                if template.custom == true {
-                    Button("删掉这一套") { confirmDelete = true }.buttonStyle(.note)
-                }
-            }
-            if model.previewSource == .mine, let n = p?.note {
-                Text(n).font(D.tiny).foregroundStyle(D.faint)
-            }
+            .padding(.horizontal, D.group + 4)
+            .padding(.vertical, D.group)
+            Rectangle().fill(D.rule).frame(height: 1)
 
-            Group {
-                if let p, p.ok, let path = p.pdfPath {
-                    PdfPagesView(path: path)
-                } else if let p, p.needs == "tex" {
-                    reason("需要先装 TeX 才能预览这一个。推荐装 tectonic：只有一个程序，宏包用到时自己下载；"
-                           + "不想装的话，网页那几套不需要任何额外安装。", owed: false)
-                } else if let p {
-                    reason(p.error ?? "排不出来", owed: template.custom == true)
-                } else {
-                    reason(template.engine == .latex ? "正在排版。LaTeX 第一次排一张要十几秒。" : "正在排版。", owed: false)
+            ScrollView {
+                Group {
+                    if let p, p.ok, let path = p.pdfPath {
+                        PdfPagesView(path: path)
+                    } else if let p, p.needs == "tex" {
+                        reason("需要先装 TeX 才能预览这一个。推荐装 tectonic：只有一个程序，宏包用到时自己下载；"
+                               + "不想装的话，网页那几套不需要任何额外安装。", owed: false)
+                    } else if let p {
+                        reason(p.error ?? "排不出来", owed: template.custom == true)
+                    } else {
+                        reason(template.engine == .latex ? "正在排版。LaTeX 第一次排一张要十几秒。" : "正在排版。", owed: false)
+                    }
                 }
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
+            // 换一套就回到第一页的顶上：上一套翻到第二页，新的一套不该从半截开始
+            .id(template.id)
             .background(D.sunken)
-            .overlay(Rectangle().stroke(D.rule))
         }
         .confirmationDialog("删掉「\(template.name)」？", isPresented: $confirmDelete) {
             Button("删掉", role: .destructive) {
@@ -259,16 +299,14 @@ struct TemplatePreviewPane: View {
     }
 }
 
-/// 整份 PDF，一页接一页往下排，宽度跟着外面那一栏。
+/// 整份 PDF，一页接一页往下排，宽度跟着外面那一栏。滚动交给外面（右栏自己那个 ScrollView）。
 ///
-/// 不套自己的 ScrollView：它就在简历面板里，面板本身会滚 —— 滚动里再套滚动，
-/// 鼠标在页面上滚的时候到底谁动，看运气。
 /// 画成图而不是嵌 PDFView：PDFView 的页面是异步分块画的，离屏截图（`--shot`）
 /// 拍到的是一张白纸 —— 拍不出来的东西就没法对着图调。要放大、选字、打印，
-/// 上面有「在『预览』里打开」
+/// 抬头里有「在『预览』里打开」
 struct PdfPagesView: View {
     let path: String
-    @State private var width: CGFloat = 460
+    @State private var width: CGFloat = 440
 
     var body: some View {
         let count = PdfThumb.pageCount(path)
@@ -277,9 +315,10 @@ struct PdfPagesView: View {
                 PdfPageImage(path: path, index: i, width: width)
                     .frame(width: width, height: (width * 1.4142).rounded())
                     .overlay(Rectangle().stroke(Color.black.opacity(0.12)))
+                    .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
             }
         }
-        .padding(D.inline + 4)
+        .padding(D.group + 4)
         .frame(maxWidth: .infinity)
         // 量出这一栏有多宽再画：页面按两倍像素画，宽度变了要重画，所以宽度进 PdfPageImage 的 task id
         .background(GeometryReader { g in
@@ -289,7 +328,7 @@ struct PdfPagesView: View {
         })
     }
 
-    private func fit(_ w: CGFloat) -> CGFloat { max(240, (w - 2 * (D.inline + 4)).rounded(.down)) }
+    private func fit(_ w: CGFloat) -> CGFloat { max(240, (w - 2 * (D.group + 4)).rounded(.down)) }
 }
 
 struct PdfPageImage: View {

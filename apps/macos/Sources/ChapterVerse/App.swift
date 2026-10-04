@@ -1696,7 +1696,7 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
         let tid = ProcessInfo.processInfo.environment["CV_SHOT_TEMPLATE"] ?? "classic"
         if subTab == "template", let t = model.templates.first(where: { $0.id == tid }) {
             let pane = TemplatePreviewPane(model: model, template: t)
-                .frame(width: D.column - TemplateCard.width * 2 - D.group * 2)
+                .frame(width: D.column - TemplateGallery.listWidth - 1, height: TemplateGallery.height)
                 .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(D.paper)
             return await shoot(pane, size: shotSize(), to: path, model: model)
         }
