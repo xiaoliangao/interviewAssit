@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Profile } from '@assit/contract';
 import {
   createBackup,
   deleteSecret,
@@ -9,14 +10,18 @@ import {
   getSecret,
   mailStatus,
   openDb,
+  paths,
+  readProfileDraft,
   readProviderConfig,
   readProviderKey,
   saveMailAccount,
+  saveProfileDraft,
   saveProviderConfig,
   saveProviderKey,
   secretsFile,
   setSecret,
   useLegacyKeychain,
+  withLocalFields,
   type Db,
   type LegacyKeychain,
 } from '@assit/core';
@@ -92,6 +97,45 @@ describe('一个文件记全部密钥', () => {
     };
     walk(dest);
     expect(hits).toEqual([]);
+  });
+
+  it('证件号码、紧急联系人：存进密钥文件、不进 profile.yaml、不跟着备份走；读回来并进个人资料；清空一格就删那一项', async () => {
+    const ID = '110101199001011234';
+    fs.mkdirSync(path.dirname(paths.profile), { recursive: true });
+    // 早一版证件号码存在 yaml 里：读得到，下一次保存就搬走
+    fs.writeFileSync(paths.profile, `fields:\n  name.zh: 张三\n  id.number: "${ID}"\n`);
+    const d = readProfileDraft();
+    expect(d.fields['id.number']).toBe(ID);
+    d.fields['emergency.name'] = '王小梅';
+    d.fields['emergency.phone'] = '13900001111';
+    saveProfileDraft(d);
+    const yaml = fs.readFileSync(paths.profile, 'utf8');
+    for (const v of [ID, '王小梅', '13900001111']) expect(yaml).not.toContain(v);
+    expect(yaml).toContain('张三');
+    expect(all()).toMatchObject({ 'profile:id.number': ID, 'profile:emergency.name': '王小梅', 'profile:emergency.phone': '13900001111' });
+    expect(readProfileDraft().fields).toMatchObject({ 'name.zh': '张三', 'id.number': ID, 'emergency.phone': '13900001111' });
+    expect(withLocalFields(Profile.parse({ fields: { 'name.zh': '张三' } })).fields['id.number']).toBe(ID);
+
+    const dest = path.join(out, 'bk');
+    await createBackup(dest, { db });
+    const hits: string[] = [];
+    const walk = (dd: string): void => {
+      for (const e of fs.readdirSync(dd, { withFileTypes: true })) {
+        const p = path.join(dd, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (fs.readFileSync(p).includes(ID) || fs.readFileSync(p).includes('13900001111')) hits.push(path.relative(dest, p));
+      }
+    };
+    walk(dest);
+    expect(hits).toEqual([]);
+
+    // 界面上清空一格：草稿里就没有这个键了
+    const d2 = readProfileDraft();
+    delete d2.fields['emergency.phone'];
+    saveProfileDraft(d2);
+    expect(readProfileDraft().fields['emergency.phone']).toBeUndefined();
+    expect(readProfileDraft().fields['emergency.name']).toBe('王小梅');
+    expect(all()['profile:emergency.phone']).toBeUndefined();
   });
 
   it('空字符串 = 删掉；删接入点时 key 一起删；邮箱密码不修剪首尾空格', () => {

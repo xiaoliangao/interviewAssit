@@ -52,12 +52,14 @@ struct FormAgentPane: View {
                     ProgressView().controlSize(.small)
                     Text("正在填写… 第 \(Int(run.step) + 1) 步").font(D.small)
                 }
+                resumeLine
                 if let s = run.steps.last {
                     lines(s.lines.suffix(6).map { ($0.ok, $0.text) })
                 }
                 Button("停止", action: onStop).controlSize(.small)
             } else {
                 Text(summary).font(D.small)
+                resumeLine
                 if let m = run.message, run.stop != .done {
                     Prose(text: m, font: D.small).foregroundStyle(run.stop == .error ? D.vermilion : D.quiet)
                 }
@@ -82,6 +84,19 @@ struct FormAgentPane: View {
                 Button("关闭", action: onClose).controlSize(.small)
             }
         }
+    }
+
+    /// 这一轮传哪份简历。为别的岗位定制的那份上朱：传之前你多半想换一份
+    private var resumeLine: some View {
+        let (text, owed): (String, Bool) = {
+            guard let r = run.resume else { return ("简历：未采用，文件框留给你", false) }
+            switch r.kind {
+            case .job: return ("简历：为这个岗位定制 · \(r.label)", false)
+            case .general, .given: return ("简历：通用版 · \(r.label)", false)
+            case .other: return ("简历：为其他岗位定制 · \(r.label)", true)
+            }
+        }()
+        return Prose(text: text, font: D.tiny).foregroundStyle(owed ? D.vermilion : D.quiet)
     }
 
     private var summary: String {
@@ -343,6 +358,7 @@ extension FormAgentView {
             step: running ? 2 : 3, maxSteps: 24, done: !running, stop: running ? nil : .done,
             message: running ? nil : "已完成", steps: [step], filled: running ? Array(filled.prefix(5)) : filled,
             uploaded: running ? nil : "resume.pdf",
+            resume: FormAgentView_resume(label: "后端开发实习生 · 第 2 版", kind: .job),
             left: running ? [] : [FormAgentView_leftItem(field: "内推码", why: "个人资料中没有"),
                                   FormAgentView_leftItem(field: "紧急联系人姓名", why: "填写的是别人")],
             failed: [], requiredEmpty: running ? [] : ["紧急联系人电话"], submitted: false)

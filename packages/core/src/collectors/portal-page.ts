@@ -118,6 +118,26 @@ export function portalPageOf(url: string): PortalPage | null {
   return null;
 }
 
+/**
+ * 申请页（填表的那一页）是哪个岗位的：字节和飞书招聘建的官网，申请页地址里带着和详情页同一个岗位 id
+ * （`/experienced/resume/<id>/apply` ↔ `/experienced/position/<id>/detail`，2026-10-05 对过用户池里的岗位）。
+ * 只用来认「这张表是哪个岗位的」—— 好上传为这个岗位定制的简历、把填表记录挂对岗位；不当详情页读，这一页上没有 JD
+ */
+export function applyPageOf(url: string): { platform: string; platformJobId: string } | null {
+  let u: URL;
+  try { u = new URL(url); } catch { return null; }
+  if (u.hostname.toLowerCase() === 'jobs.bytedance.com') {
+    const m = u.pathname.match(/^\/[a-z-]+\/resume\/(\d+)\/apply\/?$/i);
+    return m ? { platform: 'bytedance', platformJobId: m[1]! } : null;
+  }
+  const f = parseFeishuUrl(url);
+  if (f) {
+    const m = u.pathname.match(/^\/[^/]+\/resume\/([\w-]+)\/apply\/?$/i);
+    return m ? { platform: 'feishu', platformJobId: `${f.tenant}:${m[1]}` } : null;
+  }
+  return null;
+}
+
 /** 认得的小标题。只认整块字就是这几个词的元素，「职位描述如下」这种正文句子不算 */
 const HEADINGS = [
   '职位描述', '岗位描述', '职位详情', '岗位职责', '工作职责', '职位职责', '工作内容', '课题描述', '课题背景',

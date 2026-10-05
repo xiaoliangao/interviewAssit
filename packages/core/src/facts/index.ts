@@ -3,6 +3,7 @@ export * from './validate.js';
 export * from './sync.js';
 export * from './version.js';
 export * from './edit.js';
+export * from './local-fields.js';
 export * from './requests.js';
 export * from './templates.js';
 export * from './claims-write.js';

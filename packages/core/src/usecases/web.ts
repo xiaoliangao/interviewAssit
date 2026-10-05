@@ -6,7 +6,7 @@ import { artifactPath } from '../artifacts.js';
 import type { BrowserBridge } from '../collectors/bridge/types.js';
 import { RiskTripped, SITE_MATCHERS } from '../collectors/cdp-run.js';
 import { parseFeishuUrl } from '../collectors/cn-portals.js';
-import { PORTAL_DETAIL_JS, parsePortalDetail, portalPageOf, type PortalPage } from '../collectors/portal-page.js';
+import { PORTAL_DETAIL_JS, applyPageOf, parsePortalDetail, portalPageOf, type PortalPage } from '../collectors/portal-page.js';
 import { loadRegistry } from '../collectors/registry.js';
 import { loadSources } from '../collectors/run.js';
 import type { SiteMatcher } from '../collectors/cdp.js';
@@ -54,10 +54,10 @@ export interface WebPageContext {
   /** 90 天内投过同公司同类岗（另一条挂牌）。提醒，不是禁止 */
   cooldown: { blocked: boolean; reason: string; daysAgo: number | null } | null;
   /**
-   * 网站弹文件框时默认停在哪份简历上：这个岗位采用的那一版，没有就是最近采用的一版。
+   * 网站弹文件框时默认停在哪份简历上、助手上传哪一份：见 `uploadDefault`。
    * 路径只给外壳定位文件框用，界面上不印
    */
-  resume: { path: string; label: string } | null;
+  resume: UploadResume | null;
   /** 在内置浏览器里替这个岗位填过、还没并进投递记录的网申表。记录投递时一并存档 */
   forms: number;
 }
@@ -86,19 +86,39 @@ function versionsOrNull(): Versions | null {
   }
 }
 
-/** 采用中的那一版简历的 PDF。HTML 兜底的版本（PDF 没出来）没有可传的文件 */
-export function uploadDefault(db: Db, jobId: string | null): WebPageContext['resume'] {
-  const forJob = jobId ? adoptedFor(db, jobId) : null;
-  const latest = forJob ?? (db
-    .prepare(
-      `SELECT label, rendered_sha256 renderedSha256 FROM resume_versions
-        WHERE adopted_at IS NOT NULL AND rendered_sha256 IS NOT NULL
+export interface UploadResume {
+  path: string;
+  label: string;
+  /** 是哪一版（resume_versions.id）：记投递时指回它，「这一句是从哪条经历要点来的」才查得到 */
+  versionId: string | null;
+  /** job = 为这个岗位定制、采用了的那一版；general = 采用的通用版；other = 为别的岗位定制的（最后的退路） */
+  kind: 'job' | 'general' | 'other';
+}
+
+/**
+ * 给这个岗位传哪份简历（2026-10-05 用户：「助手也要可以自动上传后面完善的 JD 定制化简历」）：
+ * 为这个岗位定制并采用的那一版 → 采用的通用版（不挂岗位的）→ 最近采用的任何一版。
+ * 只认采用过的、渲染出 PDF 的 —— 采用是「这一版就是要发出去的」那个人工动作，预览版、没出 PDF 的不传
+ */
+export function uploadDefault(db: Db, jobId: string | null): UploadResume | null {
+  const pick = (where: string, ...args: unknown[]): { id: string; label: string; renderedSha256: string } | null =>
+    (db.prepare(
+      `SELECT id, label, rendered_sha256 renderedSha256 FROM resume_versions
+        WHERE adopted_at IS NOT NULL AND rendered_sha256 IS NOT NULL ${where}
         ORDER BY adopted_at DESC LIMIT 1`,
-    )
-    .get() as { label: string; renderedSha256: string } | undefined) ?? null;
-  if (!latest?.renderedSha256) return null;
-  const file = artifactPath(latest.renderedSha256, 'resume.pdf');
-  return fs.existsSync(file) ? { path: file, label: latest.label } : null;
+    ).get(...args) as { id: string; label: string; renderedSha256: string } | undefined) ?? null;
+  const forJob = jobId ? adoptedFor(db, jobId) : null;
+  const tries: [UploadResume['kind'], { id: string; label: string; renderedSha256: string | null } | null][] = [
+    ['job', forJob ? { id: forJob.id, label: forJob.label, renderedSha256: forJob.renderedSha256 ?? null } : null],
+    ['general', pick('AND job_id IS NULL')],
+    ['other', pick('')],
+  ];
+  for (const [kind, v] of tries) {
+    if (!v?.renderedSha256) continue;
+    const file = artifactPath(v.renderedSha256, 'resume.pdf');
+    if (fs.existsSync(file)) return { path: file, label: v.label, versionId: v.id, kind };
+  }
+  return null;
 }
 
 export interface WebOutlineResult {
@@ -165,6 +185,15 @@ export function context(db: Db, url: string, pageJobId: string | null = null): W
         .prepare('SELECT id, job_id jobId FROM postings WHERE platform = ? AND platform_job_id = ?')
         .get(portal.platform, portal.platformJobId) as { id: string; jobId: string } | undefined;
       return hit ? withJob(db, base2, hit, true) : { ...base2, resume: uploadDefault(db, null) };
+    }
+    // 申请页（字节 / 飞书招聘的 /resume/<id>/apply）：地址里是同一个岗位 id，认出池里那条。
+    // 不给「收进岗位池」（这一页上没有 JD），只为了上传这个岗位的定制简历、把填的表挂对岗位
+    const apply = applyPageOf(url);
+    if (apply) {
+      const hit = db
+        .prepare('SELECT id, job_id jobId FROM postings WHERE platform = ? AND platform_job_id = ?')
+        .get(apply.platform, apply.platformJobId) as { id: string; jobId: string } | undefined;
+      if (hit) return withJob(db, { ...base, site: apply.platform, siteLabel: '官网', platformJobId: apply.platformJobId }, hit, true);
     }
     // 别的官网页按挂牌的地址认：网申那一栏点「在官网上打开」开的就是这个地址。
     // 认出来照样给池里那条、投过没、冷却和「记录这次投递」—— 官网的投递也在这里点完回来记

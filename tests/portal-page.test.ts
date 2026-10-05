@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   HostBrowserBridge,
   PORTAL_DETAIL_JS,
+  applyPageOf,
   citiesInText,
   PortalPageUnreadable,
   ingestPosting,
@@ -221,6 +222,22 @@ describe('收进岗位池（web:context / web:ingest-current）', () => {
     const row = db.prepare(`SELECT j.city, j.attrs FROM postings p JOIN jobs j ON j.id = p.job_id WHERE p.platform = 'meituan'`).get() as { city: string; attrs: string };
     expect(row.city).toBe('北京');
     expect(JSON.parse(row.attrs).hire_type).toMatchObject({ value: '实习' });
+  });
+
+  it('申请页（/resume/<id>/apply）认得出池里那个岗位，好传为它定制的简历；不给「收进岗位池」', async () => {
+    expect(applyPageOf('https://jobs.bytedance.com/experienced/resume/7660694249809692981/apply')).toEqual({ platform: 'bytedance', platformJobId: '7660694249809692981' });
+    expect(applyPageOf('https://acme-demo.jobs.feishu.cn/campus/resume/7590000000000000001/apply')).toEqual({ platform: 'feishu', platformJobId: 'acme-demo:7590000000000000001' });
+    expect(applyPageOf(BD_URL)).toBeNull();
+    expect(applyPageOf('https://jobs.bytedance.com/campus/resume/abc/apply')).toBeNull();
+    const apply = 'https://jobs.bytedance.com/campus/resume/7667878785178552629/apply';
+    // 池里还没有：什么都不认（这一页上没有 JD，收不了）
+    expect(ucWeb.context(db, apply)).toMatchObject({ job: null, platformJobId: null });
+    const api = ingestPosting(db, Posting.parse({
+      platform: 'bytedance', platform_job_id: '7667878785178552629', url: BD_URL, company_name: '字节跳动',
+      title: 'XR系统应用开发工程师 – 移动OS', city: '北京', jd_text: '职位描述\n负责 XR 系统应用的设计与开发', apply_channel: 'form',
+      collected_by: 'bytedance@1', collected_at: new Date().toISOString(),
+    }));
+    expect(ucWeb.context(db, apply).job).toMatchObject({ jobId: api.jobId, postingId: api.postingId });
   });
 
   it('手收的和订阅采到的是同一条挂牌', async () => {

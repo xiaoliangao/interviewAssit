@@ -63,7 +63,7 @@ describe('OpenAI 协议：被点名拒绝的参数才改', () => {
 
   it('别的 400 不重试，原样报', async () => {
     const f = fakeFetch(() => ({ status: 400, json: { error: { message: 'Invalid model', param: 'model' } } }));
-    await expect(openaiProvider(spec, () => 'sk-x', f.impl).complete(req)).rejects.toThrow(/api:t 400: .*Invalid model/);
+    await expect(openaiProvider(spec, () => 'sk-x', f.impl).complete(req)).rejects.toThrow(/api:t 拒绝了请求（400）：.*Invalid model/);
     expect(f.bodies).toHaveLength(1);
   });
 

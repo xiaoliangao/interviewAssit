@@ -67,20 +67,28 @@ struct FactsPanel: View {
         .init(key: "email", label: "邮箱", required: true, placeholder: "you@example.com", span: 6),
         .init(key: "wechat", label: "微信号"),
         .init(key: "qq", label: "QQ 号"),
-        .init(key: "id.type", label: "证件类型",
-              options: ["", "居民身份证", "护照", "港澳居民来往内地通行证", "台湾居民来往大陆通行证", "外国人永久居留身份证"]),
-        .init(key: "id.number", label: "证件号码", span: 6),
         .init(key: "political", label: "政治面貌",
               options: ["", "群众", "共青团员", "中共党员", "民主党派", "其他"]),
         .init(key: "ethnicity", label: "民族", placeholder: "汉族"),
         .init(key: "marital", label: "婚姻状况", options: ["", "未婚", "已婚", "保密"]),
-        .init(key: "city", label: "现居城市", placeholder: "杭州"),
+        .init(key: "city", label: "现居城市", placeholder: "杭州", span: 4),
         // 籍贯和户口是两个字段，国企表单分开问 —— 别合并。并排放，差别一眼看得见
-        .init(key: "hometown", label: "籍贯", placeholder: "浙江 杭州", span: 6),
-        .init(key: "hukou", label: "户口所在地", placeholder: "浙江 杭州", span: 6),
+        .init(key: "hometown", label: "籍贯", placeholder: "浙江 杭州", span: 4),
+        .init(key: "hukou", label: "户口所在地", placeholder: "浙江 杭州", span: 4),
         .init(key: "github", label: "GitHub", placeholder: "https://github.com/…", span: 4),
         .init(key: "linkedin", label: "LinkedIn", placeholder: "https://linkedin.com/in/…", span: 4),
         .init(key: "website", label: "个人主页 / 博客", placeholder: "https://…", span: 4),
+    ]
+
+    /// 只存在本机的那几项（core 的 `LOCAL_FIELDS`）：存进密钥文件、不进个人资料文件、不进备份，填表时不给模型看。
+    /// 单开一节是为了让「这几项去哪了」一眼看得见 —— 和基本信息混在一起，人会以为它们也跟着备份走
+    private static let local: [Field] = [
+        .init(key: "id.type", label: "证件类型",
+              options: ["", "居民身份证", "护照", "港澳居民来往内地通行证", "台湾居民来往大陆通行证", "外国人永久居留身份证"], span: 4),
+        .init(key: "id.number", label: "证件号码", span: 8),
+        .init(key: "emergency.name", label: "紧急联系人", span: 4),
+        .init(key: "emergency.relation", label: "与本人关系", options: ["", "父亲", "母亲", "配偶", "兄弟姐妹", "朋友", "其他"], span: 4),
+        .init(key: "emergency.phone", label: "紧急联系人电话", span: 4),
     ]
 
     /// 教育经历允许「其他」，rubric 的最高学历不允许 —— contract 里就是两个枚举。
@@ -104,6 +112,7 @@ struct FactsPanel: View {
                     }
                     .padding(.bottom, D.group)
                     basicSection(v)
+                    localSection(v)
                     rubricSection(v)
                     internSection()
                     recordsSection("教育经历", kind: .education)
@@ -137,6 +146,20 @@ struct FactsPanel: View {
         section("基本信息", note: "按原样用于简历和网申表单，不会经过 AI 处理") {
             FormGrid {
                 ForEach(Self.rows(Self.basic), id: \.first!.key) { row in
+                    GridRow {
+                        ForEach(row, id: \.key) { f in
+                            fieldCell(v, f).gridCellColumns(f.span)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func localSection(_ v: FactsView) -> some View {
+        section("证件与紧急联系人", note: "只保存在本机，不进备份，填表时不发给 AI。") {
+            FormGrid {
+                ForEach(Self.rows(Self.local), id: \.first!.key) { row in
                     GridRow {
                         ForEach(row, id: \.key) { f in
                             fieldCell(v, f).gridCellColumns(f.span)

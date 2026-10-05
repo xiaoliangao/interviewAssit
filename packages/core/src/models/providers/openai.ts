@@ -1,5 +1,6 @@
 import type { Provider, ProviderSpec } from '../types.js';
 import type { FetchLike } from '../probe.js';
+import { ProviderHttpError } from '../http-error.js';
 
 /**
  * 新一代 OpenAI 模型（推理模型）不认 `max_tokens`、要 `max_completion_tokens`，有的还只认默认 temperature ——
@@ -121,7 +122,7 @@ export function openaiProvider(
     },
     async complete(req) {
       const r = await postChat(fetchImpl, base, keyLoader(), req);
-      if (!r.ok) throw new Error(`${spec.id} ${r.status}: ${r.body.slice(0, 300)}`);
+      if (!r.ok) throw new ProviderHttpError(spec.id, r.status, r.body.slice(0, 2000));
       const json = JSON.parse(r.body) as {
         choices?: { message?: { content?: string }; finish_reason?: string }[];
         usage?: { prompt_tokens?: number; completion_tokens?: number };

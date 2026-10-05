@@ -3,6 +3,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { Profile, Rubric, type RubricProfile } from '@assit/contract';
 import { ensureDir, paths } from '../util/paths.js';
+import { isLocalField, readLocalFields, writeLocalFields } from './local-fields.js';
 
 /**
  * 档案与 rubric 的可编辑视图（DESIGN §5.1 / §12.2）。
@@ -38,11 +39,13 @@ const EMPTY_DRAFT: ProfileDraft = {
 };
 
 export function readProfileDraft(file = paths.profile): ProfileDraft {
-  if (!fs.existsSync(file)) return structuredClone(EMPTY_DRAFT);
+  const empty = (): ProfileDraft => ({ ...structuredClone(EMPTY_DRAFT), fields: readLocalFields() });
+  if (!fs.existsSync(file)) return empty();
   const raw = YAML.parse(fs.readFileSync(file, 'utf8')) as Record<string, any> | null;
-  if (!raw) return structuredClone(EMPTY_DRAFT);
+  if (!raw) return empty();
   return {
-    fields: raw.fields ?? {},
+    // 证件号码、紧急联系人在本机密钥文件里（见 local-fields.ts），并回来给界面编辑；yaml 里早先存过的兜底
+    fields: { ...(raw.fields ?? {}), ...readLocalFields() },
     records: {
       education: raw.records?.education ?? [],
       employment: raw.records?.employment ?? [],
@@ -94,8 +97,10 @@ function prune(v: unknown): unknown {
 }
 
 export function saveProfileDraft(draft: ProfileDraft, file = paths.profile): SaveResult {
+  // 本机那几项先摘出来存进密钥文件，yaml 里一个字都不留（连早先存在 yaml 里的也随这次保存搬走）
+  writeLocalFields(draft.fields ?? {});
   const next = {
-    fields: Object.fromEntries(Object.entries(draft.fields).filter(([, v]) => String(v).trim() !== '')),
+    fields: Object.fromEntries(Object.entries(draft.fields ?? {}).filter(([k, v]) => !isLocalField(k) && String(v).trim() !== '')),
     records: prune(draft.records) ?? {},
     preferences: prune(draft.preferences) ?? {},
     // 问和答都空着的那一行是界面上刚点了「添加」还没填，不落盘；只空一半的留着，让校验说出来

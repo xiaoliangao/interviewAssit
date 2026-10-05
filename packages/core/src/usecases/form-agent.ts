@@ -7,21 +7,23 @@ import { putArtifact } from '../artifacts.js';
 import type { BrowserBridge, ElementRef } from '../collectors/bridge/types.js';
 import type { Db } from '../db/index.js';
 import { readRubricDraft } from '../facts/edit.js';
+import { withLocalFields } from '../facts/local-fields.js';
 import { loadFactsOrThrow } from '../facts/validate.js';
 import {
-  DATE_FORMATS, aliasesOf, asksAboutOthers, buildLibrary, formatDate, inferDateFmt, matchOption, norm, parseDate, placeEnglish, regionPath, sameDate,
+  DATE_FORMATS, aliasesOf, asksAboutOthers, asksForEmergencyContact, buildLibrary, formatDate, inferDateFmt, matchOption, norm, parseDate, placeEnglish, regionPath, sameDate,
   type DateFmt, type LibItem, type YMD,
 } from '../forms/library.js';
 import { FORM_FIXTURES, SAMPLE_PROFILE, compareFixture, type FixtureCheckItem } from '../forms/fixtures.js';
 import { complete, type CompleteOptions } from '../models/complete.js';
 import { NoProviderAvailable, PrivacyBlocked } from '../models/types.js';
+import { ProviderHttpError } from '../models/http-error.js';
 import { newId } from '../util/hash.js';
 import { ensureDir, paths } from '../util/paths.js';
 import { ClickVetoed, clickVeto, intentVeto } from '../web/click.js';
 import { DATE_PANEL_JS, ESCAPE_JS, FORM_OUTLINE_JS, OPTIONS_JS, POPUP_PROBE_JS, READ_REFS_JS, TYPE_FOCUSED_JS } from '../web/form-scripts.js';
 import { CLICKABLES_JS, READ_LOCATION_JS, type Clickable } from '../web/scripts.js';
 import { fence, parseStep, realSleep, said } from './agent-kit.js';
-import { contextForTab, uploadDefault } from './web.js';
+import { contextForTab, uploadDefault, type UploadResume } from './web.js';
 
 /**
  * 网申助手（2026-10-05）：按你事先写好的资料，让模型在内置浏览器里把一张网申表填上。
@@ -85,6 +87,11 @@ export interface FormAgentView {
   steps: FormAgentStepView[];
   filled: FormAgentFilled[];
   uploaded: string | null;
+  /**
+   * 这一轮要传的简历：job = 为这个岗位定制的那一版，general = 通用版，other = 为别的岗位定制的，given = 自检给的。
+   * null = 没有采用过的简历，文件框留给你
+   */
+  resume: { label: string; kind: 'job' | 'general' | 'other' | 'given' } | null;
   /** 留给你的：资料里没有、拿不准、决策题没写 */
   left: { field: string; why: string }[];
   failed: { field: string; why: string }[];
@@ -110,7 +117,7 @@ interface Run {
   domain: string;
   lib: LibItem[];
   byKey: Map<string, LibItem>;
-  resume: { path: string; label: string; sha256: string; bytes: number } | null;
+  resume: { path: string; label: string; sha256: string; bytes: number; versionId: string | null; kind: NonNullable<FormAgentView['resume']>['kind'] } | null;
   job: FormAgentView['job'];
   steps: FormAgentStepView[];
   filled: Filled[];
@@ -176,6 +183,8 @@ export interface FormAgentStartInput {
   /** 自检用：拿合成资料替换你的个人资料，不落快照 */
   profile?: Profile;
   resumePath?: string;
+  /** 自动投递按岗位挑好的那一份（见 `uploadDefault`）；给了就不再自己挑 */
+  resume?: UploadResume | null;
   /** 自动投递：可以翻页。见 `usecases/auto-apply.ts` */
   apply?: boolean;
 }
@@ -187,7 +196,8 @@ export async function startFormAgent(db: Db, bridge: BrowserBridge, input: FormA
   const fields = await bridge.snapshot(input.tabId, 300);
   if (!fields.some((e) => e.tag !== 'button' && e.type !== 'submit' && e.type !== 'hidden')) throw new NoFormOnPage();
 
-  const profile = input.profile ?? loadFactsOrThrow().profile;
+  // 证件号码、紧急联系人只在本机密钥文件里：并进来照填（值不给模型看）
+  const profile = input.profile ?? withLocalFields(loadFactsOrThrow().profile);
   const lib = buildLibrary(profile, { cities: input.profile ? undefined : readRubricDraft().profile.cities });
 
   let job: FormAgentView['job'] = null;
@@ -201,11 +211,17 @@ export async function startFormAgent(db: Db, bridge: BrowserBridge, input: FormA
       if (r) job = { jobId: input.jobHint, ...r };
     }
   }
-  const pdf = input.resumePath ? { path: input.resumePath, label: path.basename(input.resumePath) } : uploadDefault(db, job?.jobId ?? null);
+  // 认出了岗位就传为它定制、采用了的那一版（申请页地址里有岗位 id，见 applyPageOf；自动投递带着 jobHint）
+  const pdf = input.resume !== undefined ? input.resume
+    : input.resumePath ? { path: input.resumePath, label: path.basename(input.resumePath), versionId: null, kind: 'given' as const }
+    : uploadDefault(db, job?.jobId ?? null);
   let resume: Run['resume'] = null;
   if (pdf && fs.existsSync(pdf.path)) {
     const buf = fs.readFileSync(pdf.path);
-    resume = { path: pdf.path, label: pdf.label, sha256: crypto.createHash('sha256').update(buf).digest('hex'), bytes: buf.length };
+    resume = {
+      path: pdf.path, label: pdf.label, sha256: crypto.createHash('sha256').update(buf).digest('hex'), bytes: buf.length,
+      versionId: pdf.versionId, kind: pdf.kind,
+    };
   }
 
   for (const [k, r] of runs) if (r.done || Date.now() - r.at > 60 * 60_000) runs.delete(k);
@@ -240,6 +256,7 @@ function view(run: Run): FormAgentView {
     steps: run.steps,
     filled: run.filled.map(({ field, key, item, value, decision }) => ({ field, key, item, value, decision })),
     uploaded: run.uploaded,
+    resume: run.resume ? { label: run.resume.label, kind: run.resume.kind } : null,
     left: run.left, failed: run.failed, requiredEmpty: run.requiredEmpty,
     job: run.job, fillId: run.fillId, submitted: false,
   };
@@ -455,7 +472,7 @@ const SYSTEM = `你在帮用户填写招聘网站上的网申表单。用户事�
 - {"do":"done","summary":"一句话"}：能填的都填了。
 
 规矩：
-1. 只填问的是用户本人的格子。紧急联系人、推荐人、家庭成员、证明人问的是别人，不用用户的姓名、手机号、邮箱填，skip。
+1. 只填问的是用户本人的格子。紧急联系人、推荐人、家庭成员、证明人问的是别人，不用用户的姓名、手机号、邮箱填。资料库里有「紧急联系人」一组的，紧急联系人那几格用它；没有就 skip。
 2. 一格只用一条资料。资料库里没有、或拿不准是哪一条，就 skip，不要凑。决策题（期望薪资、到岗时间、每周几天、实习多久、是否调剂、期望城市）只用资料库里写明的那条（网申常答 ans… 或求职偏好 pref.…），没有就 skip。
 3. 多段经历按顺序对：表单里第 1 段教育经历填 edu1，第 2 段填 edu2……表单里的段数比资料少时，先 click 那颗「添加」，下一步再填新冒出来的格子。实习经历用 intern…，工作经历用 work…，项目用 proj…；表单只有一栏「工作 / 实习经历」时，两种都按时间往里填。
 4. 学历和学位是两格：学历用 eduN.degree，学位用 eduN.degree_title。起止时间是两格的，开始用 …start，结束用 …end。
@@ -541,8 +558,10 @@ export async function stepFormAgent(db: Db, runId: string, deps: FormAgentDeps):
     // 服务端明说请求不对（别的 4xx）重试也一样，原话给人看：以前一律写「暂时无法连接」，
     // 在腾讯的简历页上失败了一次，看不出是网络还是请求本身
     const msg = (e as Error).message.split('\n')[0] ?? '模型调用失败';
-    const status = /\s(\d{3}):/.exec(msg)?.[1];
-    const refused = Boolean(status && status.startsWith('4') && status !== '408' && status !== '429');
+    // 模型服务回的状态码：额度不够、密钥不对这类重试也一样（ProviderHttpError 自己说值不值得重试）
+    const status = e instanceof ProviderHttpError ? String(e.status) : /\s(\d{3}):/.exec(msg)?.[1];
+    const refused = e instanceof ProviderHttpError ? !e.retryable
+      : Boolean(status && status.startsWith('4') && status !== '408' && status !== '429');
     if (e instanceof PrivacyBlocked || e instanceof NoProviderAvailable || refused || run.retries >= 2) {
       return finish('error', msg.slice(0, 300));
     }
@@ -636,7 +655,10 @@ async function act(run: Run, obs: Obs, a: Exclude<Act, { do: 'done' }>, deps: Fo
   if (a.do === 'upload') {
     const e = obs.fields.get(a.ref);
     if (!e || e.type !== 'file') return { ok: false, text: '未执行', note: `${a.ref} 不是文件框` };
-    if (!run.resume) return { ok: false, text: '无法上传简历：还没有可用的简历 PDF' };
+    // 文件框问的不是简历（照片、求职信、成绩单、作品）：不拿简历凑。2026-10-05 腾讯的「个人照片」、Greenhouse 的「Cover Letter」
+    const what = notResume([fieldName(obs, a.ref), obs.label.get(a.ref), e.label, e.placeholder].filter(Boolean).join(' '), obs.section.get(a.ref) ?? '');
+    if (what) return { ok: false, text: `未上传：这一格要的是${what}，不是简历`, quiet: true };
+    if (!run.resume) return { ok: false, text: '无法上传简历：还没有采用过的简历（在「简历」中生成正式版并采用）' };
     await bridge.uploadFile(run.tabId, a.ref, run.resume.path);
     run.uploaded = path.basename(run.resume.path);
     return { ok: true, text: `已上传简历「${run.uploaded}」`, note: '已上传' };
@@ -681,10 +703,13 @@ async function act(run: Run, obs: Obs, a: Exclude<Act, { do: 'done' }>, deps: Fo
     if (!run.failed.some((f) => f.field === field && f.why === why)) run.failed.push({ field, why });
     return { ok: false, text: `无法填写「${field}」：${why}` };
   };
+  const context = [obs.label.get(a.ref), obs.section.get(a.ref), obs.fields.get(a.ref)?.label, obs.fields.get(a.ref)?.placeholder].filter(Boolean).join(' ');
   if (it.personal) {
-    const who = asksAboutOthers([obs.label.get(a.ref), obs.section.get(a.ref), obs.fields.get(a.ref)?.label, obs.fields.get(a.ref)?.placeholder].filter(Boolean).join(' '));
+    const who = asksAboutOthers(context);
     if (who) return fail(`此项填写的是${who}的信息，不使用你本人的资料`);
   }
+  // 反过来：紧急联系人的名字、电话只进问紧急联系人的那一格，填不进你本人的姓名、手机，也填不进推荐人
+  if (it.others && !asksForEmergencyContact(context)) return fail('此项不是紧急联系人，不使用紧急联系人的资料');
   const fmt = a.format && (DATE_FORMATS as readonly string[]).includes(a.format) ? (a.format as DateFmt) : undefined;
   if (a.format && !fmt) return { ok: false, text: '未执行', note: `format 只能是 ${DATE_FORMATS.join(' / ')}` };
   // 同一格、同一条资料、同一个原因没填进去：不再开面板重试。2026-10-05 真跑腾讯：教育的四个起止时间（要选到日，
@@ -835,6 +860,20 @@ async function suggestion(
   await sleep(settle);
   const back = await readRef(deps.bridge, run.tabId, e.ref);
   return (back?.value || target.text).trim() || null;
+}
+
+/**
+ * 文件框问的是不是简历之外的东西。先看这一格自己的名字（字段名写着简历 / resume / CV 就是简历），
+ * 再看所在那一段的抬头 ——「简历信息」那一段里的「个人照片」仍然是照片
+ */
+function notResume(own: string, section: string): string | null {
+  const RESUME = /简历|履历|resume|\bcv\b/i;
+  const OTHER = /(照片|头像|证件照|photo|avatar|求职信|cover\s*letter|成绩单|transcript|作品|portfolio|证书|certificate)/i;
+  const m = OTHER.exec(own) ?? (RESUME.test(own) ? null : OTHER.exec(section));
+  if (!m || (RESUME.test(own) && !OTHER.test(own))) return null;
+  const w = m[1]!.toLowerCase();
+  return /照片|头像|证件照|photo|avatar/.test(w) ? '照片' : /求职信|cover/.test(w) ? '求职信' : /成绩单|transcript/.test(w) ? '成绩单'
+    : /证书|certificate/.test(w) ? '证书' : '作品';
 }
 
 /** 下拉框里打字搜什么：资料原文，加上英文说法（地名、国家）。字段名是英文的先搜英文 */
@@ -1236,7 +1275,7 @@ function saveSnapshot(db: Db, run: Run): string {
     job: run.job,
     fields: run.filled.map((f) => ({ label: f.field, value: f.value, source: f.source, key: f.key, ...(f.decision ? { decision: true } : {}) })),
     uploaded: run.uploaded && run.resume
-      ? [{ label: '简历', fileName: run.uploaded, sha256: run.resume.sha256, bytes: run.resume.bytes, version: run.resume.label }]
+      ? [{ label: '简历', fileName: run.uploaded, sha256: run.resume.sha256, bytes: run.resume.bytes, version: run.resume.label, versionId: run.resume.versionId, kind: run.resume.kind }]
       : [],
     leftToUser: run.left.map((x) => ({ label: x.field, why: x.why })),
     failed: run.failed.map((x) => ({ label: x.field, error: x.why })),

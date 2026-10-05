@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Profile, Visibility } from '@assit/contract';
 import {
   DATE_PANEL_JS, ESCAPE_JS, HostBrowserBridge, OPTIONS_JS, POPUP_PROBE_JS, READ_REFS_JS, clickVeto, SAMPLE_PROFILE, TYPE_FOCUSED_JS, artifactPath, buildLibrary, formatDate,
-  matchOption, openDb, regionPath, sameAnswer, scaffold, splitEnName, splitZhName, ucFormAgent,
+  ProviderHttpError, asksForEmergencyContact, matchOption, openDb, regionPath, sameAnswer, scaffold, splitEnName, splitZhName, ucFormAgent,
   type Db, type HostCall, type Provider,
 } from '@assit/core';
 import type { StubElement } from './dom-stub.js';
@@ -250,7 +250,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-async function harness(lines: Line[], max: Visibility = 'private', html = PAGE) {
+async function harness(lines: Line[], max: Visibility = 'private', html = PAGE, profile: Profile = PROFILE) {
   const w = widgetHost(html);
   const bridge = new HostBrowserBridge(w.host, 0);
   const tab = await bridge.open(URL0);
@@ -259,7 +259,7 @@ async function harness(lines: Line[], max: Visibility = 'private', html = PAGE) 
   fs.writeFileSync(resume, '%PDF-1.4 合成简历');
   const deps: ucFormAgent.FormAgentDeps = { bridge, ...s.opts, sleep: async () => undefined, settleMs: 0 };
   // 这里用合成资料走一遍：和真用时只差资料从哪来（真用时读个人资料文件）
-  let v = await ucFormAgent.startFormAgent(db, bridge, { tabId: tab.tabId, profile: PROFILE, resumePath: resume });
+  let v = await ucFormAgent.startFormAgent(db, bridge, { tabId: tab.tabId, profile, resumePath: resume });
   const run = async (): Promise<ucFormAgent.FormAgentView> => {
     while (!v.done) v = await ucFormAgent.stepFormAgent(db, v.runId, deps);
     return v;
@@ -363,6 +363,67 @@ describe('网申助手：模型只挑「哪一格填哪条」，值由程序照�
     expect(h.val('ename')).toBe('');
     expect(h.val('ephone')).toBe('');
     expect(v.failed.map((f) => f.why).join('|')).toMatch(/此项填写的是紧急联系人的信息，不使用你本人的资料/);
+  });
+
+  it('写了紧急联系人就填进紧急联系人那几格；它的姓名、电话不给模型看，也填不进你本人的手机号码', async () => {
+    const withContact: Profile = { ...PROFILE, fields: { ...PROFILE.fields, 'emergency.name': '王小梅', 'emergency.relation': '母亲', 'emergency.phone': '13900001111' } };
+    const h = await harness([
+      (p) => ({
+        thought: '',
+        actions: [
+          { do: 'fill', ref: ref(p, /^\s+姓名$/, 1), key: 'emergency.name' },
+          { do: 'fill', ref: ref(p, '联系电话'), key: 'emergency.phone' },
+          { do: 'fill', ref: ref(p, '手机号码'), key: 'emergency.phone' },
+          { do: 'done', summary: '' },
+        ],
+      }),
+    ], 'private', PAGE, withContact);
+    const v = await h.run();
+    expect(h.val('ename')).toBe('王小梅');
+    expect(h.val('ephone')).toBe('13900001111');
+    expect(h.val('phone')).toBe('');
+    expect(v.failed.map((f) => f.why)).toContain('此项不是紧急联系人，不使用紧急联系人的资料');
+    expect(h.prompts[0]).toMatch(/紧急联系人/);
+    expect(h.prompts[0]).not.toContain('王小梅');
+    expect(h.prompts[0]).not.toContain('13900001111');
+    // 推荐人也是「别人」，可不是紧急联系人
+    expect(asksForEmergencyContact('推荐人联系电话')).toBe(false);
+    expect(asksForEmergencyContact('紧急联系人电话')).toBe(true);
+    expect(asksForEmergencyContact('家庭成员 联系人姓名')).toBe(true);
+  });
+
+  it('文件框要的是照片、求职信这类：不拿简历凑；「简历信息」那一段里的「个人照片」仍是照片', async () => {
+    const page = `<html><body><form>
+<h2>简历信息</h2>
+<div class="item"><span>个人照片</span><input type="file" name="photo" style="display:none"></div>
+<div class="item"><span>Cover Letter</span><input type="file" name="cover" style="display:none"></div>
+<div class="item"><span>附件简历</span><input type="file" name="cv" style="display:none"></div>
+</form></body></html>`;
+    const h = await harness([(p) => ({ thought: '', actions: [
+      { do: 'upload', ref: ref(p, '个人照片') },
+      { do: 'upload', ref: ref(p, 'Cover Letter') },
+      { do: 'upload', ref: ref(p, '附件简历') },
+      { do: 'done', summary: '' },
+    ] })], 'private', page);
+    const v = await h.run();
+    const lines = v.steps[0]!.lines.map((l) => l.text);
+    expect(lines).toEqual(expect.arrayContaining(['未上传：这一格要的是照片，不是简历', '未上传：这一格要的是求职信，不是简历', '已上传简历「cv.pdf」']));
+    const page2 = h.w.f.pages.get(h.tab.tabId)!;
+    const files = (n: string) => (page2.$(`[name="${n}"]`) as unknown as { files: { name: string }[] }).files.length;
+    expect([files('photo'), files('cover'), files('cv')]).toEqual([0, 0, 1]);
+  });
+
+  it('模型服务额度不足：说一句人话就停，不重试，不把服务端的 JSON 印出来', async () => {
+    const quota = '{"error":{"message":"user quota is not enough, user quota: 40827, need quota: 44023","type":"neo_api_error","code":"insufficient_user_quota"}}';
+    const h = await harness([() => { throw new ProviderHttpError('api:mine', 403, quota); }]);
+    const v = await h.run();
+    expect(v.stop).toBe('error');
+    expect(v.message).toBe('无法调用模型：模型服务 api:mine 额度不足。请为它充值，或在「设置」中换一个模型服务。');
+    expect(h.prompts).toHaveLength(1);
+    expect(new ProviderHttpError('x', 429, '{"error":{"code":"insufficient_quota"}}').retryable).toBe(false);
+    expect(new ProviderHttpError('x', 429, 'Too Many Requests').retryable).toBe(true);
+    expect(new ProviderHttpError('x', 502, '').retryable).toBe(true);
+    expect(new ProviderHttpError('x', 401, 'invalid api key').message).toContain('密钥无效');
   });
 
   it('点名的选项要和资料是一回事：资料「本科」点名「硕士研究生」不选；资料对不上任何选项也不硬选', async () => {

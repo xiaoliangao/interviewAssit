@@ -7,6 +7,7 @@ import type { BrowserBridge, ElementRef } from '../collectors/bridge/types.js';
 import type { Db } from '../db/index.js';
 import type { FactBase } from '../facts/load.js';
 import { loadFactsOrThrow } from '../facts/validate.js';
+import { withLocalFields } from '../facts/local-fields.js';
 import { applyPlan, type FormFillResult } from '../forms/apply.js';
 import { planForm, type FormPlan, type PlannedField } from '../forms/plan.js';
 import { bossCopy, countChars } from '../resume/boss.js';
@@ -230,7 +231,9 @@ export async function formPlan(
   const fillable = elements.filter((e) => e.tag !== 'button' && e.type !== 'submit' && e.type !== 'hidden');
   if (fillable.length === 0) throw new FormNotFound();
 
-  const facts = opts.facts ?? loadFactsOrThrow();
+  // 证件号码、紧急联系人只在本机密钥文件里：并进来（见 facts/local-fields.ts）
+  const loaded = opts.facts ? null : loadFactsOrThrow();
+  const facts = opts.facts ?? { ...loaded!, profile: withLocalFields(loaded!.profile) };
   const ctx = await contextForTab(db, bridge, tabId);
   let job: FormReview['job'] = null;
   if (ctx.job) job = { jobId: ctx.job.jobId, company: ctx.job.company, title: ctx.job.title, from: 'page' };

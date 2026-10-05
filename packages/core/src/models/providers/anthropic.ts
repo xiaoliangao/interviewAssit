@@ -1,4 +1,5 @@
 import type { Provider, ProviderSpec } from '../types.js';
+import { ProviderHttpError } from '../http-error.js';
 
 /**
  * Anthropic `/messages` 协议。
@@ -34,7 +35,7 @@ export function anthropicProvider(
           messages: [{ role: 'user', content: req.prompt }],
         }),
       });
-      if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      if (!res.ok) throw new ProviderHttpError(spec.id, res.status, (await res.text()).slice(0, 2000));
       const json = (await res.json()) as {
         content?: { type: string; text?: string }[];
         usage?: { input_tokens?: number; output_tokens?: number };

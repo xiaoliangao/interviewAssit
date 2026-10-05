@@ -33,10 +33,12 @@ export interface LibItem {
   personal?: boolean;
   /** 是 / 否 */
   bool?: boolean;
+  /** 关于别人的（紧急联系人）：只能填进问别人的那一格 */
+  others?: boolean;
 }
 
 /** 档案里认得的标量字段：给模型看的名字、是不是不显示值、是不是地名（级联按段选） */
-const BASIC: Record<string, { label: string; secret?: boolean; place?: boolean; date?: boolean }> = {
+const BASIC: Record<string, { label: string; secret?: boolean; place?: boolean; date?: boolean; others?: boolean }> = {
   'name.zh': { label: '姓名' },
   'name.en': { label: '英文名 / 拼音' },
   gender: { label: '性别' },
@@ -47,6 +49,10 @@ const BASIC: Record<string, { label: string; secret?: boolean; place?: boolean; 
   qq: { label: 'QQ 号', secret: true },
   'id.type': { label: '证件类型' },
   'id.number': { label: '证件号码', secret: true },
+  // 紧急联系人（腾讯校招必填）：是别人的信息，名字和电话都不给模型看
+  'emergency.name': { label: '紧急联系人姓名', secret: true, others: true },
+  'emergency.relation': { label: '紧急联系人与本人关系', others: true },
+  'emergency.phone': { label: '紧急联系人电话', secret: true, others: true },
   political: { label: '政治面貌' },
   ethnicity: { label: '民族' },
   marital: { label: '婚姻状况' },
@@ -98,7 +104,8 @@ export function buildLibrary(profile: Profile, opts: { cities?: string[]; now?: 
     if (k.endsWith('.en') && k !== 'name.en') continue;
     const meta = BASIC[k];
     add({
-      key: k, group: '基本信息', label: meta?.label ?? k, value: String(v), kind: 'basic', personal: true,
+      key: k, group: meta?.others ? '紧急联系人' : '基本信息', label: meta?.label ?? k, value: String(v), kind: 'basic',
+      personal: !meta?.others, others: meta?.others,
       // 认得的字段按表里写的来（「证件类型」名字里有 id，可它不是秘密）；自己加的看名字
       secret: meta ? Boolean(meta.secret) : SECRET_KEY.test(k),
       date: meta?.date,
@@ -621,4 +628,11 @@ const OTHERS = /紧急联系人|紧急联络|联系人|家庭成员|家属|父�
 export function asksAboutOthers(context: string): string | null {
   const m = OTHERS.exec(context);
   return m ? m[0] : null;
+}
+
+/** 紧急联系人的资料能填进哪几种格子。推荐人、内推人、证明人也是「别人」，可不是你的紧急联系人 */
+const EMERGENCY = /紧急联系人|紧急联络|家属|家庭成员|亲属|父亲|母亲|父母|配偶|监护人|emergency|guardian|(^|[^推荐证明介绍担保内])联系人/i;
+
+export function asksForEmergencyContact(context: string): boolean {
+  return EMERGENCY.test(context);
 }

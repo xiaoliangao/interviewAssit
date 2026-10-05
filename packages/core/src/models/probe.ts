@@ -1,5 +1,6 @@
 import { normalizeBaseUrl, providerVisibility, visibilityForEndpoint, type ProviderEntry } from './config.js';
 import { postChat } from './providers/openai.js';
+import { isQuotaError } from './http-error.js';
 
 /**
  * 「测试连接」和「探测模型列表」。
@@ -24,6 +25,8 @@ export interface ConnectionTest {
 /** 把 HTTP / 网络故障翻译成「该去改哪一栏」。状态码本身没人想看。 */
 function explain(status: number, body: string, entry: ProviderEntry): string {
   const snip = body.replace(/\s+/g, ' ').slice(0, 160);
+  // 额度不够也常回 401 / 403（中转服务的 insufficient_user_quota）：别说成 key 不对，让人去改一个没问题的 key
+  if (isQuotaError(status, body)) return '额度不足。请为这个模型服务充值后再试。';
   if (status === 401 || status === 403) return `Key 无效或没有权限（${status}）。${snip}`;
   if (status === 404) {
     return `地址或模型名不正确（404）。请检查地址是否多写或少写了 /v1，以及模型名「${entry.model}」是否正确。${snip}`;

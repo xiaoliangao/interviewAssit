@@ -10,7 +10,7 @@ import { APPLY_STATE_JS } from '../web/form-scripts.js';
 import { CLICKABLES_JS, type Clickable } from '../web/scripts.js';
 import { realSleep } from './agent-kit.js';
 import { startFormAgent, stepFormAgent, type FormAgentDeps, type FormAgentView } from './form-agent.js';
-import { uploadDefault } from './web.js';
+import { uploadDefault, type UploadResume } from './web.js';
 
 /**
  * 自动投递（2026-10-05）。用户的原话：「不是自动化吗？只要我负责登录，然后 app 负责进入界面填写信息
@@ -72,6 +72,8 @@ interface Item extends AutoApplyItem {
   postingId: string | null;
   formRunId: string | null;
   entryTries: number;
+  /** 给这个岗位传的那一份（为它定制的 → 通用版 → 别的），进申请表时定 */
+  resume: UploadResume | null;
 }
 
 interface Run {
@@ -85,8 +87,12 @@ interface Run {
   stop: AutoApplyView['stop'];
   message: string | null;
   deferred: number;
-  /** 采用的那一版简历。没有也能跑：只是附件留给你、直接提交退回审核、投出去之后记不了投递 */
-  resume: { path: string; label: string } | null;
+  /**
+   * 测试给的简历，盖过每个岗位自己挑的那一份。平时是 null：每个岗位进申请表时各挑各的（`uploadDefault`）——
+   * 以前一轮开始时挑一份、整轮都传它，为某个岗位定制的那一版永远轮不上（2026-10-05 用户要「自动上传 JD 定制化简历」）。
+   * 没有采用过的简历也能跑：附件留给你、直接提交退回审核、投出去之后记不了投递
+   */
+  resumeOverride: { path: string; label: string } | null;
   startedAt: string;
   /** 上一个岗位结束的时间（两岗之间的间隔从这里算） */
   lastEnd: number;
@@ -124,7 +130,7 @@ export class EmptyQueue extends Error {
 function view(run: Run): AutoApplyView {
   return {
     runId: run.runId, mode: run.mode, cursor: run.cursor, done: run.done, stop: run.stop, message: run.message, deferred: run.deferred,
-    items: run.items.map(({ postingId: _p, formRunId: _f, entryTries: _e, ...it }) => it),
+    items: run.items.map(({ postingId: _p, formRunId: _f, entryTries: _e, resume: _r, ...it }) => it),
   };
 }
 
@@ -155,20 +161,18 @@ export interface AutoApplyStartInput {
 }
 
 export function startAutoApply(db: Db, input: AutoApplyStartInput): AutoApplyView {
-  const picked = input.resumePath
-    ? { path: input.resumePath, label: path.basename(input.resumePath) }
-    : uploadDefault(db, null);
-  const resume = picked && fs.existsSync(picked.path) ? picked : null;
+  const resumeOverride = input.resumePath && fs.existsSync(input.resumePath)
+    ? { path: input.resumePath, label: path.basename(input.resumePath) } : null;
   const queue = listQueue(db).filter((q) => !q.applied);
   if (!queue.length) throw new EmptyQueue();
   for (const [k, r] of runs) if (r.done) runs.delete(k);
   const take = queue.slice(0, AUTO_APPLY_LIMITS.items);
   const run: Run = {
     runId: newId('aa_'), touched: Date.now(), mode: input.mode, cursor: 0, done: false, stop: null, message: null,
-    deferred: queue.length - take.length, resume, startedAt: new Date().toISOString(), lastEnd: 0, profile: input.profile,
+    deferred: queue.length - take.length, resumeOverride, startedAt: new Date().toISOString(), lastEnd: 0, profile: input.profile,
     items: take.map((q) => ({
       jobId: q.jobId, company: q.company, title: q.title, status: 'pending', why: null, url: null, tabId: null,
-      form: null, consented: [], applicationId: null, postingId: null, formRunId: null, entryTries: 0,
+      form: null, consented: [], applicationId: null, postingId: null, formRunId: null, entryTries: 0, resume: null,
     })),
   };
   runs.set(run.runId, run);
@@ -257,8 +261,11 @@ export async function stepAutoApply(db: Db, runId: string, deps: AutoApplyDeps):
         }
         if (st.captcha) return halt('risk', `${host(st.url)} 出现了验证，已停下。请在页面上处理后点「继续」，或停止。`);
         if (await hasForm(bridge, it.tabId!)) {
+          it.resume = run.resumeOverride
+            ? { ...run.resumeOverride, versionId: null, kind: 'general' }
+            : uploadDefault(db, it.jobId);
           const v = await startFormAgent(db, bridge, {
-            tabId: it.tabId!, jobHint: it.jobId, apply: true, resumePath: run.resume?.path, profile: run.profile,
+            tabId: it.tabId!, jobHint: it.jobId, apply: true, resume: it.resume, profile: run.profile,
           });
           it.formRunId = v.runId;
           it.form = v;
@@ -313,7 +320,7 @@ export async function stepAutoApply(db: Db, runId: string, deps: AutoApplyDeps):
         if (st?.captcha) return halt('risk', `${host(st.url)} 出现了验证，已停下。请在页面上处理后点「继续」，或停止。`);
         const gaps = gapsOf(v);
         // 投递记录要的是「实际发出去的那个 PDF」：没有采用的简历就不替你直接提交
-        if (!run.resume) gaps.push('没有可用的简历（在「简历」中采用一版正式版）');
+        if (!it.resume) gaps.push('没有可用的简历（在「简历」中采用一版正式版）');
         if (run.mode === 'direct' && v.stop === 'done' && gaps.length === 0) {
           it.status = 'submitting';
           return view(run);
@@ -482,7 +489,7 @@ async function submit(db: Db, run: Run, it: Item, deps: AutoApplyDeps, gesture: 
 }
 
 function record(db: Db, run: Run, it: Item, gesture: string): string | null {
-  if (!run.resume) {
+  if (!it.resume) {
     it.why = `${it.why ?? '已投递'}；没有采用的简历版本，未记录投递，请在「投递进度」中手动记录`;
     return null;
   }
@@ -490,7 +497,9 @@ function record(db: Db, run: Run, it: Item, gesture: string): string | null {
     const r = recordApplication(db, {
       postingId: it.postingId!,
       channel: 'form',
-      resumePdf: fs.readFileSync(run.resume.path),
+      resumePdf: fs.readFileSync(it.resume.path),
+      // 指回实际传的那一版：「这份简历里这一句是从哪条经历要点来的」要靠它
+      ...(it.resume.versionId ? { resumeVersionId: it.resume.versionId } : {}),
       confirmedByUser: true,
       approval: {
         actor: 'desktop',

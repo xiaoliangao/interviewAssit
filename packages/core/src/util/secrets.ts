@@ -110,6 +110,25 @@ export function getSecret(account: string): string | null {
   return old;
 }
 
+/**
+ * 只看密钥文件、不回头翻旧钥匙串。个人资料里只存本机的那几项（证件号码…）从来没进过钥匙串，
+ * 每读一次个人资料就为它们各起一个 `security` 子进程是白跑
+ */
+export function getStoredSecret(account: string): string | null {
+  return readStore()[account] ?? null;
+}
+
+/** 一次写几项、只写密钥文件（同上，这几项和旧钥匙串无关）。空字符串等于删掉 */
+export function setStoredSecrets(entries: Record<string, string>): void {
+  const store = readStore();
+  let changed = false;
+  for (const [k, v] of Object.entries(entries)) {
+    if (v.trim()) { if (store[k] !== v) { store[k] = v; changed = true; } }
+    else if (k in store) { delete store[k]; changed = true; }
+  }
+  if (changed) writeStore(store);
+}
+
 /** 空字符串等于「删掉」，不是「存一个空值」 */
 export function setSecret(account: string, value: string): void {
   // 只判空，不修剪：邮箱密码首尾的空格可能就是密码的一部分（模型 key 由 keystore 自己修剪）

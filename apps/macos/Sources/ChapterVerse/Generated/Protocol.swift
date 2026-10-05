@@ -2062,6 +2062,7 @@ public struct FormAgentView: Codable, Sendable {
     public let steps: [FormAgentStepView]
     public let filled: [FormAgentFilled]
     public let uploaded: String?
+    public let resume: FormAgentView_resume?
     public let left: [FormAgentView_leftItem]
     public let failed: [FormAgentView_failedItem]
     public let requiredEmpty: [String]
@@ -2069,7 +2070,7 @@ public struct FormAgentView: Codable, Sendable {
     public let fillId: String?
     public let submitted: Bool
 
-    public init(runId: String, url: String, title: String, step: Double, maxSteps: Double, done: Bool, stop: FormAgentView_stop? = nil, message: String? = nil, steps: [FormAgentStepView], filled: [FormAgentFilled], uploaded: String? = nil, left: [FormAgentView_leftItem], failed: [FormAgentView_failedItem], requiredEmpty: [String], job: FormAgentView_job? = nil, fillId: String? = nil, submitted: Bool) {
+    public init(runId: String, url: String, title: String, step: Double, maxSteps: Double, done: Bool, stop: FormAgentView_stop? = nil, message: String? = nil, steps: [FormAgentStepView], filled: [FormAgentFilled], uploaded: String? = nil, resume: FormAgentView_resume? = nil, left: [FormAgentView_leftItem], failed: [FormAgentView_failedItem], requiredEmpty: [String], job: FormAgentView_job? = nil, fillId: String? = nil, submitted: Bool) {
         self.runId = runId
         self.url = url
         self.title = title
@@ -2081,6 +2082,7 @@ public struct FormAgentView: Codable, Sendable {
         self.steps = steps
         self.filled = filled
         self.uploaded = uploaded
+        self.resume = resume
         self.left = left
         self.failed = failed
         self.requiredEmpty = requiredEmpty
@@ -2120,6 +2122,24 @@ public struct FormAgentView_leftItem: Codable, Sendable {
         self.field = field
         self.why = why
     }
+}
+
+public struct FormAgentView_resume: Codable, Sendable {
+    public let label: String
+    public let kind: FormAgentView_resume_kind
+
+    public init(label: String, kind: FormAgentView_resume_kind) {
+        self.label = label
+        self.kind = kind
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum FormAgentView_resume_kind: String, Codable, Sendable, CaseIterable {
+    case other = "other"
+    case job = "job"
+    case general = "general"
+    case given = "given"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -6448,6 +6468,27 @@ public enum TurnRow_visibility: String, Codable, Sendable, CaseIterable {
     case nda = "nda"
 }
 
+public struct UploadResume: Codable, Sendable {
+    public let path: String
+    public let label: String
+    public let versionId: String?
+    public let kind: UploadResume_kind
+
+    public init(path: String, label: String, versionId: String? = nil, kind: UploadResume_kind) {
+        self.path = path
+        self.label = label
+        self.versionId = versionId
+        self.kind = kind
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum UploadResume_kind: String, Codable, Sendable, CaseIterable {
+    case other = "other"
+    case job = "job"
+    case general = "general"
+}
+
 public struct VaultQuestion: Codable, Sendable {
     public let id: String
     public let content: String
@@ -6682,10 +6723,10 @@ public struct WebPageContext: Codable, Sendable {
     public let job: WebPageContext_job?
     public let applied: WebPageContext_applied?
     public let cooldown: WebPageContext_cooldown?
-    public let resume: WebPageContext_resume?
+    public let resume: UploadResume?
     public let forms: Double
 
-    public init(url: String, site: String? = nil, siteLabel: String? = nil, platformJobId: String? = nil, job: WebPageContext_job? = nil, applied: WebPageContext_applied? = nil, cooldown: WebPageContext_cooldown? = nil, resume: WebPageContext_resume? = nil, forms: Double) {
+    public init(url: String, site: String? = nil, siteLabel: String? = nil, platformJobId: String? = nil, job: WebPageContext_job? = nil, applied: WebPageContext_applied? = nil, cooldown: WebPageContext_cooldown? = nil, resume: UploadResume? = nil, forms: Double) {
         self.url = url
         self.site = site
         self.siteLabel = siteLabel
@@ -6739,16 +6780,6 @@ public struct WebPageContext_job: Codable, Sendable {
         self.cappedBy = cappedBy
         self.unknownDims = unknownDims
         self.hasFullJd = hasFullJd
-    }
-}
-
-public struct WebPageContext_resume: Codable, Sendable {
-    public let path: String
-    public let label: String
-
-    public init(path: String, label: String) {
-        self.path = path
-        self.label = label
     }
 }
 

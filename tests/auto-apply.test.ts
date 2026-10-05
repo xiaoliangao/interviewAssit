@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  HostBrowserBridge, SAMPLE_PROFILE, intentVeto, openDb, queueJob, scaffold, ucAutoApply, ucFormAgent, ucJobs,
+  HostBrowserBridge, SAMPLE_PROFILE, intentVeto, openDb, putArtifact, queueJob, scaffold, ucAutoApply, ucFormAgent, ucJobs, ucWeb,
   type Db, type HostCall, type Provider,
 } from '@assit/core';
 import { stubPage, type StubElement } from './dom-stub.js';
@@ -330,6 +330,37 @@ describe('自动投递：只跑待投队列，提交只走那条窄路', () => {
     const r = await runAll('direct', routes);
     expect(r.sh.clicked).toContain('下一步');
     expect(r.v.items[0]!.status).toBe('submitted');
+  });
+
+  it('每个岗位传它自己的简历：为它定制并采用的那一版，没有就用采用的通用版；投递记录指回实际传的那一版', async () => {
+    const a = addJob('1', '甲公司');
+    const b = addJob('2', '乙公司');
+    const adopt = (id: string, jobId: string | null, body: string, ago: number): string => {
+      const art = putArtifact(db, 'resume_render', 'resume.pdf', Buffer.from(`%PDF-1.4 ${body} ${'x'.repeat(40)}`));
+      db.prepare(`INSERT INTO resume_versions (id, label, rendered_sha256, adopted_at, job_id, mode) VALUES (?, ?, ?, datetime('now', ?), ?, 'final')`)
+        .run(id, `${body} 版`, art.sha256, `-${ago} minutes`, jobId);
+      return art.sha256;
+    };
+    const general = adopt('rv_general', null, '通用', 30);
+    const forA = adopt('rv_a', a, '甲定制', 20);
+    // 为别的岗位定制的、而且是最近采用的：不该抢走乙的通用版（丙不在这一轮里）
+    const c = addJob('3', '丙公司');
+    db.prepare('DELETE FROM job_queue WHERE job_id = ?').run(c);
+    adopt('rv_other', c, '丙定制', 1);
+    expect(ucWeb.uploadDefault(db, a)).toMatchObject({ versionId: 'rv_a', kind: 'job' });
+    expect(ucWeb.uploadDefault(db, b)).toMatchObject({ versionId: 'rv_general', kind: 'general' });
+    const sh = shell(site());
+    const m = filler();
+    const deps: ucAutoApply.AutoApplyDeps = { bridge: new HostBrowserBridge(sh.host, 0), ...m.opts, settleMs: 0, gapMs: 0, sleep: async () => undefined };
+    let v = ucAutoApply.startAutoApply(db, { mode: 'direct', profile: SAMPLE_PROFILE });
+    for (let i = 0; i < 80 && !v.done; i++) v = await ucAutoApply.stepAutoApply(db, v.runId, deps);
+    expect(v.items.map((x) => x.status)).toEqual(['submitted', 'submitted']);
+    expect(v.items.map((x) => x.form?.resume)).toEqual([{ label: '甲定制 版', kind: 'job' }, { label: '通用 版', kind: 'general' }]);
+    const rows = db.prepare(
+      `SELECT p.job_id jobId, a.resume_version_id v, a.resume_sha256 sha FROM applications a JOIN postings p ON p.id = a.posting_id`,
+    ).all() as { jobId: string; v: string; sha: string }[];
+    expect(rows.find((r) => r.jobId === a)).toMatchObject({ v: 'rv_a', sha: forA });
+    expect(rows.find((r) => r.jobId === b)).toMatchObject({ v: 'rv_general', sha: general });
   });
 
   it('队列空着开不了；没有采用的简历也能填，但直接提交退回审核（投递记录要的是发出去的那个 PDF）', async () => {
