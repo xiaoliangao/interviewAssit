@@ -100,7 +100,8 @@ describe('字节适配器', () => {
   });
 
   it('不开 browser_ua 就显式失败，并说清为什么 —— 不替用户改 UA', async () => {
-    await expect(collectBytedance({ fetchImpl: stubFetch({}) })).rejects.toThrow(/browser_ua/);
+    // 这句会上屏：指向界面上的那个开关，不提配置文件
+    await expect(collectBytedance({ fetchImpl: stubFetch({}) })).rejects.toThrow(/「使用浏览器 UA」/);
   });
 
   it('开了才采，且 JD 全文直接来自列表，不用翻详情', async () => {

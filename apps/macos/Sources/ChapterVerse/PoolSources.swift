@@ -28,19 +28,20 @@ extension AppModel {
     /// 网申那一栏的「查一遍」：订阅的官网逐个查。一个一个调而不是一次全跑 ——
     /// 全跑会把 BOSS 也带上，而 BOSS 要翻出浏览器、有首轮闸门，不该被「查官网」顺手触发
     func collectPortals() async {
-        let ids = portalSources.filter(\.enabled).map(\.id)
-        guard !ids.isEmpty else { return }
+        // 缺浏览器 UA 的跑了也是 405，和自动采集一样跳过（那一行底下有开启的按钮）
+        let subs = portalSources.filter { $0.enabled && !SourcesSheet.needsUa($0) }
+        guard !subs.isEmpty else { return }
         busy = true
         defer { busy = false }
         var added = 0
         var failed: [String] = []
-        for id in ids {
+        for s in subs {
             do {
-                let rs = try await client.sourcesCollect(id)
+                let rs = try await client.sourcesCollect(s.id)
                 added += rs.reduce(0) { $0 + Int($1.newJobs) }
-                failed += rs.filter { !$0.ok }.map(\.sourceId)
+                if rs.contains(where: { !$0.ok }) { failed.append(sourceName(s)) }
             } catch {
-                failed.append(id)
+                failed.append(sourceName(s))
             }
         }
         toast = "检查完成，新增 \(added) 个" + (failed.isEmpty ? "" : "，失败：" + failed.joined(separator: "、"))
@@ -85,6 +86,27 @@ extension SourceDraft {
         SourceDraft(id: id, platform: platform, enabled: enabled, note: n, board: board, company: c,
                     adapter: adapter, site: site, keywords: keywords, cities: cities, pages: pages,
                     browserUa: browserUa, urls: urls, url: url)
+    }
+}
+
+/// 「缺什么」那一行。字节、飞书招聘只认浏览器请求：开关留给人点（这一下就是那次显式选择），
+/// 但按钮必须就在这一行 —— 2026-10-05 用户在「订阅官网」里只看得到红字、没有按钮，
+/// 于是打开了「启用」，UA 没开，每次检查都失败
+struct SourceNeeds: View {
+    @ObservedObject var model: AppModel
+    let source: SourceRow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Prose(text: source.needs, font: D.tiny).foregroundStyle(D.vermilion)
+            if SourcesSheet.needsUa(source) {
+                Button("使用浏览器 UA") {
+                    Task { _ = await model.saveSource(source.draft(browserUa: true, enabled: true)) }
+                }
+                .controlSize(.small).disabled(model.busy)
+                .help("对该来源使用浏览器 UA，并启用")
+            }
+        }
     }
 }
 
@@ -242,13 +264,13 @@ struct PortalSheet: View {
                 Text(h.lastOkAt.map { "已收录 \(Int(h.totalJobs)) 个 · 上次检查 " + Words.clock($0) } ?? "尚未检查")
                     .font(D.tiny).monospacedDigit().foregroundStyle(broken ? D.vermilion : D.faint)
                 Button("检查") { Task { await model.collect(source: s.id) } }
-                    .controlSize(.small).disabled(model.busy || !s.enabled)
+                    .controlSize(.small).disabled(model.busy || !s.enabled || SourcesSheet.needsUa(s))
                 Button("取消订阅") { Task { await model.removeSource(s.id) } }
                     .controlSize(.small)
                     .help("已加入岗位池的岗位会保留")
             }
             if !s.needs.isEmpty {
-                Text(s.needs).font(D.tiny).foregroundStyle(D.vermilion).padding(.leading, 28)
+                SourceNeeds(model: model, source: s).padding(.leading, 28)
             }
             if broken, let e = h.lastError {
                 Text("连续失败 \(Int(h.consecutiveFailures)) 次：\(e)").font(D.tiny).foregroundStyle(D.vermilion)

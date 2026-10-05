@@ -94,7 +94,7 @@ struct SourcesSheet: View {
                         .foregroundStyle(broken ? D.vermilion : D.faint)
                 }
                 Button("采集") { Task { await model.collect(source: s.id) } }
-                    .controlSize(.small).disabled(model.busy || !s.enabled)
+                    .controlSize(.small).disabled(model.busy || !s.enabled || Self.needsUa(s))
                 Button("编辑…") { editing = Editing(row: s) }.controlSize(.small)
                 Button(role: .destructive) {
                     Task { await model.removeSource(s.id) }
@@ -104,16 +104,7 @@ struct SourcesSheet: View {
             // 「这条路缺什么」必须在点采集之前说。以前要登录的那几个平台
             // 是点下去、等一会儿、再收到一句「找不到 agent-browser-cli」
             if !s.needs.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Prose(text: s.needs, font: D.tiny).foregroundStyle(D.vermilion)
-                    // 字节、飞书招聘只认浏览器请求：开关留给人点（这一下就是那次显式选择），但不用再进编辑页找
-                    if Self.needsUa(s) {
-                        Button("开启") { Task { _ = await model.saveSource(s.draft(browserUa: true, enabled: true)) } }
-                            .controlSize(.small).disabled(model.busy)
-                            .help("对该来源使用浏览器 UA，并启用")
-                    }
-                }
-                .padding(.leading, 28)
+                SourceNeeds(model: model, source: s).padding(.leading, 28)
             }
             if broken, let e = h.lastError {
                 Prose(text: "连续失败 \(Int(h.consecutiveFailures)) 次：\(e)", font: D.tiny)
@@ -137,6 +128,7 @@ struct SourcesSheet: View {
         return bits.joined(separator: "　")
     }
 
+    /// 和 core 的 `uaMissing` 同一条判断
     static func needsUa(_ s: SourceRow) -> Bool {
         s.browserUa != true && (s.platform == .feishu || (s.platform == .api && s.adapter == "bytedance"))
     }

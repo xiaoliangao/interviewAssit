@@ -345,15 +345,23 @@ interface BdPost {
   code?: string;
 }
 
+// 这句会原样上屏（采集记录、连续失败那一行），所以不提文件、不讲原则：说清楚卡在哪、点哪里。
+// 原则写在 sources.yaml 的注释和 DESIGN 里
 export class BrowserUaRequired extends Error {
   constructor(public site: string) {
-    super(
-      `${site} 的接口对非浏览器 UA 返回 405。\n` +
-        `在 data/facts/sources.yaml 里给这个源加一行 browser_ua: true 才会采集。\n` +
-        '默认不开：UA 如实声明是这个项目的一条原则，改它应该是你的一次明确选择，而不是采集器替你决定。',
-    );
+    super(`${site}只接受浏览器发出的请求。请在「订阅官网」中对它开启「使用浏览器 UA」。`);
     this.name = 'BrowserUaRequired';
   }
+}
+
+/**
+ * 这个源不开浏览器 UA 就一定采不到（字节、飞书招聘对非浏览器 UA 返回 405）。
+ * 「缺什么」那一行和自动采集都按它判 —— 2026-10-05 用户的字节源只开了启用、没开 UA，
+ * 自动采集每一拍照跑、每一拍 405，攒成「连续失败，通常是网站改版所致」
+ */
+export function uaMissing(s: { platform: string; adapter?: string | null; browser_ua?: boolean | null; browserUa?: boolean | null }): boolean {
+  const needs = s.platform === 'feishu' || (s.platform === 'api' && s.adapter === 'bytedance');
+  return needs && !(s.browser_ua ?? s.browserUa);
 }
 
 // 校招和实习在 /campus 那个站：同一个搜索接口，靠请求头 website-path 区分站点

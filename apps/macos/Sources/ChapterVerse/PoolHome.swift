@@ -118,7 +118,9 @@ struct PoolHome: View {
         } else {
             bits.append("仅手动检查")
         }
-        let broken = subs.filter { $0.health.consecutiveFailures >= 3 }.count
+        let noUa = subs.filter { $0.enabled && SourcesSheet.needsUa($0) }.count
+        if noUa > 0 { bits.append("\(noUa) 家需开启浏览器 UA") }
+        let broken = subs.filter { $0.health.consecutiveFailures >= 3 && !SourcesSheet.needsUa($0) }.count
         if broken > 0 { bits.append("\(broken) 家检查失败") }
         return bits.joined(separator: " · ")
     }

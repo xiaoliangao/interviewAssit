@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   applyTarget,
   blessFirstRun,
+  BrowserUaRequired,
   bossMatcher,
   collectBytedance,
   collectTencent,
@@ -253,6 +254,32 @@ describe('采集目标', () => {
       const r = await ucIngest.autoTick(db, { userActive: true, fetchImpl: empty.impl });
       expect(r.ran).toEqual([]);
       expect(r.skipped[0]!.reason).toContain('正在用');
+    });
+
+    it('要浏览器 UA 而没开的源不自动跑：不发请求、不记失败，说清楚缺什么', async () => {
+      // 2026-10-05 真出过：字节源只开了启用、没开 UA，每一拍照跑、每一拍 405，攒成「连续失败，通常是网站改版所致」
+      const bd = '  - id: bd\n    platform: api\n    adapter: bytedance\n    pages: 1\n';
+      const fs2 = '  - id: fs\n    platform: feishu\n    url: https://acme.jobs.feishu.cn/index\n    company: 示例\n';
+      write(`schedule:\n  every_hours: 6\nsources:\n${bd}${fs2}${tencent}`);
+      const r = await ucIngest.autoTick(db, { fetchImpl: empty.impl });
+      expect(r.ran.map((x) => x.sourceId)).toEqual(['tx']);
+      expect(r.skipped).toEqual([
+        { sourceId: 'bd', reason: '需开启「使用浏览器 UA」' },
+        { sourceId: 'fs', reason: '需开启「使用浏览器 UA」' },
+      ]);
+      expect(runs()).toEqual([{ source_id: 'tx', trigger: 'auto' }]);
+      expect(empty.calls.every((c) => !String(c.url).includes('bytedance') && !String(c.url).includes('feishu'))).toBe(true);
+      // 开了就照常跑
+      write(`schedule:\n  every_hours: 6\nsources:\n${bd}    browser_ua: true\n`);
+      const bdOk = fakeJson(() => ({ code: 0, data: { job_post_list: [], count: 0 } }));
+      const r2 = await ucIngest.autoTick(db, { fetchImpl: bdOk.impl });
+      expect(r2.ran.map((x) => x.sourceId)).toEqual(['bd']);
+    });
+
+    it('缺 UA 的那句不提文件、指得到界面上的地方', () => {
+      const m = new BrowserUaRequired('字节跳动').message;
+      expect(m).not.toMatch(/yaml|data\/|browser_ua/);
+      expect(m).toContain('「使用浏览器 UA」');
     });
 
     it('下一次什么时候到点，给界面看', async () => {

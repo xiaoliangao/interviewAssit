@@ -8,6 +8,7 @@ import {
   type SourceRunResult,
 } from '../collectors/run.js';
 import { saveTargetAndSchedule } from '../collectors/sources-edit.js';
+import { uaMissing } from '../collectors/cn-portals.js';
 import { ingestPosting, pastedPosting, reparseJobs } from '../jobs/ingest.js';
 import { maintainPool, markStale, type MaintenanceReport } from '../jobs/maintain.js';
 import { scoreAllJobs, type ScoredJob } from '../scoring/run.js';
@@ -222,6 +223,7 @@ export async function autoTick(
       if (!s.enabled) continue;
       const l = lastRunAt(db, s.id);
       if (l && new Date(isoOf(l)).getTime() + everyHours * 3600_000 > now.getTime()) continue;
+      if (uaMissing(s)) { skipped.push({ sourceId: s.id, reason: '需开启「使用浏览器 UA」' }); continue; }
       const blocked = autoBlocker(db, s);
       if (blocked) { skipped.push({ sourceId: s.id, reason: blocked }); continue; }
       if (s.platform === 'cdp' && opts.userActive) {

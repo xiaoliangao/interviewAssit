@@ -7,7 +7,7 @@ import { ensureDir, paths } from '../util/paths.js';
 import { writeFileAtomic } from '../util/atomic.js';
 import { loadSources, sourceHealth, type SourceHealth } from './run.js';
 import { AgentBrowserCliBridge } from './bridge/index.js';
-import { parseFeishuUrl } from './cn-portals.js';
+import { parseFeishuUrl, uaMissing } from './cn-portals.js';
 import { SITE_MATCHERS } from './cdp-run.js';
 import type { CdpSite } from './cdp.js';
 
@@ -196,11 +196,8 @@ function needsOf(d: SourceDraft): string {
     }
     return `需先在内置浏览器中登录 ${m.label}（「找岗位」→「打开 BOSS」）。`;
   }
-  if (d.platform === 'api' && d.adapter === 'bytedance' && !d.browserUa) {
-    return '字节跳动招聘需开启「使用浏览器 UA」。';
-  }
-  if (d.platform === 'feishu' && !d.browserUa) {
-    return '飞书招聘需开启「使用浏览器 UA」。';
+  if (uaMissing(d)) {
+    return `${d.platform === 'feishu' ? '飞书招聘' : '字节跳动招聘'}需开启「使用浏览器 UA」。`;
   }
   return '';
 }
