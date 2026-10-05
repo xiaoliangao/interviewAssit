@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Profile, Visibility } from '@assit/contract';
 import {
-  DATE_PANEL_JS, ESCAPE_JS, HostBrowserBridge, OPTIONS_JS, READ_REFS_JS, clickVeto, SAMPLE_PROFILE, TYPE_FOCUSED_JS, artifactPath, buildLibrary, formatDate,
+  DATE_PANEL_JS, ESCAPE_JS, HostBrowserBridge, OPTIONS_JS, POPUP_PROBE_JS, READ_REFS_JS, clickVeto, SAMPLE_PROFILE, TYPE_FOCUSED_JS, artifactPath, buildLibrary, formatDate,
   matchOption, openDb, regionPath, sameAnswer, scaffold, splitEnName, splitZhName, ucFormAgent,
   type Db, type HostCall, type Provider,
 } from '@assit/core';
@@ -108,10 +108,30 @@ function widgetHost(page = PAGE): { host: HostCall; f: ReturnType<typeof fakeWeb
       q(hide!).setAttribute('style', 'display:none');
       q(show!).setAttribute('style', 'display:block');
     }
+    else if ((el = at('data-setyear'))) {
+      // UD 的年月面板：在选年的视图里点一年，回到选月、抬头换成那一年
+      const panel = q('#panel');
+      const y = el.getAttribute('data-setyear')!;
+      panel.setAttribute('data-year', y);
+      q('.x-year-head').setText(`${y} 年`);
+      q('#years').setAttribute('style', 'display:none');
+      q('#months').setAttribute('style', 'display:block');
+    }
     else if ((el = at('data-fill'))) {
       // 建议列表里的一项：点了把字写回输入框、收起列表（Lever 的地点）
       (q(el.getAttribute('data-fill')!) as unknown as { value: string }).value = el.innerText;
       el.closest('[data-dd]')!.setAttribute('style', 'position:absolute;display:none');
+    }
+    else if ((el = at('data-tree'))) {
+      // 树形多选（字节的「期望工作地点」）：点节点的字 = 勾上它，外壳上多一个城市，弹层不收
+      const box = el.querySelector('input')!;
+      const trig = q(el.getAttribute('data-tree')!).querySelector('span')!;
+      const now = trig.innerText === '请选择' ? [] : trig.innerText.split('、');
+      if (box.hasAttribute('checked')) box.removeAttribute('checked'); else { box.setAttribute('checked', ''); now.push(el.innerText); }
+      trig.setText(now.join('、') || '请选择');
+      // 外壳上那个标签跟着写上选中的第一个城市（UD 的外壳上是一排标签）
+      const chip = q(el.getAttribute('data-tree')!).querySelector('#chip');
+      if (chip) chip.setText(now[0] ?? '');
     }
     else if ((el = at('data-pick'))) {
       const trig = q(el.getAttribute('data-pick')!);
@@ -476,6 +496,98 @@ describe('网申助手：模型只挑「哪一格填哪条」，值由程序照�
     expect(h2.val('name')).toBe('林知远');
   });
 
+  it('吸顶页头的导航、底部浮条、账号菜单（一排同类的 div，浮着）不是选项；绝对定位的建议列表才是', async () => {
+    const page = `<html><body><form><input name="x"></form>
+<div class="mpp-header" style="position:fixed" data-rect="0,0,1200,60"><div class="menu-wrapper"><div class="menu-item" data-rect="10,10,60,20">首页</div><div class="menu-item" data-rect="80,10,60,20">职位</div></div></div>
+<div class="bottom" style="position:fixed" data-rect="0,700,1200,60"><div class="options-bar"><div class="pill" data-rect="10,710,60,20">筛选</div><div class="pill" data-rect="80,710,60,20">排序</div></div></div>
+<div class="acct" style="position:absolute" data-rect="900,60,200,60"><div class="menu-list"><div class="item" data-rect="900,60,200,20">投递记录</div><div class="item" data-rect="900,80,200,20">我的简历</div></div></div>
+<div class="sug" style="position:absolute" data-rect="300,100,200,60"><div class="dropdown-results"><div class="row" data-rect="300,100,200,20">本科</div><div class="row" data-rect="300,120,200,20">硕士</div></div></div></body></html>`;
+    const w = widgetHost(page);
+    const bridge = new HostBrowserBridge(w.host, 0);
+    const tab = await bridge.open(URL0);
+    const r = (await bridge.exec(tab.tabId, OPTIONS_JS())) as { options: { text: string }[] };
+    expect(r.options.map((o) => o.text)).toEqual(['本科', '硕士']);
+  });
+
+  it('UD 组件库（字节、飞书招聘）：双下划线类名的下拉选项认得；div 画的年月面板认得，翻页钮只有图标时点抬头切到选年', async () => {
+    const months = Array.from({ length: 12 }, (_, i) => `<div class="ud__picker__cell ud__picker-month-panel-cell" data-rect="${500 + (i % 3) * 60},${40 + Math.floor(i / 3) * 30},50,24" data-cell="${i + 1}"><div class="ud__picker__cell__inner">${i + 1}月</div></div>`).join('');
+    const years = [2023, 2024, 2025, 2026].map((y, i) => `<div class="ud__picker__cell ud__picker-year-panel-cell" data-rect="${500 + i * 60},40,50,24" data-setyear="${y}">${y}</div>`).join('');
+    const page = `<html><body><form>
+<div class="item"><label for="name">姓名</label><input id="name" name="name"></div>
+<div class="item"><span>学历</span><div class="ud__select" id="deg" style="cursor:pointer" data-rect="10,40,200,24" data-popup="#deg-pop"><span>请选择</span></div></div>
+<div class="item"><span>入学时间</span><div class="ud__picker"><input name="start" placeholder="选择月份" readonly data-rect="10,70,200,24" data-panel="#panel"></div></div>
+</form>
+<div class="ud__select__dropdown" id="deg-pop" style="display:none;position:absolute" data-rect="300,40,200,80"><div class="ud__select__list">
+  <div class="ud__select__list__item" data-rect="300,40,200,20" data-pick="#deg">本科</div>
+  <div class="ud__select__list__item" data-rect="300,60,200,20" data-pick="#deg">硕士研究生</div>
+</div></div>
+<div class="ud__dropdown" id="panel" style="display:none;position:absolute" data-year="2026"><div class="ud__picker-date-panel">
+  <div class="ud__picker-panel-header"><span class="ud__picker-panel-header-btn x-year-head" style="cursor:pointer" data-rect="500,10,60,20" data-view="#months|#years">2026 年</span>
+    <button class="ud__button ud__button--icon" data-rect="600,10,20,20"></button><button class="ud__button ud__button--icon" data-rect="630,10,20,20"></button></div>
+  <div class="ud__picker-panel-body" id="months"><div class="ud__picker-panel-body-row">${months}</div></div>
+  <div class="ud__picker-panel-body" id="years" style="display:none"><div class="ud__picker-panel-body-row">${years}</div></div>
+</div></div></body></html>`;
+    const h = await harness([(p) => ({ thought: '', actions: [
+      { do: 'fill', ref: ref(p, '学历'), key: 'edu1.degree' },
+      { do: 'fill', ref: ref(p, '入学时间'), key: 'edu1.start' },
+      { do: 'done', summary: '' },
+    ] })], 'private', page);
+    const v = await h.run();
+    expect(v.steps[0]!.lines.map((l) => l.text)).toEqual(['已选择「学历」：硕士研究生', '已选择「入学时间」：2024-09']);
+    expect(h.text('#deg')).toBe('硕士研究生');
+    expect(h.val('start')).toBe('2024-09');
+  });
+
+  it('UD 的树形多选认得（节点里套着勾选框，字是旁边那一块）；证书框搜「CET-6」不出、换「大学英语六级」再搜', async () => {
+    const node = (c: string, y: number, extra = '') => `<div class="ud__tree__node${extra}" data-tree="#city"><label class="ud__checkbox__wrapper"><span class="ud__checkbox"><input type="checkbox" class="ud__checkbox__input"></span></label><div class="ud__tree__node__label" data-rect="300,${y},200,20">${c}</div></div>`;
+    const page = `<html><body><form>
+<div class="item"><label for="name">姓名</label><input id="name" name="name"></div>
+<div class="item"><span>期望工作地点</span><div class="ud__select" id="city" style="cursor:pointer" data-rect="10,40,200,24" data-popup="#city-pop"><span>请选择</span><div class="ud__select__selector" data-rect="520,40,100,20"><span class="ud__tag ud__select__selector__tag" role="option" data-rect="520,40,40,20" id="chip"></span></div></div></div>
+<div class="item"><span>证书名称</span><div class="ud__select" id="cert" data-popup="#cert-empty"><span></span><input class="ud__select__selector__search__input" role="combobox" data-rect="10,70,200,24" data-suggest="#cert-pop" data-suggest-q="^大学英语六级$"></div></div>
+</form>
+<div class="ud__select__dropdown" id="city-pop" style="display:none;position:absolute" data-rect="300,40,200,120"><div class="ud__select__list ud__treeSelect__overlay"><div class="ud__tree">
+  ${node('北京', 40)}${node('上海', 60)}${node('深圳', 80, ' ud__tree__node-disabled')}${node('杭州', 100)}
+</div></div></div>
+<div class="ud__select__dropdown" id="cert-empty" style="display:none;position:absolute" data-rect="300,140,200,30"><div class="ud__select__list__empty">没有找到相关结果</div></div>
+<div class="ud__select__dropdown" id="cert-pop" style="display:none;position:absolute" data-rect="300,170,200,40"><div class="ud__select__list">
+  <div class="ud__select__list__item" data-rect="300,170,200,20" data-pick="#cert">大学英语六级</div>
+</div></div></body></html>`;
+    const h = await harness([(p) => ({ thought: '', actions: [
+      { do: 'fill', ref: ref(p, '期望工作地点'), key: 'pref.expected_cities' },
+      { do: 'fill', ref: ref(p, '证书名称'), key: 'lang1.exam' },
+      { do: 'done', summary: '' },
+    ] })], 'private', page);
+    const v = await h.run();
+    expect(v.steps[0]!.lines.map((l) => l.text)).toEqual(['已选择「期望工作地点」：上海 / 杭州', '已选择「证书名称」：大学英语六级']);
+    expect(h.text('#city')).toMatch(/^上海、杭州/);
+    expect(h.w.f.pages.get(h.tab.tabId)!.document.querySelectorAll('#city-pop input[checked]')).toHaveLength(2);
+    expect(h.text('#cert')).toContain('大学英语六级');
+  });
+
+  it('树形选择里勾过的、禁用的节点：标成已选、不可选', async () => {
+    const page = `<html><body><form><input name="x"></form>
+<div style="position:absolute"><div class="ud__tree">
+<div class="ud__tree__node"><label><input type="checkbox" checked></label><div class="ud__tree__node__label" data-rect="300,40,200,20">上海</div></div>
+<div class="ud__tree__node ud__tree__node-disabled"><label><input type="checkbox"></label><div class="ud__tree__node__label" data-rect="300,60,200,20">深圳</div></div>
+<div class="ud__tree__node"><label><input type="checkbox"></label><div class="ud__tree__node__label" data-rect="300,80,200,20">杭州</div></div>
+</div></div></body></html>`;
+    const w = widgetHost(page);
+    const bridge = new HostBrowserBridge(w.host, 0);
+    const tab = await bridge.open(URL0);
+    const r = (await bridge.exec(tab.tabId, OPTIONS_JS())) as { options: { text: string; sel?: boolean; off?: boolean }[] };
+    expect(r.options.map((o) => [o.text, Boolean(o.sel), Boolean(o.off)])).toEqual([['上海', true, false], ['深圳', false, true], ['杭州', false, false]]);
+  });
+
+  it('弹层探针（调试用）在页面里跑得通：交回浮着的块往下几层的标签、类名、字', async () => {
+    const page = `<html><body><form><input name="x"></form>
+<div class="ud__select-popup" style="position:absolute" data-rect="300,40,200,120"><div class="ud__select-option" data-rect="300,40,200,20">本科</div><div class="ud__select-option" data-rect="300,60,200,20">硕士</div></div></body></html>`;
+    const w = widgetHost(page);
+    const bridge = new HostBrowserBridge(w.host, 0);
+    const tab = await bridge.open(URL0);
+    const r = (await bridge.exec(tab.tabId, POPUP_PROBE_JS)) as { roots: string[] };
+    expect(r.roots.join('\n')).toMatch(/div\.ud__select-popup\n {2}div\.ud__select-option "本科"/);
+  });
+
   it('钉在页面上的目录、锚点导航不是弹层选项（腾讯校招的简历页左边那一列）', async () => {
     const page = `<html><body><ul class="x-anchor-menu" style="position:fixed" data-rect="900,0,100,300">
 <li data-rect="900,10,100,20">基础信息</li><li data-rect="900,40,100,20">意向信息</li></ul>
@@ -523,9 +635,9 @@ describe('网申助手：模型只挑「哪一格填哪条」，值由程序照�
       <div class="select__indicators"><button type="button" aria-label="Toggle flyout" style="cursor:pointer" data-rect="290,40,20,30"></button></div></div></div></div>
   <div class="phone-input__phone"><div class="iti iti--allow-dropdown"><input id="phone" name="phone" type="tel" aria-label="Phone"></div></div>
 </fieldset>
-<div class="select__container"><label id="g-label">Gender</label>
+<div class="select__container"><div id="sex-select-label">Gender</div>
   <div class="select-shell"><div class="select__control" data-rect="10,120,300,30"><div class="select__value-container"><div class="select__single-value">Male</div>
-    <div class="select__input-container"><input id="gender" class="select__input" role="combobox" aria-labelledby="g-label"></div></div>
+    <div class="select__input-container"><input id="gender" class="select__input" role="combobox" aria-labelledby="sex-select-label"></div></div>
     <div class="select__indicators"><button type="button" aria-label="Toggle flyout" style="cursor:pointer" data-rect="290,120,20,30"></button></div></div></div></div>
 </form></body></html>`;
     const h = await harness([(p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '「Phone」'), key: 'phone' }, { do: 'done', summary: '' }] })], 'private', page);
@@ -550,6 +662,7 @@ describe('网申助手：模型只挑「哪一格填哪条」，值由程序照�
 </div></div></div></label></li>
 <li class="application-question"><div class="application-label">University</div><div class="required">✱</div>
 <div class="application-field"><input name="uni" type="text" required></div></li>
+<li><div>手机号码</div><div>+86</div><input name="mobile" required></li>
 </ul></form></body></html>`;
     const h = await harness([(p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, 'Current location'), key: 'city' }, { do: 'done', summary: '' }] })], 'private', page);
     const v = await h.run();
@@ -558,6 +671,8 @@ describe('网申助手：模型只挑「哪一格填哪条」，值由程序照�
     const form = h.prompts[0]!.slice(h.prompts[0]!.indexOf('<<<'), h.prompts[0]!.indexOf('>>>'));
     expect(form).not.toContain('Shanghai, AL, USA');
     expect(v.requiredEmpty).not.toContain('未命名的一项');
+    expect(v.requiredEmpty).toContain('手机号码');
+    expect(v.requiredEmpty).not.toContain('+86');
   });
 
   it('手机区号（「China +86」，选完外壳上只写「+86」）：点名「China」认得是它，选完只显示一截也算选上；点了外壳没变（本来就写着的字）不算', async () => {
@@ -629,6 +744,10 @@ describe('网申助手：模型只挑「哪一格填哪条」，值由程序照�
     <div class="el-select__tags"><span><span class="el-tag el-tag--info"><span class="el-select__tags-text">上海</span><i class="el-tag__close"></i></span><span class="el-tag el-tag--info"><span class="el-select__tags-text">杭州</span><i class="el-tag__close"></i></span></span></div>
     <div class="el-input"><input class="el-input__inner" name="cities" required></div>
   </div></div>
+<div class="item"><span>证书名称</span>
+  <div class="el-select" style="cursor:pointer" data-rect="10,100,200,24">
+    <div class="el-input"><input class="el-input__inner" readonly value="大学英语六级"></div>
+  </div></div>
 </form></body></html>`;
     const h = await harness([{ thought: '', actions: [{ do: 'done', summary: '' }] }], 'private', page);
     const v = await h.run();
@@ -636,6 +755,8 @@ describe('网申助手：模型只挑「哪一格填哪条」，值由程序照�
     expect(form).not.toContain('浙江工业大学');
     expect(form).toMatch(/下拉框 = 与 edu1\.school 一致/);
     expect(form).toMatch(/下拉框 = 与 pref\.expected_cities 一致/);
+    // 别名也算一致：资料里写的是 CET-6，页面上是「大学英语六级」
+    expect(form).toMatch(/下拉框 = 与 lang1\.exam 一致/);
     expect(form).not.toMatch(/^ {2}上海$/m);
     expect(v.requiredEmpty).not.toContain('期望工作城市');
     // 核对读回的也是显示出来的字：藏着的候选项里有「浙江大学」不等于选上了
@@ -772,6 +893,34 @@ describe('资料库与选项匹配（确定性的那一半）', () => {
     expect(matchOption('上海', ['Shanghai, AL, USA'])).toHaveProperty('error');
     expect(matchOption('中国', ['China +86', 'Hong Kong SAR China +852', 'Macao SAR China +853'])).toEqual({ index: 0 });
     expect(matchOption('英语', ['English (ENG)', 'Spanish (SPA)'])).toEqual({ index: 0 });
+  });
+
+  it('国内网申常问的那几格（腾讯、字节真跑出来的）：区号、社交平台、证件、GPA 拆两格、实验室 / 导师 / 论文、掌握程度、竞赛描述', () => {
+    const p: Profile = {
+      ...SAMPLE_PROFILE,
+      fields: { ...SAMPLE_PROFILE.fields, phone: '138 0013 8000', github: 'https://github.com/x', linkedin: 'https://linkedin.com/in/x', 'id.type': '居民身份证', 'id.number': '330100200001010000', qq: '12345' },
+      records: {
+        ...SAMPLE_PROFILE.records,
+        education: [{ ...SAMPLE_PROFILE.records.education[0]!, gpa: '3.6/4.0', lab: '分布式系统实验室', advisor: '张三', papers: '某某论文，某会议，第一作者' }],
+        language: [{ language: '英语', level: '熟练', exam: 'CET-6', score: '560', expires_at: null }],
+        award: [{ name: 'ACM 区域赛', level: '银奖', issued_at: '2024-11', description: '三人一队，负责图论题' }],
+      },
+    };
+    const lib = buildLibrary(p);
+    const get = (k: string) => lib.find((x) => x.key === k);
+    expect(get('phone.area_code')?.value).toBe('+86');
+    expect([get('social1.platform')?.value, get('social1.url')?.value, get('social2.platform')?.value]).toEqual(['GitHub', 'https://github.com/x', 'LinkedIn']);
+    // 证件类型照给模型看，号码和 QQ 不给
+    expect(get('id.type')).toMatchObject({ value: '居民身份证', secret: false });
+    expect(get('id.number')?.secret).toBe(true);
+    expect(get('qq')?.secret).toBe(true);
+    expect([get('edu1.gpa_score')?.value, get('edu1.gpa_base')?.value]).toEqual(['3.6', '4.0']);
+    expect([get('edu1.lab')?.value, get('edu1.advisor')?.value, get('edu1.papers')?.value]).toEqual(['分布式系统实验室', '张三', '某某论文，某会议，第一作者']);
+    expect(get('lang1.level')?.value).toBe('熟练');
+    expect(get('award1.description')?.value).toBe('三人一队，负责图论题');
+    // 不是内地手机号不给区号；GPA 不是「x/y」不拆
+    const other = buildLibrary({ ...p, fields: { ...p.fields, phone: '+1 415 555 0100' }, records: { ...p.records, education: [{ ...p.records.education[0]!, gpa: '前 10%' }] } });
+    expect(other.some((x) => x.key === 'phone.area_code' || x.key === 'edu1.gpa_base')).toBe(false);
   });
 
   it('选项：同义、地名、数字认得；包含关系不算（另一所学校、相反的回答）；挑不出来不挑', () => {

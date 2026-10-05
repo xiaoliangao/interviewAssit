@@ -55,9 +55,9 @@ struct FactsPanel: View {
         var span = 3
     }
 
-    /// 每一行是一类事：称呼与生日 / 怎么联系你 / 身份登记 / 籍贯与户口 / 链接。
+    /// 每一行是一类事：称呼与生日 / 怎么联系你 / 证件 / 身份登记 / 籍贯与户口 / 链接。
     /// 以前按单个表单的先后排，15 格凑出五行半，最后一行只剩一个微信号吊在左边；
-    /// 按类分行之后正好五行，扫下来每一行回答一个问题
+    /// 按类分行之后扫下来每一行回答一个问题。证件、QQ、LinkedIn 是 2026-10-05 对着腾讯、字节的网申表加的
     private static let basic: [Field] = [
         .init(key: "name.zh", label: "姓名", required: true, placeholder: "与证件一致"),
         .init(key: "name.en", label: "英文名 / 拼音", placeholder: "San Zhang"),
@@ -66,6 +66,10 @@ struct FactsPanel: View {
         .init(key: "phone", label: "手机", required: true, placeholder: "13800000000"),
         .init(key: "email", label: "邮箱", required: true, placeholder: "you@example.com", span: 6),
         .init(key: "wechat", label: "微信号"),
+        .init(key: "qq", label: "QQ 号"),
+        .init(key: "id.type", label: "证件类型",
+              options: ["", "居民身份证", "护照", "港澳居民来往内地通行证", "台湾居民来往大陆通行证", "外国人永久居留身份证"]),
+        .init(key: "id.number", label: "证件号码", span: 6),
         .init(key: "political", label: "政治面貌",
               options: ["", "群众", "共青团员", "中共党员", "民主党派", "其他"]),
         .init(key: "ethnicity", label: "民族", placeholder: "汉族"),
@@ -74,8 +78,9 @@ struct FactsPanel: View {
         // 籍贯和户口是两个字段，国企表单分开问 —— 别合并。并排放，差别一眼看得见
         .init(key: "hometown", label: "籍贯", placeholder: "浙江 杭州", span: 6),
         .init(key: "hukou", label: "户口所在地", placeholder: "浙江 杭州", span: 6),
-        .init(key: "github", label: "GitHub", placeholder: "https://github.com/…", span: 6),
-        .init(key: "website", label: "个人主页 / 博客", placeholder: "https://…", span: 6),
+        .init(key: "github", label: "GitHub", placeholder: "https://github.com/…", span: 4),
+        .init(key: "linkedin", label: "LinkedIn", placeholder: "https://linkedin.com/in/…", span: 4),
+        .init(key: "website", label: "个人主页 / 博客", placeholder: "https://…", span: 4),
     ]
 
     /// 教育经历允许「其他」，rubric 的最高学历不允许 —— contract 里就是两个枚举。
@@ -369,7 +374,12 @@ struct FactsPanel: View {
                         recordCell(kind, index, "courses", "主修课程", "数据结构、操作系统、计算机网络", 12)
                     }
                     GridRow {
-                        recordCell(kind, index, "research", "研究方向", "研究生填写", 12)
+                        recordCell(kind, index, "research", "研究方向", "研究生填写", 6)
+                        recordCell(kind, index, "lab", "实验室", "", 3)
+                        recordCell(kind, index, "advisor", "导师", "", 3)
+                    }
+                    GridRow {
+                        recordCell(kind, index, "papers", "论文", "题目、期刊或会议、第几作者", 12, multiline: true)
                     }
                 } else if kind == .project {
                     GridRow {
@@ -402,6 +412,9 @@ struct FactsPanel: View {
                         recordCell(kind, index, "score", "分数", "560", 3)
                         recordCell(kind, index, "issued_at", "时间", "2022-12", 3)
                     }
+                    GridRow {
+                        recordCell(kind, index, "level", "掌握程度", nil, 3, opts: ["", "母语", "精通", "熟练", "良好", "一般"])
+                    }
                 } else if kind == .award {
                     GridRow {
                         recordCell(kind, index, "name", "名称", "国家奖学金", 6)
@@ -410,6 +423,9 @@ struct FactsPanel: View {
                     }
                     GridRow {
                         recordCell(kind, index, "issued_at", "时间", "2022-10", 3)
+                    }
+                    GridRow {
+                        recordCell(kind, index, "description", "描述", "网申时原样填写", 12, multiline: true)
                     }
                 } else {
                     // kind 单独列出来：网申表单几乎都把「工作经历」和「实习经历」分成两张表，
@@ -508,9 +524,22 @@ struct FactsPanel: View {
                     if i < rows.count - 1 { Divider().overlay(D.rule) }
                 }
                 Button("添加") { model.addAnswer() }.controlSize(.small)
+                // 几家网申都问、又不在别处的题（2026-10-05 腾讯、字节、小鹏）：点一下加上问题，回答自己写
+                let asked = Set(rows.map { $0.q.trimmingCharacters(in: .whitespaces) })
+                let common = Self.commonQuestions.filter { !asked.contains($0) }
+                if !common.isEmpty {
+                    HStack(spacing: D.inline) {
+                        Text("常见问题").font(D.tiny).foregroundStyle(D.faint)
+                        ForEach(common, id: \.self) { q in
+                            Button(q) { model.addAnswer(q) }.buttonStyle(.note)
+                        }
+                    }
+                }
             }
         }
     }
+
+    private static let commonQuestions = ["从哪里获知招聘信息", "推荐方式", "内推码", "职业规划", "兴趣爱好", "是否有亲属在本公司任职"]
 
     /// 读回来的那份（校验跑的就是它），用来判断框里的值是不是被校验的那个
     private func savedRecords(_ kind: RecordKind) -> [[String: JSONValue?]] {

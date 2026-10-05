@@ -88,7 +88,7 @@ export function FORM_OUTLINE_JS(maxLines = 600): string {
     // 单选的组件库下拉框（react-select）：选上的字画在输入框旁边的一个 div 里，输入框本身是空的 ——
     // 取装着这一个输入框、一格大小的最外层那个外壳显示的字，去掉占位提示（「Select...」）
     // 往上找到装着字段名（<label>、aria-labelledby 指的那个）的那一层就停：Greenhouse 的 select__container 里连字段名一起装着
-    const by = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((i) => i && document.getElementById(i)).filter(Boolean);
+    const by = (el.getAttribute('aria-labelledby') || '').split(/\\s+/).map((i) => i && document.getElementById(i)).filter(Boolean);
     let top = null;
     for (let p = el.parentElement, i = 0; p && p !== document.body && i < 6; p = p.parentElement, i++) {
       const r = p.getBoundingClientRect ? p.getBoundingClientRect() : { width: 0, height: 0 };
@@ -173,7 +173,8 @@ export function OPTIONS_JS(limit = 200): string {
   for (const old of Array.from(document.querySelectorAll('[data-cv-ref^="@o"]'))) old.removeAttribute('data-cv-ref');
   const ROLES = ['option', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'treeitem'];
   // 组件库的选项类名，逐个写出来：「含 select、以 item 结尾」这种宽口径会把 ant-select-in-form-item（下拉框外壳本身）也认成选项
-  const CLS = (t) => /(^|-)(select-item-option|select-option|select-dropdown__item|cascader-menu-item|cascader-node|cascader-option|cascader-list-item|cascader__item|autocomplete-item|autocomplete-suggestion__item|suggestion-item|dropdown-menu-item|dropdown-item|dropdown__item|option-item|listbox-item|option)$/.test(t);
+  // 前面可以是「-」也可以是「_」：BEM 写法的组件库（飞书招聘、字节用的 UD：ud__select__list__item）前缀是双下划线（2026-10-05）
+  const CLS = (t) => /(^|[-_])(select-item-option|select-option|select-dropdown__item|select__list__item|select-list-item|cascader-menu-item|cascader-node|cascader-option|cascader-list-item|cascader__item|autocomplete-item|autocomplete-suggestion__item|suggestion-item|dropdown-menu-item|dropdown-item|dropdown__item|option-item|listbox-item|option|tree__node__label|tree-node-label|tree__title|tree-title|tree-node-content-wrapper|tree__node-content-wrapper)$/.test(t);
   const LIST = /(suggest|dropdown|select|listbox|option|popup|popper|cascader|complete|menu)/;
   const floating = (el) => {
     for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
@@ -196,11 +197,28 @@ export function OPTIONS_JS(limit = 200): string {
   // 自己写的建议列表（Lever 的地点框）：浮层里一排同类的 div，没有角色、不是 li、类名也不是组件库的。
   // 认法：父元素的类名像结果列表、在浮层里、有同标签同类名的兄弟（像「结果 / 建议」的父元素一个就够）
   const RESULTS_STRONG = /(result|suggest|complete|typeahead)/;
-  const RESULTS = /(result|suggest|complete|typeahead|dropdown|options|listbox|menu|popup|popper)/;
+  // 不收「menu」：字节吸顶页头的导航是 div.menu-wrapper 底下一排 div.menu-item，也浮着、也同类（2026-10-05 被当成了「学历」的选项）
+  const RESULTS = /(result|suggest|complete|typeahead|dropdown|options|listbox|popup|popper)/;
+  // 弹层是绝对定位的（挂在 body 底下或者控件旁边）；fixed 的多半是吸顶栏、底部浮条
+  const absolute = (el) => {
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const st = style(p);
+      if (st && st.position === 'fixed') return false;
+      if (st && st.position === 'absolute') return true;
+    }
+    return false;
+  };
   const stableCls = (x) => tokens(x).filter((t) => !/(active|current|selected|checked|hover|focus|highlight)/i.test(t) && !/^is-/.test(t)).join(' ');
+  // 下拉框外壳里已经选上的那几个标签不是选项：字节的「期望工作地点」选了杭州，外壳上那个「杭州」标签被认成了第二列，
+  // 多选的第二项「上海」就去那一列里找（2026-10-05）。外壳的类名里带 selector / selection（UD、antd、Element 都是）
+  const SELECTOR = /(^|[-_])(selector|selection)([-_]|$)/;
+  const inSelector = (el) => {
+    for (let p = el, i = 0; p && p !== document.body && i < 8; p = p.parentElement, i++) if (tokens(p).some((x) => SELECTOR.test(x))) return true;
+    return false;
+  };
   const pick = (el) => {
     const tag = el.tagName.toLowerCase();
-    if (navLike(el)) return false;
+    if (navLike(el) || inSelector(el)) return false;
     if (ROLES.includes(el.getAttribute('role') || '')) return true;
     if (tokens(el).some(CLS)) return true;
     if (tag === 'li') {
@@ -211,7 +229,7 @@ export function OPTIONS_JS(limit = 200): string {
     if (tag === 'div' || tag === 'span' || tag === 'a') {
       const p = el.parentElement;
       const cls = stableCls(el);
-      if (!p || !cls || !floating(el)) return false;
+      if (!p || !cls || !absolute(el)) return false;
       const pc = tokens(p).join(' ');
       if (!RESULTS.test(pc)) return false;
       const same = Array.from(p.children).filter((x) => x.tagName === el.tagName && stableCls(x) === cls).length;
@@ -237,7 +255,13 @@ export function OPTIONS_JS(limit = 200): string {
     const text = (title && title.length <= 60 ? title : clean(el.innerText || el.textContent)).slice(0, 60);
     if (!text) continue;
     const t = tokens(el);
-    const col = el.parentElement;
+    // 一列是选项的父元素；树形选择每个节点各包一层，整棵树才是一列（不然每个城市各算一列，被当成级联）
+    let col = el.parentElement;
+    if (el.parentElement && el.parentElement.closest && el.parentElement.closest('[class*="tree__node"], [class*="tree-treenode"]')) {
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        if (p.getAttribute('role') === 'tree' || tokens(p).some((x) => /(^|[-_])tree(__list|-list)?$/.test(x))) { col = p; break; }
+      }
+    }
     let ci = cols.indexOf(col);
     if (ci < 0) { cols.push(col); ci = cols.length - 1; }
     // 已经挂着 @k 的（role=option 也在可点元素里）沿用它，不改写 —— 改写了，模型手里那个 @k 就指不到东西了
@@ -246,8 +270,13 @@ export function OPTIONS_JS(limit = 200): string {
     if (ref !== had) el.setAttribute('data-cv-ref', ref);
     const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { left: 0 };
     const item = { ref, text, col: ci, x: Math.round(r.left) };
-    if (el.getAttribute('aria-selected') === 'true' || t.some((x) => /selected$|-checked$/.test(x) || x === 'is-selected' || x === 'selected')) item.sel = true;
-    if (el.getAttribute('aria-disabled') === 'true' || t.some((x) => /disabled/.test(x))) item.off = true;
+    // 树形选择（字节的「期望工作地点」）：字是节点里的一块，勾没勾、能不能选写在节点和它的勾选框上
+    const node = el.parentElement && el.parentElement.closest ? el.parentElement.closest('[class*="tree__node"], [class*="tree-treenode"]') : null;
+    const box = node && node.querySelector ? node.querySelector('input[type=checkbox]') : null;
+    const nt = node ? tokens(node) : [];
+    if (el.getAttribute('aria-selected') === 'true' || t.some((x) => /selected$|-checked$/.test(x) || x === 'is-selected' || x === 'selected')
+      || (box && box.checked) || nt.some((x) => /-checked$|-selected$/.test(x))) item.sel = true;
+    if (el.getAttribute('aria-disabled') === 'true' || t.some((x) => /disabled/.test(x)) || (box && box.disabled) || nt.some((x) => /disabled/.test(x))) item.off = true;
     // 比「点开前后」用：不算状态类（高亮、选中、悬停会变，元素还是那一个）
     const stable = t.filter((x) => !/(active|current|selected|checked|hover|focus|highlight|expand|open)/i.test(x) && !/^is-/.test(x));
     item.sig = el.tagName.toLowerCase() + '|' + stable.slice(0, 3).join('.') + '|' + text;
@@ -307,7 +336,19 @@ export const DATE_PANEL_JS = `(() => {
   };
   const cells = [];
   const tables = [];
-  for (const el of Array.from(document.querySelectorAll('td, [role=gridcell]'))) {
+  // 格子：表格的 td、role=gridcell，或者用 div 画的日历里类名以 …cell 结尾的那一层（UD 的 ud__picker__cell、
+  // ud__picker-month-panel-cell；arco 的 arco-picker-cell）。里面那几层（cell__inner、cell__range）不算
+  const CELL = (t) => /(picker|calendar|date)[\\w-]*cell$/i.test(t) && !/(inner|range|before|after|space|content|wrapper)$/i.test(t);
+  const BODY = /(panel-body|picker-body|calendar-body|body-content|picker-content|calendar-content|date-panel|month-panel|year-panel)/;
+  const bodyOf = (el) => {
+    for (let p = el.parentElement, i = 0; p && p !== document.body && i < 5; p = p.parentElement, i++) {
+      if (BODY.test(tokens(p).join(' '))) return p;
+    }
+    return el.parentElement && el.parentElement.parentElement;
+  };
+  const cellEls = Array.from(document.querySelectorAll('td, [role=gridcell]'));
+  for (const el of Array.from(document.querySelectorAll('div, span, li'))) if (tokens(el).some(CELL) && !el.closest('table, [role=grid]')) cellEls.push(el);
+  for (const el of cellEls) {
     if (!shown(el)) continue;
     const text = clean(el.innerText || el.textContent);
     const title = clean(el.getAttribute('title'));
@@ -321,7 +362,7 @@ export const DATE_PANEL_JS = `(() => {
     else if (monthOf(text)) { kind = 'month'; m = monthOf(text); }
     else if ((mt = /^(\\d{1,2})$/.exec(text))) { kind = 'day'; d = +mt[1]; }
     else continue;
-    const table = el.closest ? el.closest('table, [role=grid]') : null;
+    const table = (el.closest ? el.closest('table, [role=grid]') : null) || (tokens(el).some(CELL) ? bodyOf(el) : null);
     if (!table) continue;
     let ti = tables.indexOf(table);
     if (ti < 0) { tables.push(table); ti = tables.length - 1; }
@@ -507,4 +548,53 @@ export const APPLY_STATE_JS = `(() => {
     success: shorts.filter((t) => SUCCESS.test(t)).slice(0, 4),
     errors, dialog,
   };
+})()`;
+
+/**
+ * 开发者排查用（只在 ASSIT_FORM_DEBUG 时调）：下拉框展开后认不出选项、日期框认不出面板的那一刻，浮层里画着什么 ——
+ * 每个浮着的块（绝对 / 固定定位、有一定大小）往下几层的标签、类名、角色和它自己的字。认法写错了，对着它改，不猜
+ * （2026-10-05 飞书招聘、字节的申请表：下拉都「没有出现选项」、日期都「没有出现日期面板」）
+ */
+export const POPUP_PROBE_JS = `(() => {
+  ${HELPERS}
+  const floatOf = (el) => {
+    for (let p = el; p && p !== document.body; p = p.parentElement) {
+      const st = style(p);
+      if (st && (st.position === 'absolute' || st.position === 'fixed')) return p;
+    }
+    return null;
+  };
+  const roots = new Set();
+  for (const el of Array.from(document.querySelectorAll('body *'))) {
+    if (roots.size > 200) break;
+    if (!shown(el)) continue;
+    const f = floatOf(el);
+    if (!f) continue;
+    const r = f.getBoundingClientRect();
+    if (r.width >= 40 && r.height >= 30) roots.add(f);
+  }
+  const all = Array.from(roots);
+  // 下拉框外壳里的搜索框也是绝对定位的：一张表十几个，不跳过的话真正的弹层排不进前十个
+  const tops = all.filter((x) => !all.some((o) => o !== x && o.contains(x)))
+    .filter((x) => !(x.querySelector('input') && x.getBoundingClientRect().height < 60));
+  const out = [];
+  for (const root of tops.slice(0, 10)) {
+    const lines = [];
+    const walk = (el, depth) => {
+      if (lines.length >= 160 || depth > 16 || !shown(el)) return;
+      const cls = tokens(el).slice(0, 3).join('.');
+      const own = clean(Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join(' ')).slice(0, 30);
+      const role = el.getAttribute('role');
+      lines.push('  '.repeat(depth) + el.tagName.toLowerCase() + (cls ? '.' + cls : '') + (role ? '[role=' + role + ']' : '') + (own ? ' "' + own + '"' : ''));
+      for (const c of Array.from(el.children)) walk(c, depth + 1);
+    };
+    walk(root, 0);
+    out.push(lines.join('\\n'));
+  }
+  // 上一回认成选项的（@o）各是什么、挂在谁底下：认错了的时候看这一段
+  const desc = (el) => el ? el.tagName.toLowerCase() + '.' + tokens(el).slice(0, 3).join('.') : '';
+  out.push('认成选项的：\\n' + Array.from(document.querySelectorAll('[data-cv-ref^="@o"]')).slice(0, 40)
+    .map((el) => el.getAttribute('data-cv-ref') + ' ' + desc(el) + ' "' + clean(el.innerText || '').slice(0, 20) + '" ← ' + desc(el.parentElement) + ' ← ' + desc(el.parentElement && el.parentElement.parentElement)).join('\\n'));
+  const a = document.activeElement;
+  return { active: a ? a.tagName.toLowerCase() + '.' + tokens(a).slice(0, 3).join('.') + (typeof a.value === 'string' ? ' 值「' + a.value.slice(0, 30) + '」' : '') : '', roots: out };
 })()`;

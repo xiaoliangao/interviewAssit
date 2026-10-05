@@ -398,29 +398,96 @@ final class WebHost: NSObject, ObservableObject {
         measure(w)
         // SPA 的正文多半是加载完之后才画出来的，那时宽度才定；再读一次
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.measure(w) }
+        // 页头是脚本后画的单页应用（携程、字节）：1.5 秒时常常还没画完
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.measure(w) }
     }
 
     // MARK: 全览
 
-    /// 内容宽度、排版视口宽度（CSS 像素），和「是不是应用式页面」：整页不滚，或者有一整屏高的吸顶 / 固定栏。
-    /// 只读、不改 DOM —— 这是视口适配，不是页面逻辑，所以不走 core 的脚本表：
+    /// 内容要多宽、排版视口宽度（CSS 像素）、「是不是应用式页面」（整页不滚，或者有一整屏高的吸顶 / 固定栏），
+    /// 和「页头是不是挤坏了」。只读、不改 DOM —— 这是视口适配，不是页面逻辑，所以不走 core 的脚本表：
     /// Windows 那边 WebView2 有自己的 ZoomFactor，要的也不是这段
+    ///
+    /// 内容宽度不只看往右溢出：居中排的一排卡片比视口宽时两头一起出去（美团校招首页），左边那截 scrollWidth 不算。
+    /// 被 overflow 裁着的（轮播里排在外面的那几张）、整个挪到屏幕外的（读屏用的 left: -9999px）不算 —— 那是本来就藏着的。
+    ///
+    /// 挤坏了：页面没溢出、只是挤在一起。2026-10-05 真站上看到两种：携程的导航「社会招聘」一个字一行竖着排，
+    /// 字节页头右边的「社会招聘」按钮压住了「职位」。都只看页头那一带（顶上 200 像素）：
+    /// 短标签（≤16 个字）折成好几行，或者一段字有三成以上被别的字、链接、按钮、带底色或边框的块盖住
     private static let layoutWidthJS = """
         (() => {
-          const d = document.documentElement, ch = d.clientHeight;
+          const d = document.documentElement, ch = d.clientHeight, vw = d.clientWidth;
           let tall = d.scrollHeight <= ch + 2;
+          let left = 0;
+          const clipped = (el) => {
+            for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+              const o = getComputedStyle(p).overflowX;
+              if (o !== 'visible') return true;
+            }
+            return false;
+          };
           // 逐个元素走一遍，不按任何选择器找：外壳不认识任何站的页面结构
-          if (!tall && document.body) {
+          if (document.body) {
             const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
-            for (let el = walk.nextNode(); el && !tall; el = walk.nextNode()) {
-              if (el.offsetHeight < ch * 0.7) continue;
-              const p = getComputedStyle(el).position;
-              if (p === 'sticky' || p === 'fixed') tall = true;
+            let n = 0;
+            for (let el = walk.nextNode(); el && n < 6000; el = walk.nextNode(), n++) {
+              if (!tall && el.offsetHeight >= ch * 0.7) {
+                const p = getComputedStyle(el).position;
+                if (p === 'sticky' || p === 'fixed') tall = true;
+              }
+              const r = el.getBoundingClientRect();
+              if (r.left < -2 && r.right > 0 && r.width < vw * 2 && r.height > 0 && -r.left > left && !clipped(el)) left = -r.left;
             }
           }
-          return [Math.max(d.scrollWidth, document.body ? document.body.scrollWidth : 0), d.clientWidth, tall ? 1 : 0];
+          const squeezed = (() => {
+            if (!document.body) return false;
+            const BAND = 200;
+            const inBand = (r) => r.width > 0 && r.height > 0 && r.top < BAND && r.bottom > 0 && r.right > 0 && r.left < vw;
+            const texts = [];
+            const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            for (let t = tw.nextNode(); t && texts.length < 150; t = tw.nextNode()) {
+              const s = (t.nodeValue || '').trim();
+              const el = t.parentElement;
+              if (!s || s.length > 16 || !el || el.closest('svg')) continue;
+              const st = getComputedStyle(el);
+              if (st.visibility === 'hidden' || Number(st.opacity) === 0 || st.writingMode.indexOf('vertical') === 0) continue;
+              const range = document.createRange();
+              range.selectNodeContents(t);
+              const rs = Array.from(range.getClientRects()).filter(inBand);
+              if (!rs.length) continue;
+              const lines = new Set(rs.map((x) => Math.round(x.top))).size;
+              if (lines >= 3 || (lines === 2 && s.length <= 6)) return true;
+              texts.push({ el, r: rs[0] });
+            }
+            const boxes = [];
+            const ew = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+            for (let el = ew.nextNode(); el && boxes.length <= 300; el = ew.nextNode()) {
+              const r = el.getBoundingClientRect();
+              if (!inBand(r) || r.width > vw * 0.6 || r.height > BAND) continue;
+              const tag = el.tagName.toLowerCase();
+              const st = getComputedStyle(el);
+              if (st.visibility === 'hidden' || Number(st.opacity) === 0) continue;
+              const painted = (st.backgroundColor && st.backgroundColor !== 'transparent' && st.backgroundColor.indexOf('rgba(0, 0, 0, 0)') < 0)
+                || parseFloat(st.borderTopWidth) > 0 || parseFloat(st.borderLeftWidth) > 0;
+              if (painted || tag === 'a' || tag === 'button') boxes.push({ el, r });
+            }
+            const area = (a) => Math.max(0, a.right - a.left) * Math.max(0, a.bottom - a.top);
+            const meet = (a, b) => area({ left: Math.max(a.left, b.left), right: Math.min(a.right, b.right), top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) });
+            for (const t of texts) {
+              const own = area(t.r);
+              if (!own) continue;
+              for (const o of texts) if (o !== t && !o.el.contains(t.el) && !t.el.contains(o.el) && meet(t.r, o.r) > own * 0.3) return true;
+              for (const b of boxes) if (!b.el.contains(t.el) && !t.el.contains(b.el) && meet(t.r, b.r) > own * 0.3) return true;
+            }
+            return false;
+          })();
+          const need = Math.max(d.scrollWidth, document.body ? document.body.scrollWidth : 0) + Math.round(left);
+          return [need, vw, tall ? 1 : 0, squeezed ? 1 : 0];
         })()
         """
+
+    /// 页头挤坏了、但没有溢出可量的时候，按这几档放宽排版视口（常见的桌面宽度）
+    private static let desktopSteps: [CGFloat] = [1280, 1366, 1440, 1600]
 
     /// 按站记宽度用的键。本地装进来的页（about:blank）没有 host，按协议名记
     private static func siteKey(_ w: WKWebView) -> String? { w.url.map { $0.host ?? $0.scheme ?? "" } }
@@ -429,7 +496,7 @@ final class WebHost: NSObject, ObservableObject {
     private func measure(_ w: WKWebView) {
         guard let host = Self.siteKey(w) else { return }
         w.evaluateJavaScript(Self.layoutWidthJS, in: nil, in: .defaultClient) { [weak self] r in
-            guard case .success(let v) = r, let a = v as? [Double], a.count == 3 else { return }
+            guard case .success(let v) = r, let a = v as? [Double], a.count == 4 else { return }
             Task { @MainActor in
                 guard let self else { return }
                 let key = ObjectIdentifier(w)
@@ -438,8 +505,16 @@ final class WebHost: NSObject, ObservableObject {
                     self.appLike[key] = app
                     self.refit(w)
                 }
-                guard a[0] > a[1] + 2 else { return }
-                self.minWidths[host] = CGFloat(a[0])
+                var want: CGFloat?
+                if a[0] > a[1] + 2 { want = CGFloat(a[0]) }
+                // 没溢出但页头挤坏了：往上放宽一档，排好之后再量一次，还挤就再放一档（最多到 1600、不缩到一半以下）
+                else if a[3] > 0, self.fitToWidth, let box = w.superview?.bounds.width, box > 0,
+                        let next = Self.desktopSteps.first(where: { $0 > CGFloat(a[1]) + 2 && $0 <= box * 2 }) {
+                    want = next
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.measure(w) }
+                }
+                guard let want else { return }
+                self.minWidths[host] = want
                 // 只记真网站的；自检装进来的本地页（about:blank）不往偏好里写
                 if w.url?.host != nil {
                     let real = self.minWidths.filter { $0.key.contains(".") }.mapValues { Double($0) }

@@ -192,8 +192,8 @@ extension AppModel {
         })
     }
 
-    func addAnswer() {
-        draft.answers.append(AnswerDraft())
+    func addAnswer(_ q: String = "") {
+        draft.answers.append(AnswerDraft(q: q))
         factsDirty = true
     }
 

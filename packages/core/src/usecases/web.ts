@@ -120,7 +120,12 @@ export async function outline(bridge: BrowserBridge, tabId: string): Promise<Web
   const now = new Date();
   const p = (n: number): string => String(n).padStart(2, '0');
   const stamp = `${todayLocal(now)}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
-  const file = path.join(ensureDir(paths.out), `page-outline-${stamp}.txt`);
+  // 同一秒存几页（自动投递跑完把每个申请页都存一份）：文件名带上站名，还重名就加序号 —— 以前后一页把前一页盖掉
+  let host = '';
+  try { host = new URL(r?.url ?? '').hostname.replace(/[^a-z0-9.-]/gi, ''); } catch { /* 地址读不出来就不带 */ }
+  const base = `page-outline-${stamp}${host ? `-${host}` : ''}`;
+  let file = path.join(ensureDir(paths.out), `${base}.txt`);
+  for (let i = 2; fs.existsSync(file); i++) file = path.join(paths.out, `${base}-${i}.txt`);
   fs.writeFileSync(file, [`# ${r?.title ?? ''}`, `# ${r?.url ?? ''}`, `# ${now.toString()}`, '', ...lines].join('\n') + '\n');
   return { path: file, lines: lines.length, title: r?.title ?? '' };
 }

@@ -44,6 +44,9 @@ const BASIC: Record<string, { label: string; secret?: boolean; place?: boolean; 
   phone: { label: '手机', secret: true },
   email: { label: '邮箱', secret: true },
   wechat: { label: '微信号', secret: true },
+  qq: { label: 'QQ 号', secret: true },
+  'id.type': { label: '证件类型' },
+  'id.number': { label: '证件号码', secret: true },
   political: { label: '政治面貌' },
   ethnicity: { label: '民族' },
   marital: { label: '婚姻状况' },
@@ -51,8 +54,15 @@ const BASIC: Record<string, { label: string; secret?: boolean; place?: boolean; 
   hometown: { label: '籍贯', place: true },
   hukou: { label: '户口所在地', place: true },
   github: { label: 'GitHub' },
+  linkedin: { label: 'LinkedIn' },
   website: { label: '个人主页' },
 };
+
+/**
+ * 社交账号：网申的「社交平台」是个下拉框（GitHub / LinkedIn / 个人网站…），后面跟一格链接（2026-10-05 字节）。
+ * 平台名从你填的是哪一格来，不从网址猜
+ */
+const SOCIAL: [string, string][] = [['github', 'GitHub'], ['linkedin', 'LinkedIn'], ['website', '个人网站']];
 
 /** 自己加的字段里，名字像证件号、银行卡的也不给模型看值 */
 const SECRET_KEY = /id|身份证|证件|passport|护照|bank|银行|卡号|card|qq|password|密码/i;
@@ -89,7 +99,8 @@ export function buildLibrary(profile: Profile, opts: { cities?: string[]; now?: 
     const meta = BASIC[k];
     add({
       key: k, group: '基本信息', label: meta?.label ?? k, value: String(v), kind: 'basic', personal: true,
-      secret: meta?.secret ?? SECRET_KEY.test(k),
+      // 认得的字段按表里写的来（「证件类型」名字里有 id，可它不是秘密）；自己加的看名字
+      secret: meta ? Boolean(meta.secret) : SECRET_KEY.test(k),
       date: meta?.date,
       parts: meta?.place ? splitPlace(String(v)) : undefined,
     });
@@ -118,6 +129,20 @@ export function buildLibrary(profile: Profile, opts: { cities?: string[]; now?: 
   if (path && CITY_EN[path[2]!] && !has('city.en')) {
     add({ key: 'city.en', group: '基本信息', label: '现居城市（英文）', value: CITY_EN[path[2]!]!, kind: 'basic', personal: true });
   }
+  // 手机区号：腾讯校招把区号单独做成一格（「如您是中国大陆籍，建议使用 +86」）。只认内地 11 位手机号，别的不猜
+  const phone = profile.fields.phone ? String(profile.fields.phone).replace(/[\s-]/g, '') : '';
+  if (/^(\+?86)?1[3-9]\d{9}$/.test(phone) && !has('phone.area_code')) {
+    add({ key: 'phone.area_code', group: '基本信息', label: '手机区号', value: '+86', kind: 'basic', personal: true });
+  }
+  let social = 0;
+  for (const [k, platform] of SOCIAL) {
+    const url = profile.fields[k] ? String(profile.fields[k]).trim() : '';
+    if (!url) continue;
+    social++;
+    const group = `社交账号 ${social}（${platform}）`;
+    add({ key: `social${social}.platform`, group, label: '社交平台', value: platform, kind: 'basic', personal: true });
+    add({ key: `social${social}.url`, group, label: '链接', value: url, kind: 'basic', personal: true });
+  }
 
   // ── 教育经历 ──
   profile.records.education.forEach((e, i) => {
@@ -134,9 +159,18 @@ export function buildLibrary(profile: Profile, opts: { cities?: string[]; now?: 
     if (e.is_statutory !== undefined) add({ key: k('statutory'), group, label: '是否统招', value: yes(e.is_statutory), kind: 'edu', bool: true });
     if (e.study_mode) add({ key: k('study_mode'), group, label: '学习形式', value: e.study_mode, kind: 'edu' });
     if (e.gpa) add({ key: k('gpa'), group, label: 'GPA', value: e.gpa, kind: 'edu' });
+    // 「3.6/4.0」拆成成绩和满分：腾讯校招是两格（GPA、GPA 基准）
+    const gpa = e.gpa ? /^\s*(\d+(?:\.\d+)?)\s*[/／]\s*(\d+(?:\.\d+)?)\s*$/.exec(e.gpa) : null;
+    if (gpa) {
+      add({ key: k('gpa_score'), group, label: 'GPA 成绩', value: gpa[1]!, kind: 'edu' });
+      add({ key: k('gpa_base'), group, label: 'GPA 满分', value: gpa[2]!, kind: 'edu' });
+    }
     if (e.rank) add({ key: k('rank'), group, label: '专业排名', value: e.rank, kind: 'edu' });
     if (e.courses) add({ key: k('courses'), group, label: '主修课程', value: e.courses, kind: 'edu', long: e.courses.length > LONG });
-    if (e.research) add({ key: k('research'), group, label: '研究方向', value: e.research, kind: 'edu', long: e.research.length > LONG });
+    if (e.research) add({ key: k('research'), group, label: '研究方向 / 领域方向', value: e.research, kind: 'edu', long: e.research.length > LONG });
+    if (e.lab) add({ key: k('lab'), group, label: '实验室', value: e.lab, kind: 'edu' });
+    if (e.advisor) add({ key: k('advisor'), group, label: '导师', value: e.advisor, kind: 'edu' });
+    if (e.papers) add({ key: k('papers'), group, label: '论文', value: e.papers, kind: 'edu', long: e.papers.length > LONG });
   });
 
   // ── 实习 / 工作：表单几乎都分两栏问，编号也分开 ──
@@ -192,6 +226,7 @@ export function buildLibrary(profile: Profile, opts: { cities?: string[]; now?: 
     const n = i + 1;
     const group = `语言 ${n}（${l.language}）`;
     add({ key: `lang${n}.language`, group, label: '语种', value: l.language, kind: 'lang' });
+    if (l.level) add({ key: `lang${n}.level`, group, label: '掌握程度', value: l.level, kind: 'lang' });
     if (l.exam) add({ key: `lang${n}.exam`, group, label: '考试 / 等级', value: l.exam, kind: 'lang' });
     if (l.score) add({ key: `lang${n}.score`, group, label: '成绩', value: l.score, kind: 'lang' });
     if (l.issued_at) add({ key: `lang${n}.issued`, group, label: '取得时间', value: l.issued_at, kind: 'lang', date: true });
@@ -203,6 +238,7 @@ export function buildLibrary(profile: Profile, opts: { cities?: string[]; now?: 
     if (a.level) add({ key: `award${n}.level`, group, label: '级别', value: a.level, kind: 'award' });
     if (a.issuer) add({ key: `award${n}.issuer`, group, label: '颁发方', value: a.issuer, kind: 'award' });
     add({ key: `award${n}.issued`, group, label: '获奖时间', value: a.issued_at, kind: 'award', date: true });
+    if (a.description) add({ key: `award${n}.description`, group, label: '描述', value: a.description, kind: 'award', long: a.description.length > LONG });
   });
 
   // ── 网申常答：你写好的回答，原样填 ──
@@ -485,6 +521,16 @@ for (const g of ALIASES) {
     const prev = ALIAS_OF.get(w);
     ALIAS_OF.set(w, prev ? new Set([...prev, ...set]) : set);
   }
+}
+
+/**
+ * 同一组里别的说法，给下拉框打字搜用：证书框里搜「CET6」什么都不出、搜「大学英语六级」才有（2026-10-05 字节）。
+ * 是 / 否、性别这种一个字母的不给 —— 没有人在搜索框里搜它们
+ */
+export function aliasesOf(value: string): string[] {
+  const g = ALIASES.find((x) => x.some((w) => norm(w) === norm(value)));
+  if (!g || g.includes('yes') || g.includes('male') || g.includes('female')) return [];
+  return g.filter((w) => norm(w) !== norm(value) && [...w].length >= 2);
 }
 
 /** 地名去掉行政区划的尾巴：浙江省 → 浙江、杭州市 → 杭州 */

@@ -9,7 +9,7 @@ import type { Db } from '../db/index.js';
 import { readRubricDraft } from '../facts/edit.js';
 import { loadFactsOrThrow } from '../facts/validate.js';
 import {
-  DATE_FORMATS, asksAboutOthers, buildLibrary, formatDate, inferDateFmt, matchOption, norm, parseDate, placeEnglish, regionPath, sameDate,
+  DATE_FORMATS, aliasesOf, asksAboutOthers, buildLibrary, formatDate, inferDateFmt, matchOption, norm, parseDate, placeEnglish, regionPath, sameDate,
   type DateFmt, type LibItem, type YMD,
 } from '../forms/library.js';
 import { FORM_FIXTURES, SAMPLE_PROFILE, compareFixture, type FixtureCheckItem } from '../forms/fixtures.js';
@@ -18,7 +18,7 @@ import { NoProviderAvailable, PrivacyBlocked } from '../models/types.js';
 import { newId } from '../util/hash.js';
 import { ensureDir, paths } from '../util/paths.js';
 import { ClickVetoed, clickVeto, intentVeto } from '../web/click.js';
-import { DATE_PANEL_JS, ESCAPE_JS, FORM_OUTLINE_JS, OPTIONS_JS, READ_REFS_JS, TYPE_FOCUSED_JS } from '../web/form-scripts.js';
+import { DATE_PANEL_JS, ESCAPE_JS, FORM_OUTLINE_JS, OPTIONS_JS, POPUP_PROBE_JS, READ_REFS_JS, TYPE_FOCUSED_JS } from '../web/form-scripts.js';
 import { CLICKABLES_JS, READ_LOCATION_JS, type Clickable } from '../web/scripts.js';
 import { fence, parseStep, realSleep, said } from './agent-kit.js';
 import { contextForTab, uploadDefault } from './web.js';
@@ -300,8 +300,8 @@ async function observe(bridge: BrowserBridge, tabId: string, run: Run): Promise<
   const inherited = new Map<string, string>();
   lines.forEach((l, i) => {
     if (l.t === 'text') {
-      // 单独一行的必填标记（Lever 的「✱」）不是字段名：字段名在它上一行
-      if (/^[*＊✱✳※]+$/.test(l.s.trim())) return;
+      // 单独一行的必填标记（Lever 的「✱」）、手机号前面那行区号（字节的「+86」）不是字段名：字段名在它上一行
+      if (/^[*＊✱✳※]+$/.test(l.s.trim()) || /^\+\d{1,4}$/.test(l.s.trim())) return;
       const next = lines[i + 1];
       if (!next || next.t === 'text') heading = l.s;
       pending.push(l.s);
@@ -337,7 +337,10 @@ function masker(run: Run): (s: string) => string {
 function sameAs(run: Run, v: string): string | null {
   const n = norm(v);
   if (!n) return null;
-  return run.lib.find((x) => norm(x.value) === n)?.key ?? null;
+  // 同一个说法的别名也算：页面上已经是「英语六级」、资料里写的是「CET6」，不写成「一致」的话模型会去重填，
+  // 而单选的搜索框里再搜什么都不出（2026-10-05 字节的证书名称）
+  return run.lib.find((x) => norm(x.value) === n)?.key
+    ?? run.lib.find((x) => !x.bool && aliasesOf(x.value).some((a) => norm(a) === n))?.key ?? null;
 }
 
 function render(obs: Obs, run: Run): string {
@@ -696,12 +699,23 @@ async function act(run: Run, obs: Obs, a: Exclude<Act, { do: 'done' }>, deps: Fo
   try {
     r = await fillPath(run, obs, a, it, fmt, deps);
   } catch (e) {
-    r = { ok: false, text: e instanceof ClickVetoed ? e.message : humanize((e as Error).message) };
+    // 上屏的是人话；原话（挡着的是谁、编号）留给下一步的提示词和调试存档
+    r = { ok: false, text: e instanceof ClickVetoed ? e.message : humanize((e as Error).message), note: (e as Error).message.split('\n')[0]!.slice(0, 160) };
   }
   if (r.ok || r.quiet) return r;
   run.misses.set(tag, { why: r.text, n: miss?.why === r.text ? miss.n + 1 : 1, final: Boolean(r.final) });
   const out = fail(r.text);
   return { ...out, note: r.note ?? r.text };
+}
+
+/** 开发者排查用：认不出弹层的那一刻浮层里画着什么，存进数据目录 out/（只在指了 ASSIT_FORM_DEBUG 时） */
+async function probe(run: Run, bridge: BrowserBridge, what: string): Promise<void> {
+  if (!process.env.ASSIT_FORM_DEBUG) return;
+  try {
+    const r = (await bridge.exec(run.tabId, POPUP_PROBE_JS)) as { active?: string; roots?: string[] } | null;
+    const body = `${what}\n焦点：${r?.active ?? ''}\n\n${(r?.roots ?? []).join('\n\n')}`;
+    fs.writeFileSync(path.join(ensureDir(paths.out), `form-probe-${run.runId}-${Date.now()}.txt`), body);
+  } catch { /* 存不下就算了 */ }
 }
 
 /** fill 落到哪条路：文字框、原生下拉、单选组、组件库的下拉 / 日期框 */
@@ -825,9 +839,13 @@ async function suggestion(
 
 /** 下拉框里打字搜什么：资料原文，加上英文说法（地名、国家）。字段名是英文的先搜英文 */
 function typeQueries(value: string, field: string): string[] {
+  const zh = /[\u4e00-\u9fff]/.test(field);
   const en = placeEnglish(value) ?? (norm(value) === '中国' ? 'China' : null);
-  if (!en || en === value) return [value];
-  return /[\u4e00-\u9fff]/.test(field) ? [value, en] : [en, value];
+  const first = !en || en === value ? [value] : zh ? [value, en] : [en, value];
+  // 再搜别的说法（CET6 → 大学英语六级）：先搜和字段名同一种文字的，最多多搜两次
+  const alts = aliasesOf(value).filter((w) => !first.includes(w));
+  const same = alts.filter((w) => /[\u4e00-\u9fff]/.test(w) === zh);
+  return [...first, ...same, ...alts.filter((w) => !same.includes(w))].slice(0, first.length + 2);
 }
 
 const short = (it: LibItem, v: string): string => ([...v].length > 24 ? `${[...v].slice(0, 24).join('')}…` : v);
@@ -934,6 +952,7 @@ async function dropdown(
         continue;
       }
     }
+    if ('error' in m && i === 0 && !o.options.some((x) => !before.has(x.sig))) await probe(run, bridge, `下拉框 ${trigger.ref}「${fieldName(obs, trigger.ref)}」刚展开（打字之前），没有新冒出来的选项`);
     if ('error' in m && o.typing && i === 0 && !hint) {
       // 选项多的（民族、学校）只画出前十几项：在搜索框里打字，让它自己筛。
       // 学校、专业这类是边打边去服务端查的：结果要过一会儿才回来，等几轮再说没有
@@ -954,6 +973,7 @@ async function dropdown(
       }
     }
     if ('error' in m) {
+      await probe(run, bridge, `下拉框 ${trigger.ref}「${fieldName(obs, trigger.ref)}」第 ${i + 1} 段「${part}」没对上（可选：${list.slice(0, 12).map((x) => `${x.text}#${x.col}`).join(' / ')}）`);
       await closePopup(bridge, run.tabId, obs, before);
       const seen = list.slice(0, 12).map((x) => x.text).join(' / ');
       return { ok: false, text: seen ? `${m.error}（可选：${seen}）` : '展开后没有出现选项' };
@@ -1052,7 +1072,10 @@ async function pickDate(run: Run, obs: Obs, trigger: { ref: string; field?: bool
     const p = (await bridge.exec(run.tabId, DATE_PANEL_JS)) as { cells?: Cell[]; nav?: NavBtn[]; heads?: ({ y: number; m: number | null } | null)[] } | null;
     const cells = (p?.cells ?? []).filter((c) => !c.off && !c.other);
     const nav = (p?.nav ?? []).sort((x, y) => x.x - y.x);
-    if (!cells.length) return { ok: false, text: i === 0 ? '展开后没有出现日期面板' : '日期面板已关闭' };
+    if (!cells.length) {
+      if (i === 0) await probe(run, bridge, `日期框 ${trigger.ref}「${fieldName(obs, trigger.ref)}」展开后没有认出面板`);
+      return { ok: false, text: i === 0 ? '展开后没有出现日期面板' : '日期面板已关闭' };
+    }
     const sig = JSON.stringify(cells.slice(0, 3).map((c) => [c.kind, c.y, c.m, c.d]));
     same = sig === lastSig ? same + 1 : 0;
     lastSig = sig;
@@ -1084,6 +1107,8 @@ async function pickDate(run: Run, obs: Obs, trigger: { ref: string; field?: bool
       const yb = btn('year');
       if (Math.abs(diff) > 6 && yb) { await click(yb.ref); continue; }
       const step = diff < 0 ? (btn('prev') ?? btn('superPrev')) : (btn('next') ?? btn('superNext'));
+      // 翻页钮只有图标、认不出往哪边（UD 的日期面板）：点抬头切到选年
+      if (!step && yb) { await click(yb.ref); continue; }
       if (!step) return { ok: false, text: '日期面板上没有翻页的按钮' };
       await click(step.ref);
       continue;
@@ -1102,6 +1127,7 @@ async function pickDate(run: Run, obs: Obs, trigger: { ref: string; field?: bool
       const yb = btn('year');
       if (Math.abs(diff) > 3 && yb) { await click(yb.ref); continue; }
       const step = diff < 0 ? (btn('superPrev') ?? btn('prev')) : (btn('superNext') ?? btn('next'));
+      if (!step && yb) { await click(yb.ref); continue; }
       if (!step) return { ok: false, text: '日期面板上没有翻页的按钮' };
       await click(step.ref);
       continue;

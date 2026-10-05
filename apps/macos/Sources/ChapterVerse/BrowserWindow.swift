@@ -1151,6 +1151,30 @@ func runWebCheck() async -> Int32 {
           "吸顶栏画出来 \(Int(sideH * z2)) 点 · 框高 \(Int(boxH2)) 点 · 缩到 \(Int((z2 * 100).rounded()))%")
     WebHost.shared.close(sticky)
 
+    // 页头挤坏了、页面却没溢出（2026-10-05 字节、携程）：右边绝对定位的一块压住了导航。全览要一档一档放宽排版视口，
+    // 直到不压了为止。右边那块的宽度按当前视口现算：此刻压着最后一个栏目，再宽 100 来像素才放得下。
+    // 地址挂在一个没有点的假站名下：按站记的宽度不和上面那几张本地页混，也不写进偏好
+    let need = Double(vw0) + 100
+    if let step = [1280.0, 1366, 1440, 1600].first(where: { $0 >= need }), step <= Double(vw0) * 2 {
+        let blockW = Int(vw0) - 650
+        let nav = (0..<6).map { "<a\($0 == 5 ? " id='last'" : "") style='display:inline-block;margin-right:60px;font:16px sans-serif'>栏目\($0 + 1)</a>" }.joined()
+        let squeeze = await WebHost.shared.openHTML(
+            "<!doctype html><html><head><title>挤页</title></head><body style='margin:0'>"
+            + "<div style='position:relative;height:60px;white-space:nowrap'><div id='nav' style='position:absolute;left:200px;top:20px'>\(nav)</div>"
+            + "<div id='right' style='position:absolute;right:0;top:10px;width:\(blockW)px;height:40px;background:#3b6ef5;color:#fff'>登录</div></div>"
+            + "<div style='height:1200px'></div></body></html>", baseURL: URL(string: "https://squeeze-check/"))
+        try? await Task.sleep(nanoseconds: 5_000_000_000)
+        var r = [Double]()
+        if case .array(let a)? = try? await WebHost.shared.eval(squeeze, "[document.documentElement.clientWidth, document.getElementById('last').getBoundingClientRect().right, document.getElementById('right').getBoundingClientRect().left]") {
+            r = a.compactMap { if case .number(let n) = $0 { return n } else { return nil } }
+        }
+        check("页头挤坏了会放宽", r.count == 3 && r[0] > Double(vw0) + 2 && r[0] <= 1602 && r[1] <= r[2],
+              r.count == 3 ? "视口 \(Int(vw0)) · 排版视口 \(Int(r[0])) · 导航到 \(Int(r[1])) · 右边那块从 \(Int(r[2])) 起" : "读不回来")
+        WebHost.shared.close(squeeze)
+    } else {
+        out.append("  页头挤坏了会放宽  –  窗口太宽，压不出来，没法验")
+    }
+
     // 真实页面上点一下（排查用）：CV_WEB_CLICK_URL 开那一页，CV_WEB_CLICK_TEXT 指定点哪个元素（字里包含它）。
     // 只点一下、只读回「开出了哪几页」，不登录、不填写。不设就不跑
     let env = ProcessInfo.processInfo.environment
@@ -1289,7 +1313,7 @@ private func click(_ win: NSWindow, at p: NSPoint) async {
 /// 窗口其余部分走 cacheDisplay，网页那块走 WKWebView 的 takeSnapshot ——
 /// 网页是另一个进程画的，cacheDisplay 拍不到它，只会留一块白
 @MainActor
-private func shootBrowser(_ win: NSWindow, to path: String) async -> String? {
+func shootBrowser(_ win: NSWindow, to path: String) async -> String? {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
     p.arguments = ["-x", "-o", "-l\(win.windowNumber)", path]

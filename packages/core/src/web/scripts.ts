@@ -462,15 +462,28 @@ export function CLICK_POINT_JS(ref: string, measureOnly = false): string {
   const vh = Math.min(window.innerHeight, (document.documentElement && document.documentElement.clientHeight) || window.innerHeight);
   const r0 = el.getBoundingClientRect();
   let scrolled = false;
+  // 往回挪、躲吸顶栏要推的是真正在滚的那一层：字节的申请表滚的是页面里一个容器，window.scrollBy 推不动它 ——
+  // scrollIntoView 把格子滚到顶、压在吸顶页头底下，之后怎么挪都不动，每一格都「被遮住」（2026-10-05）
+  const scroller = (() => {
+    for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      const st = getComputedStyle(p);
+      if (st && /(auto|scroll|overlay)/.test(st.overflowY || '') && p.scrollHeight > p.clientHeight + 4) return p;
+    }
+    return null;
+  })();
+  const nudge = (dy) => {
+    if (scroller) { if (typeof scroller.scrollBy === 'function') scroller.scrollBy(0, dy); else scroller.scrollTop += dy; }
+    else if (window.scrollBy) window.scrollBy(0, dy);
+  };
   if (!measureOnly && (r0.top < vh * 0.12 || r0.bottom > vh * 0.5)) {
     if (el.scrollIntoView) el.scrollIntoView({ block: 'start', inline: 'nearest' });
     const r1 = el.getBoundingClientRect();
-    if (window.scrollBy && r1.top < vh * 0.2) window.scrollBy(0, -Math.round(vh * 0.2 - r1.top));
+    if (r1.top < vh * 0.2) nudge(-Math.round(vh * 0.2 - r1.top));
     scrolled = true;
   }
   // 钉在页面上的东西（吸顶的页头、底部的浮条）压着它：挪到它们露出来的那一边。
   // 2026-10-05 腾讯校招：「投递简历」滚到上部，正好落在吸顶页头底下，点不着
-  if (!measureOnly && window.scrollBy && document.elementFromPoint) {
+  if (!measureOnly && document.elementFromPoint) {
     const rr = el.getBoundingClientRect();
     const hit = document.elementFromPoint(Math.round(rr.left + rr.width / 2), Math.round(rr.top + Math.min(rr.height / 2, 12)));
     let cover = null;
@@ -479,8 +492,10 @@ export function CLICK_POINT_JS(ref: string, measureOnly = false): string {
       if (st && (st.position === 'fixed' || st.position === 'sticky')) { cover = p.getBoundingClientRect(); break; }
     }
     if (cover) {
-      if (cover.top + cover.height / 2 <= rr.top + rr.height / 2) window.scrollBy(0, -Math.round(cover.bottom - rr.top + 16));
-      else window.scrollBy(0, Math.round(rr.bottom - cover.top + 16));
+      // 盖着它的在视口上半截就是吸顶栏，往下挪到它底下；在下半截是底部浮条，往上挪。
+      // 不比两者的中线：格子整个落在页头那一带里时（字节），格子的中线反而在页头中线上面，会往反方向挪
+      if (cover.top + cover.height / 2 < vh / 2) nudge(-Math.round(cover.bottom - rr.top + 16));
+      else nudge(Math.round(rr.bottom - cover.top + 16));
       scrolled = true;
     }
   }
@@ -544,6 +559,19 @@ export function CLICK_POINT_JS(ref: string, measureOnly = false): string {
   }
   // 每个落点都压着卡片里面的控件：交回第一个落点和那个控件的字，能不能点由 core 判
   if (firstInner) return Object.assign({ ok: true }, self, at(firstInner.x, firstInner.y), { inner: firstInner.inner });
-  return { ok: false, error: ref + ' 被其它元素遮住' };
+  // 说出是谁挡着：「被其它元素遮住」查不下去（2026-10-05 字节的申请表：几格下拉、日期都报遮住，不知道是什么）
+  const over = document.elementFromPoint ? document.elementFromPoint(Math.round(left + w / 2), Math.round(top + h / 2)) : null;
+  let who = '';
+  if (over) {
+    let fixed = '';
+    for (let p = over; p && p !== document.body; p = p.parentElement) {
+      const st = getComputedStyle(p);
+      if (st && (st.position === 'fixed' || st.position === 'sticky')) { fixed = ' ' + st.position; break; }
+    }
+    const cls = (typeof over.className === 'string' ? over.className : '').split(/\\s+/).filter(Boolean).slice(0, 2).join('.');
+    const said = clean(over.innerText || '').slice(0, 20);
+    who = '：' + over.tagName.toLowerCase() + (cls ? '.' + cls : '') + fixed + (said ? '「' + said + '」' : '');
+  }
+  return { ok: false, error: ref + ' 被其它元素遮住' + who };
 })()`;
 }

@@ -8,7 +8,7 @@ import {
   CHANNELS, FILL_JS, HOST_CHANNELS, READ_LOCATION_JS, READ_TEXT_JS, OUTLINE_JS, SCROLL_JS, SHELL_ONLY, SNAPSHOT_JS,
   UPLOAD_BODY, UPLOAD_JS, bossDom, PORTAL_DETAIL_JS, ucAgent,
   GOOGLE_RESULTS_JS, PAGE_LD_JS, PAGE_LINKS_JS, PAGE_TEXT_JS, CLICKABLES_JS, CLICK_POINT_JS,
-  FORM_OUTLINE_JS, OPTIONS_JS, DATE_PANEL_JS, TYPE_FOCUSED_JS, ESCAPE_JS, READ_REFS_JS, APPLY_STATE_JS, ucFormAgent,
+  FORM_OUTLINE_JS, OPTIONS_JS, DATE_PANEL_JS, TYPE_FOCUSED_JS, ESCAPE_JS, READ_REFS_JS, APPLY_STATE_JS, POPUP_PROBE_JS, ucFormAgent,
 } from '@assit/core';
 
 /**
@@ -214,6 +214,7 @@ describe('内置浏览器：零注入、隔离世界、页面脚本不点击', (
       // 网申助手的几段：读表、读弹层选项、读日期面板、往有焦点的框里打字、收起弹层（Escape，不发回车）、读回核对
       '表单大纲': FORM_OUTLINE_JS(), '弹层选项': OPTIONS_JS(), '日期面板': DATE_PANEL_JS, '打字': TYPE_FOCUSED_JS('x'),
       '收起弹层': ESCAPE_JS, '读回': READ_REFS_JS(['@e1', '@k1']), '投递状态': APPLY_STATE_JS, '自检读表单状态': ucFormAgent.FIXTURE_STATE_JS,
+      '弹层探针': POPUP_PROBE_JS,
     };
     const banned = /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\.click\s*\(|\.submit\s*\(|requestSubmit|createElement\s*\(|appendChild|insertAdjacent|innerHTML\s*=|\beval\s*\(|new\s+Function/;
     const hits = Object.entries(scripts).filter(([, js]) => banned.test(js)).map(([k, js]) => `${k}: ${js.match(banned)![0]}`);

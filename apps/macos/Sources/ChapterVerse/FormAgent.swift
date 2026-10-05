@@ -247,6 +247,10 @@ private func runFormLive(_ model: AppModel, url: String, jobHint: String?) async
     if !v.left.isEmpty { say("留给你：" + v.left.map { "\($0.field)（\($0.why)）" }.joined(separator: "、")) }
     if !v.failed.isEmpty { say("未能填写：" + v.failed.map { "\($0.field)（\($0.why)）" }.joined(separator: "、")) }
     if !v.requiredEmpty.isEmpty { say("必填项未填：" + v.requiredEmpty.joined(separator: "、")) }
+    if let shot = ProcessInfo.processInfo.environment["CV_FORM_SHOT"],
+       let win = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) {
+        say("截图：\(await shootBrowser(win, to: shot) ?? "没拍到")")
+    }
     say("FORM-LIVE DONE 窗口留着：请在页面上核对后自行保存或提交，⌘Q 退出")
     return -1
 }

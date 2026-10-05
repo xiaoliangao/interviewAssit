@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CLICKABLES_JS, ClickStale, ClickVetoed, HostBrowserBridge, clickVeto, type Clickable } from '@assit/core';
+import { CLICKABLES_JS, CLICK_POINT_JS, ClickStale, ClickVetoed, HostBrowserBridge, clickVeto, type Clickable } from '@assit/core';
+import { stubPage } from './dom-stub.js';
 import { fakeWebHost } from './web-fakes.js';
 
 /**
@@ -75,6 +76,32 @@ describe('能点的才交出去', () => {
     expect(clickVeto({ tag: 'button', text: '投递简历' })).not.toBeNull();
     expect(clickVeto({ tag: 'a', text: '查看详情', href: '/apply?id=3' })).not.toBeNull();
     expect(clickVeto({ tag: 'button', text: '搜索', submit: true })).not.toBeNull();
+  });
+});
+
+describe('被吸顶栏压着：往下挪', () => {
+  it('页面里一个容器在滚（字节的申请表）：推那个容器，不推 window —— window.scrollBy 推不动它，格子一直压在页头底下', () => {
+    const page = stubPage(`<html><body>
+<div id="main" style="overflow-y:auto" data-sh="3000" data-ch="800" data-rect="0,0,1200,800">
+  <input data-cv-ref="@e1" name="x" data-rect="10,20,300,30">
+</div>
+<div class="header" style="position:fixed" data-rect="0,0,1200,80">校招 首页 职位</div>
+</body></html>`);
+    const r = page.run<{ ok: boolean; scrolled?: boolean }>(CLICK_POINT_JS('@e1'));
+    expect(r).toMatchObject({ ok: false, scrolled: true });
+    expect(page.$('#main').scrolled.length).toBeGreaterThan(0);
+    expect(page.$('#main').scrolled.every((y) => y < 0)).toBe(true);
+    expect(page.windowScrollBy).toBe(0);
+  });
+
+  it('挪不开、还是被盖着：报出是谁盖着（吸顶的、写着什么字），不只说「被遮住」', () => {
+    const page = stubPage(`<html><body data-rect="0,0,1200,4000">
+<input data-cv-ref="@e1" name="x" data-rect="10,300,300,30">
+<div class="mask" style="position:fixed" data-rect="0,0,1200,800">在线咨询</div>
+</body></html>`);
+    const r = page.run<{ ok: boolean; error?: string }>(CLICK_POINT_JS('@e1', true));
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/被其它元素遮住：div\.mask fixed「在线咨询」/);
   });
 });
 

@@ -254,7 +254,7 @@ describe('自动投递：只跑待投队列，提交只走那条窄路', () => {
     db.prepare('DELETE FROM applications').run();
     const r2 = await runAll('direct', site({ '/job/1': allCovered }));
     expect(r2.v.items[0]!.status).toBe('failed');
-    expect(r2.v.items[0]!.why).toContain('点不了申请入口');
+    expect(r2.v.items[0]!.why).toBe('点不了申请入口：被页面上的「在线咨询」挡住');
   });
 
   it('页面出现验证：整轮停下，不点、不绕过', async () => {

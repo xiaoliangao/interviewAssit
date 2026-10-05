@@ -123,6 +123,11 @@ export class StubElement extends StubNode {
     this.childNodes = [t];
   }
   get hidden(): boolean { return this.hasAttribute('hidden'); }
+  /** 自己滚的容器：data-sh / data-ch 给内容高和可见高，scrollBy 记下每次推了多少 */
+  readonly scrolled: number[] = [];
+  get scrollHeight(): number { return Number(this.getAttribute('data-sh') ?? 0); }
+  get clientHeight(): number { return Number(this.getAttribute('data-ch') ?? 0); }
+  scrollBy(_x: number, y: number): void { this.scrolled.push(y); }
   /** 写了 data-rect 的元素才有真的方框 */
   get rect(): { left: number; top: number; width: number; height: number } | null {
     const r = (this.getAttribute('data-rect') ?? '').split(',').map(Number);
@@ -316,6 +321,8 @@ function parseInto(root: StubElement, html: string): void {
 export interface StubPage {
   document: StubElement & { body: StubElement; title: string; getElementById(id: string): StubElement | null };
   scrolls: number;
+  /** window.scrollBy 被叫了几次 */
+  windowScrollBy: number;
   /** 有焦点的元素（document.activeElement）。假外壳点到输入框时设上 */
   active: StubElement | null;
   /** 在「页面」里跑一段脚本，返回值过一遍 JSON —— 和外壳交回 sidecar 的一样 */
@@ -336,6 +343,7 @@ export function stubPage(html: string, url = 'https://example.test/'): StubPage 
   const page: StubPage = {
     document: doc,
     scrolls: 0,
+    windowScrollBy: 0,
     active: null,
     run: (js) => {
       const r = vm.runInContext(js, ctx);
@@ -360,9 +368,10 @@ export function stubPage(html: string, url = 'https://example.test/'): StubPage 
   const ctx = vm.createContext({
     document: doc,
     location: { href: url, pathname: new URL(url).pathname },
-    window: { scrollTo: () => { page.scrolls += 1; }, scrollBy: () => undefined, innerWidth: 1200, innerHeight: 800 },
+    window: { scrollTo: () => { page.scrolls += 1; }, scrollBy: () => { page.windowScrollBy += 1; }, innerWidth: 1200, innerHeight: 800 },
     getComputedStyle: (e: StubElement) => ({
       cursor: e.styleOf('cursor') || 'auto', display: e.styleOf('display') || 'block', position: e.styleOf('position') || 'static',
+      overflowY: e.styleOf('overflow-y') || e.styleOf('overflow') || 'visible',
       visibility: e.styleOf('visibility') || 'visible', opacity: e.styleOf('opacity') || '1',
     }),
     HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement,

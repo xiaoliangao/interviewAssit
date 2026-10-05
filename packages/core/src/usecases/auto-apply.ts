@@ -289,7 +289,7 @@ export async function stepAutoApply(db: Db, runId: string, deps: AutoApplyDeps):
           }
         }
         if (!clicked) {
-          if (it.entryTries >= AUTO_APPLY_LIMITS.entryTries) { it.status = 'failed'; it.why = `点不了申请入口：${lastError}`; return next(); }
+          if (it.entryTries >= AUTO_APPLY_LIMITS.entryTries) { it.status = 'failed'; it.why = `点不了申请入口：${entryWhy(lastError)}`; return next(); }
           await sleep(deps.settleMs ?? 2000);
           return view(run);
         }
@@ -395,6 +395,16 @@ async function pageState(bridge: BrowserBridge, tabId: string): Promise<PageStat
 async function hasForm(bridge: BrowserBridge, tabId: string): Promise<boolean> {
   const snap = await bridge.snapshot(tabId, 300);
   return snap.filter((e) => e.tag !== 'button' && !['submit', 'hidden', 'button', 'search'].includes(e.type ?? '')).length >= 3;
+}
+
+/** 点不着入口的原因，上屏的说法：不带编号、类名；挡着它的东西写着字就说出来（「在线咨询」浮窗） */
+function entryWhy(msg: string): string {
+  if (/遮住/.test(msg)) {
+    const said = /「([^」]{1,20})」\s*$/.exec(msg)?.[1];
+    return said ? `被页面上的「${said}」挡住` : '被页面上的其它元素挡住';
+  }
+  if (/不在可见区域/.test(msg)) return '入口不在可见区域';
+  return msg.replace(/@[eko]\d+\s*/g, '').trim() || '页面没有反应';
 }
 
 async function listClickables(bridge: BrowserBridge, tabId: string): Promise<Clickable[]> {

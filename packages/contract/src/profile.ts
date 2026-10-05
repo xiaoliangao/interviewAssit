@@ -19,11 +19,18 @@ export const EducationRecord = z.object({
   /** 学习形式。和统招是两回事：非全日制研究生也是统招 */
   study_mode: z.enum(['全日制', '非全日制']).optional(),
   gpa: z.string().optional(),
-  /** 以下几项只给网申用，原样照抄：学院 / 院系、专业排名（「前 10%」「5/120」）、主修课程、研究方向或实验室 */
+  /**
+   * 以下几项只给网申用，原样照抄：学院 / 院系、专业排名（「前 10%」「5/120」）、主修课程、研究方向（字节叫「领域方向」）、
+   * 实验室、导师、论文。2026-10-05 真跑腾讯校招、字节校招：研究生那一段这几格分开问，都是必答或常答
+   */
   college: z.string().optional(),
   rank: z.string().optional(),
   courses: z.string().optional(),
   research: z.string().optional(),
+  lab: z.string().optional(),
+  advisor: z.string().optional(),
+  /** 论文：题目、期刊或会议、第几作者，写成一段 */
+  papers: z.string().optional(),
 });
 
 export const EmploymentRecord = z.object({
@@ -76,6 +83,8 @@ export const CertificateRecord = z.object({
 
 export const LanguageRecord = z.object({
   language: z.string().min(1),
+  /** 掌握程度：母语 / 精通 / 熟练 / 良好 / 一般。网申的「语言能力」常常只问这一格，不问考试 */
+  level: z.string().optional(),
   exam: z.string().optional(),
   score: z.string().optional(),
   issued_at: IsoDate.optional(),
@@ -87,6 +96,8 @@ export const AwardRecord = z.object({
   level: z.string().optional(),
   issuer: z.string().optional(),
   issued_at: IsoDate,
+  /** 竞赛、奖项的描述：网申「竞赛」一栏的描述格原样填 */
+  description: z.string().optional(),
 });
 
 export const ProfileRecords = z
