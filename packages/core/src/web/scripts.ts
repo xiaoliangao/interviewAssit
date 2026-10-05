@@ -265,6 +265,15 @@ export function assertClickRef(ref: string): string {
   return ref;
 }
 
+/**
+ * 填网申时能点的编号多两种：`@o`（弹层里的选项、日期格子，见 `form-scripts.ts`）和 `@e`（点开下拉框、日期框外面那一层）。
+ * 能不能点照样由 `clickVeto` 判；`@e` 只放行写字的框（见 `HostBrowserBridge.click` 的 `field`）
+ */
+export function assertPointRef(ref: string): string {
+  if (!/^@[eko]\d{1,5}$/.test(ref)) throw new Error(`不是页面上列出的可点元素：${ref}`);
+  return ref;
+}
+
 /** 可点元素。`submit` = 点了会提交表单（不给点），`inner` 见 `CLICK_POINT_JS` */
 export interface Clickable {
   ref: string;
@@ -275,6 +284,12 @@ export interface Clickable {
   href?: string;
   role?: string;
   submit?: boolean;
+  /** 单选、勾选（含组件库画的）：点它就是选它 */
+  toggle?: boolean;
+  /** toggle 此刻选没选中 */
+  checked?: boolean;
+  /** 同一组单选的组号（同一个 radiogroup / *-group / 同名 radio） */
+  group?: number;
 }
 
 /**
@@ -304,10 +319,41 @@ export function CLICKABLES_JS(limit = 80): string {
   // 组件库画的筛选标签、勾选、分页：光标常是 default，点击事件挂在框架的根上、隔离世界里看不见（2026-10-05 快手招聘：
   // 「工程类」「杭州」是 ant-tag-checkable，助手翻了十几页都没找到筛选）。按组件库的类名认，不按哪个站认
   const UI = /(^|\\s)[a-z]+-(tag-checkable|checkable-tag|checkbox(-wrapper|-button)?|radio(-wrapper|-button)?|tabs-tab|tabs__item|pagination-item|menu-item|select-item-option)(\\s|$)/;
+  // 原生单选、勾选：点的是它的 label（框本身是表单控件，不交给点击）。label 包着它，或者 for 指着它
+  const boxOf = (el) => {
+    if (el.tagName.toLowerCase() !== 'label') return null;
+    const inner = el.querySelector ? el.querySelector('input[type=radio], input[type=checkbox]') : null;
+    if (inner) return inner;
+    const f = el.getAttribute('for');
+    const t = f ? document.getElementById(f) : null;
+    return t && t.tagName.toLowerCase() === 'input' && ['radio', 'checkbox'].includes((t.getAttribute('type') || '').toLowerCase()) ? t : null;
+  };
   const semantic = (el) => {
     const t = el.tagName.toLowerCase();
     return (t === 'a' && el.hasAttribute('href')) || t === 'button' || ROLES.includes(el.getAttribute('role') || '') || el.hasAttribute('onclick')
-      || UI.test(typeof el.className === 'string' ? el.className : '');
+      || UI.test(typeof el.className === 'string' ? el.className : '') || !!boxOf(el);
+  };
+  const TOGGLE = /(^|\\s)[a-z]+-(checkbox|radio|switch)(-wrapper|-button)?(\\s|$)/;
+  const isToggle = (el) => ['radio', 'checkbox', 'switch'].includes(el.getAttribute('role') || '') || !!boxOf(el)
+    || TOGGLE.test(typeof el.className === 'string' ? el.className : '');
+  const checkedOf = (el) => {
+    const box = boxOf(el) || (el.querySelector ? el.querySelector('input[type=radio], input[type=checkbox]') : null);
+    if (box) return !!box.checked;
+    if (el.getAttribute('aria-checked')) return el.getAttribute('aria-checked') === 'true';
+    return (typeof el.className === 'string' ? el.className : '').split(/\\s+/).some((x) => /-checked$/.test(x) || x === 'is-checked');
+  };
+  const groups = [];
+  const groupOf = (el) => {
+    const box = boxOf(el) || (el.querySelector ? el.querySelector('input[type=radio]') : null);
+    let g = el.closest ? el.closest('[role=radiogroup], [role=group]') : null;
+    for (let p = el.parentElement; !g && p && p !== document.body; p = p.parentElement) {
+      if ((typeof p.className === 'string' ? p.className : '').split(/\\s+/).some((x) => /-group$/.test(x))) g = p;
+    }
+    const key = g || (box && box.getAttribute('type') === 'radio' && box.getAttribute('name') ? 'name:' + box.getAttribute('name') : null);
+    if (!key) return undefined;
+    let i = groups.indexOf(key);
+    if (i < 0) { groups.push(key); i = groups.length - 1; }
+    return i + 1;
   };
   const isSubmit = (el) => {
     const t = el.tagName.toLowerCase();
@@ -343,6 +389,11 @@ export function CLICKABLES_JS(limit = 80): string {
     const href = el.getAttribute('href'); if (href) item.href = href;
     const role = el.getAttribute('role'); if (role) item.role = role;
     if (isSubmit(el)) item.submit = true;
+    if (isToggle(el)) {
+      item.toggle = true;
+      item.checked = checkedOf(el);
+      const g = groupOf(el); if (g) item.group = g;
+    }
     out.push(item);
   }
   return { url: location.href, title: document.title, items: out };
@@ -359,7 +410,7 @@ export function CLICKABLES_JS(limit = 80): string {
 /** `measureOnly`：第二遍只量不滚（第一遍滚过了，见下面 scrolled 那一段） */
 export function CLICK_POINT_JS(ref: string, measureOnly = false): string {
   return `(() => {
-  const ref = ${J(assertClickRef(ref))};
+  const ref = ${J(assertPointRef(ref))};
   const measureOnly = ${measureOnly ? 'true' : 'false'};
   const clean = (s) => String(s == null ? '' : s).replace(/\\s+/g, ' ').trim();
   const el = document.querySelector('[data-cv-ref="' + ref + '"]');
@@ -399,12 +450,30 @@ export function CLICK_POINT_JS(ref: string, measureOnly = false): string {
     if (t) own = own.replace(t, ' ');
   }
   const self = { tag: el.tagName.toLowerCase(), text, own: clean(own), href: el.getAttribute('href') || '' };
+  if (self.tag === 'input') self.type = String(el.getAttribute('type') || 'text').toLowerCase();
+  // 单选、勾选的字不按长短放过：一句很长的「我已阅读并同意……」照样是同意
+  const forBox = el.tagName.toLowerCase() === 'label' && el.getAttribute('for') ? document.getElementById(el.getAttribute('for')) : null;
+  if (['radio', 'checkbox', 'switch'].includes(el.getAttribute('role') || '') || el.querySelector('input[type=radio], input[type=checkbox]')
+    || (forBox && ['radio', 'checkbox'].includes(String(forBox.getAttribute('type') || '').toLowerCase()))
+    || /(^|\\s)[a-z]+-(checkbox|radio|switch)(-wrapper|-button)?(\\s|$)/.test(typeof el.className === 'string' ? el.className : '')) self.toggle = true;
   let firstInner = null;
+  // 点输入框外面那一层（@e）时，盖在它上面的占位字（Element 的可搜索下拉框把「请选择」叠在输入框上）也算点中：
+  // 只认同一个控件里的 —— 往上三层之内、那一层不超过一个表单项的大小（Element 的搜索框只有 11 像素宽，
+  // 外面那层有 400 宽，按输入框的倍数算会把它拦下，2026-10-05）。蒙层、弹窗比这大得多，也不在这三层里
+  const fieldRef = /^@e/.test(ref);
+  const sameWidget = (hit) => {
+    if (!fieldRef) return false;
+    let p = el.parentElement;
+    for (let i = 0; p && i < 3; i++, p = p.parentElement) {
+      if (p.contains(hit)) { const b = p.getBoundingClientRect(); return b.width <= Math.max(r.width * 2 + 80, 720) && b.height <= Math.max(r.height * 2 + 40, 90); }
+    }
+    return false;
+  };
   for (const [x0, y0] of spots) {
     const x = Math.round(x0 + (Math.random() - 0.5) * Math.min(8, w / 5));
     const y = Math.round(y0 + (Math.random() - 0.5) * Math.min(6, h / 5));
     const hit = document.elementFromPoint ? document.elementFromPoint(x, y) : el;
-    if (!hit || (hit !== el && !el.contains(hit))) continue;
+    if (!hit || (hit !== el && !el.contains(hit) && !sameWidget(hit))) continue;
     const c = hit.closest ? hit.closest(CONTROL) : null;
     if (c && c !== el && el.contains(c)) {
       firstInner = firstInner || { x, y, inner: { tag: c.tagName.toLowerCase(), text: clean(c.getAttribute('aria-label') || c.innerText || c.value || c.textContent).slice(0, 60), href: c.getAttribute('href') || '' } };

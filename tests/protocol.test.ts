@@ -8,6 +8,7 @@ import {
   CHANNELS, FILL_JS, HOST_CHANNELS, READ_LOCATION_JS, READ_TEXT_JS, OUTLINE_JS, SCROLL_JS, SHELL_ONLY, SNAPSHOT_JS,
   UPLOAD_BODY, UPLOAD_JS, bossDom, PORTAL_DETAIL_JS, ucAgent,
   GOOGLE_RESULTS_JS, PAGE_LD_JS, PAGE_LINKS_JS, PAGE_TEXT_JS, CLICKABLES_JS, CLICK_POINT_JS,
+  FORM_OUTLINE_JS, OPTIONS_JS, DATE_PANEL_JS, TYPE_FOCUSED_JS, ESCAPE_JS, READ_REFS_JS, ucFormAgent,
 } from '@assit/core';
 
 /**
@@ -210,6 +211,9 @@ describe('内置浏览器：零注入、隔离世界、页面脚本不点击', (
       'Google 结果': GOOGLE_RESULTS_JS, '页面结构化数据': PAGE_LD_JS, '页面上的招聘链接': PAGE_LINKS_JS, '页面文字': PAGE_TEXT_JS,
       // 点击的两段只读：列出能点的、算出点在哪。真的点下去是外壳送的鼠标事件，不在页面脚本里
       '可点元素': CLICKABLES_JS(), '点在哪': CLICK_POINT_JS('@k1'),
+      // 网申助手的几段：读表、读弹层选项、读日期面板、往有焦点的框里打字、收起弹层（Escape，不发回车）、读回核对
+      '表单大纲': FORM_OUTLINE_JS(), '弹层选项': OPTIONS_JS(), '日期面板': DATE_PANEL_JS, '打字': TYPE_FOCUSED_JS('x'),
+      '收起弹层': ESCAPE_JS, '读回': READ_REFS_JS(['@e1', '@k1']), '自检读表单状态': ucFormAgent.FIXTURE_STATE_JS,
     };
     const banned = /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|\.click\s*\(|\.submit\s*\(|requestSubmit|createElement\s*\(|appendChild|insertAdjacent|innerHTML\s*=|\beval\s*\(|new\s+Function/;
     const hits = Object.entries(scripts).filter(([, js]) => banned.test(js)).map(([k, js]) => `${k}: ${js.match(banned)![0]}`);

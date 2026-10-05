@@ -1,0 +1,518 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Profile, Visibility } from '@assit/contract';
+import {
+  DATE_PANEL_JS, ESCAPE_JS, HostBrowserBridge, OPTIONS_JS, clickVeto, SAMPLE_PROFILE, TYPE_FOCUSED_JS, artifactPath, buildLibrary, formatDate,
+  matchOption, openDb, sameAnswer, scaffold, ucFormAgent,
+  type Db, type HostCall, type Provider,
+} from '@assit/core';
+import type { StubElement } from './dom-stub.js';
+import { fakeWebHost } from './web-fakes.js';
+
+/**
+ * 网申助手守门（2026-10-05）。照剧本回话的假接入点 + DOM 桩假外壳；外壳的点击按页面上写的 data-* 模拟组件：
+ * 点开下拉框、点选项写回外壳、点单选、点日期格子、翻年份、加一段经历。
+ *
+ * 断言看页面上最后的值和外壳收到过什么，不看函数有没有抛：
+ * 模型写不进一个字、问别人的格子不填你的资料、点名的选项对不上就不选、字数超了不截、提交 / 同意不点、
+ * 手机号不进提示词、敏感级不够一格不填。逐条变异验过。
+ */
+
+const PAGE = `<html><head><title>网申 - 示例公司</title></head><body>
+<div class="account">当前登录：13800138000</div>
+<form>
+<h2>基本信息</h2>
+<div class="item"><label for="name">姓名</label><input id="name" name="name" required></div>
+<div class="item"><label for="phone">手机号码</label><input id="phone" name="phone"></div>
+<div class="item"><label for="email">邮箱</label><input id="email" name="email"></div>
+<div class="item"><span>性别</span>
+  <span class="x-radio-group">
+    <label class="x-radio-wrapper" data-rect="10,10,40,20" data-radio="1"><input type="radio" name="gender" value="m"> 男</label>
+    <label class="x-radio-wrapper" data-rect="60,10,40,20" data-radio="1"><input type="radio" name="gender" value="f"> 女</label>
+  </span></div>
+<div class="item"><label for="political">政治面貌</label><select id="political" name="political"><option value="">请选择</option><option>中共党员</option><option>共青团员</option><option>群众</option></select></div>
+<h2>教育经历</h2>
+<div class="edu" id="edu1">
+  <div class="title">教育经历 1</div>
+  <div class="item"><span>学校名称</span><input name="school1" placeholder="请输入学校"></div>
+  <div class="item"><span>学历</span><div class="x-select" id="deg1" style="cursor:pointer" data-rect="10,40,200,24" data-popup="#deg1-pop"><span>请选择</span></div></div>
+  <div class="item"><span>入学时间</span><div class="x-picker"><input name="start1" placeholder="请选择月份" readonly data-rect="10,70,200,24" data-panel="#panel"></div></div>
+</div>
+<div class="edu" id="edu2" style="display:none">
+  <div class="title">教育经历 2</div>
+  <div class="item"><span>学校名称</span><input name="school2" placeholder="请输入学校"></div>
+  <div class="item"><span>学历</span><div class="x-select" id="deg2" style="cursor:pointer" data-rect="10,240,200,24" data-popup="#deg2-pop"><span>请选择</span></div></div>
+</div>
+<button type="button" data-rect="10,100,200,24" data-show="#edu2">+ 添加教育经历</button>
+<h2>项目经历</h2>
+<div class="item"><span>项目时间</span><div class="x-picker x-range">
+  <input name="pstart" placeholder="开始月份" readonly data-rect="10,190,90,24" data-panel="#panel" data-range="pstart,pend">
+  <input name="pend" placeholder="结束月份" readonly data-rect="110,190,90,24" data-panel="#panel" data-range="pstart,pend">
+</div></div>
+<h2>其他</h2>
+<div class="item"><span>自我评价</span><textarea name="intro" maxlength="500"></textarea></div>
+<div class="item"><span>一句话介绍</span><input name="oneline" maxlength="10"></div>
+<div class="item"><span>期望薪资</span><input name="salary"></div>
+<h2>紧急联系人</h2>
+<div class="item"><span>姓名</span><input name="ename"></div>
+<div class="item"><span>联系电话</span><input name="ephone"></div>
+<div class="item"><span>简历</span><input type="file" name="cv" style="display:none"></div>
+<label class="x-checkbox-wrapper" data-rect="10,130,300,20" data-check="1"><input type="checkbox" name="agree"> 我已阅读并同意《候选人隐私政策》，并确认以上填写的全部信息真实有效</label>
+<button type="button" data-rect="200,160,80,24">下一步</button>
+<button type="submit" data-rect="10,160,80,24">提交申请</button>
+</form>
+<ul class="x-select-dropdown" id="deg1-pop" style="display:none">
+  <li class="x-select-option" data-rect="300,40,100,20" data-pick="#deg1">本科</li>
+  <li class="x-select-option" data-rect="300,60,100,20" data-pick="#deg1">硕士研究生</li>
+  <li class="x-select-option" data-rect="300,80,100,20" data-pick="#deg1">博士研究生</li>
+</ul>
+<ul class="x-select-dropdown" id="deg2-pop" style="display:none">
+  <li class="x-select-option" data-rect="300,240,100,20" data-pick="#deg2">本科</li>
+  <li class="x-select-option" data-rect="300,260,100,20" data-pick="#deg2">硕士研究生</li>
+</ul>
+<div class="x-picker-dropdown" id="panel" style="display:none" data-year="2026">
+  <div class="x-picker-header"><button class="x-picker-super-prev-btn" data-rect="500,10,20,20" data-nav="-1"></button><button class="x-picker-year-btn" data-rect="530,10,60,20">2026年</button><button class="x-picker-super-next-btn" data-rect="600,10,20,20" data-nav="1"></button></div>
+  <table><tbody><tr>${Array.from({ length: 12 }, (_, i) =>
+    `<td class="x-picker-cell x-picker-cell-in-view" title="2026-${String(i + 1).padStart(2, '0')}" data-rect="${500 + i * 30},40,28,20" data-cell="${i + 1}">${i + 1}月</td>`).join('')}</tr></tbody></table>
+</div>
+</body></html>`;
+
+const URL0 = 'https://jobs.example.test/apply/42';
+
+/** 模拟组件：按页面上写的 data-* 改桩里的 DOM（和真组件对点击的反应一个样子） */
+function widgetHost(): { host: HostCall; f: ReturnType<typeof fakeWebHost>; clicked: string[] } {
+  const f = fakeWebHost((u) => (u === URL0 ? PAGE : null));
+  const clicked: string[] = [];
+  const host = (async (ch: string, args: unknown[]) => {
+    if (ch !== 'host:web-click') return (f.host as unknown as (c: string, a: unknown[]) => Promise<unknown>)(ch, args);
+    f.calls.push(ch);
+    const [id, pt] = args as [string, { x: number; y: number }];
+    const p = f.pages.get(id)!;
+    const doc = p.document as unknown as StubElement & { elementFromPoint(x: number, y: number): StubElement };
+    const hit = doc.elementFromPoint(pt.x, pt.y);
+    clicked.push(hit.innerText.slice(0, 30) || hit.localName);
+    const q = (s: string): StubElement => p.$(s);
+    const at = (attr: string): StubElement | null => hit.closest(`[${attr}]`);
+    let el: StubElement | null;
+    if ((el = at('data-popup'))) q(el.getAttribute('data-popup')!).setAttribute('style', 'display:block');
+    else if ((el = at('data-pick'))) {
+      const trig = q(el.getAttribute('data-pick')!);
+      trig.querySelector('span')!.setText(el.innerText);
+      el.parentElement!.setAttribute('style', 'display:none');
+    } else if ((el = at('data-radio'))) {
+      const box = el.querySelector('input')!;
+      for (const o of doc.querySelectorAll(`input[name="${box.getAttribute('name')}"]`)) o.removeAttribute('checked');
+      box.setAttribute('checked', '');
+    } else if ((el = at('data-check'))) {
+      const box = el.querySelector('input')!;
+      if (box.hasAttribute('checked')) box.removeAttribute('checked'); else box.setAttribute('checked', '');
+    } else if ((el = at('data-show'))) q(el.getAttribute('data-show')!).setAttribute('style', 'display:block');
+    else if ((el = at('data-panel'))) {
+      const panel = q(el.getAttribute('data-panel')!);
+      panel.setAttribute('style', 'display:block');
+      panel.setAttribute('data-for', el.getAttribute('name')!);
+      if (el.getAttribute('data-range')) panel.setAttribute('data-range', el.getAttribute('data-range')!);
+      else panel.removeAttribute('data-range');
+    } else if ((el = at('data-nav'))) {
+      const panel = q('#panel');
+      const y = Number(panel.getAttribute('data-year')) + Number(el.getAttribute('data-nav'));
+      panel.setAttribute('data-year', String(y));
+      q('.x-picker-year-btn').setText(`${y}年`);
+      for (const td of panel.querySelectorAll('td')) td.setAttribute('title', `${y}-${String(td.getAttribute('data-cell')).padStart(2, '0')}`);
+    } else if ((el = at('data-cell'))) {
+      const panel = q('#panel');
+      const v = `${panel.getAttribute('data-year')}-${String(el.getAttribute('data-cell')).padStart(2, '0')}`;
+      const range = panel.getAttribute('data-range')?.split(',');
+      const input = (name: string) => q(`input[name="${name}"]`) as unknown as { value: string };
+      if (range && panel.getAttribute('data-for') === range[0]) {
+        // 范围框（Element 那样）：选了开始先不显示，面板开着等结束；两头都选了才一起写进去
+        panel.setAttribute('data-pending', v);
+      } else if (range) {
+        input(range[0]!).value = panel.getAttribute('data-pending') ?? '';
+        input(range[1]!).value = v;
+        panel.setAttribute('style', 'display:none');
+      } else {
+        input(panel.getAttribute('data-for')!).value = v;
+        panel.setAttribute('style', 'display:none');
+      }
+    }
+    return { ok: true };
+  }) as unknown as HostCall;
+  return { host, f, clicked };
+}
+
+/** 照剧本回话。一句可以是函数：看着这一轮的提示词回（编号要从表单上读） */
+type Line = object | string | ((prompt: string) => object);
+function scripted(lines: Line[], max: Visibility = 'private') {
+  const prompts: string[] = [];
+  let i = 0;
+  const provider: Provider = {
+    spec: { id: 'api:mine', kind: 'api', max_visibility: max, model: 'm' },
+    isAvailable: () => true,
+    async complete(req) {
+      prompts.push(req.prompt);
+      const l0 = lines[i++] ?? { thought: '', actions: [{ do: 'done', summary: '剧本完了' }] };
+      const l = typeof l0 === 'function' ? l0(req.prompt) : l0;
+      return { text: typeof l === 'string' ? l : JSON.stringify(l) };
+    },
+  };
+  return {
+    opts: { registry: new Map([['api:mine', provider]]), routes: { form_fill: { provider: 'api:mine', fallback: [] } }, availability: () => true },
+    prompts,
+  };
+}
+
+/** 表单上「某行字」后面的第一个编号（字段名就写在控件前面那一行） */
+function ref(prompt: string, after: string | RegExp, nth = 0): string {
+  const form = prompt.slice(prompt.indexOf('<<<'), prompt.indexOf('>>>'));
+  const lines = form.split('\n');
+  let seen = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const hit = typeof after === 'string' ? lines[i]!.includes(after) : after.test(lines[i]!);
+    if (!hit) continue;
+    const own = /^(@[ek]\d+)/.exec(lines[i]!);
+    const found = own?.[1] ?? lines.slice(i + 1).map((l) => /^(?:单选 |勾选 )?(@[ek]\d+)/.exec(l)?.[1]).find(Boolean);
+    if (found) { if (seen++ === nth) return found; }
+  }
+  throw new Error(`表单上找不到「${String(after)}」后面的编号：\n${form}`);
+}
+
+const PROFILE: Profile = {
+  ...SAMPLE_PROFILE,
+  answers: [...SAMPLE_PROFILE.answers, { q: '一句话介绍自己', a: '热爱后端与分布式系统的工程师' }],
+};
+
+let dir: string;
+let db: Db;
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cv-form-agent-'));
+  process.env.ASSIT_DATA_DIR = dir;
+  scaffold(false);
+  db = openDb();
+  ucFormAgent.resetFormAgentRuns();
+});
+afterEach(() => {
+  db.close();
+  delete process.env.ASSIT_DATA_DIR;
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+async function harness(lines: Line[], max: Visibility = 'private') {
+  const w = widgetHost();
+  const bridge = new HostBrowserBridge(w.host, 0);
+  const tab = await bridge.open(URL0);
+  const s = scripted(lines, max);
+  const resume = path.join(dir, 'cv.pdf');
+  fs.writeFileSync(resume, '%PDF-1.4 合成简历');
+  const deps: ucFormAgent.FormAgentDeps = { bridge, ...s.opts, sleep: async () => undefined, settleMs: 0 };
+  // 这里用合成资料走一遍：和真用时只差资料从哪来（真用时读个人资料文件）
+  let v = await ucFormAgent.startFormAgent(db, bridge, { tabId: tab.tabId, profile: PROFILE, resumePath: resume });
+  const run = async (): Promise<ucFormAgent.FormAgentView> => {
+    while (!v.done) v = await ucFormAgent.stepFormAgent(db, v.runId, deps);
+    return v;
+  };
+  const page = w.f.pages.get(tab.tabId)!;
+  const val = (name: string): string => (page.$(`[name="${name}"]`) as unknown as { value: string }).value;
+  const checked = (name: string, value?: string): boolean =>
+    page.document.querySelectorAll(`input[name="${name}"]`).some((x) => x.hasAttribute('checked') && (!value || x.getAttribute('value') === value));
+  const text = (sel: string): string => page.$(sel).innerText;
+  return { w, bridge, tab, s, deps, run, val, checked, text, prompts: s.prompts, view: () => v };
+}
+
+describe('网申助手：模型只挑「哪一格填哪条」，值由程序照原样写', () => {
+  it('一整张表：文字、单选、原生下拉、自绘下拉、日期面板（翻年份）、加一段经历、上传；不点提交', async () => {
+    const h = await harness([
+      (p) => ({
+        thought: '先填基本信息和第一段教育经历，再加第二段',
+        actions: [
+          { do: 'fill', ref: ref(p, '姓名'), key: 'name.zh' },
+          { do: 'fill', ref: ref(p, '手机号码'), key: 'phone' },
+          { do: 'fill', ref: ref(p, '邮箱'), key: 'email' },
+          { do: 'fill', ref: ref(p, '性别'), key: 'gender' },
+          { do: 'fill', ref: ref(p, '政治面貌'), key: 'political' },
+          { do: 'fill', ref: ref(p, '学校名称'), key: 'edu1.school' },
+          { do: 'fill', ref: ref(p, '学历'), key: 'edu1.degree' },
+          { do: 'fill', ref: ref(p, '入学时间'), key: 'edu1.start' },
+          { do: 'fill', ref: ref(p, '自我评价'), key: 'ans1' },
+          { do: 'fill', ref: ref(p, '期望薪资'), key: 'ans3' },
+          { do: 'upload', ref: ref(p, '简历') },
+          { do: 'skip', ref: ref(p, /^\s+姓名$/, 1), why: '问的是紧急联系人' },
+          { do: 'click', ref: ref(p, '添加教育经历'), why: '添加第二段' },
+        ],
+      }),
+      (p) => ({
+        thought: '填第二段',
+        actions: [
+          { do: 'fill', ref: ref(p, '学校名称', 1), key: 'edu2.school' },
+          { do: 'fill', ref: ref(p, '学历', 1), key: 'edu2.degree' },
+          { do: 'done', summary: '填完了' },
+        ],
+      }),
+    ]);
+    const v = await h.run();
+    expect(v.stop).toBe('done');
+    expect(h.val('name')).toBe('林知远');
+    expect(h.val('phone')).toBe('13800138000');
+    expect(h.val('email')).toBe('zhiyuan.lin@example.com');
+    expect(h.checked('gender', 'm')).toBe(true);
+    expect(h.val('political')).toBe('共青团员');
+    expect(h.val('school1')).toBe('浙江大学');
+    expect(h.text('#deg1')).toBe('硕士研究生');
+    expect(h.val('start1')).toBe('2024-09');
+    expect(h.val('intro')).toBe(SAMPLE_PROFILE.answers[0]!.a);
+    expect(h.val('salary')).toBe('面议');
+    expect(h.val('school2')).toBe('南京大学');
+    expect(h.text('#deg2')).toBe('本科');
+    expect(v.uploaded).toBe('cv.pdf');
+    // 决策题（期望薪资）照填，但单独标出来让你核对
+    expect(v.filled.find((f) => f.key === 'ans3')).toMatchObject({ value: '面议', decision: true });
+    expect(v.filled.find((f) => f.key === 'name.zh')).toMatchObject({ decision: false });
+    expect(v.left.map((x) => x.field)).toContain('姓名');
+    // 提交、同意、下一步一下都没点
+    expect(h.w.clicked.join('|')).not.toMatch(/提交|同意|下一步/);
+    expect(h.checked('agree')).toBe(false);
+    // 留了快照（真用时）—— 自检那条路（profile 换成合成的）不落，所以这里没有
+    expect(v.fillId).toBeNull();
+  });
+
+  it('模型写不进值：动作里夹带 value 也照资料库填；编出来的编号不填', async () => {
+    const h = await harness([
+      (p) => ({
+        thought: '',
+        actions: [
+          { do: 'fill', ref: ref(p, '姓名'), key: 'name.zh', value: '张三' },
+          { do: 'fill', ref: ref(p, '期望薪资'), key: 'pref.expected_salary' },
+          { do: 'fill', ref: ref(p, '邮箱'), key: 'email_work' },
+          { do: 'done', summary: '' },
+        ],
+      }),
+    ]);
+    const v = await h.run();
+    expect(h.val('name')).toBe('林知远');
+    expect(h.val('salary')).toBe('');
+    expect(h.val('email')).toBe('');
+    expect(v.failed.length).toBe(0);
+    expect(v.steps[0]!.lines.filter((l) => !l.ok).map((l) => l.text).join('|')).toMatch(/个人资料中没有对应的内容.*个人资料中没有对应的内容/);
+  });
+
+  it('问的是别人的格子（紧急联系人）不填你本人的姓名、手机 —— 按字段名和所在那一段的抬头拦', async () => {
+    const h = await harness([
+      (p) => ({
+        thought: '',
+        actions: [
+          { do: 'fill', ref: ref(p, /^\s+姓名$/, 1), key: 'name.zh' },
+          { do: 'fill', ref: ref(p, '联系电话'), key: 'phone' },
+          { do: 'done', summary: '' },
+        ],
+      }),
+    ]);
+    const v = await h.run();
+    expect(h.val('ename')).toBe('');
+    expect(h.val('ephone')).toBe('');
+    expect(v.failed.map((f) => f.why).join('|')).toMatch(/此项填写的是紧急联系人的信息，不使用你本人的资料/);
+  });
+
+  it('点名的选项要和资料是一回事：资料「本科」点名「硕士研究生」不选；资料对不上任何选项也不硬选', async () => {
+    const h = await harness([
+      (p) => ({
+        thought: '',
+        actions: [
+          { do: 'fill', ref: ref(p, '学历'), key: 'edu2.degree', option: '硕士研究生' },
+          { do: 'fill', ref: ref(p, '政治面貌'), key: 'gender' },
+          { do: 'done', summary: '' },
+        ],
+      }),
+    ]);
+    const v = await h.run();
+    expect(h.text('#deg1')).toBe('请选择');
+    expect(h.val('political')).toBe('');
+    expect(v.failed.map((f) => f.why).join('|')).toMatch(/「硕士研究生」与资料中的「本科」不一致/);
+  });
+
+  it('字数超了不截断：资料比这一格的上限长就不填', async () => {
+    const h = await harness([
+      (p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '一句话介绍'), key: 'ans4' }, { do: 'done', summary: '' }] }),
+    ]);
+    const v = await h.run();
+    expect(h.val('oneline')).toBe('');
+    expect(v.failed[0]!.why).toMatch(/资料有 14 字，此项最多 10 字/);
+  });
+
+  it('提交、下一步、「我已阅读并同意」不点也不勾：模型硬点会被拦在送鼠标事件之前', async () => {
+    const h = await harness([
+      { thought: '', actions: [{ do: 'click', ref: '@k99', why: '提交' }, { do: 'fill', ref: '@k98', key: 'name.zh' }, { do: 'done', summary: '' }] },
+    ]);
+    await h.run();
+    // 这几颗在表单上根本没有编号（只写着「不能点」），模型只能编一个
+    const form = h.prompts[0]!.slice(h.prompts[0]!.indexOf('<<<'), h.prompts[0]!.indexOf('>>>'));
+    expect(form).toMatch(/（不能点）提交申请/);
+    expect(form).toMatch(/（不能点）下一步/);
+    expect(form).toMatch(/（不能勾）我已阅读并同意/);
+    expect(form).not.toMatch(/@k\d+ [○●]我已阅读/);
+    expect(h.w.f.calls.filter((c) => c === 'host:web-click')).toHaveLength(0);
+    expect(h.checked('agree')).toBe(false);
+  });
+
+  it('手机号、邮箱不进提示词：资料库里写「不显示」，页面上照抄出来的也换成编号', async () => {
+    const h = await harness([
+      (p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '手机号码'), key: 'phone' }, { do: 'fill', ref: ref(p, '邮箱'), key: 'email' }] }),
+      { thought: '', actions: [{ do: 'done', summary: '' }] },
+    ]);
+    await h.run();
+    expect(h.val('phone')).toBe('13800138000');
+    expect(h.prompts.length).toBe(2);
+    for (const p of h.prompts) {
+      expect(p).not.toContain('13800138000');
+      expect(p).not.toContain('zhiyuan.lin@example.com');
+    }
+    // 页面上照抄出来的号码换成编号；第二步看得见手机号那一格填上了，看到的是「与 phone 一致」
+    expect(h.prompts[0]).toContain('当前登录：{phone}');
+    expect(h.prompts[1]).toMatch(/@e\d+ 输入框 「手机号码」 = 与 phone 一致/);
+    expect(h.prompts[0]).toMatch(/phone 手机=（已存，不显示）/);
+  });
+
+  it('敏感级不够（只收公开内容的接入点）：停下、一格不填', async () => {
+    const h = await harness([{ thought: '', actions: [{ do: 'done', summary: '' }] }], 'public');
+    const v = await h.run();
+    expect(v.stop).toBe('error');
+    expect(v.message).toMatch(/网申填写/);
+    expect(h.prompts).toHaveLength(0);
+    expect(h.val('name')).toBe('');
+  });
+
+  it('模型服务抖一下（fetch failed）重试，不让填到一半的表停下；连着三次才停', async () => {
+    const boom = (): object => { throw new Error('fetch failed'); };
+    const h = await harness([
+      boom,
+      (p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '姓名'), key: 'name.zh' }, { do: 'done', summary: '' }] }),
+    ]);
+    const v = await h.run();
+    expect(v.stop).toBe('done');
+    expect(h.val('name')).toBe('林知远');
+    ucFormAgent.resetFormAgentRuns();
+    const dead = await harness([boom, boom, boom, { thought: '', actions: [{ do: 'done', summary: '' }] }]);
+    const v2 = await dead.run();
+    expect(v2.stop).toBe('error');
+    expect(v2.message).toBe('fetch failed');
+  });
+
+  it('连着三次回复不合格式就停；动作表外的动作（submit）不执行', async () => {
+    const h = await harness([
+      '我觉得应该先填姓名',
+      { thought: '', actions: [{ do: 'submit', ref: '@k1' }] },
+      { thought: '', actions: [] },
+    ]);
+    const v = await h.run();
+    expect(v.stop).toBe('invalid');
+    expect(h.w.f.calls.filter((c) => c === 'host:web-click')).toHaveLength(0);
+  });
+
+  it('真用时（读个人资料文件）填完存快照：每一格用的哪条资料、哪些是预先做好的决定；不提交', async () => {
+    const w = widgetHost();
+    const bridge = new HostBrowserBridge(w.host, 0);
+    const tab = await bridge.open(URL0);
+    // 个人资料文件写成合成资料
+    // JSON 也是合法的 YAML
+    fs.writeFileSync(path.join(dir, 'facts', 'profile.yaml'), JSON.stringify(PROFILE, null, 2));
+    const s = scripted([
+      (p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '姓名'), key: 'name.zh' }, { do: 'fill', ref: ref(p, '期望薪资'), key: 'ans3' }, { do: 'done', summary: '' }] }),
+    ]);
+    let v = await ucFormAgent.startFormAgent(db, bridge, { tabId: tab.tabId, jobHint: null });
+    while (!v.done) v = await ucFormAgent.stepFormAgent(db, v.runId, { bridge, ...s.opts, sleep: async () => undefined, settleMs: 0 });
+    expect(v.fillId).not.toBeNull();
+    const row = db.prepare('SELECT snapshot_sha256 sha FROM form_fills WHERE id = ?').get(v.fillId) as { sha: string };
+    const doc = JSON.parse(fs.readFileSync(artifactPath(row.sha, 'form.json'), 'utf8'));
+    expect(doc.by).toBe('form-agent');
+    expect(doc.submitted).toBe(false);
+    expect(doc.fields).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'name.zh', value: '林知远', source: 'profile' }),
+      expect.objectContaining({ key: 'ans3', value: '面议', source: 'answer', decision: true }),
+    ]));
+  });
+});
+
+describe('范围日期：开始要等结束选了才生效', () => {
+  it('两头都选了：两格都算填上；只选了开始就停：开始那一格记成没生效，不算填上', async () => {
+    const both = await harness([
+      (p) => ({ thought: '', actions: [
+        { do: 'fill', ref: ref(p, '开始月份'), key: 'proj1.start' },
+        { do: 'fill', ref: ref(p, '结束月份'), key: 'proj1.end' },
+        { do: 'done', summary: '' },
+      ] }),
+    ]);
+    const v1 = await both.run();
+    expect(both.val('pstart')).toBe('2024-10');
+    expect(both.val('pend')).toBe('2025-03');
+    expect(v1.filled.map((f) => f.key)).toEqual(expect.arrayContaining(['proj1.start', 'proj1.end']));
+    expect(v1.failed).toEqual([]);
+    ucFormAgent.resetFormAgentRuns();
+
+    const half = await harness([
+      (p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '开始月份'), key: 'proj1.start' }, { do: 'done', summary: '' }] }),
+    ]);
+    const v2 = await half.run();
+    expect(half.val('pstart')).toBe('');
+    expect(v2.filled.map((f) => f.key)).not.toContain('proj1.start');
+    expect(v2.failed.map((f) => f.why).join('|')).toMatch(/选择后没有生效/);
+  });
+});
+
+describe('资料库与选项匹配（确定性的那一半）', () => {
+  const lib = buildLibrary(PROFILE);
+  const get = (k: string) => lib.find((x) => x.key === k)!;
+
+  it('摊平：教育经历带学位、实习单列、偏好是决策、手机不显示、籍贯拆段', () => {
+    expect(get('edu1.degree_title').value).toBe('硕士');
+    expect(get('edu2.degree_title').value).toBe('学士');
+    expect(get('intern1.company').value).toBe('示例科技（上海）有限公司');
+    expect(lib.some((x) => x.key.startsWith('work'))).toBe(false);
+    expect(get('pref.intern_days')).toMatchObject({ value: '5', decision: true });
+    expect(get('phone')).toMatchObject({ secret: true, personal: true });
+    expect(get('hometown').parts).toEqual(['浙江', '杭州']);
+    expect(get('ans3').decision).toBe(true);
+    expect(get('ans1').decision).toBe(false);
+  });
+
+  it('期望城市以求职偏好（评分用的那份）为准；偏好里明写了的照偏好', () => {
+    const noPref = { ...PROFILE, preferences: { ...PROFILE.preferences, expected_cities: [] } };
+    expect(buildLibrary(noPref, { cities: ['杭州', '上海'] }).find((x) => x.key === 'pref.expected_cities')).toMatchObject({ value: '杭州、上海', parts: ['杭州', '上海'] });
+    expect(buildLibrary(PROFILE, { cities: ['北京'] }).find((x) => x.key === 'pref.expected_cities')!.value).toBe('上海、杭州');
+    expect(buildLibrary(noPref).some((x) => x.key === 'pref.expected_cities')).toBe(false);
+  });
+
+  it('点输入框外面那层只放行写字的框：单选、勾选、文件框、按钮照旧不点', () => {
+    expect(clickVeto({ tag: 'input', type: 'text', text: '' }, { field: true })).toBeNull();
+    expect(clickVeto({ tag: 'input', type: 'text', text: '' })).not.toBeNull();
+    for (const type of ['radio', 'checkbox', 'file', 'submit', 'button']) expect(clickVeto({ tag: 'input', type, text: '' }, { field: true })).not.toBeNull();
+    expect(clickVeto({ tag: 'label', text: '本人承诺以上所填信息真实准确，如有虚假愿承担一切后果', toggle: true })).not.toBeNull();
+  });
+
+  it('Escape 只收起东西：页面脚本里没有回车（有的表单在输入框上听回车就提交）', () => {
+    for (const js of [ESCAPE_JS, TYPE_FOCUSED_JS('x'), OPTIONS_JS(), DATE_PANEL_JS]) expect(js).not.toMatch(/Enter|keyCode:\s*13/);
+  });
+
+  it('日期格式：只写到月的不编一个 1 号；至今不拆年月', () => {
+    expect(formatDate('2024-09', 'ym.')).toEqual({ value: '2024.09' });
+    expect(formatDate('2024-09', 'ym年')).toEqual({ value: '2024年09月' });
+    expect(formatDate('2024-09', 'ymd-')).toEqual({ error: expect.stringMatching(/只写到月/) });
+    expect(formatDate('至今', 'y')).toEqual({ error: expect.any(String) });
+  });
+
+  it('选项：同义、地名、数字认得；包含关系不算（另一所学校、相反的回答）；挑不出来不挑', () => {
+    expect(matchOption('硕士', ['请选择', '本科', '硕士研究生'])).toEqual({ index: 2 });
+    expect(matchOption('浙江', ['北京市', '浙江省'])).toEqual({ index: 1 });
+    expect(matchOption('5', ['3天', '5天', '5天以上'])).toEqual({ index: 1 });
+    expect(matchOption('CET-6', ['大学英语四级', '大学英语六级'])).toEqual({ index: 1 });
+    expect('error' in matchOption('浙江大学', ['浙江大学城市学院'])).toBe(true);
+    expect('error' in matchOption('是', ['不是', '否'], { bool: true })).toBe(true);
+    expect('error' in matchOption('全日制', ['非全日制'])).toBe(true);
+    expect('error' in matchOption('硕士', ['学术硕士', '专业硕士'])).toBe(true);
+    // 模型点名：范围认得，对不上的不认
+    expect(matchOption('6', ['3个月', '3-6个月', '6个月以上'], { hint: '3-6个月' })).toEqual({ index: 1 });
+    expect('error' in matchOption('6', ['3个月', '3-6个月'], { hint: '3个月' })).toBe(true);
+    expect(sameAnswer('浙江大学', '浙江大学（985）')).toBe(true);
+  });
+});

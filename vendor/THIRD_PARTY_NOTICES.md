@@ -22,6 +22,19 @@
 | xirichuyi/boss-job-agent | MIT | [7.1](../docs/DESIGN.md) 投递闸门（M2） | **仅设计参考。** 「首轮 perRun=1 + 人工验收后才放开频率」的闸门节奏。它的定时自动打招呼不采用 |
 | YangHeng66/interview-coder-cn | **CC BY-NC 4.0** | [8.5](../docs/DESIGN.md) 面试录音（M4） | **仅技术参考，未复制任何代码。** `getDisplayMedia` 取系统音频后停视频轨、双路混音降益 0.5、AudioWorklet 出 PCM、worklet 必须 connect(destination)。其实时云端转写与透明置顶/反录屏的产品形态不采用 |
 
+### 只在自检里从 CDN 载、不进仓库也不进 .app 的
+
+`--form-check` 的合成网申表（`packages/core/src/forms/fixtures.ts`）要照真实网申站的组件库排出来，才验得出自绘下拉、级联、日期面板。
+这些库只在那张合成页里由内置浏览器从 CDN 载，仓库和安装包里没有它们的任何文件；正式功能不依赖它们。
+
+| 库 | 版本 | 许可证 | 从哪载 |
+|---|---|---|---|
+| ant-design（antd） | 5.21.6 | MIT | cdnjs |
+| React / ReactDOM | 18.3.1 | MIT | cdnjs |
+| Day.js | 1.11.13 | MIT | cdnjs |
+| Vue | 3.4.38 | MIT | cdnjs |
+| Element Plus | 2.8.4 | MIT | unpkg |
+
 ## 待办
 
 - [ ] M0b 起用 ASu-skills 的简历 HTML 模板时，把模板文件放进 `vendor/asu-resume-templates/` 并保留原 MIT 声明与 commit

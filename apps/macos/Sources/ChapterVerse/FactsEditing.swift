@@ -19,6 +19,10 @@ struct FactsDraft {
     var certificate: [RecordDraft] = []
     var language: [RecordDraft] = []
     var award: [RecordDraft] = []
+    /// 项目经历（网申用）。描述是你自己写的，助手照原样填
+    var project: [RecordDraft] = []
+    /// 网申常答：你写好的回答，助手按问题对上表单那一格、原样填
+    var answers: [AnswerDraft] = []
     /// 求职偏好默认值。和经历记录同一个道理：读回来的整份原样留着，
     /// 界面只覆盖它认识的那几个键 —— 期望薪资、意向城市这些这一页不编，但一个都不能丢
     var preferences = RecordDraft()
@@ -32,6 +36,12 @@ struct FactsDraft {
     var roles = ""
     var stack = ""
     var remote = true
+}
+
+/// 一条网申常答
+struct AnswerDraft {
+    var q = ""
+    var a = ""
 }
 
 /// 一条经历记录：原始 JSON + 界面改过的那几栏
@@ -115,6 +125,8 @@ extension AppModel {
         d.certificate = v.profile.records.certificate.map { RecordDraft(original: $0) }
         d.language = v.profile.records.language.map { RecordDraft(original: $0) }
         d.award = v.profile.records.award.map { RecordDraft(original: $0) }
+        d.project = v.profile.records.project.map { RecordDraft(original: $0) }
+        d.answers = v.profile.answers.map { AnswerDraft(q: $0.q, a: $0.a) }
         d.preferences = RecordDraft(original: v.profile.preferences)
         d.seeking = v.rubric.seeking?.rawValue ?? "社招"
         d.degree = v.rubric.degree?.rawValue ?? ""
@@ -149,6 +161,7 @@ extension AppModel {
         case .certificate: return \.certificate
         case .language: return \.language
         case .award: return \.award
+        case .project: return \.project
         }
     }
 
@@ -166,6 +179,28 @@ extension AppModel {
             guard let self, i < draft[keyPath: path].count else { return }
             draft[keyPath: path][i].edits[key] = v
         })
+    }
+
+    /// 网申常答的一栏（问 / 答）
+    func answerBinding(_ i: Int, _ key: WritableKeyPath<AnswerDraft, String>) -> Binding<String> {
+        bind({ [weak self] in
+            guard let self, i < draft.answers.count else { return "" }
+            return draft.answers[i][keyPath: key]
+        }, { [weak self] v in
+            guard let self, i < draft.answers.count else { return }
+            draft.answers[i][keyPath: key] = v
+        })
+    }
+
+    func addAnswer() {
+        draft.answers.append(AnswerDraft())
+        factsDirty = true
+    }
+
+    func removeAnswer(_ i: Int) {
+        guard i < draft.answers.count else { return }
+        draft.answers.remove(at: i)
+        factsDirty = true
     }
 
     func preferenceBinding(_ key: String) -> Binding<String> {
@@ -216,15 +251,18 @@ extension AppModel {
         do {
             let profile = ProfileDraft(
                 fields: draft.fields,
+                // 是否统招、是否在职是布尔：写成字符串 "true" contract 就不认（见 mergedTyped）
                 records: ProfileDraft_records(
-                    education: draft.education.map { $0.merged() },
-                    employment: draft.employment.map { $0.merged() },
+                    education: draft.education.map { $0.mergedTyped(numbers: [], bools: ["is_statutory"]) },
+                    employment: draft.employment.map { $0.mergedTyped(numbers: [], bools: ["is_current"]) },
                     certificate: draft.certificate.map { $0.merged() },
                     language: draft.language.map { $0.merged() },
-                    award: draft.award.map { $0.merged() }),
+                    award: draft.award.map { $0.merged() },
+                    project: draft.project.map { $0.merged() }),
                 preferences: draft.preferences.mergedTyped(
                     numbers: ["intern_days_per_week", "intern_months"],
-                    bools: ["accept_adjustment"]))
+                    bools: ["accept_adjustment", "willing_relocate", "willing_travel"]),
+                answers: draft.answers.map { ProfileDraft_answersItem(q: $0.q, a: $0.a) })
             let rubric = RubricDraft(
                 domain: v.rubric.domain,
                 seeking: RubricDraft_seeking(rawValue: draft.seeking),

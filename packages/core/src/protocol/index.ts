@@ -28,6 +28,8 @@ import type { AutoTickResult, CollectTargetView } from '../usecases/ingest.js';
 import type { DetectResult } from '../collectors/detect.js';
 import type { AgentGoal, AgentRunView, AgentSetup } from '../usecases/collect-agent.js';
 import type { FindSiteView } from '../usecases/find-site.js';
+import type { FormAgentView, FormCheckReport } from '../usecases/form-agent.js';
+import type { FormFixtureView } from '../forms/fixtures.js';
 import type { DeleteJobsResult } from '../jobs/manage.js';
 import type { ManualJob } from '../jobs/manual.js';
 import type { ManualAddResult } from '../usecases/jobs.js';
@@ -478,6 +480,18 @@ export interface IpcProtocol {
   /** 走一步。和采集共用一把锁 */
   'agent:find-site-step': { params: [runId: string]; result: FindSiteView };
   'agent:find-site-stop': { params: [runId: string]; result: FindSiteView };
+
+  // ── 网申助手（2026-10-05）：按事先写好的资料填当前页的网申表。模型只说「这一格填哪条」，值由程序照原样写 ──
+  /** 开一轮（只读一下页面、拼资料库，不调模型、不写页面）。jobHint 同 form:plan */
+  'form-agent:start': { params: [input: { tabId: string; jobHint: string | null }]; result: FormAgentView };
+  /** 走一步：问模型这一屏怎么填、执行、读回核对。不提交、不保存、不点下一步。和采集共用一把锁 */
+  'form-agent:step': { params: [runId: string]; result: FormAgentView };
+  /** 停下。填进去的照样存快照 */
+  'form-agent:stop': { params: [runId: string]; result: FormAgentView };
+  /** 自检用的合成表单（外壳装进内置浏览器） */
+  'form-agent:fixtures': { params: []; result: FormFixtureView[] };
+  /** 自检：拿合成资料在合成表单上跑完、和预期逐项比。真模型、真点击，不落快照 */
+  'form-agent:check': { params: [input: { tabId: string; fixtureId: string; resumePath: string }]; result: FormCheckReport };
 }
 
 
@@ -810,4 +824,9 @@ export const CHANNELS = [
   'agent:find-site-start',
   'agent:find-site-step',
   'agent:find-site-stop',
+  'form-agent:start',
+  'form-agent:step',
+  'form-agent:stop',
+  'form-agent:fixtures',
+  'form-agent:check',
 ] as const satisfies readonly Channel[];

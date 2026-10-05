@@ -103,9 +103,11 @@ struct FactsPanel: View {
                     internSection()
                     recordsSection("教育经历", kind: .education)
                     recordsSection("工作与实习", kind: .employment)
+                    recordsSection("项目经历", kind: .project)
                     recordsSection("证书", kind: .certificate)
                     recordsSection("语言", kind: .language)
                     recordsSection("获奖", kind: .award)
+                    answersSection()
                     findingsSection(v)
                 } else {
                     Empty(text: model.status)
@@ -269,7 +271,7 @@ struct FactsPanel: View {
     /// 所以填表时它们只被高亮提示，永远不代填。这里写下来，是为了你填的时候
     /// 手边有一个自己想好过的数
     @ViewBuilder private func internSection() -> some View {
-        section("实习意向", note: "填写网申表单时仅作提示，不会自动填写。") {
+        section("实习意向", note: "助手填写网申时使用，填写后单独列出供你核对。") {
             FormGrid {
                 GridRow {
                     cell("每周可实习天数", 3) {
@@ -303,7 +305,7 @@ struct FactsPanel: View {
 
     // MARK: 经历
 
-    enum RecordKind { case education, employment, certificate, language, award }
+    enum RecordKind { case education, employment, certificate, language, award, project }
 
     @ViewBuilder private func recordsSection(_ title: String, kind: RecordKind) -> some View {
         // **列表长度取自草稿，不是取自读回来的快照。**
@@ -352,8 +354,35 @@ struct FactsPanel: View {
                         recordCell(kind, index, "major", "专业", "计算机科学与技术", 3)
                     }
                     GridRow {
+                        recordCell(kind, index, "college", "学院 / 院系", "计算机科学与技术学院", 6)
                         recordCell(kind, index, "start_at", "入学", "2016-09", 3)
                         recordCell(kind, index, "end_at", "毕业", "2020-06", 3)
+                    }
+                    GridRow {
+                        recordCell(kind, index, "study_mode", "学习形式", nil, 3, opts: ["", "全日制", "非全日制"])
+                        recordCell(kind, index, "is_statutory", "是否统招", nil, 3, opts: ["", "true", "false"],
+                                   titles: ["true": "是", "false": "否"])
+                        recordCell(kind, index, "gpa", "GPA", "3.6/4.0", 3)
+                        recordCell(kind, index, "rank", "专业排名", "前 10%", 3)
+                    }
+                    GridRow {
+                        recordCell(kind, index, "courses", "主修课程", "数据结构、操作系统、计算机网络", 12)
+                    }
+                    GridRow {
+                        recordCell(kind, index, "research", "研究方向", "研究生填写", 12)
+                    }
+                } else if kind == .project {
+                    GridRow {
+                        recordCell(kind, index, "name", "项目名称", "分布式任务调度系统", 6)
+                        recordCell(kind, index, "role", "角色", "核心开发", 3)
+                        recordCell(kind, index, "link", "链接", "https://…", 3)
+                    }
+                    GridRow {
+                        recordCell(kind, index, "start_at", "开始", "2024-10", 3)
+                        recordCell(kind, index, "end_at", "结束", "进行中可留空", 3)
+                    }
+                    GridRow {
+                        recordCell(kind, index, "description", "项目描述", "网申时原样填写", 12, multiline: true)
                     }
                 } else if kind == .certificate {
                     GridRow {
@@ -397,6 +426,11 @@ struct FactsPanel: View {
                     GridRow {
                         recordCell(kind, index, "start_at", "入职", "2020-07", 3)
                         recordCell(kind, index, "end_at", "离职", "2023-08", 3)
+                        recordCell(kind, index, "is_current", "是否在职", nil, 3, opts: ["", "true", "false"],
+                                   titles: ["true": "在职", "false": "已离职"])
+                    }
+                    GridRow {
+                        recordCell(kind, index, "description", "工作内容", "网申时原样填写", 12, multiline: true)
                     }
                 }
             }
@@ -405,7 +439,8 @@ struct FactsPanel: View {
 
     @ViewBuilder private func recordCell(
         _ kind: RecordKind, _ i: Int, _ key: String, _ label: String,
-        _ placeholder: String?, _ span: Int, opts: [String]? = nil
+        _ placeholder: String?, _ span: Int, opts: [String]? = nil, titles: [String: String] = [:],
+        multiline: Bool = false
     ) -> some View {
         let rows = model.records(kind)
         let saved = savedRecords(kind)
@@ -417,7 +452,11 @@ struct FactsPanel: View {
         cell(label, span) {
             Group {
                 if let opts {
-                    FieldPicker(model.recordBinding(kind, i, key), options: opts)
+                    FieldPicker(model.recordBinding(kind, i, key), options: opts, titles: titles)
+                } else if multiline {
+                    TextField(placeholder ?? "", text: model.recordBinding(kind, i, key), axis: .vertical)
+                        .textFieldStyle(.paper)
+                        .lineLimit(3...10)
                 } else {
                     TextField(placeholder ?? "", text: model.recordBinding(kind, i, key))
                         .textFieldStyle(.paper)
@@ -425,6 +464,51 @@ struct FactsPanel: View {
             }
             .fieldInvalid(issue != nil)
             .help(issue ?? "")
+        }
+    }
+
+    // MARK: 网申常答
+
+    /// 你写好的回答。助手填网申时按问题对上表单那一格，回答原样填进去
+    @ViewBuilder private func answersSection() -> some View {
+        let rows = model.draft.answers
+        section("网申常答", note: "助手填写网申时按原文使用。", count: rows.count) {
+            VStack(alignment: .leading, spacing: D.group) {
+                if rows.isEmpty {
+                    Text("暂无回答。添加常见问题的回答，例如自我评价、职业规划、期望薪资。")
+                        .font(D.small).foregroundStyle(D.quiet)
+                }
+                ForEach(rows.indices, id: \.self) { i in
+                    VStack(alignment: .leading, spacing: D.group) {
+                        HStack {
+                            Text("第 \(i + 1) 条").font(D.tiny).foregroundStyle(D.faint)
+                            Spacer()
+                            Button(role: .destructive) { model.removeAnswer(i) } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.icon)
+                            .help("删除")
+                        }
+                        FormGrid {
+                            GridRow {
+                                cell("问题", 12) {
+                                    TextField("例：自我评价", text: model.answerBinding(i, \.q))
+                                        .textFieldStyle(.paper)
+                                }
+                            }
+                            GridRow {
+                                cell("回答", 12) {
+                                    TextField("例：面议", text: model.answerBinding(i, \.a), axis: .vertical)
+                                        .textFieldStyle(.paper)
+                                        .lineLimit(2...10)
+                                }
+                            }
+                        }
+                    }
+                    if i < rows.count - 1 { Divider().overlay(D.rule) }
+                }
+                Button("添加") { model.addAnswer() }.controlSize(.small)
+            }
         }
     }
 
@@ -437,6 +521,7 @@ struct FactsPanel: View {
         case .certificate: return r.certificate
         case .language: return r.language
         case .award: return r.award
+        case .project: return r.project
         }
     }
 

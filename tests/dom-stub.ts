@@ -106,13 +106,25 @@ export class StubElement extends StubNode {
     for (let e: StubElement | null = this; e; e = e.parentNode) if (e.matches(sel)) return e;
     return null;
   }
+  /** 自己或哪一层祖先 display:none：浏览器里这样的元素没有盒子 */
+  get hiddenByLayout(): boolean {
+    for (let e: StubElement | null = this; e; e = e.parentNode) if (e.styleOf('display') === 'none') return true;
+    return false;
+  }
+  /** 换掉里面的字（测试里模拟组件把选中的那项写回外壳） */
+  setText(s: string): void {
+    const t = new StubText(s);
+    t.parentNode = this;
+    this.childNodes = [t];
+  }
+  get hidden(): boolean { return this.hasAttribute('hidden'); }
   /** 写了 data-rect 的元素才有真的方框 */
   get rect(): { left: number; top: number; width: number; height: number } | null {
     const r = (this.getAttribute('data-rect') ?? '').split(',').map(Number);
     return r.length === 4 && r.every((n) => Number.isFinite(n)) ? { left: r[0]!, top: r[1]!, width: r[2]!, height: r[3]! } : null;
   }
   getBoundingClientRect(): { left: number; top: number; right: number; bottom: number; width: number; height: number } {
-    const r = this.rect ?? { left: 0, top: 0, width: 100, height: 20 };
+    const r = this.hiddenByLayout ? { left: 0, top: 0, width: 0, height: 0 } : this.rect ?? { left: 0, top: 0, width: 100, height: 20 };
     return { ...r, right: r.left + r.width, bottom: r.top + r.height };
   }
   contains(o: StubElement | null): boolean {
@@ -330,7 +342,7 @@ export function stubPage(html: string, url = 'https://example.test/'): StubPage 
     value: (x: number, y: number) => {
       let hit: StubElement | null = null;
       for (const e of doc.descendants()) {
-        const r = e.rect;
+        const r = e.hiddenByLayout ? null : e.rect;
         if (r && x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height) hit = e;
       }
       return hit ?? body;
@@ -345,7 +357,7 @@ export function stubPage(html: string, url = 'https://example.test/'): StubPage 
       visibility: e.styleOf('visibility') || 'visible', opacity: e.styleOf('opacity') || '1',
     }),
     HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement,
-    Event: StubEvent, File: StubFile, DataTransfer: StubDataTransfer,
+    Event: StubEvent, KeyboardEvent: StubEvent, FocusEvent: StubEvent, File: StubFile, DataTransfer: StubDataTransfer,
     atob: (s: string) => Buffer.from(s, 'base64').toString('latin1'),
   });
   return page;

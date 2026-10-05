@@ -15,6 +15,8 @@ import {
   ucForm,
   ucAgent,
   ucFindSite,
+  ucFormAgent,
+  FORM_FIXTURES,
   HostBrowserBridge,
   webClickCheck,
   webSelfCheck,
@@ -440,6 +442,15 @@ export function registerHandlers(): void {
     exclusive('查找官网', async () =>
       ucFindSite.findSiteView(await ucFindSite.stepFindSite(getDb(), findRunOf(runId), { bridge: webBridge() }))));
   on('agent:find-site-stop', (runId: string) => ucFindSite.findSiteView(ucFindSite.stopFindSite(findRunOf(runId))));
+  // 网申助手。同上：一轮在内存里、一步一调、和采集共用锁。模型只挑「这一格填哪条资料」，值由程序照原样写；不提交、不保存
+  on('form-agent:start', (input: { tabId: string; jobHint: string | null }) =>
+    ucFormAgent.startFormAgent(getDb(), webBridge(), input));
+  on('form-agent:step', (runId: string) =>
+    exclusive('网申填写', () => ucFormAgent.stepFormAgent(getDb(), runId, { bridge: webBridge() })));
+  on('form-agent:stop', (runId: string) => ucFormAgent.stopFormAgent(getDb(), runId));
+  on('form-agent:fixtures', () => FORM_FIXTURES.map(({ id, title, baseUrl, html }) => ({ id, title, baseUrl, html })));
+  on('form-agent:check', (input: { tabId: string; fixtureId: string; resumePath: string }) =>
+    exclusive('网申自检', () => ucFormAgent.runFormCheck(getDb(), input, { bridge: webBridge() })));
 
   on('score:run', (force?: boolean) => ucIngest.scoreAll(getDb(), { force: Boolean(force) }));
 

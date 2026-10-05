@@ -500,6 +500,11 @@ struct BrowserSidebar: View {
 
     private var tab: WebHost.Tab? { web.tabs.first { $0.id == web.currentId } }
     private var url: String { tab?.url ?? "" }
+    /// 网申助手的那一轮只挂在它填的那一页上：切到别的标签页不显示
+    private var agentHere: FormAgentView? {
+        guard let a = model.formAgent else { return nil }
+        return a.url.components(separatedBy: "#").first == url.components(separatedBy: "#").first ? a : nil
+    }
 
     var body: some View {
         PageVerdict(
@@ -513,7 +518,17 @@ struct BrowserSidebar: View {
                     await load()
                 }
             },
-            onForm: { Task { await readForm() } })
+            onForm: { Task { await readForm() } },
+            formAgent: agentHere,
+            onFormAgent: {
+                guard let id = web.currentId else { return }
+                Task { await model.startFormAgent(tabId: id, jobHint: model.detail?.jobId) }
+            },
+            onFormAgentStop: { Task { await model.stopFormAgent() } },
+            onFormAgentClose: {
+                model.formAgent = nil
+                Task { await load() }
+            })
         .background(D.paper)
         .paperSheet(item: $form) { r in
             FormFillSheet(model: model, tabId: web.currentId ?? "", jobHint: model.detail?.jobId,
@@ -651,6 +666,10 @@ struct PageVerdict: View {
     let onOutline: () -> Void
     let onRecord: (String) -> Void
     var onForm: () -> Void = {}
+    var formAgent: FormAgentView? = nil
+    var onFormAgent: () -> Void = {}
+    var onFormAgentStop: () -> Void = {}
+    var onFormAgentClose: () -> Void = {}
 
     /// 侧栏的左右边距。比面板页边（32）收一档 —— 300 宽里留 64 的边，正文只剩一半
     private let inset: CGFloat = D.group + 8
@@ -798,8 +817,16 @@ struct PageVerdict: View {
             if let n = ctx?.forms, n > 0 {
                 Text("已填写 \(Int(n)) 张，记录投递时一并存档").font(D.small)
             }
-            Button(working ? "正在读取…" : "填写表单…", action: onForm).disabled(working)
-            note("读取当前页面的表单，确认后再填写。不会提交。")
+            if let run = formAgent {
+                FormAgentPane(run: run, onStop: onFormAgentStop, onClose: onFormAgentClose)
+            }
+            if formAgent?.done != false {
+                HStack(spacing: D.inline) {
+                    Button("助手填写", action: onFormAgent).buttonStyle(.ink).disabled(working)
+                    Button(working ? "正在读取…" : "逐项填写…", action: onForm).disabled(working)
+                }
+                note("助手按个人资料和网申常答填写。不会提交。")
+            }
         }
     }
 

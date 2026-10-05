@@ -1872,6 +1872,20 @@ public struct FindSiteView_budget: Codable, Sendable {
     }
 }
 
+public struct FixtureCheckItem: Codable, Sendable {
+    public let field: String
+    public let ok: Bool
+    public let want: JSONValue?
+    public let got: JSONValue?
+
+    public init(field: String, ok: Bool, want: JSONValue? = nil, got: JSONValue? = nil) {
+        self.field = field
+        self.ok = ok
+        self.want = want
+        self.got = got
+    }
+}
+
 public struct FollowUpResult: Codable, Sendable {
     public let turnId: String
     public let question: String
@@ -1883,6 +1897,168 @@ public struct FollowUpResult: Codable, Sendable {
         self.question = question
         self.basis = basis
         self.round = round
+    }
+}
+
+public struct FormAgentCheckArg0: Codable, Sendable {
+    public let tabId: String
+    public let fixtureId: String
+    public let resumePath: String
+
+    public init(tabId: String, fixtureId: String, resumePath: String) {
+        self.tabId = tabId
+        self.fixtureId = fixtureId
+        self.resumePath = resumePath
+    }
+}
+
+public struct FormAgentFilled: Codable, Sendable {
+    public let field: String
+    public let key: String
+    public let item: String
+    public let value: String
+    public let decision: Bool
+
+    public init(field: String, key: String, item: String, value: String, decision: Bool) {
+        self.field = field
+        self.key = key
+        self.item = item
+        self.value = value
+        self.decision = decision
+    }
+}
+
+public struct FormAgentLine: Codable, Sendable {
+    public let ok: Bool
+    public let text: String
+
+    public init(ok: Bool, text: String) {
+        self.ok = ok
+        self.text = text
+    }
+}
+
+public struct FormAgentStartArg0: Codable, Sendable {
+    public let tabId: String
+    public let jobHint: String?
+
+    public init(tabId: String, jobHint: String? = nil) {
+        self.tabId = tabId
+        self.jobHint = jobHint
+    }
+}
+
+public struct FormAgentStepView: Codable, Sendable {
+    public let n: Double
+    public let thought: String
+    public let lines: [FormAgentLine]
+
+    public init(n: Double, thought: String, lines: [FormAgentLine]) {
+        self.n = n
+        self.thought = thought
+        self.lines = lines
+    }
+}
+
+public struct FormAgentView: Codable, Sendable {
+    public let runId: String
+    public let url: String
+    public let title: String
+    public let step: Double
+    public let maxSteps: Double
+    public let done: Bool
+    public let stop: FormAgentView_stop?
+    public let message: String?
+    public let steps: [FormAgentStepView]
+    public let filled: [FormAgentFilled]
+    public let uploaded: String?
+    public let left: [FormAgentView_leftItem]
+    public let failed: [FormAgentView_failedItem]
+    public let requiredEmpty: [String]
+    public let job: FormAgentView_job?
+    public let fillId: String?
+    public let submitted: Bool
+
+    public init(runId: String, url: String, title: String, step: Double, maxSteps: Double, done: Bool, stop: FormAgentView_stop? = nil, message: String? = nil, steps: [FormAgentStepView], filled: [FormAgentFilled], uploaded: String? = nil, left: [FormAgentView_leftItem], failed: [FormAgentView_failedItem], requiredEmpty: [String], job: FormAgentView_job? = nil, fillId: String? = nil, submitted: Bool) {
+        self.runId = runId
+        self.url = url
+        self.title = title
+        self.step = step
+        self.maxSteps = maxSteps
+        self.done = done
+        self.stop = stop
+        self.message = message
+        self.steps = steps
+        self.filled = filled
+        self.uploaded = uploaded
+        self.left = left
+        self.failed = failed
+        self.requiredEmpty = requiredEmpty
+        self.job = job
+        self.fillId = fillId
+        self.submitted = submitted
+    }
+}
+
+public struct FormAgentView_failedItem: Codable, Sendable {
+    public let field: String
+    public let why: String
+
+    public init(field: String, why: String) {
+        self.field = field
+        self.why = why
+    }
+}
+
+public struct FormAgentView_job: Codable, Sendable {
+    public let jobId: String
+    public let company: String
+    public let title: String
+
+    public init(jobId: String, company: String, title: String) {
+        self.jobId = jobId
+        self.company = company
+        self.title = title
+    }
+}
+
+public struct FormAgentView_leftItem: Codable, Sendable {
+    public let field: String
+    public let why: String
+
+    public init(field: String, why: String) {
+        self.field = field
+        self.why = why
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum FormAgentView_stop: String, Codable, Sendable, CaseIterable {
+    case error = "error"
+    case done = "done"
+    case stopped = "stopped"
+    case budget = "budget"
+    case invalid = "invalid"
+    case stuck = "stuck"
+}
+
+public struct FormCheckReport: Codable, Sendable {
+    public let fixture: String
+    public let title: String
+    public let ok: Bool
+    public let items: [FixtureCheckItem]
+    public let events: [String]
+    public let view: FormAgentView
+    public let ms: Double
+
+    public init(fixture: String, title: String, ok: Bool, items: [FixtureCheckItem], events: [String], view: FormAgentView, ms: Double) {
+        self.fixture = fixture
+        self.title = title
+        self.ok = ok
+        self.items = items
+        self.events = events
+        self.view = view
+        self.ms = ms
     }
 }
 
@@ -1983,6 +2159,20 @@ public struct FormFillOutcome_uploadedItem: Codable, Sendable {
     public init(ref: String, fileName: String) {
         self.ref = ref
         self.fileName = fileName
+    }
+}
+
+public struct FormFixtureView: Codable, Sendable {
+    public let html: String
+    public let title: String
+    public let id: String
+    public let baseUrl: String
+
+    public init(html: String, title: String, id: String, baseUrl: String) {
+        self.html = html
+        self.title = title
+        self.id = id
+        self.baseUrl = baseUrl
     }
 }
 
@@ -3952,6 +4142,7 @@ public enum ModelGate_task: String, Codable, Sendable, CaseIterable {
     case md_extract = "md_extract"
     case collect_agent = "collect_agent"
     case site_finder = "site_finder"
+    case form_fill = "form_fill"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -4330,11 +4521,23 @@ public struct ProfileDraft: Codable, Sendable {
     public let fields: [String: String]
     public let records: ProfileDraft_records
     public let preferences: [String: JSONValue?]
+    public let answers: [ProfileDraft_answersItem]
 
-    public init(fields: [String: String], records: ProfileDraft_records, preferences: [String: JSONValue?]) {
+    public init(fields: [String: String], records: ProfileDraft_records, preferences: [String: JSONValue?], answers: [ProfileDraft_answersItem]) {
         self.fields = fields
         self.records = records
         self.preferences = preferences
+        self.answers = answers
+    }
+}
+
+public struct ProfileDraft_answersItem: Codable, Sendable {
+    public let q: String
+    public let a: String
+
+    public init(q: String, a: String) {
+        self.q = q
+        self.a = a
     }
 }
 
@@ -4344,13 +4547,15 @@ public struct ProfileDraft_records: Codable, Sendable {
     public let certificate: [[String: JSONValue?]]
     public let language: [[String: JSONValue?]]
     public let award: [[String: JSONValue?]]
+    public let project: [[String: JSONValue?]]
 
-    public init(education: [[String: JSONValue?]], employment: [[String: JSONValue?]], certificate: [[String: JSONValue?]], language: [[String: JSONValue?]], award: [[String: JSONValue?]]) {
+    public init(education: [[String: JSONValue?]], employment: [[String: JSONValue?]], certificate: [[String: JSONValue?]], language: [[String: JSONValue?]], award: [[String: JSONValue?]], project: [[String: JSONValue?]]) {
         self.education = education
         self.employment = employment
         self.certificate = certificate
         self.language = language
         self.award = award
+        self.project = project
     }
 }
 
@@ -4412,6 +4617,7 @@ public enum ProvidersGateArg0: String, Codable, Sendable, CaseIterable {
     case md_extract = "md_extract"
     case collect_agent = "collect_agent"
     case site_finder = "site_finder"
+    case form_fill = "form_fill"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -6831,6 +7037,40 @@ public extension SidecarClient {
     public func factsSync() async throws -> SyncReport {
         let args: [JSONValue] = []
         return try await call("facts:sync", args)
+    }
+
+    /// `form-agent:check`
+    public func formAgentCheck(_ a0: FormAgentCheckArg0) async throws -> FormCheckReport {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("form-agent:check", args)
+    }
+
+    /// `form-agent:fixtures`
+    public func formAgentFixtures() async throws -> [FormFixtureView] {
+        let args: [JSONValue] = []
+        return try await call("form-agent:fixtures", args)
+    }
+
+    /// `form-agent:start`
+    public func formAgentStart(_ a0: FormAgentStartArg0) async throws -> FormAgentView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("form-agent:start", args)
+    }
+
+    /// `form-agent:step`
+    public func formAgentStep(_ a0: String) async throws -> FormAgentView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("form-agent:step", args)
+    }
+
+    /// `form-agent:stop`
+    public func formAgentStop(_ a0: String) async throws -> FormAgentView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("form-agent:stop", args)
     }
 
     /// `form:fill`

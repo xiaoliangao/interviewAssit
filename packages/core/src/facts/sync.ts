@@ -83,6 +83,7 @@ export function syncFacts(db: Db, facts: FactBase): SyncReport {
     const groups: [string, any[]][] = [
       ['education', R.education], ['employment', R.employment],
       ['certificate', R.certificate], ['language', R.language], ['award', R.award],
+      ['project', R.project],
     ];
     for (const [kind, rows] of groups) {
       rows.forEach((row, i) => {

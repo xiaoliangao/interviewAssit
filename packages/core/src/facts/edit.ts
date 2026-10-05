@@ -23,14 +23,18 @@ export interface ProfileDraft {
     certificate: Record<string, unknown>[];
     language: Record<string, unknown>[];
     award: Record<string, unknown>[];
+    project: Record<string, unknown>[];
   };
   preferences: Record<string, unknown>;
+  /** 网申常答：{ q, a } */
+  answers: { q: string; a: string }[];
 }
 
 const EMPTY_DRAFT: ProfileDraft = {
   fields: {},
-  records: { education: [], employment: [], certificate: [], language: [], award: [] },
+  records: { education: [], employment: [], certificate: [], language: [], award: [], project: [] },
   preferences: {},
+  answers: [],
 };
 
 export function readProfileDraft(file = paths.profile): ProfileDraft {
@@ -45,8 +49,10 @@ export function readProfileDraft(file = paths.profile): ProfileDraft {
       certificate: raw.records?.certificate ?? [],
       language: raw.records?.language ?? [],
       award: raw.records?.award ?? [],
+      project: raw.records?.project ?? [],
     },
     preferences: raw.preferences ?? {},
+    answers: Array.isArray(raw.answers) ? raw.answers : [],
   };
 }
 
@@ -92,6 +98,10 @@ export function saveProfileDraft(draft: ProfileDraft, file = paths.profile): Sav
     fields: Object.fromEntries(Object.entries(draft.fields).filter(([, v]) => String(v).trim() !== '')),
     records: prune(draft.records) ?? {},
     preferences: prune(draft.preferences) ?? {},
+    // 问和答都空着的那一行是界面上刚点了「添加」还没填，不落盘；只空一半的留着，让校验说出来
+    answers: (draft.answers ?? [])
+      .map((x) => ({ q: String(x?.q ?? '').trim(), a: String(x?.a ?? '') }))
+      .filter((x) => x.q !== '' || x.a.trim() !== ''),
   };
   writeDoc(file, next);
 

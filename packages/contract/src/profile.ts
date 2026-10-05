@@ -16,7 +16,14 @@ export const EducationRecord = z.object({
   end_at: IsoDate.nullable().default(null),
   /** 统招与否在国内表单里是独立字段，必须如实填 */
   is_statutory: z.boolean().optional(),
+  /** 学习形式。和统招是两回事：非全日制研究生也是统招 */
+  study_mode: z.enum(['全日制', '非全日制']).optional(),
   gpa: z.string().optional(),
+  /** 以下几项只给网申用，原样照抄：学院 / 院系、专业排名（「前 10%」「5/120」）、主修课程、研究方向或实验室 */
+  college: z.string().optional(),
+  rank: z.string().optional(),
+  courses: z.string().optional(),
+  research: z.string().optional(),
 });
 
 export const EmploymentRecord = z.object({
@@ -38,6 +45,24 @@ export const EmploymentRecord = z.object({
   end_at: IsoDate.nullable().default(null),
   is_current: z.boolean().default(false),
   leaving_reason: z.string().optional(),
+  /**
+   * 工作内容：你自己写的一段，网申表单「工作内容 / 工作描述」那一格原样填。
+   * 简历里的经历要点不从这里来 —— 那些走经历要点和它们的证据
+   */
+  description: z.string().optional(),
+});
+
+/**
+ * 项目经历（网申用）。表单几乎都单独问一栏，名称、角色、时间、描述 —— 描述是你自己写的，原样填。
+ * 简历上的项目表述仍然出自经历要点，这里不参与简历生成
+ */
+export const ProjectRecord = z.object({
+  name: z.string().min(1),
+  role: z.string().optional(),
+  start_at: IsoDate.optional(),
+  end_at: IsoDate.nullable().default(null),
+  description: z.string().optional(),
+  link: z.string().optional(),
 });
 
 export const CertificateRecord = z.object({
@@ -71,8 +96,21 @@ export const ProfileRecords = z
     certificate: z.array(CertificateRecord).default([]),
     language: z.array(LanguageRecord).default([]),
     award: z.array(AwardRecord).default([]),
+    project: z.array(ProjectRecord).default([]),
   })
   .default({});
+
+/**
+ * 网申常答：你写好的回答（「自我评价」「职业规划」「期望薪资：面议」……）。
+ *
+ * 助手填表时按问题对上表单里的那一格、把回答**原样**填进去 —— 一个字都不改。
+ * 决策类的问题（期望薪资、到岗时间）也可以写在这里：写下来就是你预先做好的决定，助手照填，
+ * 填完在结果里单独列出来让你核对。没写的决策项照旧留给你
+ */
+export const ProfileAnswer = z.object({
+  q: z.string().min(1),
+  a: z.string().min(1),
+});
 
 /**
  * 期望字段不属于档案 —— 它随岗位而变。
@@ -87,8 +125,9 @@ export const PreferenceDefaults = z
     willing_relocate: z.boolean().optional(),
     willing_travel: z.boolean().optional(),
     /**
-     * 实习意向。三项都是决策字段 —— 存的是默认值，填表时只提示、不代填：
-     * 「每周来几天」「接不接受调剂」对每一家的答案都可能不一样。
+     * 实习意向。三项都是决策字段：「每周来几天」「接不接受调剂」对每一家的答案都可能不一样。
+     * 读表逐项勾的那条路只把它们当提示；网申助手按它们填（2026-10-05 用户要求「根据预设的信息完成填写」），
+     * 填完在结果里单独列出来让你核对。
      */
     intern_days_per_week: z.number().int().min(1).max(7).optional(),
     intern_months: z.number().positive().optional(),
@@ -103,6 +142,7 @@ export const Profile = z
     fields: z.record(z.string(), z.string()).default({}),
     records: ProfileRecords,
     preferences: PreferenceDefaults,
+    answers: z.array(ProfileAnswer).default([]),
   })
   .strict();
 export type Profile = z.infer<typeof Profile>;

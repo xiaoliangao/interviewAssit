@@ -189,6 +189,9 @@ final class AppModel: ObservableObject {
     /// 给公司名找招聘官网的那一轮（官网订阅里点「让助手找」）。找到了摆回订阅表，订阅仍由人点
     @Published var siteFind: FindSiteView?
     var siteFindLoop: Task<Void, Never>?
+    /// 网申助手的那一轮（浏览器侧栏「网申表」里点「助手填写」）。动作和视图在 FormAgent.swift
+    @Published var formAgent: FormAgentView?
+    var formAgentLoop: Task<Void, Never>?
     /// 事实库还没建起来。**这是首次启动的正常状态，不是故障** ——
     /// 打包后的应用没有命令行，所以「缺了就补一份」必须能在界面里发生
     @Published var needsSetup = false
@@ -1240,6 +1243,15 @@ struct ShotView: View {
                 FormFillSheet(model: model, tabId: "", jobHint: nil, open: .constant(true), review: FormReview.shotSample,
                               shotOutcome: subTab == "formdone" ? FormFillOutcome.shotSample : nil)
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(D.paper)
+            case .jobs where subTab == "formagent" || subTab == "formagentrun":
+                // 浏览器侧栏「网申表」里助手那一块：跑着 / 停下。字是写死的示例
+                VStack(alignment: .leading, spacing: D.inline) {
+                    SectionHead(text: "网申表")
+                    FormAgentPane(run: FormAgentView.shotSample(running: subTab == "formagentrun"), onStop: {}, onClose: {})
+                }
+                .padding(D.group + 8).frame(width: 300, alignment: .topLeading)
+                .frame(maxHeight: .infinity, alignment: .top).background(D.paper)
+                Spacer()
             case .jobs where subTab == "delete":
                 DeleteJobsSheet(model: model, jobs: model.jobGroups.flatMap { $0.jobs }.prefix(3).map { (id: $0.jobId, title: $0.title, company: $0.company) },
                                 open: .constant(true))
@@ -2208,6 +2220,14 @@ struct Main {
             app.setActivationPolicy(.regular)
             installMainMenu()
             Task { @MainActor in exit(await runAgentCheck(args)) }
+            app.run()
+            return
+        }
+        // 网申助手的真路自检（FormAgent.swift）：真模型、内置浏览器、合成表单
+        if args.contains("--form-check") {
+            app.setActivationPolicy(.regular)
+            installMainMenu()
+            Task { @MainActor in exit(await runFormCheck(args)) }
             app.run()
             return
         }
