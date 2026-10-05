@@ -9,7 +9,7 @@ import type {
   OpenOptions,
 } from '../collectors/bridge/types.js';
 import type { HostChannel, HostParamsOf, HostResultOf } from '../protocol/index.js';
-import { ClickStale, ClickVetoed, clickVeto } from './click.js';
+import { ClickStale, ClickVetoed, clickVeto, intentVeto, type ClickIntent } from './click.js';
 import { CLICKABLES_JS, CLICK_POINT_JS, FILL_JS, SNAPSHOT_JS, UPLOAD_BODY, assertClickRef, assertPointRef, assertRef, type Clickable } from './scripts.js';
 import type { WebCapabilities, WebUploadReadBack } from './types.js';
 
@@ -176,11 +176,15 @@ export class HostBrowserBridge implements BrowserBridge {
    * `form`：网申助手在点。多认两种编号 —— `@o`（弹层里的选项、日期格子）和 `@e`（点开下拉框、日期框外面那层写字的框）。
    * 别的调用方（采集助手、侧栏）只认 `@k`：它们没有理由去点表单
    */
-  async click(tabId: string, ref: string, expect?: string, opts: { form?: boolean } = {}): Promise<{ text: string; href: string }> {
-    if (opts.form) assertPointRef(ref);
+  /**
+   * `intent`：自动投递那几颗按钮（进申请表、下一步、同意、提交、确认）。不走 `clickVeto`，换成 `intentVeto`：
+   * 落点处的字必须正好是这一类按钮的字。只认 `@k`
+   */
+  async click(tabId: string, ref: string, expect?: string, opts: { form?: boolean; intent?: ClickIntent } = {}): Promise<{ text: string; href: string }> {
+    if (opts.form && !opts.intent) assertPointRef(ref);
     else assertClickRef(ref);
     type Point =
-      | { ok: true; x: number; y: number; vw: number; tag: string; type?: string; toggle?: boolean; text: string; own?: string; href: string; inner?: { tag?: string; text?: string; href?: string } }
+      | { ok: true; x: number; y: number; vw: number; tag: string; type?: string; toggle?: boolean; dialog?: boolean; text: string; own?: string; href: string; inner?: { tag?: string; text?: string; href?: string } }
       | { ok: false; error?: string; scrolled?: boolean }
       | null;
     // 要滚才看得见的元素：脚本先滚、不报坐标，等页面把滚动位置定下来再量（见 CLICK_POINT_JS）
@@ -193,8 +197,8 @@ export class HostBrowserBridge implements BrowserBridge {
     const head = (t: string): string => t.replace(/\s+/g, '').slice(0, 16);
     if (expect !== undefined && head(p.text) !== head(expect)) throw new ClickStale(ref);
     // 列出来之后页面可能变了，落点处也可能是卡片里的另一颗按钮：点之前按此刻的字再核一遍
-    const why = clickVeto({ tag: p.tag, type: p.type, toggle: p.toggle, text: p.text, own: p.own, href: p.href, inner: p.inner ?? null },
-      { field: opts.form && ref.startsWith('@e') });
+    const target = { tag: p.tag, type: p.type, toggle: p.toggle, dialog: p.dialog, text: p.text, own: p.own, href: p.href, inner: p.inner ?? null };
+    const why = opts.intent ? intentVeto(target, opts.intent) : clickVeto(target, { field: opts.form && ref.startsWith('@e') });
     if (why) throw new ClickVetoed(why);
     const r = await this.host('host:web-click', [tabId, { x: p.x, y: p.y, vw: p.vw }]);
     if (!r?.ok) throw new Error(`没点上 ${ref}：${r?.error ?? '外壳没有回话'}`);

@@ -52,7 +52,25 @@ export function FORM_OUTLINE_JS(maxLines = 600): string {
     }
     return date ? 'date' : select ? 'select' : undefined;
   };
+  // 多选下拉框选上的那几项画成输入框前面的小标签（Element 的 el-tag、antd 的 selection-item）。当成正文列出来，
+  // 输入框本身读着是空的，模型就一遍遍重选；字段名还会被认成最后那个标签（2026-10-05 腾讯「期望工作城市」被叫成「上海」）。
+  // 所以标签的字不进正文，挂在那一格上当它的值
+  const CHIP = /(^|-|_)(tag|chip|selection-item|tags-text)(-|_|$)/;
+  const isChip = (el) => tokens(el).some((x) => CHIP.test(x) && !/close|remove|icon/.test(x));
+  const selectBox = (el) => {
+    for (let p = el, i = 0; p && p !== document.body && i < 6; p = p.parentElement, i++) {
+      if (tokens(p).some((x) => SELECT.test(x) && !NOT_SELECT.test(x))) return p;
+    }
+    return null;
+  };
+  const chipsOf = (el) => {
+    const box = selectBox(el);
+    if (!box) return [];
+    const found = Array.from(box.querySelectorAll('*')).filter((x) => isChip(x) && shown(x) && !Array.from(x.querySelectorAll('*')).some(isChip));
+    return found.map((x) => clean(x.innerText || x.textContent)).filter(Boolean).slice(0, 12);
+  };
   const hints = {};
+  const chips = {};
   const out = [];
   let buf = '';
   const flush = () => { const s = clean(buf); if (s) out.push({ t: 'text', s: s.slice(0, 80) }); buf = ''; };
@@ -73,8 +91,13 @@ export function FORM_OUTLINE_JS(maxLines = 600): string {
       if (r.width < 1 && r.height < 1) return;
     }
     const block = !st || !String(st.display || 'block').startsWith('inline');
+    if (isChip(el) && selectBox(el)) return;
     if (block) flush();
-    if (/^@e/.test(ref)) { flush(); out.push({ t: 'ref', ref }); return; }
+    if (/^@e/.test(ref)) {
+      flush(); out.push({ t: 'ref', ref });
+      if (hints[ref] === 'select') { const c = chipsOf(el); if (c.length) chips[ref] = c; }
+      return;
+    }
     if (/^@k/.test(ref)) {
       const inner = Array.from(el.querySelectorAll('[data-cv-ref^="@e"]'));
       const big = inner.length > 2 || inner.some((x) => x.tagName.toLowerCase() !== 'input');
@@ -93,7 +116,7 @@ export function FORM_OUTLINE_JS(maxLines = 600): string {
   flush();
   // 页面上开着对话框时别派 Escape：antd 的对话框按 Escape 就关，表单跟着没了
   const dialog = Array.from(document.querySelectorAll('[role=dialog], [aria-modal=true]')).some((d) => shown(d));
-  return { url: location.href, title: document.title, lines: out, hints, dialog };
+  return { url: location.href, title: document.title, lines: out, hints, chips, dialog };
 })()`;
 }
 
@@ -121,8 +144,20 @@ export function OPTIONS_JS(limit = 200): string {
     }
     return false;
   };
+  // 页面上的目录、锚点导航、标签页不是选项：腾讯校招的简历页左边钉着一列「基础信息 / 教育经历 …」（position: fixed），
+  // 点开一个下拉框时页面一滚，当前那一项换了高亮，它就像是新冒出来的选项（2026-10-05）
+  const NAVCLS = /(^|[\s_-])(anchor|toc|catalog|catalogue|steps?|navs?|navbar|navigation|tabs?|breadcrumb|sidebar|side-?menu)([\s_-]|$)/i;
+  const navLike = (el) => {
+    if (el.closest && el.closest('nav, [role=navigation], [role=tablist], [role=tab]')) return true;
+    for (let p = el; p && p !== document.body; p = p.parentElement) {
+      if (NAVCLS.test(typeof p.className === 'string' ? p.className : '')) return true;
+      if (p.tagName && p.tagName.toLowerCase() === 'a' && (p.getAttribute('href') || '').startsWith('#')) return true;
+    }
+    return !!(el.querySelector && el.querySelector('a[href^="#"]'));
+  };
   const pick = (el) => {
     const tag = el.tagName.toLowerCase();
+    if (navLike(el)) return false;
     if (ROLES.includes(el.getAttribute('role') || '')) return true;
     if (tokens(el).some(CLS)) return true;
     if (tag === 'li') {
@@ -161,7 +196,9 @@ export function OPTIONS_JS(limit = 200): string {
     const item = { ref, text, col: ci, x: Math.round(r.left) };
     if (el.getAttribute('aria-selected') === 'true' || t.some((x) => /selected$|-checked$/.test(x) || x === 'is-selected' || x === 'selected')) item.sel = true;
     if (el.getAttribute('aria-disabled') === 'true' || t.some((x) => /disabled/.test(x))) item.off = true;
-    item.sig = el.tagName.toLowerCase() + '|' + t.slice(0, 3).join('.') + '|' + text;
+    // 比「点开前后」用：不算状态类（高亮、选中、悬停会变，元素还是那一个）
+    const stable = t.filter((x) => !/(active|current|selected|checked|hover|focus|highlight|expand|open)/i.test(x) && !/^is-/.test(x));
+    item.sig = el.tagName.toLowerCase() + '|' + stable.slice(0, 3).join('.') + '|' + text;
     out.push(item);
   }
   // 列按横坐标排：级联的下一列在右边
@@ -368,8 +405,49 @@ export function READ_REFS_JS(refs: string[]): string {
     const box = el.querySelector ? el.querySelector('input[type=checkbox], input[type=radio]') : null;
     const checked = el.getAttribute('aria-checked') === 'true' || (box ? !!box.checked : t.some((x) => /-checked$/.test(x) || x === 'is-checked'));
     const inner = el.querySelectorAll ? Array.from(el.querySelectorAll('input')).find((x) => !['checkbox', 'radio'].includes(String(x.getAttribute('type') || '').toLowerCase())) : null;
-    out[ref] = { value: clean(el.innerText || el.textContent).slice(0, 200), checked, input: inner ? inner.value || '' : undefined };
+    // 显示的字只取 innerText：藏着的下拉选项连成的那串字里有你要的那一项，拿它核对等于没核对
+    const shown = el.innerText;
+    out[ref] = { value: clean(typeof shown === 'string' ? shown : el.textContent).slice(0, 200), checked, input: inner ? inner.value || '' : undefined };
   }
   return out;
 })()`;
 }
+
+/**
+ * 自动投递每一步先看一眼这一页是什么状态（只读）：登录页、验证页、提交之后的成功提示、表单报的错、开着的对话框。
+ * 成功和报错由 core 拿「点提交之前」那一份比 —— 页面头上本来就写着「已投递 3 个」的不算
+ */
+export const APPLY_STATE_JS = `(() => {
+  ${HELPERS}
+  const shorts = [];
+  for (const el of Array.from(document.querySelectorAll('body *'))) {
+    if (shorts.length >= 600) break;
+    if (['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(el.tagName)) continue;
+    if (el.children && el.children.length) continue;
+    const t = clean(el.innerText || el.textContent);
+    if (!t || t.length > 60 || !shown(el)) continue;
+    shorts.push(t);
+  }
+  const CAPTCHA = /验证码|安全验证|滑块|拖动|人机验证|请完成验证|向右滑动|captcha|verify you are human/i;
+  const LOGIN = /扫码登录|微信登录|QQ登录|账号登录|密码登录|手机号登录|验证码登录|短信登录|^登录$/i;
+  const SUCCESS = /投递成功|提交成功|申请成功|报名成功|成功投递|简历已投递|已投递|已提交|感谢(您|你)?的?(投递|申请)|application (has been )?(submitted|received)|thank you for (applying|your application)/i;
+  const ERR = '[role=alert], [class*="error"], [class*="invalid"], [class*="explain"], [class*="warning"], [class*="message-notice"], [class*="el-message"], [class*="toast"]';
+  const errors = [];
+  for (const el of Array.from(document.querySelectorAll(ERR))) {
+    if (!shown(el)) continue;
+    const t = clean(el.innerText || el.textContent);
+    if (t && t.length <= 80 && !errors.includes(t)) errors.push(t);
+    if (errors.length >= 8) break;
+  }
+  const dlgs = Array.from(document.querySelectorAll('[role=dialog], [role=alertdialog], [aria-modal=true], [class*="modal"], [class*="dialog"], [class*="message-box"]'))
+    .filter((el) => shown(el) && clean(el.innerText || el.textContent));
+  const dialog = dlgs.length ? clean(dlgs[dlgs.length - 1].innerText || dlgs[dlgs.length - 1].textContent).slice(0, 200) : '';
+  const password = Array.from(document.querySelectorAll('input[type=password]')).some(shown);
+  return {
+    url: location.href, title: document.title, password,
+    captcha: shorts.some((t) => CAPTCHA.test(t)),
+    loginWall: password || shorts.filter((t) => LOGIN.test(t)).length >= 2,
+    success: shorts.filter((t) => SUCCESS.test(t)).slice(0, 4),
+    errors, dialog,
+  };
+})()`;

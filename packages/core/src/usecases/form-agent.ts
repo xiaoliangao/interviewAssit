@@ -9,14 +9,15 @@ import type { Db } from '../db/index.js';
 import { readRubricDraft } from '../facts/edit.js';
 import { loadFactsOrThrow } from '../facts/validate.js';
 import {
-  DATE_FORMATS, asksAboutOthers, buildLibrary, formatDate, inferDateFmt, matchOption, norm, parseDate, sameDate,
+  DATE_FORMATS, asksAboutOthers, buildLibrary, formatDate, inferDateFmt, matchOption, norm, parseDate, regionPath, sameDate,
   type DateFmt, type LibItem, type YMD,
 } from '../forms/library.js';
 import { FORM_FIXTURES, SAMPLE_PROFILE, compareFixture, type FixtureCheckItem } from '../forms/fixtures.js';
 import { complete, type CompleteOptions } from '../models/complete.js';
 import { NoProviderAvailable, PrivacyBlocked } from '../models/types.js';
 import { newId } from '../util/hash.js';
-import { ClickVetoed, clickVeto } from '../web/click.js';
+import { ensureDir, paths } from '../util/paths.js';
+import { ClickVetoed, clickVeto, intentVeto } from '../web/click.js';
 import { DATE_PANEL_JS, ESCAPE_JS, FORM_OUTLINE_JS, OPTIONS_JS, READ_REFS_JS, TYPE_FOCUSED_JS } from '../web/form-scripts.js';
 import { CLICKABLES_JS, READ_LOCATION_JS, type Clickable } from '../web/scripts.js';
 import { fence, parseStep, realSleep, said } from './agent-kit.js';
@@ -44,7 +45,7 @@ import { contextForTab, uploadDefault } from './web.js';
  * 一步一调：外壳每次要一步、画出来再要下一步，sidecar 里没有自己往下跑的循环，人随时能停。
  */
 
-export const FORM_AGENT_LIMITS = { steps: 24, actionsPerStep: 20, clicks: 30, navPerDate: 28 };
+export const FORM_AGENT_LIMITS = { steps: 24, actionsPerStep: 20, clicks: 30, navPerDate: 28, pages: 8 };
 
 export type FormAgentStop = 'done' | 'stopped' | 'budget' | 'invalid' | 'stuck' | 'error';
 
@@ -127,9 +128,14 @@ interface Run {
   stop: FormAgentStop | null;
   message: string | null;
   requiredEmpty: string[];
+  /** 编号 + 资料编号 → 上次为什么没填进去。见 act 的 fill */
+  misses: Map<string, { why: string; n: number; final: boolean }>;
   fillId: string | null;
   /** 自检用：不落快照 */
   dryRun: boolean;
+  /** 自动投递在用：可以点「下一步」翻页（提交仍由自动投递那一层在最后做，模型碰不到） */
+  apply: boolean;
+  pages: number;
   at: number;
 }
 
@@ -170,6 +176,8 @@ export interface FormAgentStartInput {
   /** 自检用：拿合成资料替换你的个人资料，不落快照 */
   profile?: Profile;
   resumePath?: string;
+  /** 自动投递：可以翻页。见 `usecases/auto-apply.ts` */
+  apply?: boolean;
 }
 
 export async function startFormAgent(db: Db, bridge: BrowserBridge, input: FormAgentStartInput): Promise<FormAgentView> {
@@ -183,7 +191,7 @@ export async function startFormAgent(db: Db, bridge: BrowserBridge, input: FormA
   const lib = buildLibrary(profile, { cities: input.profile ? undefined : readRubricDraft().profile.cities });
 
   let job: FormAgentView['job'] = null;
-  if (!input.profile) {
+  if (!input.profile || input.apply) {
     const ctx = await contextForTab(db, bridge, input.tabId);
     if (ctx.job) job = { jobId: ctx.job.jobId, company: ctx.job.company, title: ctx.job.title };
     else if (input.jobHint) {
@@ -205,8 +213,8 @@ export async function startFormAgent(db: Db, bridge: BrowserBridge, input: FormA
     runId: newId('fa_'), tabId: input.tabId, url, title: loc?.title ?? '', domain: new URL(url).hostname,
     lib, byKey: new Map(lib.map((x) => [x.key, x])), resume, job,
     steps: [], filled: [], left: [], failed: [], uploaded: null, notes: [],
-    invalid: 0, retries: 0, idle: 0, clicks: 0, done: false, stop: null, message: null, requiredEmpty: [], fillId: null,
-    dryRun: Boolean(input.profile), at: Date.now(),
+    invalid: 0, retries: 0, idle: 0, clicks: 0, done: false, stop: null, message: null, requiredEmpty: [], misses: new Map(), fillId: null,
+    dryRun: Boolean(input.profile) && !input.apply, apply: Boolean(input.apply), pages: 0, at: Date.now(),
   };
   runs.set(run.runId, run);
   return view(run);
@@ -248,6 +256,8 @@ interface Obs {
   clicks: Map<string, Clickable & { veto: string | null }>;
   lines: OutlineLine[];
   hints: Record<string, 'date' | 'select'>;
+  /** 多选下拉框选上的那几项（输入框本身是空的，选上的画成前面的小标签） */
+  chips: Record<string, string[]>;
   dialog: boolean;
   /** @e → 包着它的那个 @k（下拉框外壳） */
   owner: Map<string, string>;
@@ -268,7 +278,7 @@ async function observe(bridge: BrowserBridge, tabId: string, run: Run): Promise<
   const snap = await bridge.snapshot(tabId, 300);
   const ck = (await bridge.exec(tabId, CLICKABLES_JS(200))) as { items?: Clickable[] } | null;
   const ol = (await bridge.exec(tabId, FORM_OUTLINE_JS(700))) as
-    { lines?: OutlineLine[]; hints?: Record<string, 'date' | 'select'>; dialog?: boolean } | null;
+    { lines?: OutlineLine[]; hints?: Record<string, 'date' | 'select'>; chips?: Record<string, string[]>; dialog?: boolean } | null;
   const fields = new Map(snap.map((e) => [e.ref, e]));
   const clicks = new Map<string, Clickable & { veto: string | null }>();
   for (const c of ck?.items ?? []) if (c && typeof c.ref === 'string') clicks.set(c.ref, { ...c, veto: clickVeto(c) });
@@ -305,7 +315,7 @@ async function observe(bridge: BrowserBridge, tabId: string, run: Run): Promise<
     if (own) prev = own;
   });
   const obs: Obs = {
-    url: loc?.url ?? '', title: loc?.title ?? '', fields, clicks, lines, hints: ol?.hints ?? {}, dialog: Boolean(ol?.dialog),
+    url: loc?.url ?? '', title: loc?.title ?? '', fields, clicks, lines, hints: ol?.hints ?? {}, chips: ol?.chips ?? {}, dialog: Boolean(ol?.dialog),
     owner, inner, label, section, inherited, text: '',
   };
   obs.text = render(obs, run);
@@ -343,7 +353,7 @@ function render(obs: Obs, run: Run): string {
     if (l.ref.startsWith('@e')) {
       const e = obs.fields.get(l.ref);
       if (!e) continue;
-      push(fieldLine(e, obs.hints[l.ref], mask, (v) => sameAs(run, v)));
+      push(fieldLine(e, obs.hints[l.ref], mask, (v) => sameAs(run, v), obs.chips[l.ref]));
       continue;
     }
     const c = obs.clicks.get(l.ref);
@@ -363,29 +373,40 @@ function render(obs: Obs, run: Run): string {
       push(`${c.group ? '单选' : '勾选'} ${row.join('  ')}`);
       continue;
     }
-    if (c.veto) { push(`  （不能点）${fence(mask(c.text), 30)}`); continue; }
+    if (c.veto) {
+      if (run.apply && intentVeto(c, 'next') === null) push(`${l.ref} 翻页按钮「${fence(mask(c.text), 30)}」（用 next）`);
+      else push(`  （不能点）${fence(mask(c.text), 30)}`);
+      continue;
+    }
     const kids = obs.inner.get(l.ref) ?? [];
     const hint = obs.hints[l.ref] ?? kids.map((k) => obs.hints[k]).find(Boolean);
     const shown = fence(mask(c.text), 60);
     // 上传区：一块可点的框里藏着文件框。给的是文件框的编号 —— 传文件不点那块框
     const file = kids.find((k) => obs.fields.get(k)?.type === 'file');
     if (file) push(`${file} 文件框（按钮「${shown}」）`);
-    else if (hint === 'date') push(`${l.ref} 日期框 ${PLACEHOLDER.test(shown) || !shown ? '空' : `=「${shown}」`}`);
-    // 没有组件库类名的自绘下拉框（自建站常见）：外壳上写着「请选择…」
-    else if (hint === 'select' || kids.length || PLACEHOLDER.test(shown)) push(`${l.ref} 下拉框 ${PLACEHOLDER.test(shown) || !shown ? `空（${shown || '请选择'}）` : `=「${shown}」`}`);
+    else if (hint === 'date' || hint === 'select' || kids.length || PLACEHOLDER.test(shown)) {
+      const empty = PLACEHOLDER.test(shown) || !shown;
+      const k = empty ? null : sameAs(run, c.text);
+      const value = k ? `= 与 ${k} 一致` : `=「${shown}」`;
+      if (hint === 'date') push(`${l.ref} 日期框 ${empty ? '空' : value}`);
+      // 没有组件库类名的自绘下拉框（自建站常见）：外壳上写着「请选择…」
+      else push(`${l.ref} 下拉框 ${empty ? `空（${shown || '请选择'}）` : value}`);
+    }
     else push(`${l.ref} ${c.tag === 'a' ? '链接' : '按钮'}「${shown}」`);
   }
   const max = 520;
   return out.length > max ? [...out.slice(0, max), `（后面还有 ${out.length - max} 行没列出）`].join('\n') : out.join('\n');
 }
 
-function fieldLine(e: ElementRef, hint: 'date' | 'select' | undefined, mask: (s: string) => string, same: (v: string) => string | null): string {
+function fieldLine(
+  e: ElementRef, hint: 'date' | 'select' | undefined, mask: (s: string) => string, same: (v: string) => string | null, chips?: string[],
+): string {
   const kind = e.type === 'file' ? '文件框' : e.tag === 'textarea' ? '多行文字框' : e.tag === 'select' ? '下拉框'
     : hint === 'date' ? '日期框' : hint === 'select' ? '下拉框' : e.type === 'radio' ? '单选' : e.type === 'checkbox' ? '勾选' : '输入框';
   const bits = [`${e.ref} ${kind}`];
   if (e.label) bits.push(`「${fence(mask(e.label), 30)}」`);
   if (e.placeholder && !PLACEHOLDER.test(e.placeholder)) bits.push(`提示「${fence(e.placeholder, 24)}」`);
-  const v = (e.value ?? '').trim();
+  const v = (e.value ?? '').trim() || (chips ?? []).join('、');
   const k = v ? same(v) : null;
   bits.push(!v ? '空' : k ? `= 与 ${k} 一致` : `=「${fence(mask(v), 40)}」`);
   if (e.required) bits.push('必填');
@@ -437,10 +458,14 @@ const SYSTEM = `你在帮用户填写招聘网站上的网申表单。用户事�
 6. 「我已阅读并同意」这类勾选不归你，不要动。
 7. 一次把这一屏能填的都填上，别一步只填一格。能填的都填了、剩下的只能 skip 了，就 done。`;
 
+/** 自动投递时多一条：可以翻页。提交仍不归模型 —— 自动投递那一层在 done 之后核对缺项再决定 */
+const APPLY_NOTE = '这一轮是自动投递：这一页能填的都填完之后，页面上有「翻页按钮」（下一步、保存并继续）就用 {"do":"next","ref":"@k5"} 翻到下一页接着填（next 之后这一批后面的动作不再执行）；没有翻页按钮、整份表都填完了就 done。提交按钮你不点，也不用管，程序会在最后核对后处理。';
+
 const Act = z.discriminatedUnion('do', [
   z.object({ do: z.literal('fill'), ref: z.string(), key: z.string(), option: z.string().max(80).optional(), format: z.string().max(8).optional() }),
   z.object({ do: z.literal('click'), ref: z.string(), why: said(100) }),
   z.object({ do: z.literal('upload'), ref: z.string() }),
+  z.object({ do: z.literal('next'), ref: z.string() }),
   z.object({ do: z.literal('skip'), ref: z.string(), why: said(100) }),
   z.object({ do: z.literal('done'), summary: said(300) }),
 ]);
@@ -460,6 +485,7 @@ function promptOf(run: Run, obs: Obs): string {
     '>>>',
     '',
     run.notes.length ? `上一步的结果：\n${run.notes.join('\n')}` : '这是第一步。',
+    ...(run.apply ? ['', APPLY_NOTE] : []),
   ].join('\n');
 }
 
@@ -489,6 +515,13 @@ export async function stepFormAgent(db: Db, runId: string, deps: FormAgentDeps):
     return finish('stopped', '页面已切换，已停止');
   }
 
+  // 开发者排查用：把这一步交给模型的提示词存一份（只在指了 ASSIT_FORM_DEBUG 时；进数据目录 out/，不进库）
+  if (process.env.ASSIT_FORM_DEBUG) {
+    try {
+      fs.writeFileSync(path.join(ensureDir(paths.out), `form-agent-${run.runId}-${run.steps.length + 1}.txt`), promptOf(run, obs));
+    } catch { /* 存不下就算了 */ }
+  }
+
   let text: string;
   try {
     const r = await complete(
@@ -498,13 +531,18 @@ export async function stepFormAgent(db: Db, runId: string, deps: FormAgentDeps):
     text = r.text;
     if (run.done) return view(run);
   } catch (e) {
-    // 没配模型、敏感级不够：停下，原话给人看。别的（网络抖一下、服务端 5xx）再试两次 ——
-    // 2026-10-05 真模型自检：一次 fetch failed 让填到一半的表停在那里
-    if (e instanceof PrivacyBlocked || e instanceof NoProviderAvailable || run.retries >= 2) {
-      return finish('error', (e as Error).message.split('\n')[0] ?? '模型调用失败');
+    // 没配模型、敏感级不够：停下，原话给人看。网络抖一下、服务端 5xx、限流再试两次 ——
+    // 2026-10-05 真模型自检：一次 fetch failed 让填到一半的表停在那里。
+    // 服务端明说请求不对（别的 4xx）重试也一样，原话给人看：以前一律写「暂时无法连接」，
+    // 在腾讯的简历页上失败了一次，看不出是网络还是请求本身
+    const msg = (e as Error).message.split('\n')[0] ?? '模型调用失败';
+    const status = /\s(\d{3}):/.exec(msg)?.[1];
+    const refused = Boolean(status && status.startsWith('4') && status !== '408' && status !== '429');
+    if (e instanceof PrivacyBlocked || e instanceof NoProviderAvailable || refused || run.retries >= 2) {
+      return finish('error', msg.slice(0, 300));
     }
     run.retries += 1;
-    run.steps.push({ n: run.steps.length + 1, thought: '', lines: [{ ok: false, text: '暂时无法连接模型服务，正在重试' }] });
+    run.steps.push({ n: run.steps.length + 1, thought: '', lines: [{ ok: false, text: status ? `模型服务返回 ${status}，正在重试` : '暂时无法连接模型服务，正在重试' }] });
     await (deps.sleep ?? realSleep)(2000);
     return view(run);
   }
@@ -556,7 +594,8 @@ export async function stepFormAgent(db: Db, runId: string, deps: FormAgentDeps):
 // ── 动作 ────────────────────────────────────────────────────────────────
 
 /** `quiet`：模型自己的错（编号不存在、动作用错）—— 告诉模型，不记成「没填上」给你看 */
-type ActResult = { ok: boolean; text: string; note?: string; cut?: boolean; progress?: boolean; quiet?: boolean };
+/** final：这条资料在这一格上换几次都不会成（只写到月、页面要到日），下一步不再试 */
+type ActResult = { ok: boolean; text: string; note?: string; cut?: boolean; progress?: boolean; quiet?: boolean; final?: boolean };
 
 const fieldName = (obs: Obs, ref: string): string => {
   const e = obs.fields.get(ref);
@@ -597,6 +636,21 @@ async function act(run: Run, obs: Obs, a: Exclude<Act, { do: 'done' }>, deps: Fo
     run.uploaded = path.basename(run.resume.path);
     return { ok: true, text: `已上传简历「${run.uploaded}」`, note: '已上传' };
   }
+  if (a.do === 'next') {
+    if (!run.apply) return { ok: false, text: '未执行', note: '这一轮不翻页' };
+    const c = obs.clicks.get(a.ref);
+    if (!c) return { ok: false, text: '找不到此项，页面可能已变化', note: `页面上没有 ${a.ref}` };
+    const why = intentVeto(c, 'next');
+    if (why) return { ok: false, text: `未点击：${why}`, quiet: true };
+    if (run.pages >= FORM_AGENT_LIMITS.pages) return { ok: false, text: `已翻过 ${FORM_AGENT_LIMITS.pages} 页，不再往下翻` };
+    run.pages += 1;
+    await bridge.click!(run.tabId, a.ref, c.text, { intent: 'next' });
+    await sleep(Math.max(deps.settleMs ?? 500, 1500));
+    // 翻页常常换地址：记下新地址，下一步不当成「页面被换走了」
+    const loc = (await bridge.exec(run.tabId, READ_LOCATION_JS).catch(() => null)) as { url?: string } | null;
+    if (loc?.url) run.url = loc.url;
+    return { ok: true, text: `已翻到下一页（「${fence(c.text, 20)}」）`, note: '已翻页，下一步看新的一页', cut: true };
+  }
   if (a.do === 'click') {
     const c = obs.clicks.get(a.ref);
     if (!c) return { ok: false, text: '找不到此项，页面可能已变化', note: `页面上没有 ${a.ref}` };
@@ -613,6 +667,11 @@ async function act(run: Run, obs: Obs, a: Exclude<Act, { do: 'done' }>, deps: Fo
   const it = run.byKey.get(a.key);
   if (!it) return { ok: false, text: '未执行：个人资料中没有对应的内容', note: `资料库里没有「${a.key}」` };
   const field = fieldName(obs, a.ref);
+  // 同一条资料已经填进去并核对过两次：不再填。自绘的下拉、日期框常常不把值放进输入框，表单上看着还是空的，
+  // 模型就一步一步地重填（2026-10-05 真跑腾讯：学校、专业、起止时间连着重选了七步）
+  if (run.filled.filter((f) => f.key === a.key).length >= 2) {
+    return { ok: true, text: `「${field}」已填写过`, note: '这一条已经填进去并核对过了，表单上显示为空是组件的显示方式，不要再填', progress: false };
+  }
   const fail = (why: string): ActResult => {
     if (!run.failed.some((f) => f.field === field && f.why === why)) run.failed.push({ field, why });
     return { ok: false, text: `无法填写「${field}」：${why}` };
@@ -623,6 +682,13 @@ async function act(run: Run, obs: Obs, a: Exclude<Act, { do: 'done' }>, deps: Fo
   }
   const fmt = a.format && (DATE_FORMATS as readonly string[]).includes(a.format) ? (a.format as DateFmt) : undefined;
   if (a.format && !fmt) return { ok: false, text: '未执行', note: `format 只能是 ${DATE_FORMATS.join(' / ')}` };
+  // 同一格、同一条资料、同一个原因没填进去：不再开面板重试。2026-10-05 真跑腾讯：教育的四个起止时间（要选到日，
+  // 资料只写到月）模型隔一步就重试一遍，每遍都要点开四个日期面板再关上
+  const tag = `${a.ref}|${a.key}`;
+  const miss = run.misses.get(tag);
+  if (miss && (miss.final || miss.n >= 2)) {
+    return { ok: false, text: `未再尝试「${field}」：${miss.why}`, note: '这一格用这条资料试过了，原因不会变：skip 它，或换一条资料', quiet: true };
+  }
 
   let r: ActResult;
   try {
@@ -631,6 +697,7 @@ async function act(run: Run, obs: Obs, a: Exclude<Act, { do: 'done' }>, deps: Fo
     r = { ok: false, text: e instanceof ClickVetoed ? e.message : humanize((e as Error).message) };
   }
   if (r.ok || r.quiet) return r;
+  run.misses.set(tag, { why: r.text, n: miss?.why === r.text ? miss.n + 1 : 1, final: Boolean(r.final) });
   const out = fail(r.text);
   return { ...out, note: r.note ?? r.text };
 }
@@ -798,23 +865,41 @@ async function dropdown(
   let pool = poolOf(o);
   const chosen: string[] = [];
   let lastCol = -1;
-  for (let i = 0; i < v.values.length; i++) {
-    const part = v.values[i]!;
+  let parts = v.values;
+  let region = false;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
     const cols = [...new Set(pool.map((x) => x.col))].sort((x, y) => x - y);
     // 级联：第 i 段在上一段右边那一列里找
-    const cands = (v.values.length > 1 && cols.length > 1 ? pool.filter((x) => x.col > lastCol && x.col === cols.find((c) => c > lastCol)) : pool)
+    const cands = ((parts.length > 1 || region) && cols.length > 1 ? pool.filter((x) => x.col > lastCol && x.col === cols.find((c) => c > lastCol)) : pool)
       .filter((x) => !x.off);
-    const hint = i === v.values.length - 1 ? a.option : undefined;
+    const hint = i === parts.length - 1 && !region ? a.option : undefined;
     let m = matchOption(part, cands.map((x) => x.text), { bool: it.bool, hint });
     let list = cands;
+    // 资料是一个城市、第一列却是国家或省：按「国家 → 省 → 市」一列一列点下去
+    if ('error' in m && i === 0 && parts.length === 1 && !region) {
+      const path = regionPath(part);
+      const start = path ? [0, 1].find((k) => !('error' in matchOption(path[k]!, cands.map((x) => x.text)))) : undefined;
+      if (path && start !== undefined) {
+        parts = path.slice(start);
+        region = true;
+        i = -1;
+        continue;
+      }
+    }
     if ('error' in m && o.typing && i === 0 && !hint) {
-      // 选项多的（民族、学校）只画出前十几项：在搜索框里打字，让它自己筛
+      // 选项多的（民族、学校）只画出前十几项：在搜索框里打字，让它自己筛。
+      // 学校、专业这类是边打边去服务端查的：结果要过一会儿才回来，等几轮再说没有
+      // （2026-10-05 腾讯校招：打完字半秒去看，什么都没有；下一步再填，上一回的结果才冒出来）
       await bridge.exec(run.tabId, TYPE_FOCUSED_JS(part));
-      await sleep(settle + 150);
-      o = await readOptions(bridge, run.tabId);
-      pool = poolOf(o);
-      list = pool.filter((x) => !x.off);
-      m = matchOption(part, list.map((x) => x.text), { bool: it.bool });
+      for (let k = 0; k < 6; k++) {
+        await sleep(settle + 150 + k * 250);
+        o = await readOptions(bridge, run.tabId);
+        pool = poolOf(o);
+        list = pool.filter((x) => !x.off);
+        m = matchOption(part, list.map((x) => x.text), { bool: it.bool });
+        if (!('error' in m)) break;
+      }
     }
     if ('error' in m) {
       await closePopup(bridge, run.tabId, obs, before);
@@ -828,16 +913,31 @@ async function dropdown(
     }
     chosen.push(target.text);
     lastCol = target.col;
-    if (i < v.values.length - 1) {
+    if (i < parts.length - 1) {
       o = await readOptions(bridge, run.tabId);
+      // 多选点完一项就收起来的（腾讯校招的「期望工作城市」）：再点开一次接着选
+      if (!region && !o.options.some((y) => !before.has(y.sig))) {
+        await openTrigger(run, obs, trigger, deps);
+        await sleep(settle);
+        o = await readOptions(bridge, run.tabId);
+      }
       pool = poolOf(o);
     }
   }
-  if (v.values.length > 1) await closePopup(bridge, run.tabId, obs, before);
-  // 核对：外壳上显示的字里要有选中的那几项
-  const shown = await readRef(bridge, run.tabId, trigger.read);
-  const text = norm(`${shown?.value ?? ''} ${shown?.input ?? ''} ${shown?.around ?? ''}`);
-  const missing = chosen.filter((c) => !text.includes(norm(c)) && !text.includes(norm(c.replace(/[(（].*$/, ''))));
+  // 点完还开着的弹层（联想输入的建议列表点完常常不收）收起来：不然盖住下面的格子，字也混进字段名里
+  await closePopup(bridge, run.tabId, obs, before);
+  // 核对：外壳上显示的字里要有选中的那一项。级联只看最后一级 —— 不少组件只显示「杭州市」，不写前面的「中国大陆 / 浙江省」
+  // 读三次：Element 的可搜索下拉框点完过一拍才把选中的字画到外壳上。以前读的是 textContent，藏着的候选项里有这一项就算「显示了」，
+  // 改成只认显示出来的字之后，读早了就是空的（2026-10-05 --form-check：第一次报没显示、下一步重选才对上）
+  let missing: string[] = [];
+  for (let t = 0; t < 3; t++) {
+    if (t) await sleep(Math.max(settle, 300));
+    const shown = await readRef(bridge, run.tabId, trigger.read);
+    const text = norm(`${shown?.value ?? ''} ${shown?.input ?? ''} ${shown?.around ?? ''}`);
+    missing = (parts.length > 1 ? chosen.slice(-1) : chosen)
+      .filter((c) => !text.includes(norm(c)) && !text.includes(norm(c.replace(/[(（].*$/, ''))));
+    if (!missing.length) break;
+  }
   if (missing.length) return { ok: false, text: `已点击「${missing.join('、')}」，但页面没有显示` };
   const value = chosen.join(' / ');
   record(run, obs, trigger.ref, it, value, 'select');
@@ -923,7 +1023,7 @@ async function pickDate(run: Run, obs: Obs, trigger: { ref: string; field?: bool
         const mb = btn('month');
         if (mb && !triedMonthView) { triedMonthView = true; await click(mb.ref); continue; }
         await closeDate(bridge, run.tabId, obs);
-        return { ok: false, text: '页面需要选择具体日期，资料中只写到月份' };
+        return { ok: false, text: '页面需要选择具体日期，资料中只写到月份', final: true };
       }
       const head = cells.find((c) => c.kind === 'day' && c.y !== undefined && c.m !== undefined);
       if (!head?.y || !head.m) return { ok: false, text: '无法识别日期面板当前的月份' };
@@ -977,9 +1077,17 @@ async function verifyDate(run: Run, obs: Obs, trigger: { ref: string; read: stri
   // 收尾时按认法找回这一格再核一遍：范围框的开始时间要等结束时间也选了才生效
   const fp = el ? fingerprintOf(el, obs.fields) : undefined;
   if (!sameDate(text, want)) {
-    // 范围框（Element）：选了开始，两格都还空着、面板开着等你选结束 —— 不算失败，收尾时再核
-    const open = ((await deps.bridge.exec(run.tabId, DATE_PANEL_JS)) as { cells?: unknown[] } | null)?.cells?.length ?? 0;
-    if (!text.trim() && open > 0 && fp) {
+    // 范围框（Element）：选了开始，两格都还空着、面板开着等你选结束 —— 不算失败，收尾时再核。
+    // 只认面板上还是刚才点的那一种格子：选日的面板点了月份会回到选日（腾讯校招的「起止时间」就是选日的），
+    // 那不是在等另一头，是这一格要选到日 —— 2026-10-05 这里被当成「已选择」，表上其实是空的
+    const panel = (await deps.bridge.exec(run.tabId, DATE_PANEL_JS)) as { cells?: { kind?: string }[] } | null;
+    const kind = want.d !== undefined ? 'day' : 'month';
+    const cells = panel?.cells ?? [];
+    if (!text.trim() && cells.length && !cells.some((c) => c.kind === kind)) {
+      await closeDate(deps.bridge, run.tabId, obs);
+      return { ok: false, text: '页面需要选择具体日期，资料中只写到月份', final: true };
+    }
+    if (!text.trim() && cells.some((c) => c.kind === kind) && fp) {
       record(run, obs, trigger.ref, it, it.value, 'date', fp);
       return { ok: true, text: `已选择「${fieldName(obs, trigger.ref)}」：${it.value}`, note: `已选「${it.value}」，范围的另一头选好后页面才显示，接着选另一头` };
     }
@@ -1022,6 +1130,7 @@ async function finalize(db: Db, run: Run, deps: FormAgentDeps): Promise<void> {
       const own = obs.owner.get(e.ref);
       const hint = obs.hints[e.ref];
       if (own || hint === 'select') {
+        if (obs.chips[e.ref]?.length) continue;
         const c = own ? obs.clicks.get(own) : undefined;
         if (c && !PLACEHOLDER.test(c.text.trim()) && c.text.trim()) continue;
       } else if ((e.value ?? '').trim()) continue;

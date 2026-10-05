@@ -84,6 +84,8 @@ export class StubElement extends StubNode {
     const walk = (n: StubNode): string => {
       if (n instanceof StubText) return n.data.replace(/\s+/g, ' ');
       if (!(n instanceof StubElement) || n.localName === 'script' || n.localName === 'style') return '';
+      // 浏览器的 innerText 不含 display:none 的子孙（textContent 含）—— 组件库把下拉选项藏在外壳肚子里，差别就在这
+      if (n !== this && n.styleOf('display') === 'none') return '';
       if (n.localName === 'br') return '\n';
       const inner = n.childNodes.map(walk).join('');
       return BLOCK.has(n.localName) ? `\n${inner}\n` : inner;

@@ -198,10 +198,15 @@ final class WebHost: NSObject, ObservableObject {
     // MARK: 页面脚本
 
     /// 在隔离世界里执行一段 core 给的 JS，返回可 JSON 化的值
+    ///
+    /// 30 秒不回就当失败：页面正在跳走时（打开要登录的页、被脚本转到登录页）WebKit 偶尔一直不调完成回调，
+    /// 等它的那一步就永远停在那里 —— 2026-10-05 在腾讯校招的简历页上真停住过，窗口画着、助手不动
     func eval(_ id: String, _ js: String) async throws -> JSONValue {
         guard let w = views[id] else { throw HostError("内置浏览器里没有这个标签页：\(id)") }
         return try await withCheckedThrowingContinuation { c in
+            let once = Once()
             w.evaluateJavaScript(js, in: nil, in: .defaultClient) { r in
+                guard once.first() else { return }
                 switch r {
                 case .success(let v): c.resume(returning: Self.json(v))
                 case .failure(let e):
@@ -210,7 +215,17 @@ final class WebHost: NSObject, ObservableObject {
                     else { c.resume(throwing: HostError("页面脚本出错：\(Self.message(e))")) }
                 }
             }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+                guard once.first() else { return }
+                c.resume(throwing: HostError("页面 30 秒没有响应，可能正在跳转"))
+            }
         }
+    }
+
+    /// 完成回调和超时谁先到谁算，另一个什么都不做。两边都在主线程上
+    private final class Once: @unchecked Sendable {
+        private var done = false
+        func first() -> Bool { if done { return false }; done = true; return true }
     }
 
     /// 把字节递给文件框。`script` 是 core 的 `UPLOAD_BODY`；字节作为参数绑定进去，不拼进脚本源码

@@ -61,7 +61,10 @@ struct FormAgentPane: View {
                 if let m = run.message, run.stop != .done {
                     Prose(text: m, font: D.small).foregroundStyle(run.stop == .error ? D.vermilion : D.quiet)
                 }
-                let decided = run.filled.filter(\.decision)
+                // 同一条预设重填过只列一次（按资料编号认，字段名两次可能读得不一样）
+                let decided = run.filled.filter(\.decision).reduce(into: [FormAgentFilled]()) { acc, f in
+                    if !acc.contains(where: { $0.key == f.key }) { acc.append(f) }
+                }
                 if !decided.isEmpty {
                     group("按预设填写，请核对", decided.map { "\($0.field)：\($0.value)" }, owed: true)
                 }
@@ -132,6 +135,13 @@ func runFormCheck(_ args: [String]) async -> Int32 {
         return 1
     }
     _ = BrowserPanel.show(model, source: nil)
+    if let i = args.firstIndex(of: "live"), args.count > i + 1 {
+        return await runFormLive(model, url: args[i + 1], jobHint: args.count > i + 2 ? args[i + 2] : nil)
+    }
+    if let i = args.firstIndex(of: "auto") {
+        let mode = AutoApplyStartArg0_mode(rawValue: args.count > i + 1 ? args[i + 1] : "") ?? .review
+        return await runAutoApplyLive(model, mode: mode)
+    }
     let pick = args.firstIndex(of: "--form-check").flatMap { i in args.count > i + 1 && !args[i + 1].hasPrefix("-") ? args[i + 1] : nil }
     let pdf = FileManager.default.temporaryDirectory.appendingPathComponent("cv-form-check.pdf")
     try? Data("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n".utf8).write(to: pdf)
@@ -173,6 +183,125 @@ func runFormCheck(_ args: [String]) async -> Int32 {
     }
     print(allOK ? "FORM-CHECK OK" : "FORM-CHECK FAIL")
     return allOK ? 0 : 1
+}
+
+/// `--form-check live <网址> [岗位 id]`：在真实网申页上跑一轮，用这份数据目录里**你的**个人资料。
+/// 开页之后等人在窗口里登录、点到要填的那张表上（同一个站、不是登录页、8 秒没再跳），读得出表就开始；
+/// 「投递简历」这类按钮由人点 —— 很多站要先选岗位才给表。每一步当场打出来。
+/// 填完不退出：窗口留着给人核对、自己提交，⌘Q 退出。登录这一步只能人来
+@MainActor
+private func runFormLive(_ model: AppModel, url: String, jobHint: String?) async -> Int32 {
+    func say(_ s: String) { print(s); fflush(stdout) }
+    // 只打站和路径：登录回调的地址里带着一次性的授权码
+    func brief(_ u: String) -> String { URL(string: u).map { "\($0.host ?? "")\($0.path)" } ?? u }
+    guard let first = WebHost.shared.userOpen(url, newTab: true) else { say("FORM-LIVE 网址不对：\(url)"); return 2 }
+    let site = URL(string: url)?.host ?? ""
+    say("已在内置浏览器打开 \(brief(url))。需要登录就在窗口里登录，再点到要填的表上")
+    let wait = Double(ProcessInfo.processInfo.environment["CV_FORM_WAIT"] ?? "") ?? 900
+    let deadline = Date().addingTimeInterval(wait)
+    var seen = "", since = Date(), lastErr = ""
+    var run: FormAgentView?
+    while Date() < deadline, run == nil {
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        let tab = WebHost.shared.currentId ?? first
+        // 直接问网页视图：标签条上的地址要等一次导航结束才同步，脚本跳转（登录页）时会停在旧地址上
+        let now = WebHost.shared.current?.url?.absoluteString ?? WebHost.shared.tabs.first { $0.id == tab }?.url ?? ""
+        if now != seen { seen = now; since = Date(); lastErr = ""; say("  当前页：\(brief(now))"); continue }
+        guard let u = URL(string: now), u.host == site, !u.path.lowercased().contains("login"),
+              Date().timeIntervalSince(since) >= 8 else { continue }
+        // 读表这一步不许无限等：sidecar 那边要等页面脚本回话，页面正在跳走时可能永远等不到
+        final class Box { var view: FormAgentView?; var error: String?; var done = false }
+        let box = Box()
+        let started = Date()
+        Task { @MainActor in
+            do { box.view = try await model.client.formAgentStart(FormAgentStartArg0(tabId: tab, jobHint: jobHint)) }
+            catch { box.error = error.localizedDescription }
+            box.done = true
+        }
+        while !box.done, Date().timeIntervalSince(started) < 60 { try? await Task.sleep(nanoseconds: 300_000_000) }
+        if let v = box.view { run = v; break }
+        let m = box.error ?? "读表 60 秒没有回应"
+        if m != lastErr { lastErr = m; say("  还不能开始（\(String(format: "%.1f", Date().timeIntervalSince(started))) 秒）：\(m)") }
+        since = Date()
+    }
+    guard var v = run else { say("FORM-LIVE 等了 \(Int(wait)) 秒没等到表单"); return 1 }
+    model.formAgent = v
+    say("开始填写：\(v.title) \(brief(v.url))")
+    var printed = 0
+    while !v.done {
+        do { v = try await model.client.formAgentStep(v.runId) } catch {
+            say("FORM-LIVE 出错：\(error.localizedDescription)")
+            if let s = try? await model.client.formAgentStop(v.runId) { v = s }
+            break
+        }
+        model.formAgent = v
+        for s in v.steps.dropFirst(printed) {
+            say("  第 \(Int(s.n)) 步\(s.thought.isEmpty ? "" : "「\(s.thought)」")")
+            for l in s.lines { say("    \(l.ok ? "✓" : "✗") \(l.text)") }
+        }
+        printed = v.steps.count
+    }
+    say("停下：\(v.message ?? "")（\(v.stop?.rawValue ?? "")）· \(Int(v.step)) 步")
+    say("已填写 \(v.filled.count) 项" + (v.uploaded.map { " · 已上传 \($0)" } ?? ""))
+    for f in v.filled { say("    ✓ \(f.field)：\(f.value)\(f.decision ? "（按预设，请核对）" : "")") }
+    if !v.left.isEmpty { say("留给你：" + v.left.map { "\($0.field)（\($0.why)）" }.joined(separator: "、")) }
+    if !v.failed.isEmpty { say("未能填写：" + v.failed.map { "\($0.field)（\($0.why)）" }.joined(separator: "、")) }
+    if !v.requiredEmpty.isEmpty { say("必填项未填：" + v.requiredEmpty.joined(separator: "、")) }
+    say("FORM-LIVE DONE 窗口留着：请在页面上核对后自行保存或提交，⌘Q 退出")
+    return -1
+}
+
+/// `--form-check auto [review|direct]`：拿这份数据目录的待投队列真跑一轮自动投递（和「投递进度」里的「自动投递」同一条路）。
+/// 要登录时停下、每 10 秒看一次你登录好了没有；每个岗位的状态变化、填表每一步当场打出来。
+/// 跑完不退出：窗口留给你审核、自己决定提交不提交，⌘Q 退出
+@MainActor
+private func runAutoApplyLive(_ model: AppModel, mode: AutoApplyStartArg0_mode) async -> Int32 {
+    func say(_ s: String) { print(s); fflush(stdout) }
+    var v: AutoApplyView
+    do { v = try await model.client.autoApplyStart(AutoApplyStartArg0(mode: mode)) } catch {
+        say("AUTO-APPLY 开不了：\(error.localizedDescription)"); return 1
+    }
+    model.autoApply = v
+    say("自动投递（\(mode == .direct ? "直接提交" : "审核后提交")）：\(v.items.map { "\($0.company) · \($0.title)" }.joined(separator: "、"))")
+    var seen: [String: String] = [:]
+    var printedSteps: [String: Int] = [:]
+    var lastMsg = ""
+    let deadline = Date().addingTimeInterval(Double(ProcessInfo.processInfo.environment["CV_FORM_WAIT"] ?? "") ?? 1800)
+    func report() {
+        for it in v.items {
+            let key = "\(it.status.rawValue)|\(it.why ?? "")"
+            if seen[it.jobId] != key { seen[it.jobId] = key; say("  [\(it.status.rawValue)] \(it.company) · \(it.title)\(it.why.map { "：\($0)" } ?? "")") }
+            if let f = it.form {
+                for s in f.steps.dropFirst(printedSteps[it.jobId] ?? 0) {
+                    say("      第 \(Int(s.n)) 步\(s.thought.isEmpty ? "" : "「\(s.thought)」")")
+                    for l in s.lines { say("        \(l.ok ? "✓" : "✗") \(l.text)") }
+                }
+                printedSteps[it.jobId] = f.steps.count
+            }
+            if !it.consented.isEmpty, seen[it.jobId + "#c"] == nil { seen[it.jobId + "#c"] = "1"; say("      已代为勾选：\(it.consented.joined(separator: "；"))") }
+        }
+    }
+    while Date() < deadline {
+        report()
+        if v.done {
+            if v.stop == .login || v.stop == .risk {
+                if let m = v.message, m != lastMsg { lastMsg = m; say("  停下：\(m)") }
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                if let r = try? await model.client.autoApplyResume(v.runId) { v = r; model.autoApply = r }
+                continue
+            }
+            break
+        }
+        do { v = try await model.client.autoApplyStep(v.runId) } catch { say("AUTO-APPLY 出错：\(error.localizedDescription)"); break }
+        model.autoApply = v
+    }
+    report()
+    // 排查用：每个还开着的申请页存一份结构（标签 / class / 短文本，不带填进去的值），在这份数据目录的 out/ 里
+    for it in v.items {
+        if let tab = it.tabId, let o = try? await model.client.webOutline(tab) { say("  结构：\(it.company) → \(o.path)（\(Int(o.lines)) 行）") }
+    }
+    say("AUTO-APPLY DONE \(v.message ?? "")。窗口留着：待审核的在右边「自动投递」里点「提交」，或在页面上自己处理；⌘Q 退出")
+    return -1
 }
 
 private func show(_ v: JSONValue??) -> String {

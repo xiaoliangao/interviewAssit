@@ -192,6 +192,9 @@ final class AppModel: ObservableObject {
     /// 网申助手的那一轮（浏览器侧栏「网申表」里点「助手填写」）。动作和视图在 FormAgent.swift
     @Published var formAgent: FormAgentView?
     var formAgentLoop: Task<Void, Never>?
+    /// 自动投递（AutoApply.swift）：待投队列这一轮
+    @Published var autoApply: AutoApplyView?
+    var autoApplyLoop: Task<Void, Never>?
     /// 事实库还没建起来。**这是首次启动的正常状态，不是故障** ——
     /// 打包后的应用没有命令行，所以「缺了就补一份」必须能在界面里发生
     @Published var needsSetup = false
@@ -2227,7 +2230,8 @@ struct Main {
         if args.contains("--form-check") {
             app.setActivationPolicy(.regular)
             installMainMenu()
-            Task { @MainActor in exit(await runFormCheck(args)) }
+            // live 模式填完不退出：窗口留给人核对、自己提交（返回 -1）
+            Task { @MainActor in let code = await runFormCheck(args); if code >= 0 { exit(code) } }
             app.run()
             return
         }

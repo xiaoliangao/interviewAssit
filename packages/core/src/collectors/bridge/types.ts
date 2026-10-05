@@ -103,7 +103,7 @@ export interface BrowserBridge {
    */
   clickables?(tabId: string, limit?: number): Promise<{ url: string; title: string; items: Clickable[] }>;
   /** 点一个 `@k`：真的鼠标事件。点之前按落点处的字再核一遍，不能点的抛 `ClickVetoed` */
-  click?(tabId: string, ref: string, expect?: string, opts?: { form?: boolean }): Promise<{ text: string; href: string }>;
+  click?(tabId: string, ref: string, expect?: string, opts?: { form?: boolean; intent?: import('../../web/click.js').ClickIntent }): Promise<{ text: string; href: string }>;
 }
 
 export class BridgeUnavailable extends Error {

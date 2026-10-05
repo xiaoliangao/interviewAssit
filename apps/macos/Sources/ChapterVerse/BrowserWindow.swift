@@ -528,7 +528,8 @@ struct BrowserSidebar: View {
             onFormAgentClose: {
                 model.formAgent = nil
                 Task { await load() }
-            })
+            },
+            autoApply: model.autoApply.map { AnyView(AutoApplyPane(model: model, run: $0, compact: true)) })
         .background(D.paper)
         .paperSheet(item: $form) { r in
             FormFillSheet(model: model, tabId: web.currentId ?? "", jobHint: model.detail?.jobId,
@@ -670,6 +671,8 @@ struct PageVerdict: View {
     var onFormAgent: () -> Void = {}
     var onFormAgentStop: () -> Void = {}
     var onFormAgentClose: () -> Void = {}
+    /// 自动投递这一轮的进度（跑着、或者还有待你审核的）
+    var autoApply: AnyView? = nil
 
     /// 侧栏的左右边距。比面板页边（32）收一档 —— 300 宽里留 64 的边，正文只剩一半
     private let inset: CGFloat = D.group + 8
@@ -679,6 +682,12 @@ struct PageVerdict: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: D.between - D.inline) {
                     page
+                    if let a = autoApply {
+                        VStack(alignment: .leading, spacing: D.inline) {
+                            SectionHead(text: "自动投递")
+                            a
+                        }
+                    }
                     if title != nil { job }
                     if url.hasPrefix("http") { formSection }
                     if let r = result { receipt(r) }

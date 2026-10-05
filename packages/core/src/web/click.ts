@@ -33,6 +33,8 @@ export interface ClickTarget {
   submit?: boolean;
   /** 落点处压着的卡片里面的控件（见 CLICK_POINT_JS） */
   inner?: { tag?: string; text?: string; href?: string } | null;
+  /** 在弹出的对话框里（提交之后「确认投递吗？」那一种） */
+  dialog?: boolean;
 }
 
 /** 点开下拉框、日期框时能点的输入框：写字的那几种。单选、勾选、文件框、按钮不算 */
@@ -72,4 +74,51 @@ export class ClickStale extends Error {
     super(`页面已变化，${ref} 上已不是原来的元素`);
     this.name = 'ClickStale';
   }
+}
+
+/**
+ * 自动投递（2026-10-05 用户：「只要我负责登录，然后 app 负责进入界面填写信息，可以选择直接提交 / 审核提交两种形式」）
+ * 要点的那几颗按钮。它们正是 `clickVeto` 拦的那一类，所以单开一条路：调用方说清楚这一下是为了什么（`intent`），
+ * 落点处的字必须正好是那一类按钮的字 —— 说要点「下一步」，落点处是「提交」也不点；说要勾「同意」，落点处是别的勾选也不勾。
+ *
+ * 登录、验证、滑块、付款、删除无论说是为了什么都不点：登录由人来，验证遇到就停（不绕过风控）
+ */
+export type ClickIntent = 'entry' | 'next' | 'consent' | 'submit' | 'confirm';
+
+const INTENT_WORDS: Record<ClickIntent, RegExp> = {
+  // 岗位详情页上进申请表的那一颗
+  entry: /^(投递简历|投递|立即投递|我要投递|申请职位|申请该职位|申请此职位|立即申请|我要申请|申请|立即报名|报名|网申|投个简历|apply|applynow|applyforthisjob|applyforthisposition)$/i,
+  // 表单里翻到下一页
+  next: /^(下一步|下一页|继续|保存并继续|保存并下一步|保存，下一步|保存,下一步|保存并进入下一步|next|continue|saveandcontinue|save&continue|nextstep)$/i,
+  // 勾选：只认「同意 / 已阅读 / 承诺 / 声明 / 授权」这一类，字不按长短放过
+  consent: /同意|已阅读|已仔细阅读|承诺|声明|授权|知悉|agree|consent|acknowledge/i,
+  // 最后那一颗
+  submit: /^(提交|提交申请|提交简历|提交报名|确认提交|确认投递|确认并提交|立即投递|投递|投递简历|立即申请|完成并提交|submit|submitapplication|apply|sendapplication)$/i,
+  // 提交之后弹出来问「确认投递吗」，只在对话框里
+  confirm: /^(确认|确定|确认投递|确认提交|提交|投递|是|好的|ok|yes|confirm|submit)$/i,
+};
+
+const INTENT_LABEL: Record<ClickIntent, string> = {
+  entry: '申请入口', next: '下一步', consent: '同意 / 承诺的勾选', submit: '提交', confirm: '确认',
+};
+
+/** 说是为了什么也不点的字 */
+const NEVER = /登录|登陆|注册|扫码|验证|滑块|拼图|人机|支付|购买|充值|删除|退出|注销|解绑|取消|撤回|log\s*in|sign\s*(in|up)|register|captcha|delete|cancel|withdraw/i;
+
+export function intentVeto(t: ClickTarget, intent: ClickIntent): string | null {
+  const raw = (t.toggle ? t.text : (t.own ?? t.text)) ?? '';
+  const text = raw.replace(/\s+/g, '').trim();
+  if (NEVER.test(raw)) return `「${raw.slice(0, 30)}」不点`;
+  if (t.href && /login|passport|signin|signup|logout/i.test(t.href)) return '登录的链接不点';
+  if (intent === 'consent') {
+    return t.toggle && INTENT_WORDS.consent.test(raw) ? null : `不是${INTENT_LABEL.consent}`;
+  }
+  if (t.toggle) return '勾选项不在这一步点';
+  const type = (t.type ?? '').toLowerCase();
+  if (['select', 'textarea', 'option'].includes(t.tag) || (t.tag === 'input' && !['submit', 'button'].includes(type))) return '表单控件不点';
+  if (intent === 'confirm' && !t.dialog) return '不在确认对话框里';
+  if (text.length > SHORT || !INTENT_WORDS[intent].test(text)) return `「${raw.slice(0, 30)}」不是${INTENT_LABEL[intent]}按钮`;
+  const inner = t.inner;
+  if (inner && !INTENT_WORDS[intent].test((inner.text ?? '').replace(/\s+/g, ''))) return `落点处是「${(inner.text ?? '').slice(0, 30)}」，不点`;
+  return null;
 }

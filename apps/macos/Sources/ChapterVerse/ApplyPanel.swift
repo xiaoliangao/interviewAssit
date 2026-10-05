@@ -75,6 +75,7 @@ struct ApplyPanel: View {
         if !model.queue.isEmpty {
             VStack(alignment: .leading, spacing: D.inline) {
                 SectionHead(text: "待投递", count: model.queue.count)
+                AutoApplyControls(model: model)
                 ForEach(model.queue, id: \.jobId) { q in
                     LedgerRow(dense: true, leadWidth: 40) {
                         Text(q.score.map { String(Int($0)) } ?? "—")

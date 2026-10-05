@@ -4,8 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Profile, Visibility } from '@assit/contract';
 import {
-  DATE_PANEL_JS, ESCAPE_JS, HostBrowserBridge, OPTIONS_JS, clickVeto, SAMPLE_PROFILE, TYPE_FOCUSED_JS, artifactPath, buildLibrary, formatDate,
-  matchOption, openDb, sameAnswer, scaffold, ucFormAgent,
+  DATE_PANEL_JS, ESCAPE_JS, HostBrowserBridge, OPTIONS_JS, READ_REFS_JS, clickVeto, SAMPLE_PROFILE, TYPE_FOCUSED_JS, artifactPath, buildLibrary, formatDate,
+  matchOption, openDb, regionPath, sameAnswer, scaffold, ucFormAgent,
   type Db, type HostCall, type Provider,
 } from '@assit/core';
 import type { StubElement } from './dom-stub.js';
@@ -82,8 +82,8 @@ const PAGE = `<html><head><title>网申 - 示例公司</title></head><body>
 const URL0 = 'https://jobs.example.test/apply/42';
 
 /** 模拟组件：按页面上写的 data-* 改桩里的 DOM（和真组件对点击的反应一个样子） */
-function widgetHost(): { host: HostCall; f: ReturnType<typeof fakeWebHost>; clicked: string[] } {
-  const f = fakeWebHost((u) => (u === URL0 ? PAGE : null));
+function widgetHost(page = PAGE): { host: HostCall; f: ReturnType<typeof fakeWebHost>; clicked: string[] } {
+  const f = fakeWebHost((u) => (u === URL0 ? page : null));
   const clicked: string[] = [];
   const host = (async (ch: string, args: unknown[]) => {
     if (ch !== 'host:web-click') return (f.host as unknown as (c: string, a: unknown[]) => Promise<unknown>)(ch, args);
@@ -96,7 +96,17 @@ function widgetHost(): { host: HostCall; f: ReturnType<typeof fakeWebHost>; clic
     const q = (s: string): StubElement => p.$(s);
     const at = (attr: string): StubElement | null => hit.closest(`[${attr}]`);
     let el: StubElement | null;
-    if ((el = at('data-popup'))) q(el.getAttribute('data-popup')!).setAttribute('style', 'display:block');
+    if ((el = at('data-popup'))) {
+      q(el.getAttribute('data-popup')!).setAttribute('style', 'display:block');
+      // 页面一滚，钉在左边的目录换了高亮（腾讯校招的简历页）
+      for (const li of doc.querySelectorAll('.x-anchor li')) li.setAttribute('class', li.getAttribute('class') === 'active' ? '' : 'active');
+    } else if ((el = at('data-reveal'))) q(el.getAttribute('data-reveal')!).setAttribute('style', 'display:block');
+    else if ((el = at('data-view'))) {
+      // 切换面板里的视图（选日 ⇄ 选月），不写值
+      const [hide, show] = el.getAttribute('data-view')!.split('|');
+      q(hide!).setAttribute('style', 'display:none');
+      q(show!).setAttribute('style', 'display:block');
+    }
     else if ((el = at('data-pick'))) {
       const trig = q(el.getAttribute('data-pick')!);
       trig.querySelector('span')!.setText(el.innerText);
@@ -200,8 +210,8 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-async function harness(lines: Line[], max: Visibility = 'private') {
-  const w = widgetHost();
+async function harness(lines: Line[], max: Visibility = 'private', html = PAGE) {
+  const w = widgetHost(html);
   const bridge = new HostBrowserBridge(w.host, 0);
   const tab = await bridge.open(URL0);
   const s = scripted(lines, max);
@@ -397,6 +407,145 @@ describe('网申助手：模型只挑「哪一格填哪条」，值由程序照�
     const v2 = await dead.run();
     expect(v2.stop).toBe('error');
     expect(v2.message).toBe('fetch failed');
+  });
+
+  it('城市对级联地区（国家 → 省 → 市）：资料里只写着城市也一列一列点下去；钉着的目录不当选项', async () => {
+    const page = `<html><body><ul class="x-anchor" style="position:fixed" data-rect="900,0,100,300"><li class="active" data-rect="900,10,100,20">基础信息</li><li data-rect="900,40,100,20">意向信息</li></ul>
+<form><div class="item"><label for="name">姓名</label><input id="name" name="name"></div><div class="item"><span>当前所处地</span><div class="x-cascader" id="loc" style="cursor:pointer" data-rect="10,40,200,24" data-popup="#c1"><span>请选择</span></div></div></form>
+<div class="x-cascader-dropdown" style="position:absolute">
+<ul class="x-cascader-menu" id="c1" style="display:none" data-rect="300,40,100,100">
+  <li class="x-cascader-menu-item" data-rect="300,40,100,20" data-reveal="#c2">中国大陆</li>
+  <li class="x-cascader-menu-item" data-rect="300,60,100,20">亚太</li></ul>
+<ul class="x-cascader-menu" id="c2" style="display:none" data-rect="410,40,100,100">
+  <li class="x-cascader-menu-item" data-rect="410,40,100,20" data-reveal="#c3">浙江省</li>
+  <li class="x-cascader-menu-item" data-rect="410,60,100,20">江苏省</li></ul>
+<ul class="x-cascader-menu" id="c3" style="display:none" data-rect="520,40,100,100">
+  <li class="x-cascader-menu-item" data-rect="520,40,100,20" data-pick="#loc">杭州市</li>
+  <li class="x-cascader-menu-item" data-rect="520,60,100,20" data-pick="#loc">宁波市</li></ul>
+</div></body></html>`;
+    const profile: Profile = { ...PROFILE, fields: { ...PROFILE.fields, city: '杭州' } };
+    const w = widgetHost(page);
+    const bridge = new HostBrowserBridge(w.host, 0);
+    const tab = await bridge.open(URL0);
+    const s = scripted([(p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '当前所处地'), key: 'city' }, { do: 'done', summary: '' }] })]);
+    let v = await ucFormAgent.startFormAgent(db, bridge, { tabId: tab.tabId, profile });
+    const deps: ucFormAgent.FormAgentDeps = { bridge, ...s.opts, sleep: async () => undefined, settleMs: 0 };
+    while (!v.done) v = await ucFormAgent.stepFormAgent(db, v.runId, deps);
+    expect(v.filled.map((f) => f.value)).toEqual(['中国大陆 / 浙江省 / 杭州市']);
+    expect(w.clicked).not.toContain('基础信息');
+    expect(w.clicked).not.toContain('意向信息');
+    expect(w.f.pages.get(tab.tabId)!.$('#loc span').innerText).toBe('杭州市');
+  });
+
+  it('服务端明说请求不对（400）不重试、原话给人看；5xx 和限流照样重试', async () => {
+    const bad = (): object => { throw new Error('api:oai 400: {"error":{"message":"context_length_exceeded"}}'); };
+    const h = await harness([bad, { thought: '', actions: [{ do: 'done', summary: '' }] }]);
+    const v = await h.run();
+    expect(v.stop).toBe('error');
+    expect(v.message).toContain('context_length_exceeded');
+    expect(h.prompts).toHaveLength(1);
+    ucFormAgent.resetFormAgentRuns();
+    const busy = (): object => { throw new Error('api:oai 502: bad gateway'); };
+    const h2 = await harness([
+      busy,
+      (p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '姓名'), key: 'name.zh' }, { do: 'done', summary: '' }] }),
+    ]);
+    const v2 = await h2.run();
+    expect(v2.stop).toBe('done');
+    expect(v2.steps[0]!.lines[0]!.text).toBe('模型服务返回 502，正在重试');
+    expect(h2.val('name')).toBe('林知远');
+  });
+
+  it('钉在页面上的目录、锚点导航不是弹层选项（腾讯校招的简历页左边那一列）', async () => {
+    const page = `<html><body><ul class="x-anchor-menu" style="position:fixed" data-rect="900,0,100,300">
+<li data-rect="900,10,100,20">基础信息</li><li data-rect="900,40,100,20">意向信息</li></ul>
+<div style="position:absolute"><ul class="menu" data-rect="300,40,100,60"><li data-rect="300,40,100,20">杭州</li><li data-rect="300,60,100,20">上海</li></ul></div>
+<form><input name="x"></form></body></html>`;
+    const w = widgetHost(page);
+    const bridge = new HostBrowserBridge(w.host, 0);
+    const tab = await bridge.open(URL0);
+    const r = (await bridge.exec(tab.tabId, OPTIONS_JS())) as { options: { text: string }[] };
+    expect(r.options.map((o) => o.text)).toEqual(['杭州', '上海']);
+  });
+
+  it('选日的日期框、资料只写到月：不编日子，也不当成「已选择」（选日的面板点了月份只是回到选日）', async () => {
+    const days = Array.from({ length: 30 }, (_, i) => `<td class="x-picker-cell x-picker-cell-in-view" title="2025-09-${String(i + 1).padStart(2, '0')}" data-rect="${500 + (i % 7) * 30},${60 + Math.floor(i / 7) * 22},28,20">${i + 1}</td>`).join('');
+    const months = Array.from({ length: 12 }, (_, i) => `<td class="x-picker-cell x-picker-cell-in-view" title="2025-${String(i + 1).padStart(2, '0')}" data-rect="${500 + i * 30},60,28,20" data-view="#dmonths|#ddays">${i + 1}月</td>`).join('');
+    const page = `<html><body><form>
+<div class="item"><label for="name">姓名</label><input id="name" name="name"></div>
+<div class="item"><span>起止时间</span><div class="x-picker"><input name="estart" placeholder="选择日期" readonly data-rect="10,70,200,24" data-panel="#dpanel"></div></div>
+</form>
+<div class="x-picker-dropdown" id="dpanel" style="display:none">
+  <div class="x-picker-header"><button class="x-picker-prev-btn" data-rect="500,10,20,20"></button><button class="x-picker-year-btn" data-rect="530,10,60,20">2025年</button><button class="x-picker-month-btn" data-rect="600,10,40,20" data-view="#ddays|#dmonths">9月</button></div>
+  <table id="ddays"><tbody><tr>${days}</tr></tbody></table>
+  <table id="dmonths" style="display:none"><tbody><tr>${months}</tr></tbody></table>
+</div></body></html>`;
+    const profile: Profile = { ...PROFILE, records: { ...PROFILE.records, education: [{ ...PROFILE.records.education[0]!, start_at: '2025-09' }] } };
+    const w = widgetHost(page);
+    const bridge = new HostBrowserBridge(w.host, 0);
+    const tab = await bridge.open(URL0);
+    const s = scripted([(p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '起止时间'), key: 'edu1.start' }, { do: 'done', summary: '' }] })]);
+    let v = await ucFormAgent.startFormAgent(db, bridge, { tabId: tab.tabId, profile });
+    const deps: ucFormAgent.FormAgentDeps = { bridge, ...s.opts, sleep: async () => undefined, settleMs: 0 };
+    while (!v.done) v = await ucFormAgent.stepFormAgent(db, v.runId, deps);
+    expect(v.filled.map((f) => f.key)).not.toContain('edu1.start');
+    expect(v.failed.map((f) => f.why)).toContain('页面需要选择具体日期，资料中只写到月份');
+    expect((w.f.pages.get(tab.tabId)!.$('[name="estart"]') as unknown as { value: string }).value).toBe('');
+  });
+
+  it('同一格、同一条资料、原因不会变（选日的框、资料只到月）：下一步不再开面板重试', async () => {
+    const days = Array.from({ length: 30 }, (_, i) => `<td class="x-picker-cell x-picker-cell-in-view" title="2025-09-${String(i + 1).padStart(2, '0')}" data-rect="${500 + (i % 7) * 30},${60 + Math.floor(i / 7) * 22},28,20">${i + 1}</td>`).join('');
+    const page = `<html><body><form>
+<div class="item"><label for="name">姓名</label><input id="name" name="name"></div>
+<div class="item"><span>起止时间</span><div class="x-picker"><input name="estart" placeholder="选择日期" readonly data-rect="10,70,200,24" data-panel="#dpanel"></div></div>
+</form>
+<div class="x-picker-dropdown" id="dpanel" style="display:none">
+  <div class="x-picker-header"><button class="x-picker-year-btn" data-rect="530,10,60,20">2025年</button></div>
+  <table id="ddays"><tbody><tr>${days}</tr></tbody></table>
+</div></body></html>`;
+    const again = (p: string) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '起止时间'), key: 'edu1.start' }, { do: 'fill', ref: ref(p, '姓名'), key: 'name.zh' }] });
+    const h = await harness([again, again, { thought: '', actions: [{ do: 'done', summary: '' }] }], 'private', page);
+    await h.run();
+    const steps = h.view().steps;
+    expect(steps[0]!.lines[0]!.text).toBe('无法填写「起止时间」：页面需要选择具体日期，资料中只写到月份');
+    const clicksAfterFirst = h.w.clicked.length;
+    expect(steps[1]!.lines[0]!.text).toBe('未再尝试「起止时间」：页面需要选择具体日期，资料中只写到月份');
+    expect(h.w.clicked.length).toBe(clicksAfterFirst);
+    expect(h.prompts[2]).toContain('原因不会变');
+  });
+
+  it('组件库下拉框读的是显示出来的字：藏着的候选项不当成已选的值；多选的小标签是那一格的值，不是正文', async () => {
+    const page = `<html><body><form>
+<div class="item"><span>学校名称 *</span>
+  <div class="el-select" style="cursor:pointer" data-rect="10,40,200,24">
+    <div class="el-input"><input class="el-input__inner" readonly value="浙江大学"></div>
+    <div class="el-select-dropdown" style="display:none"><ul><li class="el-select-dropdown__item">浙江工业大学</li><li class="el-select-dropdown__item">浙江大学</li><li class="el-select-dropdown__item">浙江大学城市学院</li></ul></div>
+  </div></div>
+<div class="item"><span>期望工作城市 *</span>
+  <div class="el-select">
+    <div class="el-select__tags"><span><span class="el-tag el-tag--info"><span class="el-select__tags-text">上海</span><i class="el-tag__close"></i></span><span class="el-tag el-tag--info"><span class="el-select__tags-text">杭州</span><i class="el-tag__close"></i></span></span></div>
+    <div class="el-input"><input class="el-input__inner" name="cities" required></div>
+  </div></div>
+</form></body></html>`;
+    const h = await harness([{ thought: '', actions: [{ do: 'done', summary: '' }] }], 'private', page);
+    const v = await h.run();
+    const form = h.prompts[0]!.slice(h.prompts[0]!.indexOf('<<<'), h.prompts[0]!.indexOf('>>>'));
+    expect(form).not.toContain('浙江工业大学');
+    expect(form).toMatch(/下拉框 = 与 edu1\.school 一致/);
+    expect(form).toMatch(/下拉框 = 与 pref\.expected_cities 一致/);
+    expect(form).not.toMatch(/^ {2}上海$/m);
+    expect(v.requiredEmpty).not.toContain('期望工作城市');
+    // 核对读回的也是显示出来的字：藏着的候选项里有「浙江大学」不等于选上了
+    const back = (await h.bridge.exec(h.tab.tabId, READ_REFS_JS(['@k1']))) as Record<string, { value: string; input?: string }>;
+    expect(back['@k1']).toMatchObject({ value: '', input: '浙江大学' });
+  });
+
+  it('同一条资料填进去并核对过两次就不再填（自绘控件不把值放进输入框，模型会一步一步重填）', async () => {
+    const again = (p: string) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '姓名'), key: 'name.zh' }] });
+    const h = await harness([again, again, again, again, again, again]);
+    const v = await h.run();
+    expect(v.filled.filter((f) => f.key === 'name.zh')).toHaveLength(2);
+    expect(v.stop).toBe('stuck');
   });
 
   it('连着三次回复不合格式就停；动作表外的动作（submit）不执行', async () => {

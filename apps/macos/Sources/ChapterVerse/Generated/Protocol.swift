@@ -346,6 +346,96 @@ public struct AttemptResult: Codable, Sendable {
     }
 }
 
+public struct AutoApplyItem: Codable, Sendable {
+    public let jobId: String
+    public let company: String
+    public let title: String
+    public let status: AutoApplyItem_status
+    public let why: String?
+    public let url: String?
+    public let tabId: String?
+    public let form: FormAgentView?
+    public let consented: [String]
+    public let applicationId: String?
+
+    public init(jobId: String, company: String, title: String, status: AutoApplyItem_status, why: String? = nil, url: String? = nil, tabId: String? = nil, form: FormAgentView? = nil, consented: [String], applicationId: String? = nil) {
+        self.jobId = jobId
+        self.company = company
+        self.title = title
+        self.status = status
+        self.why = why
+        self.url = url
+        self.tabId = tabId
+        self.form = form
+        self.consented = consented
+        self.applicationId = applicationId
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum AutoApplyItem_status: String, Codable, Sendable, CaseIterable {
+    case failed = "failed"
+    case pending = "pending"
+    case skipped = "skipped"
+    case review = "review"
+    case opening = "opening"
+    case filling = "filling"
+    case submitting = "submitting"
+    case submitted = "submitted"
+    case unconfirmed = "unconfirmed"
+}
+
+public struct AutoApplyStartArg0: Codable, Sendable {
+    public let mode: AutoApplyStartArg0_mode
+
+    public init(mode: AutoApplyStartArg0_mode) {
+        self.mode = mode
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum AutoApplyStartArg0_mode: String, Codable, Sendable, CaseIterable {
+    case review = "review"
+    case direct = "direct"
+}
+
+public struct AutoApplyView: Codable, Sendable {
+    public let runId: String
+    public let mode: AutoApplyView_mode
+    public let items: [AutoApplyItem]
+    public let cursor: Double
+    public let done: Bool
+    public let stop: AutoApplyView_stop?
+    public let message: String?
+    public let deferred: Double
+
+    public init(runId: String, mode: AutoApplyView_mode, items: [AutoApplyItem], cursor: Double, done: Bool, stop: AutoApplyView_stop? = nil, message: String? = nil, deferred: Double) {
+        self.runId = runId
+        self.mode = mode
+        self.items = items
+        self.cursor = cursor
+        self.done = done
+        self.stop = stop
+        self.message = message
+        self.deferred = deferred
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum AutoApplyView_mode: String, Codable, Sendable, CaseIterable {
+    case review = "review"
+    case direct = "direct"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum AutoApplyView_stop: String, Codable, Sendable, CaseIterable {
+    case error = "error"
+    case done = "done"
+    case stopped = "stopped"
+    case login = "login"
+    case risk = "risk"
+}
+
 public struct AutoEditRow: Codable, Sendable {
     public let eventId: Double
     public let claimId: String
@@ -6792,6 +6882,56 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("apply:snapshot", args)
+    }
+
+    /// `auto-apply:confirm`
+    public func autoApplyConfirm(_ a0: String, _ a1: String) async throws -> AutoApplyView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("auto-apply:confirm", args)
+    }
+
+    /// `auto-apply:current`
+    public func autoApplyCurrent() async throws -> AutoApplyView? {
+        let args: [JSONValue] = []
+        return try await call("auto-apply:current", args)
+    }
+
+    /// `auto-apply:resume`
+    public func autoApplyResume(_ a0: String) async throws -> AutoApplyView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("auto-apply:resume", args)
+    }
+
+    /// `auto-apply:skip`
+    public func autoApplySkip(_ a0: String, _ a1: String) async throws -> AutoApplyView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("auto-apply:skip", args)
+    }
+
+    /// `auto-apply:start`
+    public func autoApplyStart(_ a0: AutoApplyStartArg0) async throws -> AutoApplyView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("auto-apply:start", args)
+    }
+
+    /// `auto-apply:step`
+    public func autoApplyStep(_ a0: String) async throws -> AutoApplyView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("auto-apply:step", args)
+    }
+
+    /// `auto-apply:stop`
+    public func autoApplyStop(_ a0: String) async throws -> AutoApplyView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("auto-apply:stop", args)
     }
 
     /// `backup:create`

@@ -15,7 +15,7 @@ import {
   ucForm,
   ucAgent,
   ucFindSite,
-  ucFormAgent,
+  ucFormAgent, ucAutoApply,
   FORM_FIXTURES,
   HostBrowserBridge,
   webClickCheck,
@@ -451,6 +451,17 @@ export function registerHandlers(): void {
   on('form-agent:fixtures', () => FORM_FIXTURES.map(({ id, title, baseUrl, html }) => ({ id, title, baseUrl, html })));
   on('form-agent:check', (input: { tabId: string; fixtureId: string; resumePath: string }) =>
     exclusive('网申自检', () => ucFormAgent.runFormCheck(getDb(), input, { bridge: webBridge() })));
+
+  // 自动投递：待投队列逐个跑。同上：一轮在内存里、一步一调、和采集共用锁；提交只走 ucAutoApply 里那条窄路
+  on('auto-apply:start', (input: { mode: 'review' | 'direct' }) => ucAutoApply.startAutoApply(getDb(), { mode: input.mode }));
+  on('auto-apply:step', (runId: string) =>
+    exclusive('自动投递', () => ucAutoApply.stepAutoApply(getDb(), runId, { bridge: webBridge() })));
+  on('auto-apply:confirm', (runId: string, jobId: string) =>
+    exclusive('自动投递', () => ucAutoApply.confirmAutoApplyItem(getDb(), runId, jobId, { bridge: webBridge() })));
+  on('auto-apply:skip', (runId: string, jobId: string) => ucAutoApply.skipAutoApplyItem(runId, jobId));
+  on('auto-apply:resume', (runId: string) => ucAutoApply.resumeAutoApply(runId));
+  on('auto-apply:stop', (runId: string) => ucAutoApply.stopAutoApply(runId));
+  on('auto-apply:current', () => ucAutoApply.currentAutoApply());
 
   on('score:run', (force?: boolean) => ucIngest.scoreAll(getDb(), { force: Boolean(force) }));
 

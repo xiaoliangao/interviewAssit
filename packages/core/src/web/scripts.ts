@@ -290,7 +290,24 @@ export interface Clickable {
   checked?: boolean;
   /** 同一组单选的组号（同一个 radiogroup / *-group / 同名 radio） */
   group?: number;
+  /** 在弹出的对话框里 */
+  dialog?: boolean;
 }
+
+/**
+ * 元素显示出来的字。`innerText` 是空串就当空，不退回 `textContent`：组件库的下拉框把选项藏在外壳肚子里
+ * （display: none），textContent 会把十几个藏着的选项连成一串，当成「已选的值」交给模型 —— 2026-10-05 腾讯「学校名称」
+ * 读成「浙江经济管理职工大学浙江理工大学…」，模型以为没选对、一步步重选，核对也拿这串字当「选上了」。
+ * 外壳上没字时看它里面的输入框：可搜索下拉框选中的那项在输入框的 value 里，没选的有占位提示
+ */
+export const SHOWN_TEXT_FN = `const shownText = (el) => {
+    const it = el.innerText;
+    if (typeof it === 'string' && it.trim()) return it;
+    if (typeof it !== 'string' && el.textContent && el.textContent.trim()) return el.textContent;
+    const inp = el.querySelectorAll ? Array.from(el.querySelectorAll('input')).find((x) => !['checkbox', 'radio', 'file', 'hidden', 'submit', 'button', 'image', 'reset'].includes(String(x.getAttribute('type') || '').toLowerCase())) : null;
+    if (inp && inp.value) return inp.value;
+    return (inp && inp.getAttribute('placeholder')) || '';
+  };`;
 
 /**
  * 页面上能点的东西：岗位卡片、翻页、筛选、标签页、链接。给助手挑「点哪一个」。
@@ -363,6 +380,7 @@ export function CLICKABLES_JS(limit = 80): string {
     if (type === 'submit' || type === 'reset') return true;
     return !type && !!(el.closest && el.closest('form'));
   };
+  ${SHOWN_TEXT_FN}
   const ownText = (el, text) => {
     let own = text;
     for (const c of Array.from(el.querySelectorAll('a[href], button, [role=button], [role=link]'))) {
@@ -371,16 +389,28 @@ export function CLICKABLES_JS(limit = 80): string {
     }
     return clean(own);
   };
+  // 对话框里的按钮（提交之后「确认投递吗？」）：自动投递只在对话框里点「确认」
+  const DLG = /(^|[\s_-])(modal|dialog|popconfirm|message-?box|messagebox)([\s_-]|$)/i;
+  const inDialog = (el) => {
+    if (el.closest && el.closest('[role=dialog], [role=alertdialog], [aria-modal=true]')) return true;
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      if (DLG.test(typeof p.className === 'string' ? p.className : '')) return true;
+    }
+    return false;
+  };
+  // <input type=submit value="提交报名">：字在 value 里。只收按钮那两种，别的输入框不是可点元素
+  const buttonInput = (el) => el.tagName.toLowerCase() === 'input' && ['submit', 'button'].includes((el.getAttribute('type') || '').toLowerCase());
   for (const old of Array.from(document.querySelectorAll('[data-cv-ref^="@k"]'))) old.removeAttribute('data-cv-ref');
   const out = [];
   const root = document.body || document;
   for (const el of Array.from(root.querySelectorAll('*'))) {
     if (out.length >= LIMIT) break;
     const tag = el.tagName.toLowerCase();
-    if (['input', 'select', 'textarea', 'option', 'script', 'style', 'html', 'body'].includes(tag)) continue;
-    if (!semantic(el) && !(pointer(el) && !pointer(el.parentElement))) continue;
+    if (['select', 'textarea', 'option', 'script', 'style', 'html', 'body'].includes(tag)) continue;
+    if (tag === 'input' && !buttonInput(el)) continue;
+    if (tag !== 'input' && !semantic(el) && !(pointer(el) && !pointer(el.parentElement))) continue;
     if (!visible(el)) continue;
-    const text = clean(el.getAttribute('aria-label') || el.innerText || el.textContent || el.getAttribute('title')).slice(0, 120);
+    const text = clean(el.getAttribute('aria-label') || (tag === 'input' ? el.value || el.getAttribute('value') : '') || shownText(el) || el.getAttribute('title')).slice(0, 120);
     if (!text) continue;
     const ref = '@k' + (out.length + 1);
     el.setAttribute('data-cv-ref', ref);
@@ -389,6 +419,7 @@ export function CLICKABLES_JS(limit = 80): string {
     const href = el.getAttribute('href'); if (href) item.href = href;
     const role = el.getAttribute('role'); if (role) item.role = role;
     if (isSubmit(el)) item.submit = true;
+    if (inDialog(el)) item.dialog = true;
     if (isToggle(el)) {
       item.toggle = true;
       item.checked = checkedOf(el);
@@ -413,6 +444,7 @@ export function CLICK_POINT_JS(ref: string, measureOnly = false): string {
   const ref = ${J(assertPointRef(ref))};
   const measureOnly = ${measureOnly ? 'true' : 'false'};
   const clean = (s) => String(s == null ? '' : s).replace(/\\s+/g, ' ').trim();
+  ${SHOWN_TEXT_FN}
   const el = document.querySelector('[data-cv-ref="' + ref + '"]');
   if (!el) return { ok: false, error: '页面上找不到 ' + ref + '：页面已变化' };
   // 滚到视口的上部，不滚到正中：内置浏览器全览时，页面以为的视口（innerHeight）可能比屏幕上露出来的那一块高
@@ -429,6 +461,22 @@ export function CLICK_POINT_JS(ref: string, measureOnly = false): string {
     if (window.scrollBy && r1.top < vh * 0.2) window.scrollBy(0, -Math.round(vh * 0.2 - r1.top));
     scrolled = true;
   }
+  // 钉在页面上的东西（吸顶的页头、底部的浮条）压着它：挪到它们露出来的那一边。
+  // 2026-10-05 腾讯校招：「投递简历」滚到上部，正好落在吸顶页头底下，点不着
+  if (!measureOnly && window.scrollBy && document.elementFromPoint) {
+    const rr = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(Math.round(rr.left + rr.width / 2), Math.round(rr.top + Math.min(rr.height / 2, 12)));
+    let cover = null;
+    for (let p = hit; p && p !== document.body && hit !== el && !el.contains(hit); p = p.parentElement) {
+      const st = getComputedStyle(p);
+      if (st && (st.position === 'fixed' || st.position === 'sticky')) { cover = p.getBoundingClientRect(); break; }
+    }
+    if (cover) {
+      if (cover.top + cover.height / 2 <= rr.top + rr.height / 2) window.scrollBy(0, -Math.round(cover.bottom - rr.top + 16));
+      else window.scrollBy(0, Math.round(rr.bottom - cover.top + 16));
+      scrolled = true;
+    }
+  }
   // 滚过了就先不报坐标：全览时页面滚动的上限和画出来的上限不是一个数，WebKit 过一拍才把滚动位置拉回来，
   // 这时量的坐标会差一截（2026-10-05，点到了卡片上方）。调用方等一拍再问一次
   if (scrolled) return { ok: false, scrolled: true };
@@ -443,13 +491,19 @@ export function CLICK_POINT_JS(ref: string, measureOnly = false): string {
   // 不去问 WebKit 的 magnification —— 2026-10-04 真跑腾讯：它报 1.0，页面实际按 0.67 排，点到了右边一大截以外
   const vv = window.visualViewport;
   const at = (x, y) => ({ x: x - (vv ? vv.offsetLeft : 0), y: y - (vv ? vv.offsetTop : 0), vw: vv ? vv.width : vw });
-  const text = clean(el.getAttribute('aria-label') || el.innerText || el.textContent || el.getAttribute('title')).slice(0, 120);
+  const isInput = el.tagName.toLowerCase() === 'input';
+  const text = clean(el.getAttribute('aria-label') || (isInput && ['submit', 'button'].includes(String(el.getAttribute('type') || '').toLowerCase()) ? el.value || el.getAttribute('value') : '') || shownText(el) || el.getAttribute('title')).slice(0, 120);
   let own = text;
   for (const c of Array.from(el.querySelectorAll('a[href], button, [role=button], [role=link]'))) {
     const t = clean(c.innerText || c.textContent);
     if (t) own = own.replace(t, ' ');
   }
   const self = { tag: el.tagName.toLowerCase(), text, own: clean(own), href: el.getAttribute('href') || '' };
+  const DLG = /(^|[\s_-])(modal|dialog|popconfirm|message-?box|messagebox)([\s_-]|$)/i;
+  if (el.closest && el.closest('[role=dialog], [role=alertdialog], [aria-modal=true]')) self.dialog = true;
+  for (let p = el.parentElement; !self.dialog && p && p !== document.body; p = p.parentElement) {
+    if (DLG.test(typeof p.className === 'string' ? p.className : '')) self.dialog = true;
+  }
   if (self.tag === 'input') self.type = String(el.getAttribute('type') || 'text').toLowerCase();
   // 单选、勾选的字不按长短放过：一句很长的「我已阅读并同意……」照样是同意
   const forBox = el.tagName.toLowerCase() === 'label' && el.getAttribute('for') ? document.getElementById(el.getAttribute('for')) : null;
