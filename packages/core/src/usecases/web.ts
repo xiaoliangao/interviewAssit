@@ -227,7 +227,7 @@ export async function ingestCurrent(db: Db, bridge: BrowserBridge, tabId: string
   if (!m?.dom) {
     const portal = portalPageOf(url);
     if (!portal) {
-      throw new Error('无法识别该页面的岗位。支持 BOSS 直聘、字节跳动、腾讯以及飞书招聘官网的岗位详情页。');
+      throw new Error('无法识别该页面的岗位。支持 BOSS 直聘、字节跳动、腾讯、美团、快手、B 站以及飞书招聘官网的岗位详情页。');
     }
     const company = portalCompany(portal);
     if (!company) {

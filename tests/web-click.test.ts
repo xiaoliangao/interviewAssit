@@ -56,6 +56,20 @@ describe('能点的才交出去', () => {
     expect(clicksSent(f)).toBe(0);
   });
 
+  it('组件库画的筛选标签（光标是 default、点击事件看不见）也交出去；组件库的「我已阅读并同意」勾选不交', async () => {
+    const extra = `<div class="filters"><span class="ant-tag ant-tag-checkable" data-rect="100,460,60,24">工程类</span>
+      <span class="ant-tag ant-tag-checkable ant-tag-checkable-checked" data-rect="170,460,60,24">杭州</span>
+      <label class="el-checkbox" data-rect="100,500,300,24"><span>我已阅读并同意《隐私政策》</span></label>
+      <span class="tag-label" data-rect="100,540,60,24">普通字</span></div>`;
+    const { f, bridge } = setup(page(extra));
+    const tab = await bridge.open(URL0);
+    const texts = (await bridge.clickables(tab.tabId)).items.map((i) => i.text);
+    expect(texts).toEqual(expect.arrayContaining(['工程类', '杭州']));
+    expect(texts.some((t) => t.includes('我已阅读并同意'))).toBe(false);
+    expect(texts).not.toContain('普通字');
+    expect(clicksSent(f)).toBe(0);
+  });
+
   it('卡片摘要里出现「提交」「投递」这种字不挡整张卡片：只看按钮、链接那种短字', () => {
     expect(clickVeto({ tag: 'li', text: '后台开发工程师 · 杭州 技术 ｜ 实习生 ｜ 负责代码提交流程与投递系统的服务端开发' })).toBeNull();
     expect(clickVeto({ tag: 'button', text: '投递简历' })).not.toBeNull();

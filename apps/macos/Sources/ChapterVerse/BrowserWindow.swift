@@ -710,7 +710,7 @@ struct PageVerdict: View {
     @ViewBuilder private var verdict: some View {
         if let c = ctx {
             if c.site == nil {
-                state("无法识别岗位", note: "支持 BOSS 直聘、字节跳动、腾讯和飞书招聘的岗位详情页。其他官网可在「找岗位」中订阅。")
+                state("无法识别岗位", note: "支持 BOSS 直聘、字节跳动、腾讯、美团、快手、B 站和飞书招聘的岗位详情页。其他官网可在「找岗位」中订阅。")
             } else if c.platformJobId == nil {
                 state("\(c.siteLabel ?? "") · 非岗位详情页", note: "打开岗位详情页后即可加入岗位池。")
             } else if let j = c.job {

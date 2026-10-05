@@ -77,6 +77,30 @@ describe('认哪一页：只按地址里的岗位 id', () => {
   });
 });
 
+describe('自建招聘站（美团、快手、B 站）：认详情页地址', () => {
+  it('详情页认出站和岗位 id，地址写成同一种写法；列表页、栏目页不认', () => {
+    expect(portalPageOf('https://zhaopin.meituan.com/web/position/detail?jobUnionId=4108849549&highlightType=campus')).toMatchObject({
+      platform: 'meituan', platformJobId: '4108849549', company: '美团',
+      url: 'https://zhaopin.meituan.com/web/position/detail?jobUnionId=4108849549',
+    });
+    expect(portalPageOf('https://zhaopin.kuaishou.cn/#/official/trainee/job-info/20209')).toMatchObject({
+      platform: 'kuaishou', platformJobId: 'trainee:20209', company: '快手',
+    });
+    expect(portalPageOf('https://jobs.bilibili.com/social/positions/30440')).toMatchObject({
+      platform: 'bilibili', platformJobId: '30440', company: '哔哩哔哩', url: 'https://jobs.bilibili.com/social/positions/30440',
+    });
+    for (const u of [
+      'https://zhaopin.meituan.com/web/position?keyword=%E5%90%8E%E7%AB%AF',
+      'https://zhaopin.meituan.com/web/position/detail?jobUnionId=abc',
+      // 列表页带着上一次点开的岗位 id：路径不是详情页，不认
+      'https://zhaopin.meituan.com/web/position?jobUnionId=4108849549',
+      'https://zhaopin.kuaishou.cn/#/official/trainee/',
+      'https://jobs.bilibili.com/social/positions',
+      'https://jobs.bilibili.com/campus/positions/30440/apply',
+    ]) expect(portalPageOf(u)).toBeNull();
+  });
+});
+
 describe('读页面：按小标题取正文', () => {
   it('字节：职位名不取站标 h1（取和页面标题对得上的那个元素）；两块都在、按钮字和「相关职位」不混进来；城市取职位名下面那一行', () => {
     const raw = stubPage(bytedanceHtml, BD_URL).run(PORTAL_DETAIL_JS);
@@ -119,6 +143,34 @@ describe('读页面：按小标题取正文', () => {
     expect(() => parsePortalDetail(raw, portalPageOf(BD_URL)!, '字节跳动')).toThrow(PortalPageUnreadable);
   });
 
+  it('B 站：正文那一段自己以「工作职责:」开头，不把整段当成小标题', () => {
+    const html = `<html><head><title>哔哩哔哩-招聘</title></head><body><div class="safe-margin-bottom">
+      <h1>增长策略产品经理【2027届】</h1><p class="meta">上海全职产品运营类2026-09-29 发布</p>
+      <p class="position-sub-title">职位描述</p>
+      <div class="position-desc">工作职责:<span>1、负责 B站的增长体系建设，对用户规模和用户留存负责；</span><span>工作要求: 1、2027届本科及以上学历，计算机、数学等理工科相关专业优先。</span></div>
+    </div></body></html>`;
+    const page = portalPageOf('https://jobs.bilibili.com/campus/positions/30712')!;
+    const p = parsePortalDetail(stubPage(html, page.url).run(PORTAL_DETAIL_JS), page, '哔哩哔哩');
+    expect(p.jd_text).toContain('负责 B站的增长体系建设');
+    expect(p.jd_text).toContain('2027届本科及以上学历');
+    expect(p.city).toBe('上海');
+  });
+
+  it('B 站实习岗：「职位描述」下面那一块里还套着一个「工作职责:」小标题，整块都是职位描述', () => {
+    const html = `<html><head><title>哔哩哔哩-招聘</title></head><body><div class="safe-margin-bottom">
+      <h1>AI 应用研发实习生（视频译制 / 多模态方向）</h1><p class="meta">上海技术类实习2026-09-24 发布</p>
+      <p class="position-desc"></p>
+      <p class="position-sub-title">职位描述</p>
+      <div class="position-desc"><span>工作职责:</span><div>## 岗位职责 1. 搭建视频多语言译制 Pipeline，评估效果、耗时与成本；</div><div>## 岗位要求 1. 熟悉 Python，能使用 Git、Docker、FFmpeg。</div></div>
+    </div></body></html>`;
+    const page = portalPageOf('https://jobs.bilibili.com/campus/positions/30676')!;
+    const p = parsePortalDetail(stubPage(html, page.url).run(PORTAL_DETAIL_JS), page, '哔哩哔哩');
+    expect(p.jd_text).toContain('搭建视频多语言译制 Pipeline');
+    expect(p.jd_text).toContain('熟悉 Python');
+    // 套在里面的那个小标题不另起一段、不重复
+    expect(p.jd_text.split('搭建视频多语言译制').length).toBe(2);
+  });
+
   it('正文里写着「职位描述如下」的句子不算小标题', () => {
     const raw = stubPage('<html><body><h1>后端</h1><p>职位描述如下</p><p>负责后台服务的设计与开发，参与高并发系统的架构优化，和产品一起把需求落地。</p></body></html>', BD_URL)
       .run(PORTAL_DETAIL_JS);
@@ -153,6 +205,22 @@ describe('收进岗位池（web:context / web:ingest-current）', () => {
     const r = await ucWeb.ingestCurrent(db, bridge, tabId);
     expect(r).toMatchObject({ company: '字节跳动', title: 'XR系统应用开发工程师 – 移动OS', outcome: 'new_job' });
     expect(ucWeb.context(db, BD_URL).job).toMatchObject({ jobId: r.jobId, postingId: r.postingId, hasFullJd: true });
+  });
+
+  it('美团详情页：侧栏认得、加入岗位池时公司是美团，「岗位基本要求」进了职位描述', async () => {
+    const url = 'https://zhaopin.meituan.com/web/position/detail?jobUnionId=4108849549&highlightType=campus';
+    expect(ucWeb.context(db, url)).toMatchObject({ site: 'meituan', siteLabel: '美团招聘', platformJobId: '4108849549', job: null });
+    const html = `<html><head><title>职位详情 | 美团招聘</title></head><body>
+      <div class="head"><h1>后端开发实习生（数据方向）</h1><div class="meta">实习-日常实习 工作地点：北京市、深圳市</div></div>
+      <div><div class="title">岗位职责</div><div>参与数据平台后端系统的开发与维护，支持数据采集、存储、计算等核心功能。</div></div>
+      <div><div class="title">岗位基本要求</div><div>熟悉至少一种后端开发语言（如 Python、Java、Go）。</div></div></body></html>`;
+    const { bridge, tabId } = await on(html, url);
+    const r = await ucWeb.ingestCurrent(db, bridge, tabId);
+    expect(r).toMatchObject({ company: '美团', title: '后端开发实习生（数据方向）', outcome: 'new_job' });
+    expect(ucWeb.context(db, url).job).toMatchObject({ jobId: r.jobId });
+    const row = db.prepare(`SELECT j.city, j.attrs FROM postings p JOIN jobs j ON j.id = p.job_id WHERE p.platform = 'meituan'`).get() as { city: string; attrs: string };
+    expect(row.city).toBe('北京');
+    expect(JSON.parse(row.attrs).hire_type).toMatchObject({ value: '实习' });
   });
 
   it('手收的和订阅采到的是同一条挂牌', async () => {

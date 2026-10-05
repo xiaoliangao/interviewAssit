@@ -18,7 +18,7 @@ import { citiesInText } from './matchers.js';
  */
 
 export interface PortalPage {
-  platform: 'bytedance' | 'tencent' | 'feishu';
+  platform: 'bytedance' | 'tencent' | 'feishu' | ClickPortal['platform'];
   platformJobId: string;
   /** 存进挂牌的地址：和接口采集写的同一种写法 */
   url: string;
@@ -28,10 +28,65 @@ export interface PortalPage {
   tenant?: string;
 }
 
+/**
+ * 自建招聘站、岗位卡片没有链接、要点开看的那几家（2026-10-05，用户：「先完成公司的岗位采集」）。
+ * 助手能点之后才收得进来：卡片一点开新标签页，详情页地址里有岗位 id，正文按小标题读（同上）。
+ *
+ * 每一家都在真实页面上走过一遍（列表 → 点卡片 → 详情页的地址和小标题）。`keyword`：搜索词放进地址
+ * 页面认不认 —— 美团认；快手、B 站不认（地址里带上了，列表照旧是全部），只能点「技术类」「工程类」这类筛选。
+ * 没进这张表的：阿里（集团官网只是各业务站的入口，每个业务一个站）、网易（职位列表藏在悬停菜单后面）、
+ * 京东（社招列表不认搜索词、校招是另一个站）、百度（测试浏览器里打不开），各自另说
+ */
+export interface ClickPortal {
+  platform: 'meituan' | 'kuaishou' | 'bilibili';
+  company: string;
+  label: string;
+  host: string;
+  keyword: boolean;
+  search(keyword: string, hire?: SeekingKind): string;
+  detail(u: URL): { id: string; url: string } | null;
+}
+
+export const CLICK_PORTALS: readonly ClickPortal[] = [
+  {
+    platform: 'meituan', company: '美团', label: '美团招聘', host: 'zhaopin.meituan.com', keyword: true,
+    // 实习、校招、社招在同一个列表里，卡片上写着「日常实习」「应届」「社招」
+    search: (kw) => `https://zhaopin.meituan.com/web/position?keyword=${encodeURIComponent(kw)}`,
+    detail: (u) => {
+      if (!/^\/web\/position\/detail\/?$/i.test(u.pathname)) return null;
+      const id = u.searchParams.get('jobUnionId');
+      return id && /^\d+$/.test(id) ? { id, url: `https://zhaopin.meituan.com/web/position/detail?jobUnionId=${id}` } : null;
+    },
+  },
+  {
+    platform: 'kuaishou', company: '快手', label: '快手招聘', host: 'zhaopin.kuaishou.cn', keyword: false,
+    // 社招、日常实习、校招是三个栏目；路由在 # 后面
+    search: (_kw, hire) => `https://zhaopin.kuaishou.cn/#/official/${hire === '实习' ? 'trainee' : hire === '校招' ? 'campus' : 'social'}/`,
+    detail: (u) => {
+      const m = u.hash.match(/^#\/official\/(social|trainee|campus)\/job-info\/(\d+)/i);
+      return m ? { id: `${m[1]!.toLowerCase()}:${m[2]}`, url: `https://zhaopin.kuaishou.cn/#/official/${m[1]!.toLowerCase()}/job-info/${m[2]}` } : null;
+    },
+  },
+  {
+    platform: 'bilibili', company: '哔哩哔哩', label: 'B 站招聘', host: 'jobs.bilibili.com', keyword: false,
+    search: (_kw, hire) => `https://jobs.bilibili.com/${hire === '实习' || hire === '校招' ? 'campus' : 'social'}/positions`,
+    detail: (u) => {
+      const m = u.pathname.match(/^\/(social|campus)\/positions\/(\d+)\/?$/i);
+      return m ? { id: m[2]!, url: `https://jobs.bilibili.com/${m[1]!.toLowerCase()}/positions/${m[2]}` } : null;
+    },
+  },
+];
+
 export function portalPageOf(url: string): PortalPage | null {
   let u: URL;
   try { u = new URL(url); } catch { return null; }
   const host = u.hostname.toLowerCase();
+
+  const cp = CLICK_PORTALS.find((x) => x.host === host);
+  if (cp) {
+    const d = cp.detail(u);
+    return d ? { platform: cp.platform, platformJobId: d.id, url: d.url, company: cp.company, label: cp.label } : null;
+  }
 
   if (host === 'jobs.bytedance.com') {
     const m = u.pathname.match(/^\/([a-z-]+)\/position\/(\d+)\/detail\/?$/i);
@@ -67,6 +122,8 @@ export function portalPageOf(url: string): PortalPage | null {
 const HEADINGS = [
   '职位描述', '岗位描述', '职位详情', '岗位职责', '工作职责', '职位职责', '工作内容', '课题描述', '课题背景',
   '职位要求', '岗位要求', '任职要求', '任职资格', '课题要求', '加分项', '加分项或注意事项',
+  // 美团（2026-10-05 对过真实详情页）
+  '岗位基本要求', '岗位亮点',
 ];
 
 /**
@@ -84,8 +141,11 @@ export const PORTAL_DETAIL_JS = `(() => {
     return s.replace(/\\s+/g, '').replace(/[:：]$/, '');
   };
   const skip = (el) => el.localName === 'script' || el.localName === 'style' || el.localName === 'noscript';
+  // 小标题那一块的字就是那个词（容得下一个图标、一个星号）。B 站把「工作职责:」直接写在正文那一段的开头，
+  // 只看自己的字会把整段正文当成小标题，正文一个字都取不到（2026-10-05 真跑）
+  const isHead = (c) => { const o = own(c); return HEAD.test(o) && text(c).replace(/\\s+/g, '').replace(/[:：]$/, '').length <= o.length + 4; };
   const heads = [];
-  const walk = (el) => { for (const c of el.children) { if (skip(c)) continue; if (HEAD.test(own(c))) heads.push(c); walk(c); } };
+  const walk = (el) => { for (const c of el.children) { if (skip(c)) continue; if (isHead(c)) heads.push(c); walk(c); } };
   walk(document.body || document);
   const nextSib = (el) => {
     const p = el.parentElement;
@@ -104,12 +164,17 @@ export const PORTAL_DETAIL_JS = `(() => {
   };
   const sections = [];
   const seen = new Set();
+  // 已经整块取进正文的元素：里面再出现的小标题不另起一段（B 站「职位描述」下面那一块里还套着「工作职责:」）
+  const taken = [];
   for (const h of heads) {
     const name = own(h);
-    if (seen.has(name)) continue;
+    if (seen.has(name) || taken.some((t) => within(t, h))) continue;
     let body = '';
-    let n = nextSib(lift(h));
-    while (n && !heads.some((x) => within(n, x))) { body += text(n) + '\\n'; n = nextSib(n); }
+    const first = nextSib(lift(h));
+    let n = first;
+    while (n && !heads.some((x) => within(n, x))) { body += text(n) + '\\n'; taken.push(n); n = nextSib(n); }
+    // 紧跟着的那一块里自己套着小标题：整块就是这个标题的正文，不是下一节（2026-10-05 真跑 B 站实习岗）
+    if (!body.trim() && first && !heads.includes(first)) { body = text(first); taken.push(first); }
     // 正文后面常紧跟着页面上的按钮（「投递」「分享」）：末尾这种短行去掉
     body = clean(body).replace(/(\\n(立即)?(投递|申请)(简历|职位)?|\\n分享|\\n收藏)+$/, '');
     if (!body) continue;

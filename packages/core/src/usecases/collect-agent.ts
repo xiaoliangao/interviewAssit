@@ -5,7 +5,7 @@ import { RiskTripped } from '../collectors/cdp-run.js';
 import { collectTencent, parseFeishuUrl } from '../collectors/cn-portals.js';
 import { bossDom, bossMatcher, citiesInText } from '../collectors/matchers.js';
 import { ldToPosting } from '../collectors/platforms.js';
-import { hireOf, isSiteWord, parsePortalDetail, portalPageOf, type PortalPage } from '../collectors/portal-page.js';
+import { CLICK_PORTALS, hireOf, isSiteWord, parsePortalDetail, portalPageOf, type PortalPage } from '../collectors/portal-page.js';
 import { loadRegistry } from '../collectors/registry.js';
 import { loadSources } from '../collectors/run.js';
 import { classifyHit, classifySearchHit, looksBlocked } from '../collectors/web-search.js';
@@ -50,7 +50,7 @@ export type { AgentStepView } from './agent-kit.js';
 
 // ── 目标与站点 ────────────────────────────────────────────────────────────
 
-export type AgentSiteId = string; // 'web' | 'boss' | 'bytedance' | 'tencent' | `feishu:${sourceId}`
+export type AgentSiteId = string; // 'web' | 'boss' | 'bytedance' | 'tencent' | `feishu:${sourceId}` | `portal:${platform}`
 
 export interface AgentSite {
   id: AgentSiteId;
@@ -100,6 +100,10 @@ export function agentSetup(db: Db): AgentSetup {
     { id: 'bytedance', label: '字节跳动', via: 'browser', note: '在内置浏览器中搜索字节跳动招聘官网' },
     { id: 'tencent', label: '腾讯', via: 'browser', note: '在内置浏览器中搜索腾讯招聘官网，点开岗位卡片查看详情' },
   ];
+  // 自建站、卡片要点开的那几家（CLICK_PORTALS）。和内置公司表里的飞书招聘官网一样，列出来、默认不勾
+  for (const cp of CLICK_PORTALS) {
+    sites.push({ id: `portal:${cp.platform}`, label: cp.company, via: 'browser', note: `在内置浏览器中浏览${cp.label}，点开岗位卡片查看详情` });
+  }
   const feishu = feishuSites();
   for (const f of feishu) {
     sites.push({ id: f.id, label: f.company, via: 'browser', note: `在内置浏览器中搜索${f.company}的飞书招聘官网` });
@@ -112,7 +116,7 @@ export function agentSetup(db: Db): AgentSetup {
     sites,
     // 内置公司表里的那几家不默认勾：一次搜十几家，十次搜索的额度一家一次都不够。订阅了的照旧勾上
     defaultSites: sites
-      .filter((x) => (x.id !== 'boss' || bossOk) && !feishu.some((f) => f.id === x.id && !f.subscribed))
+      .filter((x) => (x.id !== 'boss' || bossOk) && !feishu.some((f) => f.id === x.id && !f.subscribed) && !x.id.startsWith('portal:'))
       .map((x) => x.id),
     preferences: [s.roles.length ? '目标职能' : '', s.stack.length ? '技术栈' : ''].filter(Boolean),
   };
@@ -294,7 +298,7 @@ const SYSTEM = `你是一个求职工作台里的「采集助手」。你的工�
 规矩：
 - thought 是给用户看的一句话，说清你这一步要干什么，20 字以内
 - 只能用候选列表里出现过的编号；你不能自己写网址
-- 当前页面上可点的元素用 k 编号列出，岗位卡片（字较长的）排在前面，导航、筛选、翻页在后面。没有链接的岗位卡片（比如腾讯）要 click 点开才能看详情，点开后会变成一个已读过的候选
+- 当前页面上可点的元素用 k 编号列出，岗位卡片（字较长的）排在前面，导航、筛选、翻页在后面。没有链接的岗位卡片（腾讯、美团、快手、B 站）要 click 点开才能看详情，点开后会变成一个已读过的候选
 - 先点岗位卡片看详情；筛选、翻页只在卡片都不合适时再用，同一个筛选别反复点
 - k 编号只对当前页面有效，页面变了会重新列出。投递、沟通、登录、提交这类按钮不会列出来，也点不了
 - 收之前尽量先 open 看过职位描述；字节、飞书招聘和全网搜到的候选只有标题，必须先 open 才能 collect
@@ -416,6 +420,12 @@ export async function stepAgentRun(db: Db, run: AgentRun, deps: AgentDeps): Prom
       case 'search': {
         if (!run.goal.sites.includes(a.site)) return step(`在「${a.site}」搜索`, '该站点不在本次搜索范围内', false);
         if (run.searches >= AGENT_LIMITS.searches) return step(`搜索「${a.keyword}」`, '搜索次数已用完', false);
+        // 不认搜索词的站（快手、B 站）正开着：再搜一次是同一份列表，不重开、不算次数（2026-10-05 真跑快手：同一份列表重开了五次）
+        const portal = clickPortalOf(a.site);
+        if (portal && !portal.keyword && run.clickSite === a.site && run.clickables.length > 0) {
+          return step(`在${portal.company}搜索「${a.keyword}」`, '该站不按搜索词筛选，列表和当前一样', false,
+            '这个站不按搜索词筛选，再搜一次还是同一份列表。用「当前页面上可点的元素」里的职位类别（如「工程类」「技术类」）、城市筛选或翻页');
+        }
         run.searches += 1;
         const { found, note } = await search(db, run, a.site, a.keyword, a.city, deps);
         const label = setup.find((x) => x.id === a.site)?.label ?? a.site;
@@ -609,7 +619,13 @@ function searchUrlsOf(site: AgentSiteId, keyword: string, hire?: SeekingKind): s
 function companyOf(site: AgentSiteId): string | null {
   if (site === 'bytedance') return '字节跳动';
   if (site === 'tencent') return '腾讯';
+  const cp = clickPortalOf(site);
+  if (cp) return cp.company;
   return feishuSites().find((x) => x.id === site)?.company ?? null;
+}
+
+function clickPortalOf(site: AgentSiteId) {
+  return site.startsWith('portal:') ? CLICK_PORTALS.find((x) => `portal:${x.platform}` === site) ?? null : null;
 }
 
 interface FeishuSite {
@@ -749,6 +765,12 @@ async function search(
     return { found, note: '' };
   }
 
+  const cp = clickPortalOf(site);
+  if (cp) {
+    if (!deps.bridge.clickables || !deps.bridge.click) throw new Error(`当前浏览器不支持点击，无法浏览${cp.label}`);
+    return searchClickPortal(db, run, site, cp, keyword, hire, deps);
+  }
+
   const urls = searchUrlsOf(site, keyword, hire);
   if (urls.length === 0) throw new Error(`不支持在「${site}」搜索`);
   let links: { href: string; text: string }[] = [];
@@ -804,6 +826,23 @@ async function searchTencentPage(
   const note = want ? `已按招聘类型选中筛选「${want}」，不要再点它` : '';
   if (links.length > 0 || run.clickables.some((k) => k.text.length >= 12)) return { found: links, note };
   return null;
+}
+
+/**
+ * 自建招聘站（美团、快手、B 站）：开搜索页（或按招聘类型开对应的栏目），等卡片画出来，列出可点元素交给模型点开。
+ * 地址里的搜索词页面不认的站（快手、B 站）照实告诉模型：列表是全部岗位，要点「技术类」这类筛选
+ */
+async function searchClickPortal(
+  db: Db, run: AgentRun, site: AgentSiteId, cp: (typeof CLICK_PORTALS)[number], keyword: string,
+  hire: SeekingKind | undefined, deps: AgentDeps,
+): Promise<{ found: Candidate[]; note: string }> {
+  const tabId = await show(run, deps.bridge, cp.search(keyword, hire));
+  await waitFor(deps.bridge, tabId, CLICKABLES_JS(80),
+    (v) => ((v as { items?: { text?: string }[] } | null)?.items ?? []).some((i) => (i.text ?? '').length >= 12), deps);
+  await waitStable(deps.bridge, tabId, deps);
+  const { links } = await listPage(db, run, tabId, site, deps);
+  const note = cp.keyword ? '' : '该站不按搜索词筛选，列表是全部岗位，先点职位类别（如「技术类」「工程类」）和城市筛选，再看卡片';
+  return { found: links, note };
 }
 
 /** 全网：在 Google 上搜，按地址（只有跳转的按面包屑）把结果分成能读的几类，其余的跳过并说跳了几条、为什么 */
@@ -1017,6 +1056,8 @@ async function clickStep(db: Db, run: AgentRun, ref: string, deps: AgentDeps, st
         if (page) {
           if (!company) throw new Error('无法确定该飞书招聘官网所属公司，请先订阅该官网');
           c.detail = parsePortalDetail(r.portal, page, company);
+          // 点开之前的标题是整张卡片的字（「后端开发实习生 日常实习 北京市、上海市 更新于…」），读到职位名就换成它
+          c.title = c.detail.title;
         } else {
           readWeb(run, c, r);
         }

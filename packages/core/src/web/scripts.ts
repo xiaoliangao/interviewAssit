@@ -300,10 +300,14 @@ export function CLICKABLES_JS(limit = 80): string {
     const r = el.getBoundingClientRect();
     return r.width > 1 && r.height > 1;
   };
-  const ROLES = ['button', 'link', 'tab', 'menuitem', 'option', 'treeitem'];
+  const ROLES = ['button', 'link', 'tab', 'menuitem', 'option', 'treeitem', 'checkbox', 'radio', 'switch'];
+  // 组件库画的筛选标签、勾选、分页：光标常是 default，点击事件挂在框架的根上、隔离世界里看不见（2026-10-05 快手招聘：
+  // 「工程类」「杭州」是 ant-tag-checkable，助手翻了十几页都没找到筛选）。按组件库的类名认，不按哪个站认
+  const UI = /(^|\\s)[a-z]+-(tag-checkable|checkable-tag|checkbox(-wrapper|-button)?|radio(-wrapper|-button)?|tabs-tab|tabs__item|pagination-item|menu-item|select-item-option)(\\s|$)/;
   const semantic = (el) => {
     const t = el.tagName.toLowerCase();
-    return (t === 'a' && el.hasAttribute('href')) || t === 'button' || ROLES.includes(el.getAttribute('role') || '') || el.hasAttribute('onclick');
+    return (t === 'a' && el.hasAttribute('href')) || t === 'button' || ROLES.includes(el.getAttribute('role') || '') || el.hasAttribute('onclick')
+      || UI.test(typeof el.className === 'string' ? el.className : '');
   };
   const isSubmit = (el) => {
     const t = el.tagName.toLowerCase();

@@ -753,6 +753,92 @@ describe('全网：在 Google 上搜，按地址（只有跳转的按面包屑�
   });
 });
 
+describe('点击：自建招聘站（美团、快手、B 站），卡片点开新标签页', () => {
+  /** 照美团招聘拼（2026-10-05 对过真实页面）：卡片是挂点击事件的 div、点了开新标签页，详情页地址带 jobUnionId */
+  const MT_LIST = /^https:\/\/zhaopin\.meituan\.com\/web\/position\?keyword=/;
+  const mtCard = (id: string, y: number, text: string): string =>
+    `<div class="position_list_item cursor_pointer" style="cursor:pointer" data-rect="300,${y},700,120" data-open="/web/position/detail?jobUnionId=${id}&highlightType=campus"><div>${text}</div></div>`;
+  const mtList = `<html><head><title>职位列表 | 美团招聘</title></head><body>
+    <div class="filter"><span style="cursor:pointer" data-rect="40,100,80,30">技术类</span></div>
+    ${mtCard('4108849549', 100, '后端开发实习生（数据方向） 日常实习 北京市、深圳市 更新于2026/01/26')}
+    ${mtCard('4108849550', 240, '前端开发工程师 社招 上海市 更新于2026/02/01')}
+  </body></html>`;
+  const mtDetail = `<html><head><title>职位详情 | 美团招聘</title></head><body>
+    <div class="head"><h1>后端开发实习生（数据方向）</h1><div class="meta">实习-日常实习 工作地点：北京市、深圳市</div></div>
+    <div class="sec"><div class="title">岗位职责</div><div class="content">参与数据平台后端系统的开发与维护，支持数据采集、存储、计算等核心功能。</div></div>
+    <div class="sec"><div class="title">岗位基本要求</div><div class="content">熟悉至少一种后端开发语言（如 Python、Java、Go）；了解常用数据库。</div></div>
+    <button type="button">立即申请</button></body></html>`;
+
+  /** 照快手招聘拼：路由在 # 后面，列表地址里的搜索词页面不认 */
+  const KS_LIST = 'https://zhaopin.kuaishou.cn/#/official/trainee/';
+  const ksList = `<html><head><title>快手招聘-日常实习</title></head><body>
+    <div style="cursor:pointer" data-rect="300,100,700,60" data-open="/#/official/trainee/job-info/20209">后端开发实习生-【主站】 工程类 北京 不限 2026.09.30</div>
+  </body></html>`;
+  const ksDetail = `<html><head><title>日常实习-职位详情</title></head><body>
+    <h1>后端开发实习生-【主站】</h1><div class="meta">职位性质：实习 工作地点：北京</div>
+    <div class="item"><div class="job-info-des-item-name">职位描述</div><div>负责短视频推荐后台服务开发，参与高并发接口优化。</div></div>
+    <div class="item"><div class="job-info-des-item-name">任职要求</div><div>熟悉 Go 或 Java，了解 MySQL 与缓存。</div></div></body></html>`;
+
+  const route = (u: string): string | null =>
+    MT_LIST.test(u) ? mtList
+      : u.startsWith('https://zhaopin.meituan.com/web/position/detail?jobUnionId=4108849549') ? mtDetail
+        : u === KS_LIST ? ksList
+          : u.startsWith('https://zhaopin.kuaishou.cn/#/official/trainee/job-info/20209') ? ksDetail : null;
+  const refOf = (prompt: string, text: string): string => prompt.match(new RegExp(`(k\\d+) \\| ${text}`))?.[1] ?? 'k0';
+
+  it('列出来但默认不勾；美团：按搜索词开列表 → 点开卡片读详情 → 收，公司是美团、挂牌认的是地址里的 id', async () => {
+    const setup = ucAgent.agentSetup(db);
+    expect(setup.sites.map((x) => x.id)).toEqual(expect.arrayContaining(['portal:meituan', 'portal:kuaishou', 'portal:bilibili']));
+    expect(setup.defaultSites.some((x) => x.startsWith('portal:'))).toBe(false);
+
+    const { f, deps } = harness(route, [
+      { action: 'search', thought: '搜美团', site: 'portal:meituan', keyword: '后端' },
+      (p) => ({ action: 'click', thought: '点开', ref: refOf(p, '后端开发实习生'), why: '看职位描述' }),
+      { action: 'collect', ref: 'c1', why: '后端实习，写着 Go' },
+      { action: 'finish', summary: '收了一个' },
+    ]);
+    const run = ucAgent.startAgentRun(goal(['portal:meituan']));
+    const v = await runAll(run, deps);
+    expect(f.opened[0]).toMatch(MT_LIST);
+    expect(f.opened[0]).toContain(encodeURIComponent('后端'));
+    expect(f.clicks).toHaveLength(1);
+    expect(v.collected[0]).toMatchObject({ title: '后端开发实习生（数据方向）', company: '美团' });
+    const row = db.prepare(`SELECT platform_job_id id, url FROM postings WHERE platform = 'meituan'`).get() as { id: string; url: string };
+    expect(row).toEqual({ id: '4108849549', url: 'https://zhaopin.meituan.com/web/position/detail?jobUnionId=4108849549' });
+    // 美团的小标题「岗位基本要求」认得：要求那一段进了职位描述，「立即申请」没进
+    const jd = run.candidates[0]!.detail!.jd_text;
+    expect(jd).toContain('岗位基本要求');
+    expect(jd).toContain('熟悉至少一种后端开发语言');
+    expect(jd).not.toContain('立即申请');
+    expect(run.candidates[0]!.cities).toEqual(['北京', '深圳']);
+    // 详情那一页读完关掉了
+    expect([...f.pages.values()].map((p) => p.url)).toEqual([expect.stringMatching(MT_LIST)]);
+  });
+
+  it('快手：搜索词页面不认 —— 按招聘类型开对应栏目、照实告诉模型；点开的详情在 # 后面，id 带栏目', async () => {
+    const rubric = path.join(dir, 'facts', 'rubric', 'v1.yaml');
+    fs.writeFileSync(rubric, fs.readFileSync(rubric, 'utf8').replace(/seeking: 社招/, 'seeking: 实习'));
+    const { f, deps } = harness(route, [
+      { action: 'search', site: 'portal:kuaishou', keyword: '后端' },
+      // 再搜一次：同一份列表，不重开、不算次数
+      { action: 'search', site: 'portal:kuaishou', keyword: '后台开发' },
+      (p) => ({ action: 'click', ref: refOf(p, '后端开发实习生'), why: '看职位描述' }),
+      { action: 'collect', ref: 'c1', why: '后端实习' },
+      { action: 'finish' },
+    ]);
+    const run = ucAgent.startAgentRun(goal(['portal:kuaishou']));
+    const v = await runAll(run, deps);
+    expect(f.opened[0]).toBe(KS_LIST);
+    expect(v.steps[0]!.result).toContain('该站不按搜索词筛选');
+    expect(run.searches).toBe(1);
+    expect(f.opened).toHaveLength(1);
+    expect(v.steps[1]).toMatchObject({ ok: false, result: '该站不按搜索词筛选，列表和当前一样' });
+    expect(v.collected[0]).toMatchObject({ title: '后端开发实习生-【主站】', company: '快手' });
+    const row = db.prepare(`SELECT platform_job_id id FROM postings WHERE platform = 'kuaishou'`).get() as { id: string };
+    expect(row.id).toBe('trainee:20209');
+  });
+});
+
 describe('点击：卡片没有链接的站（腾讯），点开看详情', () => {
   const LIST = /^https:\/\/join\.qq\.com\/post\.html\?keyword=/;
   const FILTERED = 'https://join.qq.com/post.html?filtered=1';
