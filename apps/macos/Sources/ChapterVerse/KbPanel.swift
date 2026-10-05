@@ -32,6 +32,11 @@ struct KbPanel: View {
         }
         .background(D.paper)
         .paperSheet(item: $model.kbProposal) { v in KbProposalSheet(model: model, view: v) }
+        // 文件夹是真源：你在别的工具里改了页面、往文件夹里放了笔记，回到这一页就该看到
+        .task { await model.loadKb() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await model.loadKb() }
+        }
     }
 
     @ViewBuilder private var reader: some View {
@@ -52,20 +57,24 @@ struct KbPanel: View {
 
 private struct KbOverviewView: View {
     @ObservedObject var model: AppModel
+    @State private var question = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: D.between) {
             PanelHeader(title: "知识库", summary: summary) {
-                HStack(spacing: D.inline) {
-                    Button("从文件夹导入…") { Task { await model.importKbFolder() } }
-                        .disabled(model.busy)
+                if model.kb?.ready == true {
                     let upload = Button("上传资料…") { Task { await model.uploadKb() } }
                     // 还是空的时候它是这一页唯一该点的东西
-                    if model.kb?.ready != true || model.kb?.pages.isEmpty == true { upload.buttonStyle(.ink) } else { upload }
+                    if model.kb?.pages.isEmpty == true && model.kb?.raws.isEmpty == true { upload.buttonStyle(.ink) } else { upload }
                 }
             }
             if let kb = model.kb {
-                if !kb.ready { intro } else { content(kb) }
+                if kb.folder.missing { missing(kb.folder) }
+                else if !kb.ready { intro }
+                else {
+                    folderLine(kb.folder)
+                    content(kb)
+                }
             } else {
                 Empty(text: "正在读取…")
             }
@@ -73,24 +82,95 @@ private struct KbOverviewView: View {
     }
 
     private var summary: String {
-        guard let kb = model.kb, kb.ready else { return "上传笔记和面经，由 AI 整理成知识页面" }
+        guard let kb = model.kb, kb.ready else { return "选择一个文件夹，由 AI 把笔记整理成知识页面" }
         return "\(kb.pages.count) 页 · \(kb.raws.count) 份资料 · \(kb.categories.count) 个分类"
+    }
+
+    /// 用的是哪个文件夹。只写名字（界面上不出现路径），要看在哪点「在访达中显示」
+    @ViewBuilder private func folderLine(_ f: KbFolderInfo) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                Text("文件夹").font(D.small).foregroundStyle(D.quiet)
+                Text(f.custom ? f.name : "默认位置").font(D.bodyEmph)
+                Button("在访达中显示") { Task { await model.revealKbFolder() } }.buttonStyle(.note)
+                Button("更换…") { Task { await model.chooseKbFolder() } }.buttonStyle(.note).disabled(model.busy)
+            }
+            Text(f.custom ? "App 直接读写这个文件夹，不复制。它不在 App 的备份里。" : "在 App 的数据目录里，随备份保存。")
+                .font(D.tiny).foregroundStyle(D.faint)
+            if model.kb?.truncated == true {
+                Text("文件夹里的文件太多，只读取了前 3000 个。").font(D.tiny).foregroundStyle(D.faint)
+            }
+        }
     }
 
     @ViewBuilder private var intro: some View {
         VStack(alignment: .leading, spacing: D.group) {
-            Prose(text: "上传笔记、面经和文章，AI 会按规则整理成知识页面：每个概念一页，页面之间相互链接。")
-            Prose(text: "每次整理会先列出新建和修改的页面，确认后才写入。原始资料不会被修改，每一页都标注来源。「今日练习」会根据这些页面出题。",
+            Prose(text: "选择一个本机文件夹作为知识库。文件夹里已有的 Markdown 和文本笔记作为资料读取，不复制、不修改；AI 整理出的页面也写进这个文件夹。")
+            Prose(text: "空文件夹会按 llm-wiki 模板初始化：资料、页面、整理规则、目录和日志。整理规则同样可供 Claude Code、Codex 读取。",
                   font: D.small).foregroundStyle(D.quiet)
-            Prose(text: "默认分类与练习大纲一致，整理规则可以修改。已有的笔记可通过「从文件夹导入」批量导入。",
-                  font: D.small).foregroundStyle(D.quiet)
+            VStack(alignment: .leading, spacing: D.inline) {
+                Button("选择文件夹…") { Task { await model.chooseKbFolder() } }.buttonStyle(.ink).disabled(model.busy)
+                Button("使用默认位置") { Task { await model.useDefaultKbFolder() } }.disabled(model.busy)
+            }
             KbGateNote(model: model, task: .kb_ingest)
         }
+    }
+
+    @ViewBuilder private func missing(_ f: KbFolderInfo) -> some View {
+        VStack(alignment: .leading, spacing: D.group) {
+            Prose(text: "找不到知识库文件夹「\(f.name)」。它可能被移动、改名，或所在的磁盘没有连接。")
+            VStack(alignment: .leading, spacing: D.inline) {
+                Button("重新选择…") { Task { await model.chooseKbFolder() } }.buttonStyle(.ink).disabled(model.busy)
+                Button("使用默认位置") { Task { await model.useDefaultKbFolder() } }.disabled(model.busy)
+            }
+        }
+    }
+
+    /// 提问：只用知识库里的页面回答，引用都核对过是页面原文。回答不落盘，「存进知识库…」出一份整理建议
+    @ViewBuilder private func ask(_ kb: KbOverview) -> some View {
+        let blocked = model.blocked(.kb_query)
+        VStack(alignment: .leading, spacing: D.group) {
+            SectionHead(text: "提问")
+            HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                TextField("例：TCP 为什么要三次握手？", text: $question)
+                    .textFieldStyle(.paper)
+                    .onSubmit { if !blocked { Task { await model.askKb(question) } } }
+                Button(model.kbAsking ? "正在回答…" : "提问") { Task { await model.askKb(question) } }
+                    .disabled(blocked || model.kbAsking || question.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if blocked { KbGateNote(model: model, task: .kb_query) }
+            if let a = model.kbAnswer { answer(a) }
+        }
+    }
+
+    @ViewBuilder private func answer(_ a: KbAnswer) -> some View {
+        VStack(alignment: .leading, spacing: D.group) {
+            Text(a.grounded ? "依据 \(a.citations.count) 处页面原文" : "未找到依据，不能存进知识库")
+                .font(D.tiny).foregroundStyle(D.faint)
+            KbBlocksView(blocks: a.blocks) { url in model.followKbLink(url) }
+            if !a.citations.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(a.citations.enumerated()), id: \.offset) { _, c in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Prose(text: "「\(c.quote)」", font: D.small).foregroundStyle(D.quiet)
+                            Button(c.title) { Task { await model.openKbPage(c.slug) } }.buttonStyle(.note)
+                        }
+                    }
+                }
+            }
+            HStack(spacing: D.inline) {
+                Button("存进知识库…") { Task { await model.saveKbAnswer() } }.disabled(!a.grounded)
+                Button("清除") { model.kbAnswer = nil }.buttonStyle(.note)
+            }
+        }
+        .padding(.top, 4)
     }
 
     @ViewBuilder private func content(_ kb: KbOverview) -> some View {
         let todo = kb.raws.filter { $0.ingestedAt == nil && $0.pendingProposal == nil }
         VStack(alignment: .leading, spacing: D.between) {
+            if !kb.pages.isEmpty { ask(kb) }
+
             if !kb.pending.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     SectionHead(text: "待确认的整理建议", count: kb.pending.count)
@@ -169,20 +249,23 @@ private struct KbOverviewView: View {
 
     /// 体检：断链、孤页、没出处的页。都是灰字 —— 它们不是「你欠的判断」，是可以顺手补的地方
     @ViewBuilder private func lint(_ l: KbLint) -> some View {
+        // 体检报的是页面标识（可能带子文件夹），上屏念标题
+        let titles = Dictionary((model.kb?.pages ?? []).map { ($0.slug, $0.title) }, uniquingKeysWith: { a, _ in a })
+        let name = { (s: String) in titles[s] ?? s }
         if !l.brokenLinks.isEmpty || !l.orphans.isEmpty || !l.noSources.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 SectionHead(text: "检查")
                 if !l.brokenLinks.isEmpty {
-                    Prose(text: "链接到不存在的页面：" + l.brokenLinks.prefix(8).map { "\($0.from) → \($0.to)" }.joined(separator: "，")
+                    Prose(text: "链接到不存在的页面：" + l.brokenLinks.prefix(8).map { "\(name($0.from)) → \($0.to)" }.joined(separator: "，")
                           + (l.brokenLinks.count > 8 ? " 等 \(l.brokenLinks.count) 处" : ""),
                           font: D.small).foregroundStyle(D.quiet)
                 }
                 if !l.orphans.isEmpty {
-                    Prose(text: "未被其他页面链接：" + l.orphans.prefix(8).joined(separator: "、"), font: D.small)
+                    Prose(text: "未被其他页面链接：" + l.orphans.prefix(8).map(name).joined(separator: "、"), font: D.small)
                         .foregroundStyle(D.quiet)
                 }
                 if !l.noSources.isEmpty {
-                    Prose(text: "缺少来源的页面：" + l.noSources.prefix(8).joined(separator: "、"), font: D.small)
+                    Prose(text: "缺少来源的页面：" + l.noSources.prefix(8).map(name).joined(separator: "、"), font: D.small)
                         .foregroundStyle(D.quiet)
                 }
             }
@@ -425,8 +508,10 @@ private struct KbTree: View {
                     Text("资料 \(model.kb?.raws.count ?? 0)").tag(1)
                 }
                 .pickerStyle(.segmented).labelsHidden()
+                // 还没选文件夹时不让传：传了就等于替人选了默认位置
                 Button { Task { await model.uploadKb() } } label: { Image(systemName: "plus") }
                     .buttonStyle(.icon).help("上传资料")
+                    .disabled(model.kb?.ready != true)
             }
             .padding(.horizontal, D.group).padding(.vertical, D.group)
             Divider().overlay(D.rule)
@@ -745,5 +830,28 @@ struct KbDiffView: View {
         case .gap: return "⋯"
         case .same: return " "
         }
+    }
+}
+
+extension KbAnswer {
+    /// `--shot kb.answer` 用的示例。引用指向知识库里第一页（有的话），字是写死的
+    static func shotSample(page: KbPageRow?) -> KbAnswer {
+        let slug = page?.slug ?? "tcp-handshake"
+        let title = page?.title ?? "TCP 三次握手"
+        return KbAnswer(
+            question: "TCP 为什么要三次握手？",
+            answer: "为了防止已失效的连接请求被服务端误收，并让双方确认彼此的收发能力。",
+            blocks: [
+                KbBlock(kind: .para, text: "为了防止已失效的连接请求被服务端误收，并让双方确认彼此的收发能力。"),
+                KbBlock(kind: .list, items: ["第三次握手让服务端确认客户端的接收能力",
+                                             "详见 [\(title)](cvkb://page/\(slug.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? slug))"],
+                        ordered: false),
+            ],
+            grounded: true,
+            citations: [KbCitation(slug: slug, title: title, quote: "三次握手是为了防止已失效的连接请求报文突然又传到服务端。")],
+            dropped: 0,
+            pages: [],
+            visibility: .private,
+            provider: "api:mine", model: "m")
     }
 }

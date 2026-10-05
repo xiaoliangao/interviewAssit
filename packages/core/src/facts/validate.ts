@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { Claim, Profile, REQUIRED_PROFILE_FIELDS, ReposFile, Rubric } from '@assit/contract';
+import {
+  APPLY_EDUCATION_FIELDS, APPLY_PROFILE_FIELDS, Claim, Profile, REQUIRED_PROFILE_FIELDS, ReposFile, Rubric,
+} from '@assit/contract';
 import type { ZodError } from 'zod';
 import { loadRawClaims, loadRawProfile, loadRawRepos, type FactBase } from './load.js';
 import { paths } from '../util/paths.js';
+import { readLocalFields } from './local-fields.js';
 
 export type Severity = 'error' | 'warn' | 'info';
 
@@ -40,6 +43,11 @@ function zodFindings(file: string, err: ZodError): Finding[] {
 /** 校验结果直接上屏，不报字段键名 */
 const FIELD_NAME: Record<string, string> = {
   'name.zh': '中文姓名', 'name.en': '英文姓名', phone: '手机', email: '邮箱', github: 'GitHub',
+  'id.type': '证件类型', 'id.number': '证件号码',
+};
+
+const EDU_FIELD_NAME: Record<(typeof APPLY_EDUCATION_FIELDS)[number], string> = {
+  school: '学校', degree: '学历', major: '专业', college: '学院', start_at: '入学时间', end_at: '毕业时间', study_mode: '学习形式',
 };
 
 const TEMPLATE_VALUES: Record<string, string[]> = {
@@ -117,6 +125,7 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
           });
         }
       }
+      findings.push(...applyFindings(profile, rawProfile.relative));
       for (const [key, values] of Object.entries(TEMPLATE_VALUES)) {
         const v = profile.fields[key];
         if (v && values.includes(v)) {
@@ -361,6 +370,38 @@ export function validateFacts(opts: ValidateOptions = {}): ValidateResult {
     findings,
     facts: factsOk && profile ? { profile, claims, claimSource, repos } : undefined,
   };
+}
+
+/**
+ * 网申必填、简历用不着的那几项（`APPLY_PROFILE_FIELDS`）：空着只提醒，不拦生成简历。
+ *
+ * 证件号码存在本机密钥文件里、不在 profile.yaml，所以这里并上本机那几项再看 —— 只看 yaml 的话
+ * 填好了证件号码也永远提醒「未填写」
+ */
+function applyFindings(profile: Profile, file: string): Finding[] {
+  const out: Finding[] = [];
+  const fields = { ...profile.fields, ...readLocalFields() };
+  const missing = APPLY_PROFILE_FIELDS.filter((k) => !fields[k]?.trim());
+  for (const k of missing) {
+    out.push({ severity: 'warn', file, where: `fields.${k}`, message: `未填写${FIELD_NAME[k] ?? k}`, hint: '网申表单通常必填' });
+  }
+  const edu = profile.records.education;
+  if (edu.length === 0) {
+    out.push({ severity: 'warn', file, where: 'records.education', message: '没有教育经历', hint: '网申表单通常必填' });
+  }
+  for (const [i, e] of edu.entries()) {
+    const gaps = APPLY_EDUCATION_FIELDS.filter((k) => {
+      const v = e[k];
+      return v === undefined || v === null || (typeof v === 'string' && !v.trim());
+    });
+    if (gaps.length === 0) continue;
+    out.push({
+      severity: 'warn', file, where: `records.education[${i}]`,
+      message: `${e.school || `第 ${i + 1} 条教育经历`}：未填写${gaps.map((k) => EDU_FIELD_NAME[k]).join('、')}`,
+      hint: '网申表单通常必填',
+    });
+  }
+  return out;
 }
 
 function sameValue(a: unknown, b: unknown): boolean {

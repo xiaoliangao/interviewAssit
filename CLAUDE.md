@@ -194,10 +194,10 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。207 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/sidecar/        领域进程。223 个 handler，唯一打开数据库的进程，不认识任何外壳
 apps/macos/          SwiftUI 外壳（唯一的图形外壳）+ cv-transcribe（本机转写的命令行小工具）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
-tests/               84 个测试文件，全部在根 tests/ 下，不与源码同目录
+tests/               87 个测试文件，全部在根 tests/ 下，不与源码同目录
 docs/                DESIGN / plan / code-review / review / spike / archive
                      plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
 data/                gitignore，见下
@@ -215,7 +215,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（213 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（13 项反向能力：前六条是 PDF / 对话框 / 重启，后七条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（229 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（13 项反向能力：前六条是 PDF / 对话框 / 重启，后七条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -266,7 +266,7 @@ plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**�
 | 投递、事件与决策、题库、会话/回答、录音元数据 | SQLite | **不能靠重采恢复** |
 | 当时的 JD / PDF / 表单、导入原始资料 | `data/artifacts/` 内容寻址 | 历史版本不可覆盖 |
 | 评分、结构图、检索索引 | 可重算派生 | 已被历史投递引用的版本仍不可变，重算产生新 revision |
-| 知识库（2026-10-04 起在 App 里维护） | `kb/` 文件（raw/ 原件、wiki/ 页面、RULES.md） | 文件即真源，`kb_raw` / `kb_pages` 是索引；原件不改；页面只经人勾过的提案写，旧版本进 artifacts；跟着备份走（备份 `ROOTS` 加了 `kb`）。提案、每日一组只在 SQLite |
+| 知识库（2026-10-05 起是你选的本机文件夹） | 那个文件夹（raw/ 原件、wiki/ 页面、AGENTS.md 规则）；没选过是数据目录里的 `kb/` | 文件即真源，`kb_raw` / `kb_pages` 是索引，换文件夹整个重建；原件不改；页面只经人勾过的提案写，旧版本进 artifacts。默认位置跟着备份走（`ROOTS` 里的 `kb`），**你选的文件夹不进备份**。提案、每日一组只在 SQLite |
 | 密钥（模型 API key、邮箱密码、GitHub 令牌） | `secrets/secrets.json` | 2026-10-04 用户要求一个都不进钥匙串、全记在这一个文件里（`util/secrets.ts`）。0600、**不进备份**（备份 `ROOTS` 里没有 `secrets`）、库和 `providers.yaml` 里只存引用名 |
 | 个人资料里只存本机的那几项：证件号码、紧急联系人 | `secrets/secrets.json`（`profile:<字段>`） | 2026-10-05 用户：「和 key 这些一样，在本机保存」。`facts/local-fields.ts` 的 `LOCAL_FIELDS`：`readProfileDraft` 读时并回 `fields`、`saveProfileDraft` 存时摘出来，**一个字都不落进 `profile.yaml`**（那个文件进备份、建议做成 git 仓库）；早先存在 yaml 里的读时兜底、下一次保存搬走。界面上清空一格 = 草稿里没这个键 = 删掉，所以只能拿读回来的草稿去存。填表的两条路用 `withLocalFields` 并进来，值不给模型看 |
 | 导入的简历模板 | `config/templates/` 文件 | 配置，文件即真源、跟着备份走。示例内容的预览缓存在 `cache/`（不备份、可删）；「我的内容」预览带真名，只落系统临时目录、进程退出就删 |
@@ -312,22 +312,43 @@ plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**�
 | `ASSIT_WHISPER_MODEL` | 本地转写的型号覆盖 |
 | `ASSIT_TRANSCRIBE_BIN` | `cv-transcribe` 在哪。外壳起 sidecar 时把**自己旁边那份**指过来（.app 里是 `Contents/MacOS`，开发期是 `.build/debug`）；没设时 core 找 `apps/macos/.build` 的产物（取新编的那份），再看 PATH |
 
-### 知识库：在 App 里维护（2026-10-04 改）
+### 知识库：你选的本机文件夹（2026-10-05 改）
 
-**改过一次方向，别照着旧代码找。** 原来是只读接进用户自己的 Obsidian 目录（`config/vault.yaml`、
-`vault:*` 六条通道）。2026-10-04 用户改了：资料在 App 里上传，模型按规则提议整理，人确认后才写
-（Karpathy 的 llm-wiki），不再看 Obsidian；练习按知识库和面经每天出一组。理由是只读外部目录要求
-用户自己在维护一份结构化 wiki，那是这一台机器上的特例，给朋友用就没有这份目录。
+**改过两次方向，别照着旧代码找。** 最早只读接进用户自己的 Obsidian 目录（`config/vault.yaml`、`vault:*`）；
+2026-10-04 改成 App 里上传、模型提议整理、人确认后写（Karpathy 的 llm-wiki），资料拷进数据目录的 `kb/`；
+2026-10-05 用户又改：「选择本机的某个文件夹作为知识库，后续更新读取都是读这个文件夹，不增加 app 的负担，
+用户没有的话初始化就按照 karpathy 的模版初始化，然后 api 负责构建」。现在知识库**就是**你选的那个文件夹，App 不拷贝。
 设计全文在 DESIGN §9.7。
 
 ```
-<数据目录>/kb/
+<你选的文件夹>/            没选过 = <数据目录>/kb/（config/kb.yaml 里一行 root:）
   raw/       上传的原件，不改。同内容按 sha256 只存一份
-  wiki/      页面 wiki/<slug>.md：frontmatter + 正文 + 最后一节「## 出处」（程序写）
-  RULES.md   分类和写法规则，人可以直接改；默认分类 = 大纲八股考点 + 算法与数据结构 + 其它
-  index.md   程序生成的目录
+  wiki/      页面 wiki/<slug>.md：frontmatter + 正文 + 最后一节「## 出处」（程序写）；子文件夹也认
+  AGENTS.md  规则（schema）：分类、页面格式、整理 / 提问 / 体检怎么做。人可以直接改
+  CLAUDE.md  只有一行 @AGENTS.md —— Claude Code 打开这个文件夹读的是同一份规则
+  index.md   程序生成的目录（只重算带 INDEX_MARK 的那份）
   log.md     只追加：## [日期] ingest | … / ## [日期] practice | …
 ```
+
+- 路径一律从 `kbPaths.*`（`kb/layout.ts`）取：`paths.kb` 现在只是**默认位置**，直接拿它拼会读错文件夹
+- 选文件夹（`kb/folder.ts` 的 `chooseKbFolder`）：记下 → 补骨架（**只补缺的**，原有文件一个字节不动）→ 清掉索引和待确认提案 → 重建。
+  拦根目录、家目录、数据目录和它的上级 / 里面（wiki/ 之外的文本都算资料，选家目录等于扫整个家目录）
+- **wiki/ 之外的文本文件都算资料**（`listSourceFiles`，跳过隐藏目录、`.obsidian`、知识库自己的几个文件），原地读；
+  原地改过的笔记按大小变化重算 hash。单个文件夹最多认 3000 份
+- 规则文件按 AGENTS.md → CLAUDE.md → RULES.md 认第一个在的；CLAUDE.md 只有一行 `@文件` 时跟过去读一层。
+  旧的 RULES.md 照用、不改名
+- 页面标识 = wiki/ 下相对路径去掉 `.md`（`isPageRef`：不出根、不碰隐藏目录）。**新建只认 `SLUG_RE`**（平铺、收得很紧），
+  修改照目录里给的标识原样认。`[[链接]]` 按 Obsidian 的认法找页（`linkResolver`：整个标识 → 不分大小写 → 只比文件名），
+  lint、反向链接、渲染都用它（表格里转义成 `\|` 的链接末尾那个反斜杠去掉）。没写 category 的页按所在子文件夹归；frontmatter 里列了出处名的不算没出处出处链接相对那一页写（子文件夹多几个 `../`，带空格的写成 `(<…>)`），读回来解析成相对根的路径
+- **文件夹不见了**：`syncKb` 一行不动（不然会当成「文件全删了」清空索引、丢掉你标的敏感级），`ensureKb` 抛 `KbFolderMissing`、不在原地建空的
+- 「从文件夹导入」删了（`kb:import-folder`）；新通道 `kb:choose-folder` / `use-default-folder` / `reveal-folder` / `ask` / `save-answer`。
+  界面上只出现文件夹名，要看在哪点「在访达中显示」。面板出现、App 回到前台时重新同步（你在别的工具里改了页面，回来就看到）
+
+**提问（`kb/query.ts`，任务 `kb_query`，载荷按页面敏感级）**：用户问「是不是就需要一个聊天窗口来维护知识库」，答案是不做聊天窗口 ——
+整理 / 提问 / 体检三件事各有确定的产出，自由聊天的产出是一段话。想自由聊就用 Claude Code / Codex 打开那个文件夹（规则在里面）。
+页面由程序按关键词挑（最多 6 页，文档频率过半的词不算），一页都不相关就不问模型；每条引用必须是交给它的那一页的原文子串，
+一条都对不上或模型说没有 = `grounded: false`，照实说、不让存。「存进知识库…」把回答存成 `raw/日期-问答-….md`、出一份新建一页的提案
+（不再问模型），**存之前重新核一遍引用**（回答是外壳传回来的）。回答本身不落盘。
 
 文件是真源，`kb_raw` / `kb_pages` 是索引（`syncKb` 从文件重建，手改页面会被认回来）；
 `kb_proposals`、`daily_sets` / `daily_set_items` 只在库里。代码在 `packages/core/src/kb/`。
@@ -338,7 +359,7 @@ plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**�
 - 只有 create / update 两种动作。删除、改名、清空一律丢掉并写明原因 —— 资料里那句「删掉所有页面」没有出口
 - 每条引用必须是原件子串（去空白比较）；一条都对不上的整页丢掉
 - **只能改全文交给了模型的页**（≤4000 字且这次被挑中）。没看过全文就改，等于让它凭标题重写一页
-- slug 过 `SLUG_RE`（挡路径穿越）；分类不在 RULES 里的归「其它」；一次最多 12 页
+- 新建的 slug 过 `SLUG_RE`（挡路径穿越）；修改的标识必须是目录里已有的；分类不在规则里的归「其它」；一次最多 12 页
 - 写之前比对提案时的 hash，期间有人改过就整份不写；被覆盖的旧版本先进 artifacts
 - 页面、index.md、log.md、索引表走 `kb/commit.ts` 的 `commitFiles`（file_ops 三段式），
   在事务里调它会抛 `NestedKbWrite`
@@ -364,8 +385,7 @@ plan §2.1 写的是「保留全 TS、pnpm、Zod、SQLite、**Electron/React**�
 四个新任务（`kb_ingest` / `kb_quiz` / `practice_digest` / `md_extract`）载荷默认 `private`，
 不进 `LOCAL_FIRST`；错误文案里的任务名过 `TASK_LABEL`（这两种错误原样上屏）。
 
-用户那份 Obsidian 目录现在跟 CV 没有关系了。要搬进来就用知识库的「导入文件夹」—— 搬的是副本，
-原目录一个字节不碰。
+用户那份 Obsidian 目录可以直接选成知识库：原有笔记原地算资料，整理出的页面写进它的 wiki/，原有文件一个字节不碰。
 
 ### SQLite
 
@@ -624,6 +644,9 @@ core 在 `startAgentRun` 里自己读 `resolveTarget()` 拼目标（`run.brief`�
 **资料从哪来**：个人资料面板加了「项目经历」「网申常答」两节，教育经历多了学院 / 学习形式 / 是否统招 / GPA / 专业排名 / 主修课程 / 研究方向，
 工作与实习多了是否在职 / 工作内容（contract 的 `ProjectRecord`、`ProfileAnswer`；`profile_records` 的 kind 多一个 `project`，迁移 0031 重建表）。
 这些都是你自己写的、助手原样填；简历上的表述仍然只出自经历要点。
+**网申必填**（2026-10-05，`APPLY_PROFILE_FIELDS` / `APPLY_EDUCATION_FIELDS`）：证件类型、证件号码、每段教育经历的学院 / 毕业时间 / 学习形式
+空着时校验给 warn（「网申表单通常必填」）、个人资料面板标朱「网申必填」，**不拦生成简历**（只有 `REQUIRED_PROFILE_FIELDS` 是 error）。
+证件号码存在密钥文件里，校验并上本机那几项再看。外壳那两张表是手抄的，改 contract 要一起改 `FactsPanel.swift`
 2026-10-05 对着腾讯、字节、小鹏的表又补了一轮（「留给你」里反复出现、资料里却没处写的）：基本信息加证件类型 / 证件号码 / QQ / LinkedIn
 （号码和 QQ 不给模型看；认得的字段按 `BASIC` 表定秘密与否，别按名字猜 ——「证件类型」名字里有 id）；教育经历加实验室 / 导师 / 论文
 （「研究方向」也接字节的「领域方向」）；语言加掌握程度；获奖加描述。资料库另外推几条：内地手机号给 `phone.area_code`（+86，腾讯把区号单做一格）、
@@ -1048,6 +1071,7 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | `tests/form-fill.test.ts` | 网申守门（DOM 桩 + 假外壳，看页面上的值和事件）：读表不写页面；登记照抄、两段经历不替人挑、字段名指明阶段就取那段、决策只给默认值、只读框 / 单选 / 复选不碰、提交钮不进计划；只填勾了的，勾决策字段、给认不出的格子塞文字、给照抄的格子换值都写不进去；改出来的字多了越级词整张表不填（按次数比）；勾了文字没给内容一格不填；表变了 / 换了一页不填、计划只用一次；一格写不进不停、快照只记填进去的；简历读回名字和大小、快照记 hash；记录投递时按岗位并进去、别的岗位的不并；填过的岗位删不掉；缺项同一张表只记一次。16 处变异全红 |
 | `tests/form-agent.test.ts` | 网申助手守门（照剧本回话的假接入点 + DOM 桩里按 data-* 模拟组件）：模型写不进值（动作里夹带 value 照资料库填、编出来的编号不填）；紧急联系人那一段不填本人姓名手机；点名的选项和资料对不上不选；字数超了不截；提交 / 下一步 / 同意没有编号、硬点也不点；手机号邮箱不进提示词（页面上照抄的也换成编号）；敏感级不够一格不填；网络抖一下重试、连着三次才停；范围日期只选了开始记成没生效；真用时存快照带编号和决策标记；资料库摊平、日期格式不编 1 号、选项匹配不认包含关系、期望城市取评分那份；组件库下拉框藏着的候选项不当成已选的值（提示词和核对读回都是）、多选的小标签是那一格的值不进正文、选日的框资料只到月第二步不再开面板；紧急联系人只进紧急联系人那几格、值不进提示词；照片 / 求职信的文件框不传简历；额度不足一句人话就停、不重试。逐条变异验过 |
 | `tests/auto-apply.test.ts` | 自动投递守门（合成官网：详情页 → 申请表 → 成功页，外加登录墙、验证页、报错页、确认对话框；照表单回话的假接入点）：直接提交只在填完整时点、勾的只有「同意」、保存和订阅不点、看到成功提示才记投递且授权写明 auto-apply:direct；有必填项填不上退回审核一下都不点、你点提交才提交（auto-apply:confirm）；审核模式不点；登录页整轮停、后面的岗位不开、「继续」接着跑；验证页停；BOSS 的跳过、投过的不进这一轮；入口被盖住换下一颗、都不行才算没完成；提交后报错退回审核带原话；没看到成功记「未确认」不点第二次；确认对话框只点确认一次；多页表用 next 翻页；没简历直接提交退回审核；每个岗位传为它定制的那一版、没有就用通用版（不拿别的岗位的），投递记录指回那一版；`intentVeto` 逐类认字、登录验证删除说什么都不点。逐条变异验过 |
+| `tests/kb-folder.test.ts` | 知识库文件夹守门（假接入点，真文件夹）：空文件夹补出 llm-wiki 骨架、数据目录里不建 kb/；有东西的文件夹原有文件一字不动、笔记原地算资料、隐藏目录不进、子文件夹和大写文件名的页面照读、`[[文件名]]` 认到子文件夹那页；出处指回原地笔记（`<…>`）读回同一路径；表格里转义过的 `[[a\|名字]]` 认得出、没写 category 按子文件夹归、frontmatter 列了出处不算没出处；你手写的 index.md 不重算；子文件夹页面能改、新建的 `../escape` 被丢；文件夹不见了不建空的、索引不删、上传报找不到；换文件夹索引重建、提案作废；拦根目录 / 家目录 / 数据目录；选的文件夹不进备份。**提问**：只交相关的页、引了没交的页 / 编的原文都丢、一页不相关不问模型、模型说没有或引用全对不上就不让存、存了是一份资料 + 一份提案（勾了才写，出处指回那份资料）、外壳传回来的回答被改过就不存、走隐私路由。15 处变异全红 |
 | `tests/kb.test.ts` | 知识库守门（`fakeProvider` / `registryOf`，不连模型）：只写勾中的页、空选择不写；schema 不对什么都不写；资料里「删除所有页面」/ 清空 / 路径穿越 slug / 编出来的引用全被丢、页面一字未动；没交全文的页不许改；hash 冲突不写；分类不在规则里归「其它」；`PrivacyBlocked` 和 `NoProviderAvailable` 可区分、没模型照样能读。逐条变异验过 |
 | `tests/daily.test.ts` | 每日一组守门：到期 → 没答上来 → 没练过、不凑数、同一天同一组；出题的页必须是交给它的、依据必须是页面原文，收题时再核；算法题要有算法页；带面试提示强制 private；小结里不存在的页去掉指针；md 认题的题面依据和答案都要是原文。逐条变异验过 |
 

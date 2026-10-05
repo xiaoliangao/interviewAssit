@@ -15,7 +15,7 @@ extension AppModel {
         do {
             kb = try await client.kbOverview()
             // 三个会用到模型的入口一次问齐。按 private 问：上传的资料默认就是 private
-            for t in [ProvidersGateArg0.kb_ingest, .kb_quiz, .practice_digest, .md_extract] {
+            for t in [ProvidersGateArg0.kb_ingest, .kb_query, .kb_quiz, .practice_digest, .md_extract] {
                 gates[t.rawValue] = try await client.providersGate(t, .private)
             }
         } catch { failure = error.localizedDescription }
@@ -62,14 +62,59 @@ extension AppModel {
         } catch { failure = error.localizedDescription }
     }
 
-    func importKbFolder() async {
+    // MARK: 文件夹
+
+    /// 知识库就是你选的那个文件夹，App 不拷贝。选文件夹在 sidecar 那边弹，可以当场新建一个空的
+    func chooseKbFolder() async {
         busy = true
         defer { busy = false }
         do {
-            guard let r = try await client.kbImportFolder() else { return }
-            toast = "已导入 \(Int(r.added)) 份资料"
-                + (r.deduped > 0 ? "，\(Int(r.deduped)) 份已存在" : "")
-                + (r.skipped.isEmpty ? "" : "，跳过 \(r.skipped.count) 个")
+            guard let r = try await client.kbChooseFolder() else { return }
+            toast = Self.folderToast(r)
+            kbFocus = .overview
+            kbAnswer = nil
+            await loadKb()
+        } catch { failure = error.localizedDescription }
+    }
+
+    func useDefaultKbFolder() async {
+        do {
+            let r = try await client.kbUseDefaultFolder()
+            toast = Self.folderToast(r)
+            kbFocus = .overview
+            kbAnswer = nil
+            await loadKb()
+        } catch { failure = error.localizedDescription }
+    }
+
+    func revealKbFolder() async {
+        do { _ = try await client.kbRevealFolder() }
+        catch { failure = error.localizedDescription }
+    }
+
+    private static func folderToast(_ r: ChooseKbFolderResult) -> String {
+        let made = r.created.contains("wiki") && r.created.contains("raw") ? "，已按模板初始化" : ""
+        return "知识库：\(r.folder.name)\(made)。\(Int(r.pages)) 页，\(Int(r.raws)) 份资料"
+    }
+
+    // MARK: 提问
+
+    /// 对着知识库提问。回答只给你看，不落盘
+    func askKb(_ question: String) async {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        kbAsking = true
+        defer { kbAsking = false }
+        do { kbAnswer = try await client.kbAsk(q) }
+        catch { failure = error.localizedDescription }
+    }
+
+    /// 回答存成资料，出一份整理建议 —— 照旧在 sheet 里勾了才写
+    func saveKbAnswer() async {
+        guard let a = kbAnswer else { return }
+        do {
+            kbProposal = try await client.kbSaveAnswer(a)
+            kbAnswer = nil
             await loadKb()
         } catch { failure = error.localizedDescription }
     }

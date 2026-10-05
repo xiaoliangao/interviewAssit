@@ -8,6 +8,7 @@ import {
   syncFacts,
   validateFacts,
   validateRubricFile,
+  writeLocalFields,
   type Db,
 } from '@assit/core';
 
@@ -129,6 +130,28 @@ describe('事实库校验', () => {
     const r = validateFacts({ now: new Date('2026-09-12') });
     expect(r.ok).toBe(true);
     expect(r.findings.some((f) => f.message.includes('证书已过期'))).toBe(true);
+  });
+
+  it('网申必填（证件、教育经历几格）空着只提醒、不拦简历；证件号码存在本机也认', () => {
+    writeClaim('a', BASE_CLAIM);
+    let r = validateFacts();
+    expect(r.ok).toBe(true);
+    expect(() => loadFactsOrThrow()).not.toThrow();
+    const apply = (rr: typeof r) => rr.findings.filter((f) => f.hint === '网申表单通常必填');
+    expect(apply(r).every((f) => f.severity === 'warn')).toBe(true);
+    expect(apply(r).map((f) => f.where)).toEqual(['fields.id.type', 'fields.id.number', 'records.education']);
+
+    writeProfile(`  education:
+    - school: 浙江大学
+      degree: 本科
+      major: 软件工程
+      start_at: 2021-09`);
+    writeLocalFields({ 'id.number': '330102200001011234' });
+    const p = path.join(dir, 'facts', 'profile.yaml');
+    fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('email: a@b.com', 'email: a@b.com\n  id.type: 居民身份证'));
+    r = validateFacts();
+    expect(r.ok).toBe(true);
+    expect(apply(r).map((f) => f.message)).toEqual(['浙江大学：未填写学院、毕业时间、学习形式']);
   });
 
   it('在职经历填了 end_at 是错误', () => {

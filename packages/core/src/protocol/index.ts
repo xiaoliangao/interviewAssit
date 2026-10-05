@@ -11,7 +11,7 @@ import type {
   SourceRow, SourceRunResult, SyncReport,
   PdfResult, PrepPackRow, PrepPackView, TimelineEntry, TodaySummary, TrackView, TurnRow,
   VersionBullet, VersionDiff,
-  AcceptQuizItem, AddRawResult, DailyDigest, DailySet, ImportFolderResult, KbApplyResult, KbProposalView, KbQuizResult,
+  AcceptQuizItem, AddRawResult, ChooseKbFolderResult, DailyDigest, DailySet, KbAnswer, KbApplyResult, KbProposalView, KbQuizResult,
   KbRawRow, MdLlmResult, ModelGate, Task,
 } from '../index.js';
 import type { KbOverview, KbPageView, KbRawView } from '../usecases/kb.js';
@@ -411,16 +411,23 @@ export interface IpcProtocol {
   'tts:voices': { params: []; result: { available: boolean; voices: { id: string; label: string }[] } };
 
   // ── kb ──────────────────────────────────────────────────────
-  // App 内维护的知识库（DESIGN §9.7，2026-10-04）。原来这里是 `vault:*` ——
-  // 只读用户自己的 Obsidian 目录；用户改了方向，知识库在 App 里维护。
-  // **模型产出落到文件只有一条路：`kb:apply`**，而它只写人勾中的那几页
+  // 知识库（DESIGN §9.7）。2026-10-05 起是你选的一个本机文件夹（llm-wiki 的结构），App 读写的就是它。
+  // **模型产出落到页面只有一条路：`kb:apply`**，而它只写人勾中的那几页
   'kb:overview': { params: []; result: KbOverview };
   'kb:page': { params: [slug: string]; result: KbPageView };
   'kb:raw': { params: [rawId: string]; result: KbRawView };
   /** 选文件 → 收进 raw/。选文件在这一侧弹（host:pick-file），外壳没有「读任意本地文件」的通道 */
   'kb:upload': { params: []; result: AddRawResult | null };
-  /** 从一个文件夹一次性收一批原件（搬家用）。只拷进 raw/，之后不再看那个文件夹 */
-  'kb:import-folder': { params: []; result: ImportFolderResult | null };
+  /** 选一个文件夹作为知识库（选文件夹在这一侧弹）。新文件夹按 llm-wiki 的模板补骨架；null = 取消了 */
+  'kb:choose-folder': { params: []; result: ChooseKbFolderResult | null };
+  /** 改回数据目录里的默认位置 */
+  'kb:use-default-folder': { params: []; result: ChooseKbFolderResult };
+  /** 在访达里打开知识库文件夹。界面上不出现路径，要看在哪就点这个 */
+  'kb:reveal-folder': { params: []; result: boolean };
+  /** 对着知识库提问。只给人看、不落盘；引用都核对过是页面原文 */
+  'kb:ask': { params: [question: string]; result: KbAnswer };
+  /** 把一次回答存成资料并出一份新建页面的整理建议（照旧要人勾了才写） */
+  'kb:save-answer': { params: [answer: KbAnswer]; result: KbProposalView };
   'kb:set-visibility': { params: [rawId: string, visibility: Visibility]; result: KbRawRow };
   /** 让模型提出整理方案。不写任何文件 */
   'kb:propose': { params: [rawId: string]; result: KbProposalView };
@@ -705,15 +712,19 @@ export const CHANNELS = [
   'jobs:add-manual',
   'kb:apply',
   'kb:discard',
-  'kb:import-folder',
+  'kb:ask',
+  'kb:choose-folder',
   'kb:import-page-questions',
   'kb:overview',
   'kb:page',
   'kb:proposal',
   'kb:propose',
   'kb:raw',
+  'kb:reveal-folder',
+  'kb:save-answer',
   'kb:set-visibility',
   'kb:upload',
+  'kb:use-default-folder',
   'mail:attach',
   'mail:forget',
   'mail:save',

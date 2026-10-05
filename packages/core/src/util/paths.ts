@@ -110,13 +110,14 @@ export const paths = {
    */
   get secrets() { return path.join(dataDir(), 'secrets'); },
   /**
-   * App 内维护的知识库（DESIGN §9.7）：raw/ 原件、wiki/ 页面、RULES.md、index.md、log.md。
+   * 知识库的**默认**位置（DESIGN §9.7）：没选过别的文件夹时就是它，进备份（backup.ts 的 ROOTS）。
    *
-   * 2026-10-04 之前这里是 `vault` —— 指向用户自己 Obsidian 目录的一份只读配置。
-   * 用户改了方向：知识库在 App 里维护，不再看外面的目录。和 facts/ 一样是不可重建的私人数据，
-   * 所以进备份（backup.ts 的 ROOTS）
+   * 2026-10-05 起知识库可以是你选的任何一个本机文件夹（`config/kb.yaml`），真正在用的那个看
+   * `kb/layout.ts` 的 `kbPaths.root` —— 别在这里直接拼知识库里的路径
    */
   get kb() { return path.join(dataDir(), 'kb'); },
+  /** 知识库用哪个文件夹。只有一行 `root:`，没有这个文件 = 用上面那个默认位置 */
+  get kbConfig() { return path.join(dataDir(), 'config', 'kb.yaml'); },
   get registry() { return registryDir(); },
 };
 

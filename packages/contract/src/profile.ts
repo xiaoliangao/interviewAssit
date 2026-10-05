@@ -161,6 +161,15 @@ export type Profile = z.infer<typeof Profile>;
 export const REQUIRED_PROFILE_FIELDS = ['name.zh', 'phone', 'email'] as const;
 
 /**
+ * 网申表单几乎都必填、简历用不着的几项（2026-10-05 对着腾讯、字节、小鹏、携程的申请表数出来的）。
+ *
+ * 和上面那组分开：那组空着就不能生成简历（error），这组空着只提醒（warn）—— 没填证件号码的人
+ * 照样该能先出一份简历。外壳的个人资料面板照这两张表标「网申必填」，改这里要一起改
+ */
+export const APPLY_PROFILE_FIELDS = ['id.type', 'id.number'] as const;
+export const APPLY_EDUCATION_FIELDS = ['school', 'degree', 'major', 'college', 'start_at', 'end_at', 'study_mode'] as const;
+
+/**
  * 你在找哪一类机会。
  *
  * 这一栏会改变打分口径，不只是个标签：

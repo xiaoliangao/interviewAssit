@@ -706,6 +706,20 @@ public struct BridgeStatus: Codable, Sendable {
     }
 }
 
+public struct ChooseKbFolderResult: Codable, Sendable {
+    public let folder: KbFolderInfo
+    public let created: [String]
+    public let pages: Double
+    public let raws: Double
+
+    public init(folder: KbFolderInfo, created: [String], pages: Double, raws: Double) {
+        self.folder = folder
+        self.created = created
+        self.pages = pages
+        self.raws = raws
+    }
+}
+
 public struct ClaimDrillStat: Codable, Sendable {
     public let claimId: String
     public let fact: String
@@ -2823,28 +2837,6 @@ public struct ImportedRecording: Codable, Sendable {
     }
 }
 
-public struct ImportFolderResult: Codable, Sendable {
-    public let added: Double
-    public let deduped: Double
-    public let skipped: [ImportFolderResult_skippedItem]
-
-    public init(added: Double, deduped: Double, skipped: [ImportFolderResult_skippedItem]) {
-        self.added = added
-        self.deduped = deduped
-        self.skipped = skipped
-    }
-}
-
-public struct ImportFolderResult_skippedItem: Codable, Sendable {
-    public let name: String
-    public let reason: String
-
-    public init(name: String, reason: String) {
-        self.name = name
-        self.reason = reason
-    }
-}
-
 public struct IngestDrop: Codable, Sendable {
     public let reason: String
     public let text: String
@@ -3232,6 +3224,49 @@ public struct JobsReviewArg0: Codable, Sendable {
     }
 }
 
+public struct KbAnswer: Codable, Sendable {
+    public let question: String
+    public let answer: String
+    public let blocks: [KbBlock]
+    public let grounded: Bool
+    public let citations: [KbCitation]
+    public let dropped: Double
+    public let pages: [KbAnswer_pagesItem]
+    public let visibility: KbAnswer_visibility
+    public let provider: String?
+    public let model: String?
+
+    public init(question: String, answer: String, blocks: [KbBlock], grounded: Bool, citations: [KbCitation], dropped: Double, pages: [KbAnswer_pagesItem], visibility: KbAnswer_visibility, provider: String? = nil, model: String? = nil) {
+        self.question = question
+        self.answer = answer
+        self.blocks = blocks
+        self.grounded = grounded
+        self.citations = citations
+        self.dropped = dropped
+        self.pages = pages
+        self.visibility = visibility
+        self.provider = provider
+        self.model = model
+    }
+}
+
+public struct KbAnswer_pagesItem: Codable, Sendable {
+    public let slug: String
+    public let title: String
+
+    public init(slug: String, title: String) {
+        self.slug = slug
+        self.title = title
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbAnswer_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
 public struct KbApplyResult: Codable, Sendable {
     public let written: [KbApplyResult_writtenItem]
 
@@ -3284,6 +3319,32 @@ public enum KbBlock_kind: String, Codable, Sendable, CaseIterable {
     case rule = "rule"
 }
 
+public struct KbCitation: Codable, Sendable {
+    public let slug: String
+    public let title: String
+    public let quote: String
+
+    public init(slug: String, title: String, quote: String) {
+        self.slug = slug
+        self.title = title
+        self.quote = quote
+    }
+}
+
+public struct KbFolderInfo: Codable, Sendable {
+    public let name: String
+    public let custom: Bool
+    public let missing: Bool
+    public let schema: String?
+
+    public init(name: String, custom: Bool, missing: Bool, schema: String? = nil) {
+        self.name = name
+        self.custom = custom
+        self.missing = missing
+        self.schema = schema
+    }
+}
+
 public struct KbImportPageQuestionsArg0: Codable, Sendable {
     public let slug: String?
     public let ids: [String]?
@@ -3332,6 +3393,8 @@ public struct KbLint_brokenLinksItem: Codable, Sendable {
 
 public struct KbOverview: Codable, Sendable {
     public let ready: Bool
+    public let folder: KbFolderInfo
+    public let truncated: Bool
     public let categories: [String]
     public let pages: [KbPageRow]
     public let raws: [KbRawState]
@@ -3340,8 +3403,10 @@ public struct KbOverview: Codable, Sendable {
     public let recentLog: [String]
     public let embeddedQuestions: Double
 
-    public init(ready: Bool, categories: [String], pages: [KbPageRow], raws: [KbRawState], pending: [KbProposalRow], lint: KbLint, recentLog: [String], embeddedQuestions: Double) {
+    public init(ready: Bool, folder: KbFolderInfo, truncated: Bool, categories: [String], pages: [KbPageRow], raws: [KbRawState], pending: [KbProposalRow], lint: KbLint, recentLog: [String], embeddedQuestions: Double) {
         self.ready = ready
+        self.folder = folder
+        self.truncated = truncated
         self.categories = categories
         self.pages = pages
         self.raws = raws
@@ -4247,6 +4312,7 @@ public enum ModelGate_task: String, Codable, Sendable, CaseIterable {
     case email_classify = "email_classify"
     case transcript_extract = "transcript_extract"
     case kb_ingest = "kb_ingest"
+    case kb_query = "kb_query"
     case kb_quiz = "kb_quiz"
     case practice_digest = "practice_digest"
     case md_extract = "md_extract"
@@ -4722,6 +4788,7 @@ public enum ProvidersGateArg0: String, Codable, Sendable, CaseIterable {
     case email_classify = "email_classify"
     case transcript_extract = "transcript_extract"
     case kb_ingest = "kb_ingest"
+    case kb_query = "kb_query"
     case kb_quiz = "kb_quiz"
     case practice_digest = "practice_digest"
     case md_extract = "md_extract"
@@ -7461,17 +7528,24 @@ public extension SidecarClient {
         return try await call("kb:apply", args)
     }
 
+    /// `kb:ask`
+    public func kbAsk(_ a0: String) async throws -> KbAnswer {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("kb:ask", args)
+    }
+
+    /// `kb:choose-folder`
+    public func kbChooseFolder() async throws -> ChooseKbFolderResult? {
+        let args: [JSONValue] = []
+        return try await call("kb:choose-folder", args)
+    }
+
     /// `kb:discard`
     public func kbDiscard(_ a0: String) async throws -> Bool {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("kb:discard", args)
-    }
-
-    /// `kb:import-folder`
-    public func kbImportFolder() async throws -> ImportFolderResult? {
-        let args: [JSONValue] = []
-        return try await call("kb:import-folder", args)
     }
 
     /// `kb:import-page-questions`
@@ -7515,6 +7589,19 @@ public extension SidecarClient {
         return try await call("kb:raw", args)
     }
 
+    /// `kb:reveal-folder`
+    public func kbRevealFolder() async throws -> Bool {
+        let args: [JSONValue] = []
+        return try await call("kb:reveal-folder", args)
+    }
+
+    /// `kb:save-answer`
+    public func kbSaveAnswer(_ a0: KbAnswer) async throws -> KbProposalView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("kb:save-answer", args)
+    }
+
     /// `kb:set-visibility`
     public func kbSetVisibility(_ a0: String, _ a1: KbSetVisibilityArg1) async throws -> KbRawRow {
         var args: [JSONValue] = []
@@ -7527,6 +7614,12 @@ public extension SidecarClient {
     public func kbUpload() async throws -> AddRawResult? {
         let args: [JSONValue] = []
         return try await call("kb:upload", args)
+    }
+
+    /// `kb:use-default-folder`
+    public func kbUseDefaultFolder() async throws -> ChooseKbFolderResult {
+        let args: [JSONValue] = []
+        return try await call("kb:use-default-folder", args)
     }
 
     /// `mail:forget`

@@ -53,6 +53,8 @@ struct FactsPanel: View {
         var placeholder = ""
         var options: [String]? = nil
         var span = 3
+        /// 网申必填（core 的 `APPLY_PROFILE_FIELDS`）：空着标朱，但不拦生成简历
+        var apply = false
     }
 
     /// 每一行是一类事：称呼与生日 / 怎么联系你 / 证件 / 身份登记 / 籍贯与户口 / 链接。
@@ -84,8 +86,9 @@ struct FactsPanel: View {
     /// 单开一节是为了让「这几项去哪了」一眼看得见 —— 和基本信息混在一起，人会以为它们也跟着备份走
     private static let local: [Field] = [
         .init(key: "id.type", label: "证件类型",
-              options: ["", "居民身份证", "护照", "港澳居民来往内地通行证", "台湾居民来往大陆通行证", "外国人永久居留身份证"], span: 4),
-        .init(key: "id.number", label: "证件号码", span: 8),
+              options: ["", "居民身份证", "护照", "港澳居民来往内地通行证", "台湾居民来往大陆通行证", "外国人永久居留身份证"], span: 4,
+              apply: true),
+        .init(key: "id.number", label: "证件号码", span: 8, apply: true),
         .init(key: "emergency.name", label: "紧急联系人", span: 4),
         .init(key: "emergency.relation", label: "与本人关系", options: ["", "父亲", "母亲", "配偶", "兄弟姐妹", "朋友", "其他"], span: 4),
         .init(key: "emergency.phone", label: "紧急联系人电话", span: 4),
@@ -188,16 +191,18 @@ struct FactsPanel: View {
     /// 抽出来是因为一个界面里出现两套表单排法，眼睛每次都要重新找基线 ——
     /// 而这正是这一页之前的样子：基本信息走网格，底下几段靠手写宽度
     @ViewBuilder private func cell<C: View>(
-        _ label: String, _ span: Int, @ViewBuilder _ content: () -> C
+        _ label: String, _ span: Int, required: Bool = false, mark: String = "必填", owed: Bool = false,
+        @ViewBuilder _ content: () -> C
     ) -> some View {
-        FormField(label: label) { content() }
+        FormField(label: label, required: required, owed: owed, mark: mark) { content() }
             .gridCellColumns(span)
     }
 
     @ViewBuilder private func fieldCell(_ v: FactsView, _ f: Field) -> some View {
         let value = model.draft.fields[f.key] ?? ""
         let issue = problem(v, "fields.\(f.key)", current: value, saved: v.profile.fields[f.key] ?? "")
-        FormField(label: f.label, required: f.required, owed: f.required && value.isEmpty) {
+        FormField(label: f.label, required: f.required || f.apply, owed: (f.required || f.apply) && value.isEmpty,
+                  mark: f.apply ? "网申必填" : "必填") {
             if let opts = f.options {
                 FieldPicker(model.fieldBinding(f.key), options: opts)
             } else {
@@ -377,17 +382,17 @@ struct FactsPanel: View {
             FormGrid {
                 if kind == .education {
                     GridRow {
-                        recordCell(kind, index, "school", "学校全称", "浙江大学", 6)
-                        recordCell(kind, index, "degree", "学历", nil, 3, opts: Self.eduDegrees)
-                        recordCell(kind, index, "major", "专业", "计算机科学与技术", 3)
+                        recordCell(kind, index, "school", "学校全称", "浙江大学", 6, required: true)
+                        recordCell(kind, index, "degree", "学历", nil, 3, opts: Self.eduDegrees, required: true)
+                        recordCell(kind, index, "major", "专业", "计算机科学与技术", 3, required: true)
                     }
                     GridRow {
-                        recordCell(kind, index, "college", "学院 / 院系", "计算机科学与技术学院", 6)
-                        recordCell(kind, index, "start_at", "入学", "2016-09", 3)
-                        recordCell(kind, index, "end_at", "毕业", "2020-06", 3)
+                        recordCell(kind, index, "college", "学院 / 院系", "计算机科学与技术学院", 6, apply: true)
+                        recordCell(kind, index, "start_at", "入学", "2016-09", 3, required: true)
+                        recordCell(kind, index, "end_at", "毕业", "2020-06", 3, apply: true)
                     }
                     GridRow {
-                        recordCell(kind, index, "study_mode", "学习形式", nil, 3, opts: ["", "全日制", "非全日制"])
+                        recordCell(kind, index, "study_mode", "学习形式", nil, 3, opts: ["", "全日制", "非全日制"], apply: true)
                         recordCell(kind, index, "is_statutory", "是否统招", nil, 3, opts: ["", "true", "false"],
                                    titles: ["true": "是", "false": "否"])
                         recordCell(kind, index, "gpa", "GPA", "3.6/4.0", 3)
@@ -479,16 +484,19 @@ struct FactsPanel: View {
     @ViewBuilder private func recordCell(
         _ kind: RecordKind, _ i: Int, _ key: String, _ label: String,
         _ placeholder: String?, _ span: Int, opts: [String]? = nil, titles: [String: String] = [:],
-        multiline: Bool = false
+        multiline: Bool = false, required: Bool = false, apply: Bool = false
     ) -> some View {
         let rows = model.records(kind)
+        let current = i < rows.count ? rows[i].text(key) : ""
         let saved = savedRecords(kind)
         let issue = model.facts.flatMap {
             problem($0, "records.\(kind).\(i).\(key)",
-                    current: i < rows.count ? rows[i].text(key) : "",
+                    current: current,
                     saved: i < saved.count ? RecordDraft(original: saved[i]).text(key) : "")
         }
-        cell(label, span) {
+        // 学校、学历、专业、入学是这条经历本身的必填（空着存不下）；学院、毕业、学习形式只是网申要
+        cell(label, span, required: required || apply, mark: apply ? "网申必填" : "必填",
+             owed: (required || apply) && current.isEmpty) {
             Group {
                 if let opts {
                     FieldPicker(model.recordBinding(kind, i, key), options: opts, titles: titles)

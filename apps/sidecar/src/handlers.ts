@@ -69,7 +69,11 @@ import {
   importMarkdownQuestions,
   ucKb,
   addRawFile,
-  importFolder,
+  chooseKbFolder,
+  kbPaths,
+  askKb,
+  saveAnswerToKb,
+  type KbAnswer,
   setRawVisibility,
   proposeIngest,
   proposalView,
@@ -795,11 +799,16 @@ export function registerHandlers(): void {
     if (!file) return null;
     return addRawFile(getDb(), file);
   });
-  on('kb:import-folder', async () => {
-    const dir = await host('host:pick-dir', [{ title: '选一个笔记文件夹（只拷一次，之后不再看它）' }]);
+  // 知识库就是这个文件夹：App 读写它、不拷贝。可以新建一个空文件夹，会按 llm-wiki 的模板补骨架
+  on('kb:choose-folder', async () => {
+    const dir = await host('host:pick-dir', [{ title: '选择或新建一个文件夹作为知识库', createDirectory: true }]);
     if (!dir) return null;
-    return importFolder(getDb(), dir);
+    return chooseKbFolder(getDb(), dir);
   });
+  on('kb:use-default-folder', () => chooseKbFolder(getDb(), null));
+  on('kb:reveal-folder', async () => (await host('host:open-path', [kbPaths.root])) === '');
+  on('kb:ask', (question: string) => askKb(getDb(), question));
+  on('kb:save-answer', (answer: KbAnswer) => saveAnswerToKb(getDb(), answer));
   on('kb:set-visibility', (rawId: string, visibility: Visibility) => setRawVisibility(getDb(), rawId, visibility));
   on('kb:propose', (rawId: string) => proposeIngest(getDb(), rawId));
   on('kb:proposal', (id: string) => proposalView(getDb(), id));

@@ -174,6 +174,9 @@ final class AppModel: ObservableObject {
     @Published var kbRaw: KbRawView?
     /// 待看的整理提案（sheet）。模型写的东西先给人看，勾了才写
     @Published var kbProposal: KbProposalView?
+    /// 最近一次提问的回答。不落盘，换文件夹或关掉就没了
+    @Published var kbAnswer: KbAnswer?
+    @Published var kbAsking = false
     /// 「这一步现在走不走得通」，按任务记。点之前就要能说缺什么
     @Published var gates: [String: ModelGate] = [:]
     @Published var daily: DailySet?
@@ -1639,13 +1642,14 @@ func runUICheck() async -> Int32 {
         out.append("知识库        " + (k.ready
             ? "\(k.pages.count) 页 · 原件 \(k.raws.count) 份 · 待看提案 \(k.pending.count) · 断链 \(k.lint.brokenLinks.count)"
               + " · 页面里没收的题 \(Int(k.embeddedQuestions))"
-            : "还没建（第一次上传时建）") + " · 分类 \(k.categories.count) 个")
+            : k.folder.missing ? "文件夹找不到了" : "还没选文件夹") + " · 分类 \(k.categories.count) 个"
+            + " · 文件夹 " + (k.folder.custom ? "自选" : "默认位置") + (k.folder.schema.map { "（规则 \($0)）" } ?? ""))
     } else {
         out.append("知识库        ✗ 没读到")
         return done(1)
     }
     let gates = await model.gates
-    out.append("模型闸        " + ["kb_ingest", "kb_quiz", "practice_digest", "md_extract"].map { t in
+    out.append("模型闸        " + ["kb_ingest", "kb_query", "kb_quiz", "practice_digest", "md_extract"].map { t in
         "\(t) " + (gates[t].map { $0.ok ? "通" : ($0.reason == .privacy ? "敏感级不够" : "没有接入点") } ?? "没问到")
     }.joined(separator: " · "))
     // 采集助手（2026-10-04）：能去哪几个站、默认勾了哪些、模型闸通不通。只读，不开一轮
@@ -1867,12 +1871,14 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
         return await shoot(ImportMdSheet(model: model, byModel: true) {}.background(D.paper),
                            size: shotSize(), to: path, model: model)
     }
-    // 知识库：`kb.page` 拍第一页、`kb.raw` 拍第一份原件、`kb.proposal` 拍最近一份待看的提案 ——
+    // 知识库：`kb.page` 拍第一页、`kb.raw` 拍第一份原件、`kb.answer` 拍一次提问的回答、`kb.proposal` 拍最近一份待看的提案 ——
     // 提案是 sheet，离屏拍不到，直接把它的内容摆进来（同备战包）
     if panel == .kb {
         switch subTab {
         case "page": if let p = model.kb?.pages.first { await model.openKbPage(p.slug) }
         case "raw": if let r = model.kb?.raws.first { await model.openKbRaw(r.id) }
+        // 一次提问的回答（写死的示例，不调模型）
+        case "answer": model.kbAnswer = KbAnswer.shotSample(page: model.kb?.pages.first)
         case "proposal":
             if let p = model.kb?.pending.first { await model.openProposal(p.id) }
             if let v = model.kbProposal {

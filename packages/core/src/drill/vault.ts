@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import YAML from 'yaml';
 import { z } from 'zod';
 import type { Db } from '../db/index.js';
-import { paths } from '../util/paths.js';
+import { kbRoot } from '../kb/layout.js';
 import { addQuestion } from './index.js';
 
 /**
@@ -82,7 +82,7 @@ export class BadVault extends Error {
 
 /** 知识库页面里那些已经写好的题，从哪儿扫、认什么标记 */
 export function kbScanConfig(): VaultConfig {
-  return { version: 1, root: paths.kb, include: ['wiki'], marker: '面试' };
+  return { version: 1, root: kbRoot(), include: ['wiki'], marker: '面试' };
 }
 
 // ── 扫描结果 ────────────────────────────────────────────────────────────
@@ -314,8 +314,9 @@ export function scanVault(db: Db, cfg: VaultConfig): VaultScan {
     }
     const front = readFrontmatter(text);
     const title = front.title ?? path.basename(rel, '.md');
-    const inWiki = /^wiki[\\/][^\\/]+\.md$/.test(rel);
-    const kbPage = inWiki ? path.basename(rel, '.md') : null;
+    // 页面标识是 wiki/ 下的相对路径去掉 .md —— 子文件夹里的页面（别的工具建的）也认
+    const posix = rel.split(path.sep).join('/');
+    const kbPage = /^wiki\/.+\.md$/.test(posix) ? posix.slice(5, -3) : null;
 
     const mine: VaultQuestion[] = [];
     text.split('\n').forEach((rawLine, i) => {

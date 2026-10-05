@@ -1,5 +1,5 @@
 import type { Db } from '../db/index.js';
-import { pageRows, rawRows, readPage } from './pages.js';
+import { linkResolver, pageRows, rawRows, readPage } from './pages.js';
 
 /**
  * 知识库体检的确定性那一半（Karpathy 原文的 lint）。
@@ -13,7 +13,7 @@ export interface KbLint {
   brokenLinks: { from: string; to: string }[];
   /** 没有任何一页链到它 */
   orphans: string[];
-  /** 「出处」一节是空的 —— 多半是有人在外面手写的页 */
+  /** 「出处」一节是空的、frontmatter 也没列出处 —— 多半是有人在外面手写的页 */
   noSources: string[];
   /** 还没整理过、也没有待看提案的原件 */
   rawPending: string[];
@@ -21,13 +21,15 @@ export interface KbLint {
 
 export function lintKb(db: Db): KbLint {
   const pages = pageRows(db);
-  const slugs = new Set(pages.map((p) => p.slug));
+  // 链接按 Obsidian 的认法找页：`[[TCP]]` 指的是 `concepts/TCP` 也算链上了
+  const resolve = linkResolver(pages.map((p) => p.slug));
   const inbound = new Map<string, number>();
   const brokenLinks: KbLint['brokenLinks'] = [];
   for (const p of pages) {
     for (const l of p.links) {
-      if (l === p.slug) continue;
-      if (slugs.has(l)) inbound.set(l, (inbound.get(l) ?? 0) + 1);
+      const to = resolve(l);
+      if (to === p.slug) continue;
+      if (to) inbound.set(to, (inbound.get(to) ?? 0) + 1);
       else brokenLinks.push({ from: p.slug, to: l });
     }
   }
@@ -39,7 +41,8 @@ export function lintKb(db: Db): KbLint {
     brokenLinks,
     // 只有一页的时候不叫孤页 —— 它没有可以被谁链
     orphans: pages.length > 1 ? pages.filter((p) => !inbound.get(p.slug)).map((p) => p.slug) : [],
-    noSources: pages.filter((p) => (readPage(p.slug)?.quotes.length ?? 0) === 0).map((p) => p.slug),
+    // frontmatter 里列了出处（别的工具建的 wiki 常这么写，列的是资料名）也算有出处
+    noSources: pages.filter((p) => (readPage(p.slug)?.quotes.length ?? 0) === 0 && p.sources.length === 0).map((p) => p.slug),
     rawPending: rawRows(db).filter((r) => !r.ingestedAt && !pending.has(r.id)).map((r) => r.id),
   };
 }

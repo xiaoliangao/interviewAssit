@@ -4,7 +4,7 @@ import YAML from 'yaml';
 import { VIS_RANK, type Visibility } from '@assit/contract';
 import type { Db } from '../db/index.js';
 import { newId, sha256 } from '../util/hash.js';
-import { kbPaths, pageAbs, SLUG_RE } from './layout.js';
+import { isPageRef, isSafeRel, KB_META_FILES, kbPaths, pageAbs } from './layout.js';
 
 /**
  * 页面文件的读写和索引（DESIGN §9.7）。
@@ -23,7 +23,8 @@ import { kbPaths, pageAbs, SLUG_RE } from './layout.js';
  *   - 「原文里的一句」 —— [网络笔记.md](../raw/2026-10-04-网络笔记.md)
  *
  * 「出处」一节由程序写、程序读：模型只交引用原文，拼成哪种格式、指到哪个原件是确定的。
- * 这样每一句被写进 wiki 的话都能顺着这一节找回 raw/ 里的原文。
+ * 这样每一句被写进 wiki 的话都能顺着这一节找回原件。链接是相对这一页的（子文件夹里的页面多几个 `../`），
+ * 原件不在 raw/（你选的文件夹里原有的笔记）也照样指得到；文件名带空格括号时写成 `(<…>)`。
  */
 
 export interface PageFront {
@@ -31,14 +32,14 @@ export interface PageFront {
   category: string | null;
   summary: string | null;
   visibility: Visibility;
-  /** 相对 kb/ 的原件路径 */
+  /** 相对知识库根的原件路径 */
   sources: string[];
   updated: string | null;
 }
 
 export interface SourceQuote {
   text: string;
-  /** 相对 kb/ 的原件路径（raw/…） */
+  /** 相对知识库根的原件路径（raw/…，或你文件夹里原有的笔记） */
   raw: string;
 }
 
@@ -75,10 +76,31 @@ function splitFront(text: string): { raw: Record<string, unknown>; rest: string 
   return { raw: (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>, rest: after };
 }
 
-const QUOTE_LINE = /^- 「(.*)」 —— \[([^\]]*)\]\(\.\.\/(raw\/[^)]+)\)\s*$/;
+const QUOTE_LINE = /^- 「(.*)」 —— \[([^\]]*)\]\((<[^>]+>|[^)\s]+)\)\s*$/;
+
+/** 这一页所在的目录（相对知识库根）：`wiki`、`wiki/concepts` */
+function pageDir(slug: string): string {
+  return path.posix.dirname(`wiki/${slug}`);
+}
+
+/** 页面里一条相对链接 → 相对知识库根的路径。指出根之外的认不出（null） */
+export function resolveFromPage(slug: string, link: string): string | null {
+  const l = link.startsWith('<') && link.endsWith('>') ? link.slice(1, -1) : link;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(l) || l.startsWith('#') || l.startsWith('/')) return null;
+  let decoded = l;
+  try { decoded = decodeURI(l); } catch { /* 原样用 */ }
+  const rel = path.posix.normalize(path.posix.join(pageDir(slug), decoded));
+  return isSafeRel(rel) ? rel : null;
+}
+
+/** 从一页指向一个原件的相对链接。带空格括号的写成 `<…>`，Markdown 的链接地址里放不下它们 */
+export function linkFromPage(slug: string, rel: string): string {
+  const l = path.posix.relative(pageDir(slug), rel);
+  return /[\s()<>]/.test(l) ? `<${l}>` : l;
+}
 
 /** 把正文末尾的「出处」一节拆出来。认不出的行留在正文里，不吞 */
-export function splitSources(rest: string): { body: string; quotes: SourceQuote[] } {
+export function splitSources(rest: string, slug = ''): { body: string; quotes: SourceQuote[] } {
   const lines = rest.split('\n');
   let at = -1;
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -89,7 +111,8 @@ export function splitSources(rest: string): { body: string; quotes: SourceQuote[
   const leftover: string[] = [];
   for (const l of lines.slice(at + 1)) {
     const m = QUOTE_LINE.exec(l);
-    if (m) quotes.push({ text: m[1]!, raw: m[3]! });
+    const raw = m ? resolveFromPage(slug || 'x', m[3]!) : null;
+    if (m && raw) quotes.push({ text: m[1]!, raw });
     else if (l.trim()) leftover.push(l);
   }
   const body = [...lines.slice(0, at), ...leftover].join('\n').trimEnd();
@@ -102,13 +125,14 @@ export function parsePage(slug: string, text: string): PageFile {
   const list = (v: unknown): string[] =>
     Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : [];
   const vis = str(raw['visibility']);
-  const { body, quotes } = splitSources(rest.replace(/^(\r?\n)+/, ''));
+  const { body, quotes } = splitSources(rest.replace(/^(\r?\n)+/, ''), slug);
   const firstHeading = /^#\s+(.+)$/m.exec(body)?.[1]?.trim() ?? null;
   return {
     slug,
     front: {
       title: str(raw['title']) ?? firstHeading ?? slug,
-      category: str(raw['category']),
+      // 别的工具建的 wiki 常不写 category、按子文件夹分（concepts/、entities/）：没写就按所在的子文件夹归
+      category: str(raw['category']) ?? (slug.includes('/') ? slug.slice(0, slug.indexOf('/')) : null),
       summary: str(raw['summary']),
       // 没写就按 private：一页从哪来不知道的时候，不能当它可以外传
       visibility: vis && (VIS as string[]).includes(vis) ? (vis as Visibility) : 'private',
@@ -127,7 +151,7 @@ function oneLine(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
 }
 
-export function serializePage(front: PageFront, body: string, quotes: SourceQuote[]): string {
+export function serializePage(front: PageFront, body: string, quotes: SourceQuote[], slug = ''): string {
   const fm = YAML.stringify(
     {
       title: front.title,
@@ -143,7 +167,7 @@ export function serializePage(front: PageFront, body: string, quotes: SourceQuot
   if (quotes.length > 0) {
     parts.push(SOURCES_HEADING, '');
     for (const q of quotes) {
-      parts.push(`- 「${oneLine(q.text)}」 —— [${path.basename(q.raw)}](../${q.raw})`);
+      parts.push(`- 「${oneLine(q.text)}」 —— [${path.basename(q.raw).replace(/[[\]]/g, '')}](${linkFromPage(slug || 'x', q.raw)})`);
     }
     parts.push('');
   }
@@ -151,30 +175,91 @@ export function serializePage(front: PageFront, body: string, quotes: SourceQuot
 }
 
 export function readPage(slug: string): PageFile | null {
-  if (!SLUG_RE.test(slug)) return null;
+  if (!isPageRef(slug)) return null;
   const f = pageAbs(slug);
   if (!fs.existsSync(f)) return null;
   return parsePage(slug, fs.readFileSync(f, 'utf8'));
 }
 
+/** 不往里走的目录：工具的配置、回收站、依赖 */
+export const KB_SKIP_DIRS = new Set(['.git', '.obsidian', 'node_modules', '.trash', '.claude']);
+/** 一个文件夹里最多认这么多页 / 份资料。选错了文件夹（整个家目录）时不至于把机器扫一遍 */
+export const KB_MAX_FILES = 3000;
+
+function walk(dir: string, keep: (rel: string) => boolean, base = dir, out: string[] = []): string[] {
+  let entries: fs.Dirent[];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (out.length >= KB_MAX_FILES) break;
+    if (e.name.startsWith('.') || KB_SKIP_DIRS.has(e.name)) continue;
+    const abs = path.join(dir, e.name);
+    const rel = path.relative(base, abs).split(path.sep).join('/');
+    if (e.isDirectory()) walk(abs, keep, base, out);
+    else if (e.isFile() && keep(rel)) out.push(rel);
+  }
+  return out;
+}
+
+/** wiki/ 下的全部页面，子文件夹也算（别的工具建的 wiki 常按 concepts/、entities/ 分） */
 export function listPageSlugs(): string[] {
   if (!fs.existsSync(kbPaths.wiki)) return [];
-  return fs
-    .readdirSync(kbPaths.wiki)
-    .filter((f) => f.endsWith('.md') && !f.startsWith('.'))
-    .map((f) => f.slice(0, -3))
-    .filter((s) => SLUG_RE.test(s))
+  return walk(kbPaths.wiki, (rel) => rel.endsWith('.md'))
+    .map((rel) => rel.slice(0, -3))
+    .filter(isPageRef)
     .sort();
+}
+
+export const SOURCE_EXT = new Set(['.md', '.markdown', '.txt']);
+
+/**
+ * 知识库里算资料的文件（相对根）：wiki/ 之外的文本文件，知识库自己的几个文件除外。
+ * 模板建的知识库里就是 raw/ 下那些；你选的是一个原本就有笔记的文件夹时，原有的笔记原地算资料
+ */
+export function listSourceFiles(): string[] {
+  const root = kbPaths.root;
+  if (!fs.existsSync(root)) return [];
+  return walk(root, (rel) => !rel.startsWith('wiki/')
+    && SOURCE_EXT.has(path.extname(rel).toLowerCase())
+    && !KB_META_FILES.has(path.basename(rel)));
+}
+
+/**
+ * `[[…]]` 里写的目标 → 页面标识的写法。表格里的链接要把 `|` 转义成 `\|`（Obsidian 的写法），
+ * 于是目标末尾挂着一个反斜杠；`.md` 后缀也去掉
+ */
+export function linkTarget(raw: string): string {
+  return raw.trim().replace(/\\$/, '').trim().replace(/\.md$/i, '');
 }
 
 /** `[[slug]]` / `[[slug|显示名]]` 里的 slug。和 Obsidian 同一种写法 —— 用户哪天想换工具打开这个目录，链接照样通 */
 export function extractLinks(body: string): string[] {
   const out = new Set<string>();
   for (const m of body.matchAll(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g)) {
-    const s = m[1]!.trim();
+    const s = linkTarget(m[1]!);
     if (s) out.add(s);
   }
   return [...out];
+}
+
+/**
+ * `[[链接]]` 指的是哪一页。和 Obsidian 一样认：整个标识对得上 → 不分大小写对得上 → 只比文件名
+ * （`[[TCP]]` 指 `concepts/TCP`）。都对不上是 null —— 那是一页还没建的页
+ */
+export function linkResolver(slugs: Iterable<string>): (target: string) => string | null {
+  const exact = new Set<string>();
+  const lower = new Map<string, string>();
+  const base = new Map<string, string>();
+  for (const s of slugs) {
+    exact.add(s);
+    if (!lower.has(s.toLowerCase())) lower.set(s.toLowerCase(), s);
+    const b = s.slice(s.lastIndexOf('/') + 1).toLowerCase();
+    if (!base.has(b)) base.set(b, s);
+  }
+  return (target) => {
+    const t = target.trim().replace(/\.md$/i, '');
+    if (exact.has(t)) return t;
+    return lower.get(t.toLowerCase()) ?? base.get(t.slice(t.lastIndexOf('/') + 1).toLowerCase()) ?? null;
+  };
 }
 
 export interface KbPageRow {
@@ -266,14 +351,21 @@ export interface SyncResult {
   removed: string[];
 }
 
+/** 原地读的资料多大以内才收。上传那条路的上限是同一个（ingest.ts 的 MAX_BYTES） */
+const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
+
 /**
  * 让索引跟上文件。
  *
- * raw/ 里出现了库里没记过的文件（你直接拷进去的）也收下，按 private 记 ——
+ * 资料里出现了库里没记过的文件（你直接拷进去的、在别的工具里写的）也收下，按 private 记 ——
  * 我们无从知道它能不能外传。文件没了的原件把索引行去掉，提案里的指针随外键置空
  */
 export function syncKb(db: Db): SyncResult {
   const removed: string[] = [];
+  const n = (t: string): number => (db.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n;
+  // 文件夹不在（外接盘没插、被改名）时一行都不动：照常同步会把索引当成「文件全被删了」清空，
+  // 你标过的敏感级、提案指着的原件都跟着没了 —— 而文件其实好好的
+  if (!fs.existsSync(kbPaths.root)) return { pages: n('kb_pages'), raws: n('kb_raw'), removed };
   const slugs = new Set(listPageSlugs());
   const tx = db.transaction(() => {
     // 原件先跟上：页面的有效敏感级要读原件的
@@ -281,21 +373,31 @@ export function syncKb(db: Db): SyncResult {
       (db.prepare('SELECT id, file FROM kb_raw').all() as { id: string; file: string }[]).map((r) => [r.file, r.id]),
     );
     const onDisk = new Set<string>();
-    if (fs.existsSync(kbPaths.raw)) {
-      for (const f of fs.readdirSync(kbPaths.raw)) {
-        if (f.startsWith('.')) continue;
-        const abs = path.join(kbPaths.raw, f);
-        if (!fs.statSync(abs).isFile()) continue;
-        const rel = `raw/${f}`;
-        onDisk.add(rel);
-        if (known.has(rel)) continue;
-        const buf = fs.readFileSync(abs);
-        const hash = sha256(buf);
-        const dup = db.prepare('SELECT id FROM kb_raw WHERE sha256 = ?').get(hash);
-        if (dup) continue;   // 同内容换了个名字拷进来：已有一份，不再记第二份
-        db.prepare('INSERT INTO kb_raw (id, file, name, sha256, bytes) VALUES (?,?,?,?,?)')
-          .run(newId('raw_'), rel, f, hash, buf.length);
+    const sizes = new Map(
+      (db.prepare('SELECT file, bytes FROM kb_raw').all() as { file: string; bytes: number }[]).map((r) => [r.file, r.bytes]),
+    );
+    for (const rel of listSourceFiles()) {
+      const abs = path.join(kbPaths.root, rel);
+      let size: number;
+      try { size = fs.statSync(abs).size; } catch { continue; }
+      onDisk.add(rel);
+      if (known.has(rel)) {
+        // 你原地改过的笔记（选的是自己的笔记文件夹时常有）：大小变了就重算 hash，同内容去重才不会认错
+        if (sizes.get(rel) !== size) {
+          const hash = sha256(fs.readFileSync(abs));
+          const clash = db.prepare('SELECT id FROM kb_raw WHERE sha256 = ? AND file <> ?').get(hash, rel);
+          if (!clash) db.prepare('UPDATE kb_raw SET sha256 = ?, bytes = ? WHERE file = ?').run(hash, size, rel);
+        }
+        continue;
       }
+      if (size > MAX_SOURCE_BYTES) continue;
+      const buf = fs.readFileSync(abs);
+      if (buf.includes(0)) continue;
+      const hash = sha256(buf);
+      const dup = db.prepare('SELECT id FROM kb_raw WHERE sha256 = ?').get(hash);
+      if (dup) continue;   // 同内容换了个名字拷进来：已有一份，不再记第二份
+      db.prepare('INSERT INTO kb_raw (id, file, name, sha256, bytes) VALUES (?,?,?,?,?)')
+        .run(newId('raw_'), rel, rel.startsWith('raw/') ? rel.slice(4) : rel, hash, buf.length);
     }
     for (const [file] of known) {
       if (!onDisk.has(file)) {
@@ -322,7 +424,6 @@ export function syncKb(db: Db): SyncResult {
     }
   });
   tx();
-  const n = (t: string): number => (db.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n;
   return { pages: n('kb_pages'), raws: n('kb_raw'), removed };
 }
 

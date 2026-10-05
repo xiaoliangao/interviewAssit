@@ -11,7 +11,7 @@ import { todayLocal } from '../util/paths.js';
 import { commitFiles, type FileWrite } from './commit.js';
 import { lineDiff, type DiffLine } from './diff.js';
 import {
-  categoriesFrom, ensureKb, kbPaths, OTHER_CATEGORY, pageAbs, rawAbs, readRules, SLUG_RE,
+  categoriesFrom, ensureKb, indexIsOurs, kbPaths, OTHER_CATEGORY, pageAbs, rawAbs, readRules, SLUG_RE,
 } from './layout.js';
 import {
   buildIndex, effectiveVisibility, extractLinks, logEntry, maxVis, pageRows, parsePage, rawOf,
@@ -110,6 +110,13 @@ export function addRawFile(db: Db, abs: string, displayName = path.basename(abs)
     throw new BadKbSource(`「${displayName}」有 ${(buf.length / 1024 / 1024).toFixed(1)}MB，超过 2MB 上限。`);
   }
   if (buf.includes(0)) throw new BadKbSource(`「${displayName}」不像一份文本文件。`);
+  return addRawContent(db, displayName, buf);
+}
+
+/** 一段内容作为一份原件收进 raw/（上传、存下一次提问的回答都走这里）。同内容只存一份 */
+export function addRawContent(db: Db, displayName: string, buf: Buffer, visibility: Visibility = 'private'): AddRawResult {
+  ensureKb();
+  syncKb(db);
   const hash = sha256(buf);
   const dup = db.prepare('SELECT * FROM kb_raw WHERE sha256 = ?').get(hash);
   if (dup) return { raw: rawOf(dup), deduped: true };
@@ -117,58 +124,10 @@ export function addRawFile(db: Db, abs: string, displayName = path.basename(abs)
   const rel = uniqueRawRel(safeName(displayName));
   const id = newId('raw_');
   commitFiles(db, [{ file: rawAbs(rel), content: buf.toString('utf8'), note: `kb raw ${rel}` }], () => {
-    db.prepare('INSERT INTO kb_raw (id, file, name, sha256, bytes) VALUES (?,?,?,?,?)')
-      .run(id, rel, displayName, hash, buf.length);
+    db.prepare('INSERT INTO kb_raw (id, file, name, sha256, bytes, visibility) VALUES (?,?,?,?,?,?)')
+      .run(id, rel, displayName, hash, buf.length, visibility);
   });
   return { raw: rawOf(db.prepare('SELECT * FROM kb_raw WHERE id = ?').get(id)), deduped: false };
-}
-
-export interface ImportFolderResult {
-  added: number;
-  deduped: number;
-  skipped: { name: string; reason: string }[];
-}
-
-const SKIP_DIRS = new Set(['.git', '.obsidian', 'node_modules', '.trash']);
-const MAX_FOLDER_FILES = 300;
-
-/**
- * 从一个文件夹一次性收一批原件 —— 给「以前的笔记在 Obsidian 里」的人搬家用。
- *
- * 只拷进 raw/，不整理、不调模型、之后也不再看那个文件夹（2026-10-04 起知识库在 App 里维护）。
- * 子目录里的文件名带上相对路径，免得两个 `README.md` 撞名
- */
-export function importFolder(db: Db, dir: string): ImportFolderResult {
-  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new BadKbSource('这不是一个文件夹');
-  const files: string[] = [];
-  const visit = (d: string): void => {
-    if (files.length >= MAX_FOLDER_FILES) return;
-    let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      if (files.length >= MAX_FOLDER_FILES) return;
-      if (e.name.startsWith('.') || SKIP_DIRS.has(e.name)) continue;
-      const p = path.join(d, e.name);
-      if (e.isDirectory()) visit(p);
-      else if (e.isFile() && TEXT_EXT.has(path.extname(e.name).toLowerCase())) files.push(p);
-    }
-  };
-  visit(dir);
-  const out: ImportFolderResult = { added: 0, deduped: 0, skipped: [] };
-  for (const f of files.sort()) {
-    const rel = path.relative(dir, f);
-    try {
-      const r = addRawFile(db, f, rel.split(path.sep).join('-'));
-      if (r.deduped) out.deduped += 1;
-      else out.added += 1;
-    } catch (e) {
-      out.skipped.push({ name: rel, reason: (e as Error).message });
-    }
-  }
-  if (files.length >= MAX_FOLDER_FILES) {
-    out.skipped.push({ name: '…', reason: `一次最多导入 ${MAX_FOLDER_FILES} 个文件，其余未导入` });
-  }
-  return out;
 }
 
 /**
@@ -257,7 +216,7 @@ export const INGEST_SYSTEM = `你在维护一个人的技术面试知识库（�
              "category": "分类", "summary": "一句话摘要", "body": "页面正文（Markdown）",
              "quotes": ["资料原文里的一句", "..."], "reason": "为什么要这样改"}]}
 2. action 只有 create（新建）和 update（修改）两种。没有别的动作。
-3. slug 用小写英文、数字、连字符或汉字，不要空格、斜杠和点。
+3. 新建页面的 slug 用小写英文、数字、连字符或汉字，不要空格、斜杠和点；修改已有页面时 slug 照目录里写的原样抄。
 4. update 只能改下面给了全文的那几页，body 写修改之后的完整正文（不是只写新增的部分），原有的内容不能丢。
 5. 每个动作的 quotes 至少一条，必须一字不差地摘自资料原文。没有出处的内容不要写。
 6. body 里不要写 frontmatter，也不要写「出处」一节 —— 那两样由程序生成。
@@ -404,8 +363,11 @@ export function validateIngest(output: string, ctx: ValidateContext): { summary:
       dropped.push({ reason: `一次最多整理 ${MAX_OPS} 页`, text: o.title });
       continue;
     }
-    const slug = o.slug.trim().toLowerCase().replace(/\s+/g, '-');
-    if (!SLUG_RE.test(slug)) {
+    // 修改：照目录里给的标识原样认（别的工具建的页面可以带子文件夹、大写、空格）。
+    // 新建：收紧成 SLUG_RE —— 这是模型输出能决定文件名的唯一一处
+    const given = o.slug.trim();
+    const slug = o.action === 'update' && ctx.existing.has(given) ? given : given.toLowerCase().replace(/\s+/g, '-');
+    if (o.action === 'create' && !SLUG_RE.test(slug)) {
       dropped.push({ reason: `页面标识「${o.slug.slice(0, 30)}」无效（只能包含小写字母、数字、连字符和汉字）`, text: o.title });
       continue;
     }
@@ -627,6 +589,7 @@ export function applyIngest(db: Db, proposalId: string, slugs: string[]): KbAppl
         { title: op.title, category: op.category, summary: op.summary || null, visibility: vis, sources: [raw.file], updated: day },
         op.body,
         newQuotes,
+        op.slug,
       );
     } else {
       const cur = readPage(op.slug);
@@ -635,7 +598,7 @@ export function applyIngest(db: Db, proposalId: string, slugs: string[]): KbAppl
         throw new KbConflict(`「${op.title}」在提案之后被改过，这份修改是对着旧版本写的，没写。重新整理一次吧。`);
       }
       // 改之前那一版进内容寻址存档：历史版本不可覆盖（§7.1）
-      putArtifact(db, 'kb_page', `${op.slug}.md`, cur.text);
+      putArtifact(db, 'kb_page', `${op.slug.replace(/\//g, '-')}.md`, cur.text);
       const seen = new Set(cur.quotes.map((q) => `${q.raw}\u0000${norm(q.text)}`));
       const quotes = [...cur.quotes, ...newQuotes.filter((q) => !seen.has(`${q.raw}\u0000${norm(q.text)}`))];
       text = serializePage(
@@ -649,6 +612,7 @@ export function applyIngest(db: Db, proposalId: string, slugs: string[]): KbAppl
         },
         op.body,
         quotes,
+        op.slug,
       );
     }
     writes.push({ file, content: text, note: `kb ${op.action} ${op.slug} (${proposalId})` });
@@ -660,11 +624,14 @@ export function applyIngest(db: Db, proposalId: string, slugs: string[]): KbAppl
   for (const op of chosen) {
     rows.set(op.slug, { ...(rows.get(op.slug) ?? ({} as any)), slug: op.slug, title: op.title, category: op.category, summary: op.summary || rows.get(op.slug)?.summary || null });
   }
-  writes.push({
-    file: kbPaths.index,
-    content: buildIndex([...rows.values()], categoriesFrom(readRules())),
-    note: `kb index (${proposalId})`,
-  });
+  // 你文件夹里原有的 index.md 是你写的：不重算、不覆盖
+  if (indexIsOurs()) {
+    writes.push({
+      file: kbPaths.index,
+      content: buildIndex([...rows.values()], categoriesFrom(readRules())),
+      note: `kb index (${proposalId})`,
+    });
+  }
   const skipped = ops.length - chosen.length;
   writes.push({
     file: kbPaths.log,

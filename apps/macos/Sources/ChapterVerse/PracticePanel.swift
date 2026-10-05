@@ -85,8 +85,8 @@ struct PracticePanel: View {
                             }
                             Button("导入 Markdown…") { sheet = .importMd }
                                 .controlSize(.small)
-                            // 「接知识库（Obsidian）」去掉了（2026-10-04）：知识库在 App 里维护，
-                            // 侧栏单独一个面板。旧笔记要搬过来，走那边的「从文件夹导入」
+                            // 「接知识库（Obsidian）」去掉了（2026-10-04）：知识库是侧栏单独一个面板。
+                            // 2026-10-05 起它就是你选的文件夹，笔记文件夹直接选过去，不用搬
                         }
                     }
                 }

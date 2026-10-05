@@ -24,6 +24,8 @@ export type Task =
   | 'transcript_extract'
   /** 把一份上传的资料整理成知识库页面的提案（kb/ingest.ts）。人逐页勾过才写 */
   | 'kb_ingest'
+  /** 对着知识库提问（kb/query.ts）。只能引交给它的那几页，引用必须是页面原文 */
+  | 'kb_query'
   /** 按知识库页面出练习题（drill/daily.ts）。每道题必须指回一页、带一句页面原文 */
   | 'kb_quiz'
   /** 每日练习做完之后的小结（drill/daily.ts）。只给人看，不改排期 */
@@ -51,6 +53,7 @@ export const TASK_LABEL: Record<Task, string> = {
   email_classify: '邮件分类',
   transcript_extract: '录音提取问答',
   kb_ingest: '知识库整理',
+  kb_query: '知识库提问',
   kb_quiz: '知识库出题',
   practice_digest: '练习小结',
   md_extract: 'AI 识别题目',
@@ -62,7 +65,7 @@ export const TASK_LABEL: Record<Task, string> = {
 export const ALL_TASKS: Task[] = [
   'code_analysis', 'code_map', 'resume_rewrite', 'jd_extract',
   'interview_chat', 'question_answer', 'email_classify', 'transcript_extract',
-  'kb_ingest', 'kb_quiz', 'practice_digest', 'md_extract', 'collect_agent', 'site_finder', 'form_fill',
+  'kb_ingest', 'kb_query', 'kb_quiz', 'practice_digest', 'md_extract', 'collect_agent', 'site_finder', 'form_fill',
 ];
 
 /**

@@ -1,10 +1,13 @@
 import type { Visibility } from '@assit/contract';
 import type { Db } from '../db/index.js';
 import { importVaultQuestions, kbScanConfig, scanVault, type VaultQuestion } from '../drill/vault.js';
+import { kbFolderInfo, type KbFolderInfo } from '../kb/folder.js';
 import { proposalRows, readRawText, type KbProposalRow } from '../kb/ingest.js';
 import { categoriesFrom, kbExists, readRules } from '../kb/layout.js';
 import { lintKb, type KbLint } from '../kb/lint.js';
-import { pageRows, rawRows, readPage, recentLog, syncKb, type KbPageRow, type KbRawRow } from '../kb/pages.js';
+import {
+  KB_MAX_FILES, linkResolver, pageRows, rawRows, readPage, recentLog, syncKb, type KbPageRow, type KbRawRow,
+} from '../kb/pages.js';
 import { renderBlocks, type KbBlock } from '../kb/render.js';
 
 /**
@@ -20,8 +23,12 @@ export interface KbRawState extends KbRawRow {
 }
 
 export interface KbOverview {
-  /** 知识库建起来了没有。没有时面板只显示「上传第一份资料」 */
+  /** 知识库建起来了没有。没有时面板只显示「选择文件夹」 */
   ready: boolean;
+  /** 用的是哪个文件夹 */
+  folder: KbFolderInfo;
+  /** 资料或页面多到没扫完（一次最多认 KB_MAX_FILES 份） */
+  truncated: boolean;
   categories: string[];
   pages: KbPageRow[];
   raws: KbRawState[];
@@ -40,12 +47,15 @@ function embedded(db: Db, slug?: string): VaultQuestion[] {
 }
 
 export function overview(db: Db): KbOverview {
-  const ready = kbExists();
-  if (ready) syncKb(db);
+  const folder = kbFolderInfo();
+  const ready = !folder.missing && kbExists();
+  const sync = ready ? syncKb(db) : null;
   const pending = ready ? proposalRows(db, { status: 'pending' }) : [];
   const pendingByRaw = new Map(pending.filter((p) => p.rawId).map((p) => [p.rawId!, p.id]));
   return {
     ready,
+    folder,
+    truncated: Boolean(sync && (sync.pages >= KB_MAX_FILES || sync.raws >= KB_MAX_FILES)),
     categories: categoriesFrom(readRules()),
     pages: ready ? pageRows(db) : [],
     raws: ready ? rawRows(db).map((r) => ({ ...r, pendingProposal: pendingByRaw.get(r.id) ?? null })) : [],
@@ -91,6 +101,7 @@ export function page(db: Db, slug: string, now = new Date()): KbPageView {
   const rows = pageRows(db);
   const row = rows.find((r) => r.slug === slug);
   const titles = new Map(rows.map((r) => [r.slug, r.title]));
+  const resolve = linkResolver(titles.keys());
   const raws = new Map(rawRows(db).map((r) => [r.file, r]));
   const iso = now.toISOString();
   const questions = (db.prepare(
@@ -115,14 +126,14 @@ export function page(db: Db, slug: string, now = new Date()): KbPageView {
     summary: p.front.summary,
     visibility: row?.visibility ?? p.front.visibility,
     updated: p.front.updated,
-    blocks: renderBlocks(p.body, (s) => titles.get(s) ?? null),
+    blocks: renderBlocks(p.body, (s) => titles.get(s) ?? null, { resolve, slug }),
     sources: sourceFiles.map((f) => ({
       file: f,
       name: raws.get(f)?.name ?? f.replace(/^raw\//, ''),
       rawId: raws.get(f)?.id ?? null,
       quotes: p.quotes.filter((q) => q.raw === f).map((q) => q.text),
     })),
-    backlinks: rows.filter((r) => r.slug !== slug && r.links.includes(slug)).map((r) => ({ slug: r.slug, title: r.title })),
+    backlinks: rows.filter((r) => r.slug !== slug && r.links.some((l) => resolve(l) === slug)).map((r) => ({ slug: r.slug, title: r.title })),
     questions,
     interview,
     embedded: embedded(db, slug),

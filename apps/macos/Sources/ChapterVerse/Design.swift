@@ -823,6 +823,8 @@ struct FormField<Content: View>: View {
     let label: String
     var required = false
     var owed = false
+    /// 「必填」之外还有一种「网申必填」：空着不拦简历，只是网申表单要
+    var mark = "必填"
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -830,7 +832,7 @@ struct FormField<Content: View>: View {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(label).foregroundStyle(D.quiet)
                 if required {
-                    Text("必填").foregroundStyle(owed ? D.vermilion : D.faint)
+                    Text(mark).foregroundStyle(owed ? D.vermilion : D.faint)
                 }
             }
             .font(D.tiny)

@@ -10,6 +10,8 @@
  *   [名字](../raw/xxx.md)       → [名字](cvkb://raw/raw%2Fxxx.md)
  * 外壳点到 cvkb:// 就在面板里跳，点到 http(s) 才交给系统浏览器。
  */
+import { linkTarget, resolveFromPage } from './pages.js';
+
 export type KbBlockKind = 'heading' | 'para' | 'list' | 'quote' | 'code' | 'rule';
 
 export interface KbBlock {
@@ -29,20 +31,38 @@ export interface KbBlock {
  */
 export type TitleOf = (slug: string) => string | null;
 
-function inline(s: string, titleOf?: TitleOf): string {
+export interface RenderOptions {
+  /** `[[链接]]` → 页面标识（`[[TCP]]` 指 `concepts/TCP`，见 pages.ts 的 linkResolver）。不给就原样当标识 */
+  resolve?: (target: string) => string | null;
+  /** 正在渲染的那一页：相对链接按它所在的目录解析（子文件夹里的页面多几个 `../`） */
+  slug?: string;
+}
+
+const TEXT_LINK = /\.(md|markdown|txt)$/i;
+
+function inline(s: string, titleOf?: TitleOf, opts: RenderOptions = {}): string {
   return s
     .replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_m, slug: string, label?: string) => {
-      const sl = slug.trim();
+      const target = linkTarget(slug);
+      const sl = opts.resolve?.(target) ?? target;
       const title = titleOf ? titleOf(sl) : sl;
-      const text = (label ?? title ?? sl).trim();
+      const text = (label ?? title ?? target).trim();
       // 还没有的页面照样给链接（点了会说「这页还没有」），只是显示上标出来
       const mark = titleOf && title === null ? '（未建）' : '';
       return `[${text}${mark}](cvkb://page/${encodeURIComponent(sl)})`;
     })
-    .replace(/\]\((?:\.\.\/)?(raw\/[^)\s]+)\)/g, (_m, rel: string) => `](cvkb://raw/${encodeURIComponent(rel)})`);
+    .replace(/\]\((<[^>]+>|[^)\s]+)\)/g, (m, link: string) => {
+      const bare = link.startsWith('<') ? link.slice(1, -1) : link;
+      if (!TEXT_LINK.test(bare)) return m;
+      // 早一版的页面里有直接写 `raw/…` 的，按知识库根认
+      const rel = bare.startsWith('raw/') ? bare : resolveFromPage(opts.slug || 'x', link);
+      if (!rel) return m;
+      if (rel.startsWith('wiki/') && /\.md$/i.test(rel)) return `](cvkb://page/${encodeURIComponent(rel.slice(5, -3))})`;
+      return `](cvkb://raw/${encodeURIComponent(rel)})`;
+    });
 }
 
-export function renderBlocks(md: string, titleOf?: TitleOf): KbBlock[] {
+export function renderBlocks(md: string, titleOf?: TitleOf, opts: RenderOptions = {}): KbBlock[] {
   const out: KbBlock[] = [];
   const lines = md.replace(/\r\n/g, '\n').split('\n');
   let para: string[] = [];
@@ -50,9 +70,9 @@ export function renderBlocks(md: string, titleOf?: TitleOf): KbBlock[] {
   let quote: string[] = [];
 
   const flush = (): void => {
-    if (para.length) { out.push({ kind: 'para', text: inline(para.join(' '), titleOf) }); para = []; }
-    if (list) { out.push({ kind: 'list', ordered: list.ordered, items: list.items.map((i) => inline(i, titleOf)) }); list = null; }
-    if (quote.length) { out.push({ kind: 'quote', text: inline(quote.join('\n'), titleOf) }); quote = []; }
+    if (para.length) { out.push({ kind: 'para', text: inline(para.join(' '), titleOf, opts) }); para = []; }
+    if (list) { out.push({ kind: 'list', ordered: list.ordered, items: list.items.map((i) => inline(i, titleOf, opts)) }); list = null; }
+    if (quote.length) { out.push({ kind: 'quote', text: inline(quote.join('\n'), titleOf, opts) }); quote = []; }
   };
 
   for (let i = 0; i < lines.length; i++) {
@@ -69,7 +89,7 @@ export function renderBlocks(md: string, titleOf?: TitleOf): KbBlock[] {
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
     if (h) {
       flush();
-      out.push({ kind: 'heading', level: h[1]!.length, text: inline(h[2]!.trim(), titleOf) });
+      out.push({ kind: 'heading', level: h[1]!.length, text: inline(h[2]!.trim(), titleOf, opts) });
       continue;
     }
     if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) {

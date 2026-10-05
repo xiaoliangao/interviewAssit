@@ -5,3 +5,5 @@ export * from './diff.js';
 export * from './render.js';
 export * from './lint.js';
 export * from './ingest.js';
+export * from './folder.js';
+export * from './query.js';
