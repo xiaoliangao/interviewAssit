@@ -495,6 +495,8 @@ struct BrowserSidebar: View {
     /// 这一页对应的池里那个岗位的详情。只在认出来的时候有 —— 认不出就不拿左边选中的那个凑，
     /// 不然网页上是一个岗位、旁边写的是另一个
     @State private var detail: JobDetail?
+    /// 读出来的网申表。有值就弹出填表那张 sheet
+    @State private var form: FormReview?
 
     private var tab: WebHost.Tab? { web.tabs.first { $0.id == web.currentId } }
     private var url: String { tab?.url ?? "" }
@@ -510,8 +512,17 @@ struct BrowserSidebar: View {
                     await model.startRecord(jobId)
                     await load()
                 }
-            })
+            },
+            onForm: { Task { await readForm() } })
         .background(D.paper)
+        .paperSheet(item: $form) { r in
+            FormFillSheet(model: model, tabId: web.currentId ?? "", jobHint: model.detail?.jobId,
+                          open: Binding(get: { form != nil }, set: { if !$0 { form = nil } }), review: r)
+        }
+        .onChange(of: form == nil) { closed in
+            // 填过的表要在「记录投递」旁边数得出来
+            if closed { Task { await load() } }
+        }
         // 助手这一轮还在（跑着或刚停）：右上角留一个回到进度的口子，和进度那边的「这一页」对称
         .overlay(alignment: .topTrailing) {
             if model.agent != nil {
@@ -578,6 +589,19 @@ struct BrowserSidebar: View {
         do { outline = try await model.client.webOutline(id) } catch { problem = Self.say(error) }
     }
 
+    /// 读当前页上的表单。左边选中的岗位一起交过去：申请表那一页常认不出是哪个岗位
+    private func readForm() async {
+        guard let id = web.currentId else { return }
+        working = true
+        defer { working = false }
+        problem = nil
+        do {
+            form = try await model.client.formPlan(id, model.detail?.jobId)
+        } catch {
+            problem = Self.say(error)
+        }
+    }
+
     private func ingest() async {
         guard let id = web.currentId else { return }
         working = true
@@ -626,6 +650,7 @@ struct PageVerdict: View {
     let onIngest: () -> Void
     let onOutline: () -> Void
     let onRecord: (String) -> Void
+    var onForm: () -> Void = {}
 
     /// 侧栏的左右边距。比面板页边（32）收一档 —— 300 宽里留 64 的边，正文只剩一半
     private let inset: CGFloat = D.group + 8
@@ -636,6 +661,7 @@ struct PageVerdict: View {
                 VStack(alignment: .leading, spacing: D.between - D.inline) {
                     page
                     if title != nil { job }
+                    if url.hasPrefix("http") { formSection }
                     if let r = result { receipt(r) }
                     if let p = problem {
                         Prose(text: p, font: D.small).foregroundStyle(D.vermilion)
@@ -764,6 +790,19 @@ struct PageVerdict: View {
         }
     }
 
+    // MARK: 网申表
+
+    private var formSection: some View {
+        VStack(alignment: .leading, spacing: D.inline) {
+            SectionHead(text: "网申表")
+            if let n = ctx?.forms, n > 0 {
+                Text("已填写 \(Int(n)) 张，记录投递时一并存档").font(D.small)
+            }
+            Button(working ? "正在读取…" : "填写表单…", action: onForm).disabled(working)
+            note("读取当前页面的表单，确认后再填写。不会提交。")
+        }
+    }
+
     @ViewBuilder private func cooldown(_ cd: WebPageContext_cooldown?) -> some View {
         if let cd, cd.blocked {
             // 全栏唯一可能出现的朱：要不要再投一次同类岗，是你的决定
@@ -868,6 +907,7 @@ let webCheckHTML = """
 \(webCheckCardScript)
 <script>
   const log = document.getElementById('log');
+  document.addEventListener('submit', () => { log.textContent += 'submit\\n'; }, true);
   for (const t of ['input', 'change']) {
     document.addEventListener(t, (e) => {
       const el = e.target;
@@ -1001,6 +1041,35 @@ func runWebCheck() async -> Int32 {
         check("结构大纲", false, error.localizedDescription)
     }
 
+    // 网申：读表 → 只填照个人资料的那几格。读表会记「个人资料缺哪项」、填完会存快照，都是写 ——
+    // 只对指过去的数据目录（一份副本）跑。另开一张干净的合成表单：上面那张已经被 web:check 填过了
+    if ProcessInfo.processInfo.environment["ASSIT_DATA_DIR"] != nil {
+        // 网申只认 http(s) 页面：给合成表单一个保留域名下的地址（.invalid 永远解析不到，不会联网）
+        let ftab = await WebHost.shared.openHTML(webCheckHTML, baseURL: URL(string: "https://form-check.invalid/apply"))
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        do {
+            let r = try await model.client.formPlan(ftab, nil)
+            let copy = r.fields.filter { $0.kind == .copy && $0.checked }
+            let intro = r.fields.first { $0.label == "自我评价" }
+            check("网申读表", intro?.kind == .write && intro?.checked == false && !r.fields.contains { $0.label.contains("提交") },
+                  r.fields.map { "\($0.label)·\($0.kind.rawValue)\($0.checked ? "✓" : "")" }.joined(separator: " "))
+            let o = try await model.client.formFill(FormFillArg0(planId: r.planId, checked: copy.map(\.ref), texts: [:]))
+            var log = ""
+            if case .string(let t)? = try? await WebHost.shared.eval(ftab, "document.getElementById('log').textContent") { log = t }
+            let inputs = log.components(separatedBy: "\n").filter { $0.hasPrefix("input:") }.count
+            check("网申填写", o.filled.count == copy.count && inputs >= copy.count && !o.submitted && !log.contains("submit"),
+                  "勾了 \(copy.count) 项 · 填进 \(o.filled.count) 项 · 页面收到 input \(inputs) 次 · \(log.contains("submit") ? "表单被提交了" : "没有提交")"
+                  + (o.failed.isEmpty ? "" : " · 未能填写 " + o.failed.map(\.label).joined(separator: "、")))
+        } catch {
+            let msg = error.localizedDescription
+            if msg.contains("事实库校验未通过") { out.append("  网申  –  个人资料未通过校验，没法验") }
+            else { check("网申", false, msg) }
+        }
+        WebHost.shared.close(ftab)
+    } else {
+        out.append("  网申  –  跳过（会写数据目录，指 ASSIT_DATA_DIR 到一份副本再跑）")
+    }
+
     // 全览：比视口宽的页要缩到刚好放下，而且**排版视口要跟着变宽** —— 只是画小（magnification）
     // 的话 100vw 的顶栏只铺到一部分宽，那正是要防的样子。页宽取当前视口的 1.6 倍现算 ——
     // 写死一个数的话，窗口一窄就撞上「不缩到一半以下」的下限，测的成了下限而不是适配。本地页，不联网
@@ -1020,7 +1089,31 @@ func runWebCheck() async -> Int32 {
           "视口 \(Int(vw)) · 页宽 \(Int(pw)) · 缩到 \(Int((z * 100).rounded()))% · 排版视口 \(Int(layout)) · 页面缩放 \(pageZoom)")
     // 缩着、还得先滚下去才看得见的卡片：坐标要按缩放和滚动换算，点歪了页面会记 outside 或者根本没收到
     await clickCheck("缩放并滚动后", wide, readTitle: true)
+    // 长页面滚得到底（2026-10-05）：全览时页面以为的视口比露出来的那一块高，最底下那一截滚不出来 ——
+    // 网申表的提交钮就在那一截里。滚到底之后，页尾离视口顶的距离不能超过露出来的高度
+    let boxH = WebHost.shared.current?.superview?.bounds.height ?? 0
+    var tail = -1.0
+    if case .number(let n)? = try? await WebHost.shared.eval(wide, "(() => { window.scrollTo(0, 1e9); return document.documentElement.scrollHeight - window.scrollY; })()") { tail = n }
+    check("长页面滚得到底", tail > 0 && z > 0 && tail <= boxH / z + 2,
+          "页尾离视口顶 \(Int(tail)) · 露出来 \(Int(z > 0 ? boxH / z : 0))（CSS 像素）")
     WebHost.shared.close(wide)
+
+    // 反过来：有一整屏高吸顶栏的页面（BOSS 列表页右边的详情就是这样）照旧让 100vh 铺满框，底下不空一截
+    let sticky = await WebHost.shared.openHTML(
+        "<!doctype html><html><head><title>吸顶页</title></head><body style='margin:0;min-width:\(Int(pw))px'>"
+        + "<div id='side' style='position:sticky;top:0;height:100vh;background:#ece8df'>吸顶栏</div><div style='height:3200px'></div></body></html>")
+    try? await Task.sleep(nanoseconds: 2_600_000_000)
+    // 实际缩放 = 网页视图宽 ÷ 页面自己看到的视口宽（和点击的换算同一个口径）。工具条上的百分比只跟着当前页更新、
+    // magnification 有时报 1.0（CLAUDE.md 里记过），都不可信
+    var vvw = 0.0
+    if case .number(let n)? = try? await WebHost.shared.eval(sticky, "window.visualViewport ? visualViewport.width : innerWidth") { vvw = n }
+    let z2 = vvw > 0 ? Double(WebHost.shared.current?.frame.width ?? 0) / vvw : 0
+    var sideH = 0.0
+    if case .number(let n)? = try? await WebHost.shared.eval(sticky, "document.getElementById('side').getBoundingClientRect().height") { sideH = n }
+    let boxH2 = WebHost.shared.current?.superview?.bounds.height ?? 0
+    check("一整屏吸顶栏铺满", boxH2 > 0 && abs(sideH * z2 - boxH2) <= max(4, boxH2 * 0.02),
+          "吸顶栏画出来 \(Int(sideH * z2)) 点 · 框高 \(Int(boxH2)) 点 · 缩到 \(Int((z2 * 100).rounded()))%")
+    WebHost.shared.close(sticky)
 
     // 真实页面上点一下（排查用）：CV_WEB_CLICK_URL 开那一页，CV_WEB_CLICK_TEXT 指定点哪个元素（字里包含它）。
     // 只点一下、只读回「开出了哪几页」，不登录、不填写。不设就不跑

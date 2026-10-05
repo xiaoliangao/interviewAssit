@@ -1518,10 +1518,12 @@ public struct ElementRef: Codable, Sendable {
     public let placeholder: String?
     public let nearby: String?
     public let required: Bool?
+    public let readonly: Bool?
+    public let maxLength: Double?
     public let value: String?
     public let options: [String]?
 
-    public init(ref: String, tag: String, type: String? = nil, name: String? = nil, id: String? = nil, label: String? = nil, placeholder: String? = nil, nearby: String? = nil, required: Bool? = nil, value: String? = nil, options: [String]? = nil) {
+    public init(ref: String, tag: String, type: String? = nil, name: String? = nil, id: String? = nil, label: String? = nil, placeholder: String? = nil, nearby: String? = nil, required: Bool? = nil, readonly: Bool? = nil, maxLength: Double? = nil, value: String? = nil, options: [String]? = nil) {
         self.ref = ref
         self.tag = tag
         self.type = type
@@ -1531,6 +1533,8 @@ public struct ElementRef: Codable, Sendable {
         self.placeholder = placeholder
         self.nearby = nearby
         self.required = required
+        self.readonly = readonly
+        self.maxLength = maxLength
         self.value = value
         self.options = options
     }
@@ -1879,6 +1883,207 @@ public struct FollowUpResult: Codable, Sendable {
         self.question = question
         self.basis = basis
         self.round = round
+    }
+}
+
+public struct FormFillArg0: Codable, Sendable {
+    public let planId: String
+    public let checked: [String]
+    public let texts: [String: String]
+
+    public init(planId: String, checked: [String], texts: [String: String]) {
+        self.planId = planId
+        self.checked = checked
+        self.texts = texts
+    }
+}
+
+public struct FormFillOutcome: Codable, Sendable {
+    public let fillId: String?
+    public let filled: [FormFillOutcome_filledItem]
+    public let uploaded: [FormFillOutcome_uploadedItem]
+    public let left: [FormFillOutcome_leftItem]
+    public let failed: [FormFillOutcome_failedItem]
+    public let job: FormFillOutcome_job?
+    public let submitted: Bool
+
+    public init(fillId: String? = nil, filled: [FormFillOutcome_filledItem], uploaded: [FormFillOutcome_uploadedItem], left: [FormFillOutcome_leftItem], failed: [FormFillOutcome_failedItem], job: FormFillOutcome_job? = nil, submitted: Bool) {
+        self.fillId = fillId
+        self.filled = filled
+        self.uploaded = uploaded
+        self.left = left
+        self.failed = failed
+        self.job = job
+        self.submitted = submitted
+    }
+}
+
+public struct FormFillOutcome_failedItem: Codable, Sendable {
+    public let ref: String
+    public let label: String
+    public let error: String
+
+    public init(ref: String, label: String, error: String) {
+        self.ref = ref
+        self.label = label
+        self.error = error
+    }
+}
+
+public struct FormFillOutcome_filledItem: Codable, Sendable {
+    public let ref: String
+    public let label: String
+    public let value: String
+
+    public init(ref: String, label: String, value: String) {
+        self.ref = ref
+        self.label = label
+        self.value = value
+    }
+}
+
+public struct FormFillOutcome_job: Codable, Sendable {
+    public let jobId: String
+    public let company: String
+    public let title: String
+    public let from: FormFillOutcome_job_from
+
+    public init(jobId: String, company: String, title: String, from: FormFillOutcome_job_from) {
+        self.jobId = jobId
+        self.company = company
+        self.title = title
+        self.from = from
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum FormFillOutcome_job_from: String, Codable, Sendable, CaseIterable {
+    case page = "page"
+    case selected = "selected"
+}
+
+public struct FormFillOutcome_leftItem: Codable, Sendable {
+    public let ref: String
+    public let label: String
+    public let why: String
+    public let required: Bool
+
+    public init(ref: String, label: String, why: String, required: Bool) {
+        self.ref = ref
+        self.label = label
+        self.why = why
+        self.required = required
+    }
+}
+
+public struct FormFillOutcome_uploadedItem: Codable, Sendable {
+    public let ref: String
+    public let fileName: String
+
+    public init(ref: String, fileName: String) {
+        self.ref = ref
+        self.fileName = fileName
+    }
+}
+
+public struct FormReview: Codable, Sendable {
+    public let planId: String
+    public let url: String
+    public let domain: String
+    public let title: String
+    public let job: FormReview_job?
+    public let resume: FormReview_resume?
+    public let fields: [FormReviewField]
+    public let excludedClaims: Double
+
+    public init(planId: String, url: String, domain: String, title: String, job: FormReview_job? = nil, resume: FormReview_resume? = nil, fields: [FormReviewField], excludedClaims: Double) {
+        self.planId = planId
+        self.url = url
+        self.domain = domain
+        self.title = title
+        self.job = job
+        self.resume = resume
+        self.fields = fields
+        self.excludedClaims = excludedClaims
+    }
+}
+
+public struct FormReview_job: Codable, Sendable {
+    public let jobId: String
+    public let company: String
+    public let title: String
+    public let from: FormReview_job_from
+
+    public init(jobId: String, company: String, title: String, from: FormReview_job_from) {
+        self.jobId = jobId
+        self.company = company
+        self.title = title
+        self.from = from
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum FormReview_job_from: String, Codable, Sendable, CaseIterable {
+    case page = "page"
+    case selected = "selected"
+}
+
+public struct FormReview_resume: Codable, Sendable {
+    public let label: String
+    public let fileName: String
+    public let bytes: Double
+
+    public init(label: String, fileName: String, bytes: Double) {
+        self.label = label
+        self.fileName = fileName
+        self.bytes = bytes
+    }
+}
+
+public struct FormReviewField: Codable, Sendable {
+    public let ref: String
+    public let label: String
+    public let kind: FormReviewField_kind
+    public let value: String?
+    public let suggestion: FormReviewField_suggestion?
+    public let maxLength: Double?
+    public let note: String?
+    public let current: String?
+    public let required: Bool
+    public let checked: Bool
+
+    public init(ref: String, label: String, kind: FormReviewField_kind, value: String? = nil, suggestion: FormReviewField_suggestion? = nil, maxLength: Double? = nil, note: String? = nil, current: String? = nil, required: Bool, checked: Bool) {
+        self.ref = ref
+        self.label = label
+        self.kind = kind
+        self.value = value
+        self.suggestion = suggestion
+        self.maxLength = maxLength
+        self.note = note
+        self.current = current
+        self.required = required
+        self.checked = checked
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum FormReviewField_kind: String, Codable, Sendable, CaseIterable {
+    case unknown = "unknown"
+    case copy = "copy"
+    case upload = "upload"
+    case write = "write"
+    case yours = "yours"
+}
+
+public struct FormReviewField_suggestion: Codable, Sendable {
+    public let text: String
+    public let chars: Double
+    public let claimIds: [String]
+
+    public init(text: String, chars: Double, claimIds: [String]) {
+        self.text = text
+        self.chars = chars
+        self.claimIds = claimIds
     }
 }
 
@@ -6182,8 +6387,9 @@ public struct WebPageContext: Codable, Sendable {
     public let applied: WebPageContext_applied?
     public let cooldown: WebPageContext_cooldown?
     public let resume: WebPageContext_resume?
+    public let forms: Double
 
-    public init(url: String, site: String? = nil, siteLabel: String? = nil, platformJobId: String? = nil, job: WebPageContext_job? = nil, applied: WebPageContext_applied? = nil, cooldown: WebPageContext_cooldown? = nil, resume: WebPageContext_resume? = nil) {
+    public init(url: String, site: String? = nil, siteLabel: String? = nil, platformJobId: String? = nil, job: WebPageContext_job? = nil, applied: WebPageContext_applied? = nil, cooldown: WebPageContext_cooldown? = nil, resume: WebPageContext_resume? = nil, forms: Double) {
         self.url = url
         self.site = site
         self.siteLabel = siteLabel
@@ -6192,6 +6398,7 @@ public struct WebPageContext: Codable, Sendable {
         self.applied = applied
         self.cooldown = cooldown
         self.resume = resume
+        self.forms = forms
     }
 }
 
@@ -6624,6 +6831,21 @@ public extension SidecarClient {
     public func factsSync() async throws -> SyncReport {
         let args: [JSONValue] = []
         return try await call("facts:sync", args)
+    }
+
+    /// `form:fill`
+    public func formFill(_ a0: FormFillArg0) async throws -> FormFillOutcome {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("form:fill", args)
+    }
+
+    /// `form:plan`
+    public func formPlan(_ a0: String, _ a1: String?) async throws -> FormReview {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("form:plan", args)
     }
 
     /// `guard:bless`

@@ -12,6 +12,7 @@ import {
   ucRepomap,
   ucResume,
   ucWeb,
+  ucForm,
   ucAgent,
   ucFindSite,
   HostBrowserBridge,
@@ -402,6 +403,9 @@ export function registerHandlers(): void {
   on('web:context-tab', (tabId: string) => ucWeb.contextForTab(getDb(), webBridge(), tabId));
   on('web:ingest-current', (tabId: string) => ucWeb.ingestCurrent(getDb(), webBridge(), tabId));
   on('web:outline', (tabId: string) => ucWeb.outline(webBridge(), tabId));
+  on('form:plan', (tabId: string, jobHint: string | null) => ucForm.formPlan(getDb(), webBridge(), tabId, { jobHint }));
+  on('form:fill', (input: { planId: string; checked: string[]; texts: Record<string, string> }) =>
+    ucForm.formFill(getDb(), webBridge(), input));
   // 自检：不碰库，只在外壳给的那张合成表单页上把桥走一遍
   on('web:check', (tabId: string, opts: { file: string; probeUrl?: string | null }) =>
     webSelfCheck(webBridge(), tabId, opts));

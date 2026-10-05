@@ -102,6 +102,10 @@ export function SNAPSHOT_JS(limit = 300): string {
     const ph = clean(el.getAttribute('placeholder')); if (ph) item.placeholder = ph;
     const near = nearbyOf(el); if (near) item.nearby = near;
     if (el.required || el.hasAttribute('required') || el.getAttribute('aria-required') === 'true') item.required = true;
+    // 只读的输入框多半是自绘下拉框、日期框露在外面的那一层：写不进去，填表计划要事先知道
+    if (el.readOnly || el.hasAttribute('readonly')) item.readonly = true;
+    const max = parseInt(el.getAttribute('maxlength') || '', 10);
+    if (max > 0) item.maxLength = max;
     if (tag === 'select') {
       item.options = Array.from(el.options).map((o) => clean(o.text));
       const o = el.options[el.selectedIndex];
@@ -348,20 +352,31 @@ export function CLICKABLES_JS(limit = 80): string {
  * 换到左上那一块再试 —— 都压着就把那个控件的字交回去，由 core 判能不能点。落点处最上面的元素必须是它自己或它里面的东西：
  * 被弹层盖住的元素，点下去点到的是弹层。落点在中心附近抖几个像素，人点不会每次都正中
  */
-export function CLICK_POINT_JS(ref: string): string {
+/** `measureOnly`：第二遍只量不滚（第一遍滚过了，见下面 scrolled 那一段） */
+export function CLICK_POINT_JS(ref: string, measureOnly = false): string {
   return `(() => {
   const ref = ${J(assertClickRef(ref))};
+  const measureOnly = ${measureOnly ? 'true' : 'false'};
   const clean = (s) => String(s == null ? '' : s).replace(/\\s+/g, ' ').trim();
   const el = document.querySelector('[data-cv-ref="' + ref + '"]');
   if (!el) return { ok: false, error: '页面上找不到 ' + ref + '：页面已变化' };
-  // 滚到视口的上部，不滚到正中：内置浏览器全览时，页面以为的视口可能比屏幕上露出来的那一块高
-  // （2026-10-04 真跑腾讯：视口 1957 高、露出来 1317），滚到正中的卡片落在露出来的那一块下面。上部总是露着的
-  const vw = window.innerWidth, vh = window.innerHeight;
+  // 滚到视口的上部，不滚到正中：内置浏览器全览时，页面以为的视口（innerHeight）可能比屏幕上露出来的那一块高
+  // （2026-10-04 真跑腾讯：视口 1957 高、露出来 1317），滚到正中的卡片落在露出来的那一块下面。上部总是露着的。
+  // 露出来多高按排版视口（clientHeight）算：全览时它和露出来的那一块一样高、或者更矮，1:1 时等于 innerHeight。
+  // 往回滚只滚到元素在上部为止 —— 页面到底了 scrollIntoView 滚不到顶，再固定往回滚一截会把它推出露出来的那一块（2026-10-05）
+  const vw = window.innerWidth;
+  const vh = Math.min(window.innerHeight, (document.documentElement && document.documentElement.clientHeight) || window.innerHeight);
   const r0 = el.getBoundingClientRect();
-  if (r0.top < vh * 0.12 || r0.bottom > vh * 0.5) {
+  let scrolled = false;
+  if (!measureOnly && (r0.top < vh * 0.12 || r0.bottom > vh * 0.5)) {
     if (el.scrollIntoView) el.scrollIntoView({ block: 'start', inline: 'nearest' });
-    if (window.scrollBy) window.scrollBy(0, -Math.round(vh * 0.2));
+    const r1 = el.getBoundingClientRect();
+    if (window.scrollBy && r1.top < vh * 0.2) window.scrollBy(0, -Math.round(vh * 0.2 - r1.top));
+    scrolled = true;
   }
+  // 滚过了就先不报坐标：全览时页面滚动的上限和画出来的上限不是一个数，WebKit 过一拍才把滚动位置拉回来，
+  // 这时量的坐标会差一截（2026-10-05，点到了卡片上方）。调用方等一拍再问一次
+  if (scrolled) return { ok: false, scrolled: true };
   const r = el.getBoundingClientRect();
   const left = Math.max(r.left, 0), right = Math.min(r.right, vw), top = Math.max(r.top, 0), bottom = Math.min(r.bottom, vh);
   if (right - left < 2 || bottom - top < 2) return { ok: false, error: ref + ' 不在可见区域' };

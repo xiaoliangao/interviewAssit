@@ -250,6 +250,17 @@ export function recordApplication(db: Db, input: RecordInput): RecordedApplicati
        VALUES (?,?,?,?,?,?)`,
     ).run(newId('ff_'), id, input.formDomain ?? '(unknown)', input.formUrl ?? null, formSha, sentAt);
   }
+  // 在内置浏览器里替这个岗位填过、还没归属的表（S4.5）：填的那一刻就存了快照，现在并进这一条投递。
+  // 按岗位并，不按挂牌 —— 填表时认出的挂牌和记录投递时用的可以不是同一条
+  const linked = db.prepare(
+    `UPDATE form_fills SET application_id = ?, submitted_at = ?
+      WHERE application_id IS NULL AND job_id = (SELECT job_id FROM postings WHERE id = ?)`,
+  ).run(id, sentAt, input.postingId);
+  if (linked.changes > 0) {
+    const rows = db.prepare('SELECT snapshot_sha256 s FROM form_fills WHERE application_id = ? AND snapshot_sha256 IS NOT ?')
+      .all(id, formSha) as { s: string }[];
+    for (const r of rows) snapshots.push({ kind: 'form', sha256: r.s, bytes: 0 });
+  }
 
   return { id, applicationKey: pre.applicationKey, sentAt, snapshots, approvalId };
 }

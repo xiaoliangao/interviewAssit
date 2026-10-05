@@ -123,4 +123,8 @@ export const MIGRATIONS: Migration[] = [
     name: "0029_postings_dropped.sql",
     sql: "-- 你删掉、并说了「以后别再收」的挂牌（2026-10-04，用户要求岗位池能删）。\n--\n-- 只删不记的话，下一轮自动采集会把它原样收回来 —— 今天删了二十个不想看的，明天又全回来了。\n-- 「不投这个」（jobs_ignored）是另一件事：它带原因、进口径复盘，岗位本身留着；这里是岗位已经删了，\n-- 只记一个「这个站上的这一条别再收」。\n--\n-- 按挂牌记（站 + 站内 id），不按岗位记：岗位身份键里有城市、职位名，同一个站改一个字就对不上了，\n-- 而站内 id 不变。不连 jobs / postings 的外键 —— 它们已经删掉了。\nCREATE TABLE postings_dropped (\n  platform        TEXT NOT NULL,\n  platform_job_id TEXT NOT NULL,\n  -- 给人看的：哪天删的、删的是什么。将来做「删过的」列表要用\n  title           TEXT,\n  company         TEXT,\n  dropped_at      TEXT NOT NULL DEFAULT (datetime('now')),\n  PRIMARY KEY (platform, platform_job_id)\n);\n",
   },
+  {
+    name: "0030_form_fills_job.sql",
+    sql: "-- 网申填表（S4.5，2026-10-05）：表单快照挂到岗位上。\n--\n-- 填写那一下就已经把字交给了网站 —— 网申页会自动保存，所以「我在那家表里写了什么」\n-- 在点「记录投递」之前就是一个事实，快照当场存（application_id 先空着）。\n-- 记录投递时按岗位把还没归属的那几张表并进去。\n--\n-- 按岗位不按挂牌：同一个岗位挂在官网和 BOSS 两处，填表时认出的是官网那条，\n-- 记录投递时用的可能是另一条 —— 按挂牌对，就永远并不上。\nALTER TABLE form_fills ADD COLUMN job_id TEXT REFERENCES jobs(id) ON DELETE SET NULL;\n-- 填写的时间。原来那列 submitted_at 记的是投递时间（并进投递时写），不是填表的时间\nALTER TABLE form_fills ADD COLUMN filled_at TEXT;\nCREATE INDEX idx_form_fills_job ON form_fills(job_id, application_id);\n",
+  },
 ];

@@ -25,6 +25,7 @@ const KEEP_RULES: { why: string; sql: string }[] = [
   { why: '已生成定制简历', sql: 'SELECT 1 FROM resume_versions WHERE job_id = ?' },
   { why: '有模拟面试记录', sql: 'SELECT 1 FROM interview_sessions WHERE job_id = ?' },
   { why: '有面试录音', sql: 'SELECT 1 FROM interview_recordings WHERE job_id = ?' },
+  { why: '填过网申表', sql: 'SELECT 1 FROM form_fills WHERE job_id = ?' },
   // 忽略过的池子里本来就不显示；留着是为了再采到时不再冒出来，原因还要进口径复盘
   { why: '已忽略', sql: 'SELECT 1 FROM jobs_ignored WHERE job_id = ?' },
 ];

@@ -53,6 +53,8 @@ export const JOB_REFERENCES: Record<string, 'protect' | 'cascade'> = {
   'resume_versions.job_id': 'protect',
   'interview_sessions.job_id': 'protect',
   'interview_recordings.job_id': 'protect',
+  // 填过网申表：字已经交给了网站，那份快照是「我在那家表里写了什么」唯一的记录
+  'form_fills.job_id': 'protect',
 };
 
 const PROTECTED_SQL = `
@@ -63,6 +65,7 @@ const PROTECTED_SQL = `
   OR EXISTS (SELECT 1 FROM resume_versions rv WHERE rv.job_id = j.id)
   OR EXISTS (SELECT 1 FROM interview_sessions se WHERE se.job_id = j.id)
   OR EXISTS (SELECT 1 FROM interview_recordings r WHERE r.job_id = j.id)
+  OR EXISTS (SELECT 1 FROM form_fills ff WHERE ff.job_id = j.id)
 `;
 
 /** 这个挂牌所在的站上一次采集到东西的时间 */

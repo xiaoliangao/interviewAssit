@@ -58,6 +58,8 @@ export interface WebPageContext {
    * 路径只给外壳定位文件框用，界面上不印
    */
   resume: { path: string; label: string } | null;
+  /** 在内置浏览器里替这个岗位填过、还没并进投递记录的网申表。记录投递时一并存档 */
+  forms: number;
 }
 
 export interface WebIngestResult {
@@ -85,7 +87,7 @@ function versionsOrNull(): Versions | null {
 }
 
 /** 采用中的那一版简历的 PDF。HTML 兜底的版本（PDF 没出来）没有可传的文件 */
-function uploadDefault(db: Db, jobId: string | null): WebPageContext['resume'] {
+export function uploadDefault(db: Db, jobId: string | null): WebPageContext['resume'] {
   const forJob = jobId ? adoptedFor(db, jobId) : null;
   const latest = forJob ?? (db
     .prepare(
@@ -146,7 +148,7 @@ export function context(db: Db, url: string, pageJobId: string | null = null): W
   const platformJobId = m?.dom?.jobIdFromUrl(url) ?? (m?.dom ? pageJobId : null);
   const base: WebPageContext = {
     url, site: m?.site ?? null, siteLabel: m?.label ?? null, platformJobId,
-    job: null, applied: null, cooldown: null, resume: null,
+    job: null, applied: null, cooldown: null, resume: null, forms: 0,
   };
   if (!m) {
     // 认得的官网详情页（字节 / 腾讯 / 飞书招聘）：按地址里的岗位 id 认，池里没有也说得出「这是哪个岗位」，
@@ -210,6 +212,8 @@ function withJob(db: Db, base: WebPageContext, posting: { id: string; jobId: str
     applied: pre.alreadyApplied,
     cooldown: { blocked: pre.cooldown.blocked, reason: pre.cooldown.reason, daysAgo: pre.cooldown.daysAgo ?? null },
     resume: uploadDefault(db, posting.jobId),
+    forms: (db.prepare('SELECT COUNT(*) n FROM form_fills WHERE job_id = ? AND application_id IS NULL')
+      .get(posting.jobId) as { n: number }).n,
   };
 }
 

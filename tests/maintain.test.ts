@@ -192,6 +192,8 @@ describe('到期删除：保护名单里的永远不动', () => {
     ['挂着面试记录的', `INSERT INTO interview_sessions (id, kind, label, started_at, job_id) VALUES ('se1', 'mock', '一面', '2026-01-01', ?)`],
     ['挂着录音的', `INSERT INTO interview_recordings (id, label, consent_confirmed_at, started_at, sample_rate, job_id)
                    VALUES ('rec1', '一面', '2026-01-01', '2026-01-01', 16000, ?)`],
+    // 网申填过的表：字已经交给了网站，快照是「我在那家表里写了什么」唯一的记录
+    ['填过网申表的', `INSERT INTO form_fills (id, domain, snapshot_sha256, job_id) VALUES ('ff1', 'jobs.example.cn', 'x', ?)`],
   ])('%s不删', (_what, sql) => {
     const r = expired();
     db.prepare(sql).run(r.jobId);

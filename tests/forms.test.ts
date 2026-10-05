@@ -140,6 +140,14 @@ describe('计划', () => {
     expect(p.willSubmit).toBe(false);
   });
 
+  it('给人看的字段名：旁边的字排在占位提示前面，去掉星号和冒号', () => {
+    const p = planForm(db, 'd.com', 'u', [
+      el({ ref: '@e1', tag: 'textarea', nearby: '自我评价*：', placeholder: '不超过 500 字', name: 'intro' }),
+      el({ ref: '@e2', placeholder: '请输入手机号', name: 'tel' }),
+    ], { profileFields: PROFILE });
+    expect(p.fields.map((f) => f.label)).toEqual(['自我评价', '请输入手机号']);
+  });
+
   it('档案里没有的值降级成「让人填」，不是填空字符串', () => {
     const p = planForm(db, 'd.com', 'u', [el({ ref: '@e1', label: '毕业院校', name: 'school' })], {
       profileFields: {},
@@ -205,7 +213,7 @@ describe('执行：没有提交这条路径', () => {
     });
     expect(b.filled).toEqual([['@e1', '李工'], ['@e3', '五年后端，主导过交易链路重构。']]);
     expect(r.leftToUser.map((x) => x.label)).toEqual(['期望薪资']);
-    expect(r.leftToUser[0]!.why).toContain('只有你知道');
+    expect(r.leftToUser[0]!.why).toContain('自己决定');
     expect(r.submitted).toBe(false);
   });
 

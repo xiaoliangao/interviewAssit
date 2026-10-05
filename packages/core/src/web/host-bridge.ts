@@ -49,7 +49,8 @@ export class HostBrowserBridge implements BrowserBridge {
   readonly name = 'in-app';
   private caps: Promise<WebCapabilities> | null = null;
 
-  constructor(private readonly host: HostCall) {}
+  /** `settleMs`：点击前滚过页面时，等页面把滚动位置定下来的那一拍 */
+  constructor(private readonly host: HostCall, private readonly settleMs = 250) {}
 
   capabilities(): Promise<WebCapabilities> {
     // 一个外壳的能力不会在一次调用中途变。问一次就够 —— 失败了下次再问
@@ -172,10 +173,16 @@ export class HostBrowserBridge implements BrowserBridge {
    * 另一张卡片了 —— 字对不上就不点，抛 `ClickStale` 让调用方重列
    */
   async click(tabId: string, ref: string, expect?: string): Promise<{ text: string; href: string }> {
-    const p = (await this.exec(tabId, CLICK_POINT_JS(ref))) as
+    type Point =
       | { ok: true; x: number; y: number; vw: number; tag: string; text: string; own?: string; href: string; inner?: { tag?: string; text?: string; href?: string } }
-      | { ok: false; error?: string }
+      | { ok: false; error?: string; scrolled?: boolean }
       | null;
+    // 要滚才看得见的元素：脚本先滚、不报坐标，等页面把滚动位置定下来再量（见 CLICK_POINT_JS）
+    let p = (await this.exec(tabId, CLICK_POINT_JS(ref))) as Point;
+    if (p && !p.ok && p.scrolled) {
+      await new Promise((r) => setTimeout(r, this.settleMs));
+      p = (await this.exec(tabId, CLICK_POINT_JS(ref, true))) as Point;
+    }
     if (!p?.ok) throw new Error(p?.error ?? `点不了 ${ref}：页面没有回话`);
     const head = (t: string): string => t.replace(/\s+/g, '').slice(0, 16);
     if (expect !== undefined && head(p.text) !== head(expect)) throw new ClickStale(ref);

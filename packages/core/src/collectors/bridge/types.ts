@@ -53,6 +53,10 @@ export interface ElementRef {
   /** 元素附近的文本。中文站的字段名常常只在旁边的 div 里 */
   nearby?: string;
   required?: boolean;
+  /** 只读：自绘下拉框、日期选择器外面那一层常是这样，写不进去 */
+  readonly?: boolean;
+  /** 页面限的字数（maxlength）。叙事字段的建议按它截 */
+  maxLength?: number;
   value?: string;
   options?: string[];
 }

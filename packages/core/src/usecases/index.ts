@@ -7,6 +7,7 @@ export * as ucClaims from './claims.js';
 export * as ucResume from './resume.js';
 export * as ucRepomap from './repomap.js';
 export * as ucWeb from './web.js';
+export * as ucForm from './form.js';
 export * as ucKb from './kb.js';
 export * as ucAgent from './collect-agent.js';
 export * as ucFindSite from './find-site.js';

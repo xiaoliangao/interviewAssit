@@ -23,6 +23,7 @@ import type { BridgeTab } from '../collectors/bridge/types.js';
 import type { WebCapabilities, WebClickPoint, WebClickResult, WebUploadFile, WebUploadReadBack } from '../web/types.js';
 import type { WebCheckReport, WebClickCheck } from '../web/selfcheck.js';
 import type { WebIngestResult, WebOutlineResult, WebPageContext } from '../usecases/web.js';
+import type { FormFillOutcome, FormReview } from '../usecases/form.js';
 import type { AutoTickResult, CollectTargetView } from '../usecases/ingest.js';
 import type { DetectResult } from '../collectors/detect.js';
 import type { AgentGoal, AgentRunView, AgentSetup } from '../usecases/collect-agent.js';
@@ -455,6 +456,13 @@ export interface IpcProtocol {
   'web:ingest-current': { params: [tabId: string]; result: WebIngestResult };
   /** 把眼前这一页的结构存成文本（标签 / class / 短文本，不带正文），给开发者对着写选择器 */
   'web:outline': { params: [tabId: string]; result: WebOutlineResult };
+  /**
+   * 网申（plan S4.5）：读当前页上的表单，出一份给人看的计划 —— 照档案填的、要你确认的文字、留给你的。
+   * 不写页面。jobHint 是左边选中的岗位：申请表那一页常认不出是哪个岗位
+   */
+  'form:plan': { params: [tabId: string, jobHint: string | null]; result: FormReview };
+  /** 只填勾了的那几格；文字要你确认过的。表单变了就不填。不提交、不点任何按钮 */
+  'form:fill': { params: [input: { planId: string; checked: string[]; texts: Record<string, string> }]; result: FormFillOutcome };
 
   // ── 采集助手（plan S5.6）：模型每一步从固定动作表里挑一个，外壳一步一调、画出来 ──
   /** 能用哪些站、默认的目标说明（由采集目标和打分口径拼出来） */
@@ -793,6 +801,8 @@ export const CHANNELS = [
   'web:context-tab',
   'web:ingest-current',
   'web:outline',
+  'form:plan',
+  'form:fill',
   'agent:setup',
   'agent:start',
   'agent:step',

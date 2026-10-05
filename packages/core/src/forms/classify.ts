@@ -21,6 +21,8 @@ export interface FieldMatch {
   fieldClass: FieldClass;
   /** 命中的档案 key（registry 才有） */
   profileKey: string | null;
+  /** 命中的那条规则（三类都有）：决策字段拿它找默认值，叙事字段拿它决定出哪种建议 */
+  ruleKey?: string | null;
   /** 0–1。低于阈值不自动填 —— 见 MIN_CONFIDENCE */
   confidence: number;
   /** 凭什么这么判的。必须能说出来，否则出错时没法查 */
@@ -112,7 +114,7 @@ const WEIGHTS: [keyof ElementRef, number][] = [
 export function classifyField(el: ElementRef): FieldMatch {
   // 文件上传单独一类：它不是「填」，是「传」
   if (el.type === 'file') {
-    return { ref: el.ref, fieldClass: 'registry', profileKey: '__resume__', confidence: 0.9, evidence: 'type=file' };
+    return { ref: el.ref, fieldClass: 'registry', profileKey: '__resume__', ruleKey: '__resume__', confidence: 0.9, evidence: 'type=file' };
   }
 
   let best: FieldMatch = { ref: el.ref, fieldClass: 'unknown', profileKey: null, confidence: 0, evidence: '没有规则命中' };
@@ -129,6 +131,7 @@ export function classifyField(el: ElementRef): FieldMatch {
           ref: el.ref,
           fieldClass: rule.cls,
           profileKey: rule.cls === 'registry' ? rule.key : null,
+          ruleKey: rule.key,
           confidence: w,
           evidence: `${String(src)}「${text.slice(0, 30)}」命中 ${rule.key}`,
         };

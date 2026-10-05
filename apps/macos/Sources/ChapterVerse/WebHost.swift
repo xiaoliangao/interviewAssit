@@ -47,6 +47,15 @@ final class WebHost: NSObject, ObservableObject {
     /// - 缩外面那层视图的 bounds（AppKit 的坐标缩放）：独立小程序里好好的，放进 App 里 WebKit
     ///   算可见区域时看不到这层缩放，只画左上角一块
     /// 都不往页面里注入任何东西；页面自己的 CSS 缩放始终是 1
+    ///
+    /// 高度另有一个坑（2026-10-05）：magnification 让页面以为自己的视口是「视图 ÷ 缩放」那么高，
+    /// 而视图本身已经是「可见 ÷ 缩放」—— 页面以为的视口比露出来的那一块高出 1/缩放 倍，
+    /// 滚动范围按它算，于是长页面最底下那一截永远滚不出来（63% 时 2905 高的页最后 850 像素看不见），
+    /// 网申表最底下的提交钮就在那一截里。所以高度按页面分两种（`appLike`，见 measure）：
+    /// - 整页滚动的普通页面：视图和框一样高 —— 页面以为的视口正好是露出来的那一块，滚得到底；
+    ///   代价是 100vh 只有框高的「缩放」那么多，普通页面不靠它排版
+    /// - 整页不滚的应用式页面、或者有一整屏高的吸顶 / 固定栏（BOSS 列表页右边的详情）：视图照旧
+    ///   「可见 ÷ 缩放」那么高，100vh 正好铺满框；这类页面底下那一截是无限加载区或者根本不滚
     @Published var fitToWidth: Bool = (UserDefaults.standard.object(forKey: "browser.fit") as? Bool) ?? true {
         didSet {
             UserDefaults.standard.set(fitToWidth, forKey: "browser.fit")
@@ -93,6 +102,8 @@ final class WebHost: NSObject, ObservableObject {
     /// 助手上一次点击的时刻。紧接着页面要开新标签页（腾讯的卡片就是），那一页不抢焦点 —— 是助手点出来的，不是人
     private var agentClickAt: Date = .distantPast
     private var ids: [ObjectIdentifier: String] = [:]
+    /// 这一页是不是应用式页面（见 fitToWidth 的注释）。没量过按是算 —— 和以前一样，量完再改
+    private var appLike: [ObjectIdentifier: Bool] = [:]
     private var observers: [String: [NSKeyValueObservation]] = [:]
     private var waiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     private var seq = 0
@@ -128,10 +139,11 @@ final class WebHost: NSObject, ObservableObject {
     }
 
     /// 自检用：把一张内置的合成页装进一个新标签页。不联网
-    func openHTML(_ html: String) async -> String {
+    /// `baseURL`：页面自己的地址（location.href）。只决定页面认为自己在哪，不发请求 —— 网申自检要一个 https 地址
+    func openHTML(_ html: String, baseURL: URL? = nil) async -> String {
         let (id, w) = makeTab(configuration)
         show(id, background: false)
-        w.loadHTMLString(html, baseURL: nil)
+        w.loadHTMLString(html, baseURL: baseURL)
         await waitLoad(id, timeoutMs: 10_000)
         return id
     }
@@ -159,6 +171,7 @@ final class WebHost: NSObject, ObservableObject {
         w.uiDelegate = nil
         w.removeFromSuperview()
         ids.removeValue(forKey: ObjectIdentifier(w))
+        appLike.removeValue(forKey: ObjectIdentifier(w))
         observers.removeValue(forKey: id)
         if let o = frameObservers.removeValue(forKey: id) { NotificationCenter.default.removeObserver(o) }
         resumeWaiters(id)
@@ -374,11 +387,24 @@ final class WebHost: NSObject, ObservableObject {
 
     // MARK: 全览
 
-    /// 内容宽度和排版视口宽度（都是 CSS 像素）。只读两个数、不碰 DOM —— 这是视口适配，不是页面逻辑，
-    /// 所以不走 core 的脚本表：Windows 那边 WebView2 有自己的 ZoomFactor，要的也不是这段
+    /// 内容宽度、排版视口宽度（CSS 像素），和「是不是应用式页面」：整页不滚，或者有一整屏高的吸顶 / 固定栏。
+    /// 只读、不改 DOM —— 这是视口适配，不是页面逻辑，所以不走 core 的脚本表：
+    /// Windows 那边 WebView2 有自己的 ZoomFactor，要的也不是这段
     private static let layoutWidthJS = """
-        [Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0),
-         document.documentElement.clientWidth]
+        (() => {
+          const d = document.documentElement, ch = d.clientHeight;
+          let tall = d.scrollHeight <= ch + 2;
+          // 逐个元素走一遍，不按任何选择器找：外壳不认识任何站的页面结构
+          if (!tall && document.body) {
+            const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+            for (let el = walk.nextNode(); el && !tall; el = walk.nextNode()) {
+              if (el.offsetHeight < ch * 0.7) continue;
+              const p = getComputedStyle(el).position;
+              if (p === 'sticky' || p === 'fixed') tall = true;
+            }
+          }
+          return [Math.max(d.scrollWidth, document.body ? document.body.scrollWidth : 0), d.clientWidth, tall ? 1 : 0];
+        })()
         """
 
     /// 按站记宽度用的键。本地装进来的页（about:blank）没有 host，按协议名记
@@ -388,9 +414,16 @@ final class WebHost: NSObject, ObservableObject {
     private func measure(_ w: WKWebView) {
         guard let host = Self.siteKey(w) else { return }
         w.evaluateJavaScript(Self.layoutWidthJS, in: nil, in: .defaultClient) { [weak self] r in
-            guard case .success(let v) = r, let a = v as? [Double], a.count == 2, a[0] > a[1] + 2 else { return }
+            guard case .success(let v) = r, let a = v as? [Double], a.count == 3 else { return }
             Task { @MainActor in
                 guard let self else { return }
+                let key = ObjectIdentifier(w)
+                let app = a[2] > 0
+                if self.appLike[key] != app {
+                    self.appLike[key] = app
+                    self.refit(w)
+                }
+                guard a[0] > a[1] + 2 else { return }
                 self.minWidths[host] = CGFloat(a[0])
                 // 只记真网站的；自检装进来的本地页（about:blank）不往偏好里写
                 if w.url?.host != nil {
@@ -420,8 +453,10 @@ final class WebHost: NSObject, ObservableObject {
         if fitToWidth, let host = Self.siteKey(w), let mw = minWidths[host], mw > 0 {
             z = max(0.5, min(1, vw / mw))
         }
-        // 框不是翻转坐标（原点在左下）：要贴左上角，原点往下挪出多出来的那一截
-        let frame = NSRect(x: 0, y: vh - vh / z, width: vw / z, height: vh / z).integral
+        // 框不是翻转坐标（原点在左下）：要贴左上角，原点往下挪出多出来的那一截。
+        // 高度：应用式页面「可见 ÷ 缩放」（100vh 铺满框），普通页面和框一样高（滚得到底），见 fitToWidth
+        let h = (appLike[ObjectIdentifier(w)] ?? true) ? vh / z : vh
+        let frame = NSRect(x: 0, y: vh - h, width: vw / z, height: h).integral
         if w.frame != frame { w.frame = frame }
         if abs(w.magnification - z) > 0.002 { w.setMagnification(z, centeredAt: .zero) }
         if id == currentId, zoom != z { zoom = z }

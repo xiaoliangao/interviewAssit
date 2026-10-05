@@ -1235,6 +1235,11 @@ struct ShotView: View {
                 // sheet 在真界面里由 paperSheet 给纸底；摆进截图得自己给，不然深色外观下字是白底白字
                 ManualJobSheet(model: model, open: .constant(true), selected: $selected)
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(D.paper)
+            case .jobs where subTab == "form" || subTab == "formdone":
+                // 网申填表那张 sheet（内置浏览器侧栏「填写表单…」弹出来的），同上；字是写死的示例
+                FormFillSheet(model: model, tabId: "", jobHint: nil, open: .constant(true), review: FormReview.shotSample,
+                              shotOutcome: subTab == "formdone" ? FormFillOutcome.shotSample : nil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(D.paper)
             case .jobs where subTab == "delete":
                 DeleteJobsSheet(model: model, jobs: model.jobGroups.flatMap { $0.jobs }.prefix(3).map { (id: $0.jobId, title: $0.title, company: $0.company) },
                                 open: .constant(true))
