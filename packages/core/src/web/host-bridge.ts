@@ -130,7 +130,9 @@ export class HostBrowserBridge implements BrowserBridge {
     if (!r?.ok) throw new Error(`没写进 ${ref}：${r?.error ?? '页面没有回话'}`);
     // 写成功看读回值。受控组件可能当场把值改掉（格式化、截断、拒收），
     // 那时「调用没抛」和「值进去了」是两回事
-    if (r.value !== value) {
+    // 只差分隔符的算收下了：手机号框按国家区号把「13800138000」排成「138 0013 8000」（Greenhouse），日期框把「-」换成「.」
+    const bare = (s: string): string => s.replace(/[\s\-–—()（）.\/]/g, '');
+    if (r.value !== value && bare(r.value ?? '') !== bare(value)) {
       throw new Error(`${ref} 写进去「${value}」，读回来是「${r.value ?? ''}」`);
     }
   }

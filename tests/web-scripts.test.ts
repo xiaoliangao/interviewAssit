@@ -115,7 +115,8 @@ describe('FILL_JS：写进去、派事件、读回来', () => {
     const r = page.run<{ ok: boolean; value: string }>(FILL_JS('@e1', '张三'));
     expect(r).toEqual({ ok: true, value: '张三' });
     expect(seen).toEqual(['张三']);
-    expect(el.fired).toEqual(['input:name', 'change:name']);
+    // 补的那对按键是最后一个字，不是回车（Lever 的地点框只听按键）
+    expect(el.fired).toEqual(['input:name', 'change:name', 'keydown:name:三', 'keyup:name:三']);
   });
 
   it('textarea 同样', () => {

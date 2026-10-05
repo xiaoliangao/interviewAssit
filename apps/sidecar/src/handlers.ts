@@ -281,6 +281,20 @@ async function exclusive<T>(what: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * 助手一步一调（采集助手、找官网、网申助手、自动投递）：锁被别人占着就等一会儿再进，最多五分钟。
+ * 直接报错的话外壳那一圈就停了 —— 一轮自动投递跑到一半，被刚好开跑的一次采集打断
+ */
+async function exclusiveWait<T>(what: string, fn: () => Promise<T>, maxMs = 5 * 60_000): Promise<T> {
+  browserRunAt = Date.now();
+  const until = Date.now() + maxMs;
+  while (busy && Date.now() < until) await new Promise((r) => setTimeout(r, 500));
+  return exclusive(what, fn);
+}
+
+/** 内置浏览器最近一次被一轮助手用的时间。自动采集看它让一拍：两边都要翻那个浏览器 */
+let browserRunAt = 0;
+
 /** 任务名会进报错原样上屏 */
 const TASK_WORD: Record<string, string> = {
   '扫邮箱': '检查邮件', 'import-archive': '导入压缩包', clone: '导入仓库', 'repo-scan': '扫描', 'repo-map': '生成结构图',
@@ -373,8 +387,9 @@ export function registerHandlers(): void {
     ucIngest.saveCollectTarget(getDb(), input));
   // 到点时手动的那一轮还没跑完：这一拍让过去，不报错 —— 下一拍还会来
   on('sources:auto-tick', async (opts: { userActive: boolean }) => {
-    if (busy) {
-      return { everyHours: 0, ran: [], skipped: [{ sourceId: '*', reason: `正在${busy}` }], scored: 0,
+    const browserInUse = Date.now() - browserRunAt < 3 * 60_000 || ucAutoApply.autoApplyBusy();
+    if (busy || browserInUse) {
+      return { everyHours: 0, ran: [], skipped: [{ sourceId: '*', reason: busy ? `正在${busy}` : '内置浏览器正在使用' }], scored: 0,
                maintenance: null };
     }
     return exclusive('自动采集', () =>
@@ -426,7 +441,7 @@ export function registerHandlers(): void {
     return ucAgent.agentView(r);
   });
   on('agent:step', (runId: string) =>
-    exclusive('助手搜索', async () =>
+    exclusiveWait('助手搜索', async () =>
       ucAgent.agentView(await ucAgent.stepAgentRun(getDb(), agentRunOf(runId), { bridge: webBridge() }))));
   // 不进锁：停下要在一步跑到一半的时候也能按（那一步会在下一个检查点自己收手）
   on('agent:stop', (runId: string) => ucAgent.agentView(ucAgent.stopAgentRun(agentRunOf(runId))));
@@ -439,14 +454,14 @@ export function registerHandlers(): void {
     return ucFindSite.findSiteView(r);
   });
   on('agent:find-site-step', (runId: string) =>
-    exclusive('查找官网', async () =>
+    exclusiveWait('查找官网', async () =>
       ucFindSite.findSiteView(await ucFindSite.stepFindSite(getDb(), findRunOf(runId), { bridge: webBridge() }))));
   on('agent:find-site-stop', (runId: string) => ucFindSite.findSiteView(ucFindSite.stopFindSite(findRunOf(runId))));
   // 网申助手。同上：一轮在内存里、一步一调、和采集共用锁。模型只挑「这一格填哪条资料」，值由程序照原样写；不提交、不保存
   on('form-agent:start', (input: { tabId: string; jobHint: string | null }) =>
     ucFormAgent.startFormAgent(getDb(), webBridge(), input));
   on('form-agent:step', (runId: string) =>
-    exclusive('网申填写', () => ucFormAgent.stepFormAgent(getDb(), runId, { bridge: webBridge() })));
+    exclusiveWait('网申填写', () => ucFormAgent.stepFormAgent(getDb(), runId, { bridge: webBridge() })));
   on('form-agent:stop', (runId: string) => ucFormAgent.stopFormAgent(getDb(), runId));
   on('form-agent:fixtures', () => FORM_FIXTURES.map(({ id, title, baseUrl, html }) => ({ id, title, baseUrl, html })));
   on('form-agent:check', (input: { tabId: string; fixtureId: string; resumePath: string }) =>
@@ -455,9 +470,9 @@ export function registerHandlers(): void {
   // 自动投递：待投队列逐个跑。同上：一轮在内存里、一步一调、和采集共用锁；提交只走 ucAutoApply 里那条窄路
   on('auto-apply:start', (input: { mode: 'review' | 'direct' }) => ucAutoApply.startAutoApply(getDb(), { mode: input.mode }));
   on('auto-apply:step', (runId: string) =>
-    exclusive('自动投递', () => ucAutoApply.stepAutoApply(getDb(), runId, { bridge: webBridge() })));
+    exclusiveWait('自动投递', () => ucAutoApply.stepAutoApply(getDb(), runId, { bridge: webBridge() })));
   on('auto-apply:confirm', (runId: string, jobId: string) =>
-    exclusive('自动投递', () => ucAutoApply.confirmAutoApplyItem(getDb(), runId, jobId, { bridge: webBridge() })));
+    exclusiveWait('自动投递', () => ucAutoApply.confirmAutoApplyItem(getDb(), runId, jobId, { bridge: webBridge() })));
   on('auto-apply:skip', (runId: string, jobId: string) => ucAutoApply.skipAutoApplyItem(runId, jobId));
   on('auto-apply:resume', (runId: string) => ucAutoApply.resumeAutoApply(runId));
   on('auto-apply:stop', (runId: string) => ucAutoApply.stopAutoApply(runId));

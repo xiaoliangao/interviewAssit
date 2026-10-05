@@ -19,8 +19,11 @@ type Listener = (e: StubEvent) => void;
 export class StubEvent {
   target: StubElement | null = null;
   readonly bubbles: boolean;
-  constructor(readonly type: string, init?: { bubbles?: boolean }) {
+  /** 键盘事件的键名（KeyboardEvent 也用这个类） */
+  readonly key?: string;
+  constructor(readonly type: string, init?: { bubbles?: boolean; key?: string }) {
     this.bubbles = Boolean(init?.bubbles);
+    if (init?.key !== undefined) this.key = init.key;
   }
 }
 
@@ -147,7 +150,7 @@ export class StubElement extends StubNode {
   dispatchEvent(e: StubEvent): boolean {
     e.target = this;
     for (let n: StubElement | null = this; n; n = e.bubbles ? n.parentNode : null) {
-      n.fired.push(`${e.type}:${this.getAttribute('name') ?? this.localName}`);
+      n.fired.push(`${e.type}:${this.getAttribute('name') ?? this.localName}${e.key !== undefined ? `:${e.key}` : ''}`);
       for (const l of n.listeners) if (l.type === e.type) l.fn(e);
     }
     return true;
@@ -313,6 +316,8 @@ function parseInto(root: StubElement, html: string): void {
 export interface StubPage {
   document: StubElement & { body: StubElement; title: string; getElementById(id: string): StubElement | null };
   scrolls: number;
+  /** 有焦点的元素（document.activeElement）。假外壳点到输入框时设上 */
+  active: StubElement | null;
   /** 在「页面」里跑一段脚本，返回值过一遍 JSON —— 和外壳交回 sidecar 的一样 */
   run<T = unknown>(js: string): T;
   /** 按选择器取一个节点；测试里断言事件、值用 */
@@ -327,9 +332,11 @@ export function stubPage(html: string, url = 'https://example.test/'): StubPage 
   Object.defineProperty(doc, 'title', { get: () => doc.querySelector('title')?.textContent.trim() ?? '' });
   Object.defineProperty(doc, 'getElementById', { value: (id: string) => doc.querySelector(`#${id}`) });
   Object.defineProperty(body, 'scrollHeight', { value: 4000 });
+  Object.defineProperty(doc, 'activeElement', { get: () => page.active ?? body });
   const page: StubPage = {
     document: doc,
     scrolls: 0,
+    active: null,
     run: (js) => {
       const r = vm.runInContext(js, ctx);
       return r === undefined ? (undefined as never) : JSON.parse(JSON.stringify(r));
@@ -355,7 +362,7 @@ export function stubPage(html: string, url = 'https://example.test/'): StubPage 
     location: { href: url, pathname: new URL(url).pathname },
     window: { scrollTo: () => { page.scrolls += 1; }, scrollBy: () => undefined, innerWidth: 1200, innerHeight: 800 },
     getComputedStyle: (e: StubElement) => ({
-      cursor: e.styleOf('cursor') || 'auto', display: e.styleOf('display') || 'block',
+      cursor: e.styleOf('cursor') || 'auto', display: e.styleOf('display') || 'block', position: e.styleOf('position') || 'static',
       visibility: e.styleOf('visibility') || 'visible', opacity: e.styleOf('opacity') || '1',
     }),
     HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement,

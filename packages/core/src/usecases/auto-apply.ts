@@ -76,6 +76,8 @@ interface Item extends AutoApplyItem {
 
 interface Run {
   runId: string;
+  /** 最近一次有人碰它（开始、走一步、继续、确认提交）。见 autoApplyBusy */
+  touched: number;
   mode: AutoApplyMode;
   items: Item[];
   cursor: number;
@@ -126,6 +128,18 @@ function view(run: Run): AutoApplyView {
   };
 }
 
+/**
+ * 这一轮还占着内置浏览器：在跑，或者停下来等你登录 / 处理验证（还要接着跑）。自动采集这时让一拍 ——
+ * 它也要用内置浏览器，而且和自动投递共用一把锁：等登录的那几分钟里它拿走锁，「继续」就被挡回来，整轮断掉
+ * （2026-10-05 真跑：字节停在登录页，自动采集趁空开跑，「继续」报「正在自动采集」）。
+ * 半小时没人碰的不算（停在登录页就走开了，别让自动采集一直等到重启）
+ */
+export function autoApplyBusy(now = Date.now()): boolean {
+  const last = [...runs.values()].pop();
+  if (!last || now - last.touched > 30 * 60_000) return false;
+  return !last.done || last.stop === 'login' || last.stop === 'risk';
+}
+
 export function currentAutoApply(): AutoApplyView | null {
   const last = [...runs.values()].pop();
   return last ? view(last) : null;
@@ -150,7 +164,7 @@ export function startAutoApply(db: Db, input: AutoApplyStartInput): AutoApplyVie
   for (const [k, r] of runs) if (r.done) runs.delete(k);
   const take = queue.slice(0, AUTO_APPLY_LIMITS.items);
   const run: Run = {
-    runId: newId('aa_'), mode: input.mode, cursor: 0, done: false, stop: null, message: null,
+    runId: newId('aa_'), touched: Date.now(), mode: input.mode, cursor: 0, done: false, stop: null, message: null,
     deferred: queue.length - take.length, resume, startedAt: new Date().toISOString(), lastEnd: 0, profile: input.profile,
     items: take.map((q) => ({
       jobId: q.jobId, company: q.company, title: q.title, status: 'pending', why: null, url: null, tabId: null,
@@ -164,7 +178,8 @@ export function startAutoApply(db: Db, input: AutoApplyStartInput): AutoApplyVie
 export function stopAutoApply(runId: string): AutoApplyView {
   const run = runs.get(runId);
   if (!run) throw new AutoApplyNotFound();
-  if (!run.done) { run.done = true; run.stop = 'stopped'; run.message = '已停止'; }
+  // 停在登录页 / 验证页等你的那一轮也要能停：不然它一直是「等你继续」，自动采集也一直让着它
+  if (!run.done || run.stop === 'login' || run.stop === 'risk') { run.done = true; run.stop = 'stopped'; run.message = '已停止'; }
   return view(run);
 }
 
@@ -172,6 +187,7 @@ export function stopAutoApply(runId: string): AutoApplyView {
 export function resumeAutoApply(runId: string): AutoApplyView {
   const run = runs.get(runId);
   if (!run) throw new AutoApplyNotFound();
+  run.touched = Date.now();
   if (run.done && (run.stop === 'login' || run.stop === 'risk')) {
     run.done = false; run.stop = null; run.message = null;
     const it = run.items[run.cursor];
@@ -193,6 +209,7 @@ export function skipAutoApplyItem(runId: string, jobId: string): AutoApplyView {
 export async function stepAutoApply(db: Db, runId: string, deps: AutoApplyDeps): Promise<AutoApplyView> {
   const run = runs.get(runId);
   if (!run) throw new AutoApplyNotFound();
+  run.touched = Date.now();
   if (run.done) return view(run);
   const { bridge } = deps;
   const sleep = deps.sleep ?? realSleep;
@@ -234,10 +251,11 @@ export async function stepAutoApply(db: Db, runId: string, deps: AutoApplyDeps):
 
       case 'opening': {
         const st = await pageState(bridge, it.tabId!);
-        if (st.captcha) return halt('risk', `${host(st.url)} 出现了验证，已停下。请在页面上处理后点「继续」，或停止。`);
+        // 先认登录：登录页上带着图形验证码的，也是先登录（两样都要人来，说「登录」人知道该干什么）
         if (st.loginWall || /login|passport|signin|sso/i.test(pathOf(st.url))) {
           return halt('login', `需要登录 ${host(st.url)}。请在内置浏览器中登录后点「继续」。`);
         }
+        if (st.captcha) return halt('risk', `${host(st.url)} 出现了验证，已停下。请在页面上处理后点「继续」，或停止。`);
         if (await hasForm(bridge, it.tabId!)) {
           const v = await startFormAgent(db, bridge, {
             tabId: it.tabId!, jobHint: it.jobId, apply: true, resumePath: run.resume?.path, profile: run.profile,
@@ -291,8 +309,8 @@ export async function stepAutoApply(db: Db, runId: string, deps: AutoApplyDeps):
         if (!v.done) return view(run);
         // 填着填着被换到登录页（登录过期）：整轮停下等你
         const st = await pageState(bridge, it.tabId!).catch(() => null);
-        if (st?.captcha) return halt('risk', `${host(st.url)} 出现了验证，已停下。请在页面上处理后点「继续」，或停止。`);
         if (st?.loginWall) return halt('login', `需要登录 ${host(st.url)}。请在内置浏览器中登录后点「继续」。`);
+        if (st?.captcha) return halt('risk', `${host(st.url)} 出现了验证，已停下。请在页面上处理后点「继续」，或停止。`);
         const gaps = gapsOf(v);
         // 投递记录要的是「实际发出去的那个 PDF」：没有采用的简历就不替你直接提交
         if (!run.resume) gaps.push('没有可用的简历（在「简历」中采用一版正式版）');
@@ -324,6 +342,7 @@ export async function stepAutoApply(db: Db, runId: string, deps: AutoApplyDeps):
 export async function confirmAutoApplyItem(db: Db, runId: string, jobId: string, deps: AutoApplyDeps): Promise<AutoApplyView> {
   const run = runs.get(runId);
   if (!run) throw new AutoApplyNotFound();
+  run.touched = Date.now();
   const it = run.items.find((x) => x.jobId === jobId);
   if (!it || it.status !== 'review' || !it.tabId) return view(run);
   await submit(db, run, it, deps, 'auto-apply:confirm');

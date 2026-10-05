@@ -45,6 +45,9 @@ export function FORM_OUTLINE_JS(maxLines = 600): string {
   const widget = (el) => {
     let date = false, select = false;
     if (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup')) select = true;
+    // 手机号、邮箱这类框不是下拉框：Greenhouse 的手机号外面包着国际区号组件（iti--allow-dropdown），
+    // 按往上几层的类名认就成了「下拉框」，打开没有选项、一格填不上（2026-10-05 真跑）
+    else if (el.tagName.toLowerCase() === 'input' && ['tel', 'email', 'url', 'number', 'password'].includes(String(el.getAttribute('type') || '').toLowerCase())) return undefined;
     for (let p = el, i = 0; p && p !== document.body && i < 5; p = p.parentElement, i++) {
       const t = tokens(p);
       if (t.some((x) => DATE.test(x) && !/color/.test(x))) date = true;
@@ -57,6 +60,19 @@ export function FORM_OUTLINE_JS(maxLines = 600): string {
   // 所以标签的字不进正文，挂在那一格上当它的值
   const CHIP = /(^|-|_)(tag|chip|selection-item|tags-text)(-|_|$)/;
   const isChip = (el) => tokens(el).some((x) => CHIP.test(x) && !/close|remove|icon/.test(x));
+  // 单选的值（react-select 的 single-value）和「Select...」这种占位提示：也不进正文，值挂在那一格上
+  const PH = /^(请选择|请输入|请搜索|选择|输入|可多选|--|select|choose|please)/i;
+  const isPlaceholder = (el) => tokens(el).some((x) => /placeholder/i.test(x)) && PH.test(clean(el.innerText || ''));
+  const isValue = (el) => tokens(el).some((x) => /single-?value|selected-?value/i.test(x));
+  // 装着某个输入框的下拉外壳（往上六层里最外面那个带下拉类名、只装着一个输入框的）
+  const fieldBox = (el) => {
+    let box = null;
+    for (let p = el, i = 0; p && p !== document.body && i < 6; p = p.parentElement, i++) {
+      if (p.querySelector && p.querySelectorAll('[data-cv-ref^="@e"]').length > 1) break;
+      if (tokens(p).some((x) => SELECT.test(x) && !NOT_SELECT.test(x)) && p.querySelector('[data-cv-ref^="@e"]')) box = p;
+    }
+    return box;
+  };
   const selectBox = (el) => {
     for (let p = el, i = 0; p && p !== document.body && i < 6; p = p.parentElement, i++) {
       if (tokens(p).some((x) => SELECT.test(x) && !NOT_SELECT.test(x))) return p;
@@ -67,7 +83,26 @@ export function FORM_OUTLINE_JS(maxLines = 600): string {
     const box = selectBox(el);
     if (!box) return [];
     const found = Array.from(box.querySelectorAll('*')).filter((x) => isChip(x) && shown(x) && !Array.from(x.querySelectorAll('*')).some(isChip));
-    return found.map((x) => clean(x.innerText || x.textContent)).filter(Boolean).slice(0, 12);
+    const chips = found.map((x) => clean(x.innerText || x.textContent)).filter(Boolean).slice(0, 12);
+    if (chips.length) return chips;
+    // 单选的组件库下拉框（react-select）：选上的字画在输入框旁边的一个 div 里，输入框本身是空的 ——
+    // 取装着这一个输入框、一格大小的最外层那个外壳显示的字，去掉占位提示（「Select...」）
+    // 往上找到装着字段名（<label>、aria-labelledby 指的那个）的那一层就停：Greenhouse 的 select__container 里连字段名一起装着
+    const by = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((i) => i && document.getElementById(i)).filter(Boolean);
+    let top = null;
+    for (let p = el.parentElement, i = 0; p && p !== document.body && i < 6; p = p.parentElement, i++) {
+      const r = p.getBoundingClientRect ? p.getBoundingClientRect() : { width: 0, height: 0 };
+      if (r.height > 90 || r.width > 900) break;
+      if (p.querySelectorAll('[data-cv-ref^="@e"]').length > 1) break;
+      if (p.querySelector('label') || by.some((x) => p.contains(x))) break;
+      if (tokens(p).some((x) => SELECT.test(x) && !NOT_SELECT.test(x))) top = p;
+    }
+    if (!top) return [];
+    let text = clean(top.innerText || '');
+    for (const ph of Array.from(top.querySelectorAll('*')).filter(isPlaceholder)) {
+      const t = clean(ph.innerText || ''); if (t) text = clean(text.replace(t, ' '));
+    }
+    return text && text.length <= 60 ? [text] : [];
   };
   const hints = {};
   const chips = {};
@@ -91,7 +126,7 @@ export function FORM_OUTLINE_JS(maxLines = 600): string {
       if (r.width < 1 && r.height < 1) return;
     }
     const block = !st || !String(st.display || 'block').startsWith('inline');
-    if (isChip(el) && selectBox(el)) return;
+    if ((isChip(el) || isValue(el) || isPlaceholder(el)) && selectBox(el)) return;
     if (block) flush();
     if (/^@e/.test(ref)) {
       flush(); out.push({ t: 'ref', ref });
@@ -100,6 +135,9 @@ export function FORM_OUTLINE_JS(maxLines = 600): string {
     }
     if (/^@k/.test(ref)) {
       const inner = Array.from(el.querySelectorAll('[data-cv-ref^="@e"]'));
+      // 下拉框外壳里那颗展开钮（react-select 的「Toggle flyout」）：这一格已经由里面的输入框代表了，
+      // 再列一行「下拉框 =「Toggle flyout」」，模型会当成这一格已经有值
+      if (!inner.length && fieldBox(el)) return;
       const big = inner.length > 2 || inner.some((x) => x.tagName.toLowerCase() !== 'input');
       flush();
       out.push({ t: 'ref', ref, inner: big ? [] : inner.map((x) => x.getAttribute('data-cv-ref')) });
@@ -155,6 +193,11 @@ export function OPTIONS_JS(limit = 200): string {
     }
     return !!(el.querySelector && el.querySelector('a[href^="#"]'));
   };
+  // 自己写的建议列表（Lever 的地点框）：浮层里一排同类的 div，没有角色、不是 li、类名也不是组件库的。
+  // 认法：父元素的类名像结果列表、在浮层里、有同标签同类名的兄弟（像「结果 / 建议」的父元素一个就够）
+  const RESULTS_STRONG = /(result|suggest|complete|typeahead)/;
+  const RESULTS = /(result|suggest|complete|typeahead|dropdown|options|listbox|menu|popup|popper)/;
+  const stableCls = (x) => tokens(x).filter((t) => !/(active|current|selected|checked|hover|focus|highlight)/i.test(t) && !/^is-/.test(t)).join(' ');
   const pick = (el) => {
     const tag = el.tagName.toLowerCase();
     if (navLike(el)) return false;
@@ -164,6 +207,15 @@ export function OPTIONS_JS(limit = 200): string {
       const list = el.closest ? el.closest('ul, ol') : null;
       const tag2 = list ? tokens(list).join(' ') + ' ' + (list.getAttribute('role') || '') : '';
       return !!list && (LIST.test(tag2) || floating(el));
+    }
+    if (tag === 'div' || tag === 'span' || tag === 'a') {
+      const p = el.parentElement;
+      const cls = stableCls(el);
+      if (!p || !cls || !floating(el)) return false;
+      const pc = tokens(p).join(' ');
+      if (!RESULTS.test(pc)) return false;
+      const same = Array.from(p.children).filter((x) => x.tagName === el.tagName && stableCls(x) === cls).length;
+      return same >= (RESULTS_STRONG.test(pc) ? 1 : 2);
     }
     return false;
   };
@@ -356,6 +408,9 @@ export function TYPE_FOCUSED_JS(value: string): string {
   const proto = tag === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
   el.dispatchEvent(new Event('input', { bubbles: true }));
+  // 同 FILL_JS：只听按键才去查的搜索框，补一对普通字符键（不发回车）
+  const k = v.slice(-1);
+  if (k && k.trim()) { el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k })); el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: k })); }
   return { ok: true, value: el.value };
 })()`;
 }
@@ -428,8 +483,10 @@ export const APPLY_STATE_JS = `(() => {
     if (!t || t.length > 60 || !shown(el)) continue;
     shorts.push(t);
   }
-  const CAPTCHA = /验证码|安全验证|滑块|拖动|人机验证|请完成验证|向右滑动|captcha|verify you are human/i;
-  const LOGIN = /扫码登录|微信登录|QQ登录|账号登录|密码登录|手机号登录|验证码登录|短信登录|^登录$/i;
+  // 不认光秃秃的「验证码」：登录页上的「获取验证码」「验证码登录」是短信验证码，那是登录，不是风控
+  // （2026-10-05 真跑：字节的登录页被当成了验证页，整轮停在「出现了验证」）
+  const CAPTCHA = /图形验证码|请输入图中|点击图中|依次点击|拼图|安全验证|滑块|拖动|人机验证|请完成验证|向右滑动|captcha|verify you are human/i;
+  const LOGIN = /扫码登录|微信登录|QQ登录|账号登录|密码登录|手机号登录|手机号码登录|邮箱登录|验证码登录|短信登录|获取验证码|^登录$/i;
   const SUCCESS = /投递成功|提交成功|申请成功|报名成功|成功投递|简历已投递|已投递|已提交|感谢(您|你)?的?(投递|申请)|application (has been )?(submitted|received)|thank you for (applying|your application)/i;
   const ERR = '[role=alert], [class*="error"], [class*="invalid"], [class*="explain"], [class*="warning"], [class*="message-notice"], [class*="el-message"], [class*="toast"]';
   const errors = [];

@@ -9,7 +9,7 @@ import type { Db } from '../db/index.js';
 import { readRubricDraft } from '../facts/edit.js';
 import { loadFactsOrThrow } from '../facts/validate.js';
 import {
-  DATE_FORMATS, asksAboutOthers, buildLibrary, formatDate, inferDateFmt, matchOption, norm, parseDate, regionPath, sameDate,
+  DATE_FORMATS, asksAboutOthers, buildLibrary, formatDate, inferDateFmt, matchOption, norm, parseDate, placeEnglish, regionPath, sameDate,
   type DateFmt, type LibItem, type YMD,
 } from '../forms/library.js';
 import { FORM_FIXTURES, SAMPLE_PROFILE, compareFixture, type FixtureCheckItem } from '../forms/fixtures.js';
@@ -300,6 +300,8 @@ async function observe(bridge: BrowserBridge, tabId: string, run: Run): Promise<
   const inherited = new Map<string, string>();
   lines.forEach((l, i) => {
     if (l.t === 'text') {
+      // 单独一行的必填标记（Lever 的「✱」）不是字段名：字段名在它上一行
+      if (/^[*＊✱✳※]+$/.test(l.s.trim())) return;
       const next = lines[i + 1];
       if (!next || next.t === 'text') heading = l.s;
       pending.push(l.s);
@@ -604,7 +606,7 @@ const fieldName = (obs: Obs, ref: string): string => {
   // 页面明写的标签（label for / aria）排在前面：紧挨着的那行字可能是「+86」这种前缀；
   // 单个字的（范围框中间的「至」）不算字段名
   const name = e?.label || ([...own].length >= 2 ? own : '') || e?.placeholder || obs.inherited.get(ref) || c?.text || '';
-  return name.replace(/[*＊:：]/g, '').trim().slice(0, 30) || '未命名的一项';
+  return name.replace(/[*＊✱:：]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30) || '未命名的一项';
 };
 
 const sourceOf = (it: LibItem): Filled['source'] => (it.kind === 'answer' ? 'answer' : it.kind === 'pref' ? 'preference' : 'profile');
@@ -776,12 +778,56 @@ async function typeText(run: Run, obs: Obs, e: ElementRef, it: LibItem, fmt: Dat
       v = f.value;
     }
   }
+  // 英文表上的地名、国家写英文（Lever 的地点框写「上海」什么都不出、页面记「No location」）。同一条资料，换个写法
+  if (!it.date && !it.long) v = typeQueries(v, fieldName(obs, e.ref))[0]!;
   if (e.maxLength && [...v].length > e.maxLength) {
     return { ok: false, text: `资料有 ${[...v].length} 字，此项最多 ${e.maxLength} 字` };
   }
+  const before = new Set((await readOptions(deps.bridge, run.tabId).catch(() => ({ options: [] as OptionItem[] }))).options.map((o) => o.sig));
   await deps.bridge.fill(run.tabId, e.ref, v);
+  // 边打边出建议的框（Lever 的地点、自建站的学校）：只写字不点建议，页面那头记的还是「没选」（Lever 写着 No location）。
+  // 冒出来的建议里有和资料是一回事的那一项（同一个地方、同一个说法，不认包含）就点它；没有就收起来，字照样留着
+  const sug = await suggestion(run, obs, e, it, v, before, deps);
+  if (sug) {
+    record(run, obs, e.ref, it, sug, 'text', fingerprintOf(e, obs.fields));
+    return { ok: true, text: `已选择「${fieldName(obs, e.ref)}」：${sug}`, note: `已从建议里选「${sug}」` };
+  }
   record(run, obs, e.ref, it, v, 'text', fingerprintOf(e, obs.fields));
   return { ok: true, text: `已填写「${fieldName(obs, e.ref)}」：${short(it, v)}`, note: `已填（${it.key}）` };
+}
+
+const shownText = (r: { value?: string; input?: string; around?: string } | null): string => `${r?.value ?? ''} ${r?.input ?? ''} ${r?.around ?? ''}`;
+
+/** 写完字之后冒出来的建议：对上就点、读回框里的字；对不上（或没有）收起弹层，返回 null */
+async function suggestion(
+  run: Run, obs: Obs, e: ElementRef, it: LibItem, v: string, before: Set<string>, deps: FormAgentDeps,
+): Promise<string | null> {
+  if (it.long || it.secret) return null;
+  const sleep = deps.sleep ?? realSleep;
+  const settle = deps.settleMs ?? 350;
+  let fresh: OptionItem[] = [];
+  for (let k = 0; k < 3 && !fresh.length; k++) {
+    await sleep(settle + k * 300);
+    fresh = (await readOptions(deps.bridge, run.tabId).catch(() => ({ options: [] as OptionItem[] }))).options.filter((o) => !before.has(o.sig) && !o.off);
+  }
+  if (!fresh.length) return null;
+  const m = matchOption(it.value, fresh.map((o) => o.text), { bool: it.bool });
+  if ('error' in m) {
+    await closePopup(deps.bridge, run.tabId, obs, before);
+    return null;
+  }
+  const target = fresh[m.index]!;
+  await deps.bridge.click!(run.tabId, target.ref, target.text, { form: true });
+  await sleep(settle);
+  const back = await readRef(deps.bridge, run.tabId, e.ref);
+  return (back?.value || target.text).trim() || null;
+}
+
+/** 下拉框里打字搜什么：资料原文，加上英文说法（地名、国家）。字段名是英文的先搜英文 */
+function typeQueries(value: string, field: string): string[] {
+  const en = placeEnglish(value) ?? (norm(value) === '中国' ? 'China' : null);
+  if (!en || en === value) return [value];
+  return /[\u4e00-\u9fff]/.test(field) ? [value, en] : [en, value];
 }
 
 const short = (it: LibItem, v: string): string => ([...v].length > 24 ? `${[...v].slice(0, 24).join('')}…` : v);
@@ -855,6 +901,7 @@ async function dropdown(
   const v = valueFor(it, fmt);
   if ('error' in v) return { ok: false, text: v.error };
   const before = new Set((await readOptions(bridge, run.tabId)).options.map((o) => o.sig));
+  const shownBefore = norm(shownText(await readRef(bridge, run.tabId, trigger.read)));
   await openTrigger(run, obs, trigger, deps);
   await sleep(settle);
   let o = await readOptions(bridge, run.tabId);
@@ -890,14 +937,19 @@ async function dropdown(
     if ('error' in m && o.typing && i === 0 && !hint) {
       // 选项多的（民族、学校）只画出前十几项：在搜索框里打字，让它自己筛。
       // 学校、专业这类是边打边去服务端查的：结果要过一会儿才回来，等几轮再说没有
-      // （2026-10-05 腾讯校招：打完字半秒去看，什么都没有；下一步再填，上一回的结果才冒出来）
-      await bridge.exec(run.tabId, TYPE_FOCUSED_JS(part));
-      for (let k = 0; k < 6; k++) {
-        await sleep(settle + 150 + k * 250);
-        o = await readOptions(bridge, run.tabId);
-        pool = poolOf(o);
-        list = pool.filter((x) => !x.off);
-        m = matchOption(part, list.map((x) => x.text), { bool: it.bool });
+      // （2026-10-05 腾讯校招：打完字半秒去看，什么都没有；下一步再填，上一回的结果才冒出来）。
+      // 英文表的地点、国家搜中文什么都不出（Greenhouse 打「上海」空着、打「Shanghai」出「Shanghai, China」）：
+      // 再用英文搜一次；字段名是英文的就先搜英文。对不对上仍然拿资料原文比（samePlaceEn、别名）
+      for (const q of typeQueries(part, fieldName(obs, trigger.ref))) {
+        await bridge.exec(run.tabId, TYPE_FOCUSED_JS(q));
+        for (let k = 0; k < 6; k++) {
+          await sleep(settle + 150 + k * 250);
+          o = await readOptions(bridge, run.tabId);
+          pool = poolOf(o);
+          list = pool.filter((x) => !x.off);
+          m = matchOption(part, list.map((x) => x.text), { bool: it.bool });
+          if (!('error' in m)) break;
+        }
         if (!('error' in m)) break;
       }
     }
@@ -932,10 +984,11 @@ async function dropdown(
   let missing: string[] = [];
   for (let t = 0; t < 3; t++) {
     if (t) await sleep(Math.max(settle, 300));
-    const shown = await readRef(bridge, run.tabId, trigger.read);
-    const text = norm(`${shown?.value ?? ''} ${shown?.input ?? ''} ${shown?.around ?? ''}`);
+    const text = norm(shownText(await readRef(bridge, run.tabId, trigger.read)));
+    // 外壳上只画一截的也算：Greenhouse 的手机区号选了「China +86」，外壳上只写「+86」。要求是点之前没有、点之后冒出来、并且是选项里的一截
+    const abbreviated = (c: string): boolean => text.length >= 2 && text !== shownBefore && norm(c).includes(text);
     missing = (parts.length > 1 ? chosen.slice(-1) : chosen)
-      .filter((c) => !text.includes(norm(c)) && !text.includes(norm(c.replace(/[(（].*$/, ''))));
+      .filter((c) => !text.includes(norm(c)) && !text.includes(norm(c.replace(/[(（].*$/, ''))) && !abbreviated(c));
     if (!missing.length) break;
   }
   if (missing.length) return { ok: false, text: `已点击「${missing.join('、')}」，但页面没有显示` };
@@ -1116,7 +1169,9 @@ async function finalize(db: Db, run: Run, deps: FormAgentDeps): Promise<void> {
     if (!e) continue;
     const v = (e.value ?? '').trim();
     const want = f.how === 'date' ? parseDate(f.value) : null;
-    const ok = f.how === 'date' ? (!want || sameDate(v, want)) : norm(v) === norm(f.value);
+    // 只差分隔符的算一样（手机号框把号码排成「138 0013 8000」）
+    const sep = (x: string): string => norm(x).replace(/[-–—()（）.\/]/g, '');
+    const ok = f.how === 'date' ? (!want || sameDate(v, want)) : sep(v) === sep(f.value);
     if (ok) continue;
     lost.add(f);
     run.failed.push({ field: f.field, why: v ? `填写过「${f.value.slice(0, 20)}」，现为「${v.slice(0, 20)}」` : f.how === 'date' ? '选择后没有生效' : '填写后被页面清空' });

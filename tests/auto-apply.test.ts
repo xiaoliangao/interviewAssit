@@ -218,6 +218,28 @@ describe('自动投递：只跑待投队列，提交只走那条窄路', () => {
     expect(v.items.map((x) => x.status)).toEqual(['submitted', 'submitted']);
   });
 
+  it('短信验证码登录页（字节那样：「手机号码登录」「获取验证码」，没有密码框）是登录，不是验证；停着等登录时自动采集让开，半小时没人碰就不让了', async () => {
+    addJob('1', '甲公司');
+    const routes = site({
+      '/job/1': detail('1', `<button data-rect="10,300,120,30" data-go="/campus/sign">投递简历</button>`),
+      '/campus/sign': '<html><body><div>手机号码登录</div><div>邮箱登录</div><input name="mobile" placeholder="请输入手机号"><input name="code" placeholder="请输入验证码"><button>获取验证码</button></body></html>',
+    });
+    const r = await runAll('review', routes);
+    expect(r.v.stop).toBe('login');
+    expect(ucAutoApply.autoApplyBusy()).toBe(true);
+    expect(ucAutoApply.autoApplyBusy(Date.now() + 31 * 60_000)).toBe(false);
+    ucAutoApply.stopAutoApply(r.v.runId);
+    expect(ucAutoApply.autoApplyBusy()).toBe(false);
+  });
+
+  it('申请表里自带短信验证（手机号旁边一颗「获取验证码」）照样填，不当成风控', async () => {
+    addJob('1', '甲公司');
+    const withSms = form('1').replace('</form>', '<div class="item"><span>短信验证码</span><input name="sms"><button type="button">获取验证码</button></div></form>');
+    const r = await runAll('review', site({ '/apply/1': withSms }));
+    expect(r.v.stop).not.toBe('risk');
+    expect(r.v.items[0]!.status).toBe('review');
+  });
+
   it('入口被盖住点不着：换下一颗入口；都点不着就再试几步，最后才算没完成', async () => {
     addJob('1', '甲公司');
     // 第一颗「投递简历」被一层浮层整个盖住（点下去点到的是浮层），第二颗露着

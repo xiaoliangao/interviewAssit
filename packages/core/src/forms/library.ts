@@ -95,6 +95,30 @@ export function buildLibrary(profile: Profile, opts: { cities?: string[]; now?: 
     });
   }
 
+  // 姓、名分开问的（英文表几乎都是 First / Last Name，国内也有「姓」「名」两格）：从全名拆。拆不准的不拆 ——
+  // 英文名哪段是姓，只在认得中文姓的拼音、或者有一段全大写时才判（「Liang Yang」和「Yang Liang」从字面上分不出来）
+  const has = (k: string): boolean => Boolean(profile.fields[k]);
+  const zhName = profile.fields['name.zh'] ? String(profile.fields['name.zh']) : '';
+  const zh = zhName ? splitZhName(zhName) : null;
+  if (zh && !has('name.family')) {
+    add({ key: 'name.family', group: '基本信息', label: '姓', value: zh.family, kind: 'basic', personal: true });
+    add({ key: 'name.given', group: '基本信息', label: '名', value: zh.given, kind: 'basic', personal: true });
+  }
+  const en = profile.fields['name.en'] ? splitEnName(String(profile.fields['name.en']), zh?.family) : null;
+  if (en && !has('name.en_first')) {
+    add({ key: 'name.en_first', group: '基本信息', label: '英文名（First Name）', value: en.first, kind: 'basic', personal: true });
+    add({ key: 'name.en_last', group: '基本信息', label: '英文姓（Last Name）', value: en.last, kind: 'basic', personal: true });
+  }
+  // 现居城市在内地：国家就是中国（英文表的「Country」、手机号的国家区号）；城市再给一份英文名，英文表的地点框要它
+  const city = profile.fields.city ? String(profile.fields.city) : '';
+  const path = city ? regionPath(city) : null;
+  if (path && !OUTSIDE_MAINLAND.has(path[1]!) && !has('country')) {
+    add({ key: 'country', group: '基本信息', label: '国家 / 地区', value: '中国', kind: 'basic', personal: true });
+  }
+  if (path && CITY_EN[path[2]!] && !has('city.en')) {
+    add({ key: 'city.en', group: '基本信息', label: '现居城市（英文）', value: CITY_EN[path[2]!]!, kind: 'basic', personal: true });
+  }
+
   // ── 教育经历 ──
   profile.records.education.forEach((e, i) => {
     const n = i + 1;
@@ -335,6 +359,125 @@ export function regionPath(city: string): string[] | null {
   const prov = PROVINCE_OF[core];
   return prov ? ['中国', prov, core] : null;
 }
+
+const OUTSIDE_MAINLAND = new Set(['香港', '澳门', '台湾']);
+
+/**
+ * 英文表的地点：Greenhouse、Lever 的地点框打「上海」什么都搜不出，打「Shanghai」才出「Shanghai, China」（2026-10-05 真跑）。
+ * 只收上面那张表里的城市和省；拼写照各家地图服务的写法（Xi'an、Inner Mongolia）
+ */
+const CITY_EN: Record<string, string> = {
+  北京: 'Beijing', 上海: 'Shanghai', 天津: 'Tianjin', 重庆: 'Chongqing',
+  广州: 'Guangzhou', 深圳: 'Shenzhen', 珠海: 'Zhuhai', 佛山: 'Foshan', 东莞: 'Dongguan', 中山: 'Zhongshan', 惠州: 'Huizhou', 汕头: 'Shantou', 江门: 'Jiangmen', 湛江: 'Zhanjiang', 肇庆: 'Zhaoqing',
+  杭州: 'Hangzhou', 宁波: 'Ningbo', 温州: 'Wenzhou', 嘉兴: 'Jiaxing', 湖州: 'Huzhou', 绍兴: 'Shaoxing', 金华: 'Jinhua', 台州: 'Taizhou', 舟山: 'Zhoushan', 衢州: 'Quzhou', 丽水: 'Lishui',
+  南京: 'Nanjing', 苏州: 'Suzhou', 无锡: 'Wuxi', 常州: 'Changzhou', 南通: 'Nantong', 扬州: 'Yangzhou', 镇江: 'Zhenjiang', 徐州: 'Xuzhou', 泰州: 'Taizhou', 盐城: 'Yancheng', 连云港: 'Lianyungang', 淮安: "Huai'an", 宿迁: 'Suqian',
+  成都: 'Chengdu', 绵阳: 'Mianyang', 德阳: 'Deyang', 宜宾: 'Yibin', 南充: 'Nanchong', 武汉: 'Wuhan', 宜昌: 'Yichang', 襄阳: 'Xiangyang',
+  长沙: 'Changsha', 株洲: 'Zhuzhou', 湘潭: 'Xiangtan', 岳阳: 'Yueyang', 衡阳: 'Hengyang', 西安: "Xi'an", 咸阳: 'Xianyang', 宝鸡: 'Baoji',
+  济南: 'Jinan', 青岛: 'Qingdao', 烟台: 'Yantai', 潍坊: 'Weifang', 临沂: 'Linyi', 淄博: 'Zibo', 威海: 'Weihai',
+  福州: 'Fuzhou', 厦门: 'Xiamen', 泉州: 'Quanzhou', 漳州: 'Zhangzhou', 合肥: 'Hefei', 芜湖: 'Wuhu', 蚌埠: 'Bengbu', 郑州: 'Zhengzhou', 洛阳: 'Luoyang', 开封: 'Kaifeng',
+  石家庄: 'Shijiazhuang', 保定: 'Baoding', 唐山: 'Tangshan', 廊坊: 'Langfang', 沈阳: 'Shenyang', 大连: 'Dalian', 长春: 'Changchun', 吉林: 'Jilin', 哈尔滨: 'Harbin', 大庆: 'Daqing',
+  南昌: 'Nanchang', 赣州: 'Ganzhou', 九江: 'Jiujiang', 太原: 'Taiyuan', 大同: 'Datong', 昆明: 'Kunming', 大理: 'Dali', 贵阳: 'Guiyang', 遵义: 'Zunyi',
+  南宁: 'Nanning', 桂林: 'Guilin', 柳州: 'Liuzhou', 海口: 'Haikou', 三亚: 'Sanya', 兰州: 'Lanzhou', 西宁: 'Xining', 银川: 'Yinchuan', 乌鲁木齐: 'Urumqi', 拉萨: 'Lhasa',
+  呼和浩特: 'Hohhot', 包头: 'Baotou', 香港: 'Hong Kong', 澳门: 'Macau', 台北: 'Taipei', 新北: 'New Taipei', 台中: 'Taichung', 高雄: 'Kaohsiung',
+};
+const PROV_EN: Record<string, string> = {
+  北京: 'Beijing', 上海: 'Shanghai', 天津: 'Tianjin', 重庆: 'Chongqing', 广东: 'Guangdong', 浙江: 'Zhejiang', 江苏: 'Jiangsu', 四川: 'Sichuan', 湖北: 'Hubei',
+  湖南: 'Hunan', 陕西: 'Shaanxi', 山东: 'Shandong', 福建: 'Fujian', 安徽: 'Anhui', 河南: 'Henan', 河北: 'Hebei', 辽宁: 'Liaoning', 吉林: 'Jilin', 黑龙江: 'Heilongjiang',
+  江西: 'Jiangxi', 山西: 'Shanxi', 云南: 'Yunnan', 贵州: 'Guizhou', 广西: 'Guangxi', 海南: 'Hainan', 甘肃: 'Gansu', 青海: 'Qinghai', 宁夏: 'Ningxia', 新疆: 'Xinjiang',
+  西藏: 'Tibet', 内蒙古: 'Inner Mongolia', 香港: 'Hong Kong', 澳门: 'Macau', 台湾: 'Taiwan',
+};
+const enKey = (s: string): string =>
+  norm(s).replace(/['’`]/g, '').replace(/(municipality|province|autonomousregion|specialadministrativeregion|sar|sheng|shi|city|prefecture)$/, '');
+// 英文同名的两座城市（台州 / 泰州都是 Taizhou）不反查：拿英文名认不出是哪一座
+const CORE_OF_EN = new Map<string, string>();
+for (const [zh, e] of Object.entries(CITY_EN)) CORE_OF_EN.set(enKey(e), CORE_OF_EN.has(enKey(e)) ? '' : zh);
+const CHINA = new Set(['china', 'chn', 'cn', 'prc', 'mainlandchina', 'chinamainland', 'peoplesrepublicofchina', '中国', '中国大陆', '中国内地']);
+
+/** 资料里的城市在英文表上搜什么：「上海」→ Shanghai；不认得的不猜 */
+export function placeEnglish(value: string): string | null {
+  return CITY_EN[placeCore(value)] ?? null;
+}
+
+/**
+ * 「上海」和英文表的地点选项是不是同一个地方：「Shanghai, China」「Shanghai, Shanghai Municipality, Shanghai, CHN」「Hangzhou, Zhejiang, China」是；
+ * 「Shanghai, North Carolina, United States」「Shanghai, AL, USA」不是（同名的美国小镇），「Taizhou, Jiangsu, China」对台州也不是（那是泰州）。
+ * 第一段要是这座城市，后面每一段只能是它自己、它的省、或者中国
+ */
+function samePlaceEn(value: string, option: string): boolean {
+  if (!/[a-z]/i.test(option)) return false;
+  const core = PROVINCE_OF[placeCore(value)] ? placeCore(value) : CORE_OF_EN.get(enKey(value)) || undefined;
+  if (!core) return false;
+  const city = enKey(CITY_EN[core] ?? '');
+  const prov = enKey(PROV_EN[PROVINCE_OF[core]!] ?? '');
+  const parts = option.split(/[,，]/).map((x) => enKey(x)).filter(Boolean);
+  if (!parts.length || parts[0] !== city) return false;
+  return parts.slice(1).every((x) => x === city || x === prov || CHINA.has(x));
+}
+
+/** 复姓。不在表里的按第一个字是姓 */
+const COMPOUND_SURNAMES = ['欧阳', '司马', '上官', '诸葛', '东方', '皇甫', '尉迟', '公孙', '慕容', '长孙', '宇文', '司徒', '令狐', '夏侯', '轩辕', '端木', '西门', '南宫', '独孤', '呼延', '闻人', '赫连', '澹台', '公羊', '万俟', '申屠', '钟离', '太史', '濮阳', '淳于', '单于', '百里', '东郭', '司空'];
+
+/** 「林知远」→ 林 / 知远；带「·」的（少数民族、外文译名）和长度不像的不拆 */
+export function splitZhName(name: string): { family: string; given: string } | null {
+  const n = name.replace(/\s+/g, '');
+  if (!/^[\u4e00-\u9fff]{2,4}$/.test(n)) return null;
+  const family = COMPOUND_SURNAMES.find((x) => n.startsWith(x) && n.length > x.length) ?? n[0]!;
+  return { family, given: n.slice(family.length) };
+}
+
+/** 常见姓的拼音：用来认英文名里哪一段是姓。多音的都写上（曾 zeng、单 shan）*/
+const SURNAME_PINYIN: Record<string, string[]> = {
+  王: ['wang'], 李: ['li', 'lee'], 张: ['zhang', 'chang'], 刘: ['liu', 'lau'], 陈: ['chen', 'chan'], 杨: ['yang'], 黄: ['huang', 'wong'], 赵: ['zhao'], 吴: ['wu', 'ng'], 周: ['zhou', 'chow'],
+  徐: ['xu'], 孙: ['sun'], 马: ['ma'], 朱: ['zhu'], 胡: ['hu'], 郭: ['guo'], 何: ['he', 'ho'], 高: ['gao'], 林: ['lin', 'lam'], 罗: ['luo', 'law'],
+  郑: ['zheng', 'cheng'], 梁: ['liang'], 谢: ['xie'], 宋: ['song'], 唐: ['tang'], 许: ['xu'], 韩: ['han'], 冯: ['feng'], 邓: ['deng'], 曹: ['cao'],
+  彭: ['peng'], 曾: ['zeng'], 肖: ['xiao'], 萧: ['xiao'], 田: ['tian'], 董: ['dong'], 袁: ['yuan'], 潘: ['pan'], 于: ['yu'], 蒋: ['jiang'], 蔡: ['cai'],
+  余: ['yu'], 杜: ['du'], 叶: ['ye'], 程: ['cheng'], 苏: ['su'], 魏: ['wei'], 吕: ['lv', 'lu', 'lyu'], 丁: ['ding'], 任: ['ren'], 沈: ['shen'],
+  姚: ['yao'], 卢: ['lu'], 姜: ['jiang'], 崔: ['cui'], 钟: ['zhong'], 谭: ['tan'], 陆: ['lu'], 汪: ['wang'], 范: ['fan'], 金: ['jin'], 石: ['shi'],
+  廖: ['liao'], 贾: ['jia'], 夏: ['xia'], 韦: ['wei'], 付: ['fu'], 傅: ['fu'], 方: ['fang'], 白: ['bai'], 邹: ['zou'], 孟: ['meng'], 熊: ['xiong'],
+  秦: ['qin'], 邱: ['qiu'], 江: ['jiang'], 尹: ['yin'], 薛: ['xue'], 闫: ['yan'], 阎: ['yan'], 段: ['duan'], 雷: ['lei'], 侯: ['hou'], 龙: ['long'],
+  史: ['shi'], 陶: ['tao'], 黎: ['li'], 贺: ['he'], 顾: ['gu'], 毛: ['mao'], 郝: ['hao'], 龚: ['gong'], 邵: ['shao'], 万: ['wan'], 钱: ['qian'],
+  严: ['yan'], 覃: ['qin'], 武: ['wu'], 戴: ['dai'], 莫: ['mo'], 孔: ['kong'], 向: ['xiang'], 汤: ['tang'], 常: ['chang'], 温: ['wen'], 康: ['kang'],
+  施: ['shi'], 文: ['wen'], 牛: ['niu'], 樊: ['fan'], 葛: ['ge'], 邢: ['xing'], 安: ['an'], 齐: ['qi'], 易: ['yi'], 乔: ['qiao'], 伍: ['wu'],
+  庞: ['pang'], 颜: ['yan'], 倪: ['ni'], 庄: ['zhuang'], 聂: ['nie'], 章: ['zhang'], 鲁: ['lu'], 岳: ['yue'], 翟: ['zhai'], 殷: ['yin'], 詹: ['zhan'],
+  申: ['shen'], 欧: ['ou'], 耿: ['geng'], 关: ['guan'], 兰: ['lan'], 焦: ['jiao'], 俞: ['yu'], 左: ['zuo'], 柳: ['liu'], 甘: ['gan'], 祝: ['zhu'],
+  包: ['bao'], 宁: ['ning'], 尚: ['shang'], 符: ['fu'], 舒: ['shu'], 阮: ['ruan'], 柯: ['ke'], 纪: ['ji'], 梅: ['mei'], 童: ['tong'], 凌: ['ling'],
+  毕: ['bi'], 单: ['shan'], 季: ['ji'], 裴: ['pei'], 霍: ['huo'], 涂: ['tu'], 成: ['cheng'], 苗: ['miao'], 谷: ['gu'], 盛: ['sheng'], 曲: ['qu'],
+  翁: ['weng'], 冉: ['ran'], 骆: ['luo'], 蓝: ['lan'], 路: ['lu'], 游: ['you'], 辛: ['xin'], 靳: ['jin'], 管: ['guan'], 柴: ['chai'], 蒙: ['meng'],
+  鲍: ['bao'], 华: ['hua'], 喻: ['yu'], 祁: ['qi'], 蒲: ['pu'], 房: ['fang'], 滕: ['teng'], 屈: ['qu'], 饶: ['rao'], 解: ['xie'], 牟: ['mou'],
+  艾: ['ai'], 尤: ['you'], 阳: ['yang'], 时: ['shi'], 穆: ['mu'], 农: ['nong'], 司: ['si'], 卓: ['zhuo'], 古: ['gu'], 吉: ['ji'], 缪: ['miao'],
+  简: ['jian'], 车: ['che'], 项: ['xiang'], 连: ['lian'], 芦: ['lu'], 麦: ['mai'], 褚: ['chu'], 娄: ['lou'], 窦: ['dou'], 戚: ['qi'], 岑: ['cen'],
+  景: ['jing'], 党: ['dang'], 宫: ['gong'], 费: ['fei'], 卜: ['bu'], 冷: ['leng'], 晏: ['yan'], 席: ['xi'], 卫: ['wei'], 米: ['mi'], 柏: ['bai'],
+  宗: ['zong'], 瞿: ['qu'], 桂: ['gui'], 全: ['quan'], 佟: ['tong'], 应: ['ying'], 臧: ['zang'], 闵: ['min'], 苟: ['gou'], 邬: ['wu'], 边: ['bian'],
+  卞: ['bian'], 姬: ['ji'], 师: ['shi'], 和: ['he'], 仇: ['qiu'], 栾: ['luan'], 隋: ['sui'], 商: ['shang'], 刁: ['diao'], 沙: ['sha'], 荣: ['rong'],
+  巫: ['wu'], 寇: ['kou'], 桑: ['sang'], 郎: ['lang'], 甄: ['zhen'], 丛: ['cong'], 仲: ['zhong'], 虞: ['yu'], 敖: ['ao'], 巩: ['gong'], 明: ['ming'],
+  佘: ['she'], 池: ['chi'], 查: ['zha'], 麻: ['ma'], 苑: ['yuan'], 迟: ['chi'], 邝: ['kuang'], 封: ['feng'], 欧阳: ['ouyang'], 司马: ['sima'],
+  上官: ['shangguan'], 诸葛: ['zhuge'], 东方: ['dongfang'], 皇甫: ['huangfu'], 慕容: ['murong'], 司徒: ['situ'], 令狐: ['linghu'], 夏侯: ['xiahou'],
+};
+
+/**
+ * 英文名哪段是姓、哪段是名。「Zhiyuan Lin」配中文姓「林」→ First Zhiyuan / Last Lin；「LIN Zhiyuan」全大写那段是姓。
+ * 认不出来（中文姓不在表里、也没有全大写）返回 null，不按「西式顺序」猜
+ */
+export function splitEnName(name: string, familyZh?: string): { first: string; last: string } | null {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return null;
+  const key = (s: string): string => s.toLowerCase().replace(/[^a-zü]/g, '').replace(/ü/g, 'v');
+  const pinyin = familyZh ? SURNAME_PINYIN[familyZh] : undefined;
+  let at = -1;
+  if (pinyin) {
+    const hits = [0, parts.length - 1].filter((i) => pinyin.includes(key(parts[i]!)));
+    if (hits.length === 1) at = hits[0]!;
+    // 名字和姓是同一个拼音（杨洋 Yang Yang）：哪边都一样，按西式顺序
+    else if (hits.length === 2 && key(parts[0]!) === key(parts[parts.length - 1]!)) at = parts.length - 1;
+  }
+  if (at < 0) {
+    const caps = [0, parts.length - 1].filter((i) => parts[i]!.length >= 2 && parts[i] === parts[i]!.toUpperCase() && /[A-Z]/.test(parts[i]!));
+    if (caps.length === 1) at = caps[0]!;
+  }
+  if (at < 0) return null;
+  const rest = parts.filter((_, i) => i !== at).join(' ');
+  return { first: rest, last: parts[at]! };
+}
 const ALIAS_OF = new Map<string, Set<string>>();
 for (const g of ALIASES) {
   const set = new Set(g.map(norm));
@@ -356,6 +499,8 @@ const numberOf = (s: string): number | null => {
 
 /** 括号里的补充说明不算：「浙江大学(985)」和「浙江大学」是同一所 */
 const bare = (s: string): string => s.replace(/[(（][^)）]*[)）]/g, '');
+/** 再去掉国家区号（「China +86」）。只给别名和模型点名用 —— 「English (ENG)」「China +86」 */
+const noted = (s: string): string => bare(s).replace(/^\(?\+\d{1,4}\)?|\(?\+\d{1,4}\)?$/g, '');
 
 /**
  * 两个说法是不是一回事（不含范围）：一样、同组别名、同一个地名、同一个数。
@@ -368,9 +513,12 @@ export function sameAnswer(value: string, option: string, opts: { bool?: boolean
   const b = norm(option);
   if (!a || !b) return false;
   if (a === b || (bare(a) && bare(a) === bare(b))) return true;
-  if (ALIAS_OF.get(a)?.has(b)) return true;
+  // 选项带着补充说明也认别名：「English (ENG)」是英语（Lever），「China +86」是中国（手机号的国家区号）
+  const b2 = noted(b);
+  if (ALIAS_OF.get(a)?.has(b) || (b2 && ALIAS_OF.get(a)?.has(b2))) return true;
   if (opts.bool) return false;
   if (placeCore(a) && placeCore(a) === placeCore(b) && placeCore(a).length >= 2) return true;
+  if (samePlaceEn(value, option)) return true;
   const na = numberOf(a);
   return na !== null && na === numberOf(b);
 }
@@ -402,7 +550,8 @@ export function matchOption(value: string, options: string[], opts: { bool?: boo
   const live = options.map((o, i) => ({ o, i })).filter((x) => x.o.trim() && !PLACEHOLDER.test(x.o.trim()));
   if (opts.hint) {
     const h = norm(opts.hint);
-    const hit = live.find((x) => norm(x.o) === h);
+    // 模型点名「China」、选项写的是「China +86」：去掉补充说明之后一样也算点的是它
+    const hit = live.find((x) => norm(x.o) === h) ?? live.find((x) => noted(norm(x.o)) === h);
     if (!hit) return { error: `选项中没有「${opts.hint}」` };
     if (!sameAnswer(value, hit.o, opts) && !(!opts.bool && inRange(value, hit.o))) {
       return { error: `「${hit.o}」与资料中的「${value}」不一致` };

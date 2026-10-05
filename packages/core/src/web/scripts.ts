@@ -50,6 +50,9 @@ export function SNAPSHOT_JS(limit = 300): string {
       if (c.nodeType !== 1 || c === skip) continue;
       const t = c.tagName.toLowerCase();
       if (t === 'select' || t === 'textarea' || t === 'input' || t === 'script' || t === 'style') continue;
+      // 藏着的不算：Lever 把地点建议列表、「No location」藏在同一个 <label> 里，字段名成了「Current location ✱ No location」
+      const st = typeof getComputedStyle === 'function' ? getComputedStyle(c) : null;
+      if (c.hidden || (st && st.display === 'none')) continue;
       out += ' ' + ownText(c, skip) + ' ';
     }
     return out;
@@ -157,6 +160,10 @@ export function FILL_JS(ref: string, value: string): string {
   const proto = tag === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
   fire('input'); fire('change');
+  // 边打边出建议的框有的只听按键（Lever 的地点框：input 事件一点反应没有，来一下 keydown 才去查）。
+  // 补一对普通字符键，键名是最后一个字 —— 从不发回车（有的表单在输入框上听回车就提交）
+  const k = v.slice(-1);
+  if (k && k.trim()) { el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: k })); el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: k })); }
   return { ok: true, value: el.value };
 })()`;
 }

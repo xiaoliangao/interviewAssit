@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Profile, Visibility } from '@assit/contract';
 import {
   DATE_PANEL_JS, ESCAPE_JS, HostBrowserBridge, OPTIONS_JS, READ_REFS_JS, clickVeto, SAMPLE_PROFILE, TYPE_FOCUSED_JS, artifactPath, buildLibrary, formatDate,
-  matchOption, openDb, regionPath, sameAnswer, scaffold, ucFormAgent,
+  matchOption, openDb, regionPath, sameAnswer, scaffold, splitEnName, splitZhName, ucFormAgent,
   type Db, type HostCall, type Provider,
 } from '@assit/core';
 import type { StubElement } from './dom-stub.js';
@@ -93,6 +93,7 @@ function widgetHost(page = PAGE): { host: HostCall; f: ReturnType<typeof fakeWeb
     const doc = p.document as unknown as StubElement & { elementFromPoint(x: number, y: number): StubElement };
     const hit = doc.elementFromPoint(pt.x, pt.y);
     clicked.push(hit.innerText.slice(0, 30) || hit.localName);
+    if (hit.localName === 'input' || hit.localName === 'textarea') p.active = hit;
     const q = (s: string): StubElement => p.$(s);
     const at = (attr: string): StubElement | null => hit.closest(`[${attr}]`);
     let el: StubElement | null;
@@ -107,9 +108,14 @@ function widgetHost(page = PAGE): { host: HostCall; f: ReturnType<typeof fakeWeb
       q(hide!).setAttribute('style', 'display:none');
       q(show!).setAttribute('style', 'display:block');
     }
+    else if ((el = at('data-fill'))) {
+      // 建议列表里的一项：点了把字写回输入框、收起列表（Lever 的地点）
+      (q(el.getAttribute('data-fill')!) as unknown as { value: string }).value = el.innerText;
+      el.closest('[data-dd]')!.setAttribute('style', 'position:absolute;display:none');
+    }
     else if ((el = at('data-pick'))) {
       const trig = q(el.getAttribute('data-pick')!);
-      trig.querySelector('span')!.setText(el.innerText);
+      trig.querySelector('span')!.setText(el.getAttribute('data-show-as') ?? el.innerText);
       el.parentElement!.setAttribute('style', 'display:none');
     } else if ((el = at('data-radio'))) {
       const box = el.querySelector('input')!;
@@ -150,7 +156,21 @@ function widgetHost(page = PAGE): { host: HostCall; f: ReturnType<typeof fakeWeb
     }
     return { ok: true };
   }) as unknown as HostCall;
-  return { host, f, clicked };
+  // 边打边出建议的框：每次跑完页面脚本看一眼，输入框里的字对上 data-suggest-q 就把建议列表亮出来（服务端查回来了）
+  const wrapped = (async (ch: string, args: unknown[]) => {
+    const r = await (host as unknown as (c: string, a: unknown[]) => Promise<unknown>)(ch, args);
+    if (ch === 'host:web-eval') {
+      for (const p of f.pages.values()) {
+        for (const inp of p.document.querySelectorAll('[data-suggest]')) {
+          const on = new RegExp(inp.getAttribute('data-suggest-q')!).test((inp as unknown as { value: string }).value);
+          const dd = p.$(inp.getAttribute('data-suggest')!);
+          if (on && dd.styleOf('display') === 'none' && !dd.hasAttribute('data-done')) { dd.setAttribute('style', 'position:absolute;display:block'); dd.setAttribute('data-done', ''); }
+        }
+      }
+    }
+    return r;
+  }) as unknown as HostCall;
+  return { host: wrapped, f, clicked };
 }
 
 /** 照剧本回话。一句可以是函数：看着这一轮的提示词回（编号要从表单上读） */
@@ -493,6 +513,89 @@ describe('网申助手：模型只挑「哪一格填哪条」，值由程序照�
     expect((w.f.pages.get(tab.tabId)!.$('[name="estart"]') as unknown as { value: string }).value).toBe('');
   });
 
+  it('英文表（Greenhouse 那样）：手机号外面包着区号组件也是输入框；react-select 选上的字是那一格的值；展开钮不单列一行', async () => {
+    const page = `<html><body><form>
+<div class="field-wrapper"><label for="first_name">First Name*</label><input id="first_name" name="first_name"></div>
+<fieldset class="phone-input">
+  <div class="select__container"><label id="country-label">Country*</label>
+    <div class="select-shell"><div class="select__control" data-rect="10,40,300,30"><div class="select__value-container"><div class="select__placeholder">Select...</div>
+      <div class="select__input-container"><input id="country" class="select__input" role="combobox" aria-labelledby="country-label"></div></div>
+      <div class="select__indicators"><button type="button" aria-label="Toggle flyout" style="cursor:pointer" data-rect="290,40,20,30"></button></div></div></div></div>
+  <div class="phone-input__phone"><div class="iti iti--allow-dropdown"><input id="phone" name="phone" type="tel" aria-label="Phone"></div></div>
+</fieldset>
+<div class="select__container"><label id="g-label">Gender</label>
+  <div class="select-shell"><div class="select__control" data-rect="10,120,300,30"><div class="select__value-container"><div class="select__single-value">Male</div>
+    <div class="select__input-container"><input id="gender" class="select__input" role="combobox" aria-labelledby="g-label"></div></div>
+    <div class="select__indicators"><button type="button" aria-label="Toggle flyout" style="cursor:pointer" data-rect="290,120,20,30"></button></div></div></div></div>
+</form></body></html>`;
+    const h = await harness([(p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '「Phone」'), key: 'phone' }, { do: 'done', summary: '' }] })], 'private', page);
+    await h.run();
+    const form = h.prompts[0]!.slice(h.prompts[0]!.indexOf('<<<'), h.prompts[0]!.indexOf('>>>'));
+    expect(form).toMatch(/@e\d+ 输入框 「Phone」/);
+    expect(form).toMatch(/「Gender」 =「Male」/);
+    expect(form).toMatch(/「Country\*?」 空/);
+    expect(form).not.toContain('Toggle flyout');
+    expect(form).not.toMatch(/^ {2}(Male|Select\.\.\.)$/m);
+    expect(h.val('phone')).toBe('13800138000');
+  });
+
+  it('边打边出建议的框（Lever 的地点）：英文表上用英文搜，点和资料是同一个地方的那一项，不点同名的美国小镇；单独一行的「✱」不当字段名', async () => {
+    const page = `<html><body><form><ul>
+<li class="application-question"><label><div class="application-label"><div class="text">Current location</div><div class="required">✱</div></div>
+<div class="application-field"><input name="location" class="location-input" type="text" data-suggest="#locdd" data-suggest-q="^Shanghai$">
+<div id="locdd" data-dd class="dropdown-container" style="position:absolute;display:none"><div class="dropdown-results">
+<div class="dropdown-location" data-rect="10,100,300,20" data-fill="[name=location]">Shanghai, AL, USA</div>
+<div class="dropdown-location" data-rect="10,120,300,20" data-fill="[name=location]">Shanghai, Shanghai Municipality, Shanghai, CHN</div>
+<div class="dropdown-location" data-rect="10,140,300,20" data-fill="[name=location]">Shanghai, NC, USA</div>
+</div></div></div></label></li>
+<li class="application-question"><div class="application-label">University</div><div class="required">✱</div>
+<div class="application-field"><input name="uni" type="text" required></div></li>
+</ul></form></body></html>`;
+    const h = await harness([(p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, 'Current location'), key: 'city' }, { do: 'done', summary: '' }] })], 'private', page);
+    const v = await h.run();
+    expect(h.val('location')).toBe('Shanghai, Shanghai Municipality, Shanghai, CHN');
+    expect(v.steps[0]!.lines[0]!.text).toBe('已选择「Current location」：Shanghai, Shanghai Municipality, Shanghai, CHN');
+    const form = h.prompts[0]!.slice(h.prompts[0]!.indexOf('<<<'), h.prompts[0]!.indexOf('>>>'));
+    expect(form).not.toContain('Shanghai, AL, USA');
+    expect(v.requiredEmpty).not.toContain('未命名的一项');
+  });
+
+  it('手机区号（「China +86」，选完外壳上只写「+86」）：点名「China」认得是它，选完只显示一截也算选上；点了外壳没变（本来就写着的字）不算', async () => {
+    const page = (show: boolean) => `<html><body><form>
+<div class="item"><label for="name">姓名</label><input id="name" name="name"></div>
+<div class="item"><span>Country</span><div class="x-select" id="cty" style="cursor:pointer" data-rect="10,40,200,24" data-popup="#cty-pop"><span>${show ? 'Select...' : '+86'}</span></div></div>
+</form>
+<ul class="x-select-dropdown" id="cty-pop" style="display:none">
+  <li class="x-select-option" data-rect="300,40,200,20" data-pick="#cty" data-show-as="+1">United States +1</li>
+  <li class="x-select-option" data-rect="300,60,200,20" ${show ? 'data-pick="#cty" data-show-as="+86"' : ''}>China +86</li>
+  <li class="x-select-option" data-rect="300,80,200,20" data-pick="#cty" data-show-as="+852">Hong Kong SAR China +852</li>
+</ul></body></html>`;
+    const pickChina = (p: string) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, 'Country'), key: 'country', option: 'China' }, { do: 'done', summary: '' }] });
+    const h = await harness([pickChina], 'private', page(true));
+    const v = await h.run();
+    expect(v.steps[0]!.lines[0]!.text).toBe('已选择「Country」：China +86');
+    expect(h.text('#cty')).toBe('+86');
+    ucFormAgent.resetFormAgentRuns();
+    const h2 = await harness([pickChina], 'private', page(false));
+    const v2 = await h2.run();
+    expect(v2.steps[0]!.lines[0]!.text).toBe('无法填写「Country」：已点击「China +86」，但页面没有显示');
+  });
+
+  it('页面把手机号排了版（「138 0013 8000」）算收下了；改成别的号码不算', async () => {
+    const run = async (to: (v: string) => string) => {
+      ucFormAgent.resetFormAgentRuns();
+      const h = await harness([(p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '手机号码'), key: 'phone' }, { do: 'done', summary: '' }] })]);
+      const el = h.w.f.pages.get(h.tab.tabId)!.$('[name="phone"]') as unknown as StubElement & { value: string };
+      el.addEventListener('input', () => { el.value = to(el.value); });
+      return h.run();
+    };
+    const ok = await run((v) => v.replace(/^(\d{3})(\d{4})(\d{4})$/, '$1 $2 $3'));
+    expect(ok.filled.map((f) => f.key)).toContain('phone');
+    const bad = await run((v) => v.slice(0, 7));
+    expect(bad.filled.map((f) => f.key)).not.toContain('phone');
+    expect(bad.failed.map((f) => f.why)).toContain('页面没有收下填入的内容');
+  });
+
   it('同一格、同一条资料、原因不会变（选日的框、资料只到月）：下一步不再开面板重试', async () => {
     const days = Array.from({ length: 30 }, (_, i) => `<td class="x-picker-cell x-picker-cell-in-view" title="2025-09-${String(i + 1).padStart(2, '0')}" data-rect="${500 + (i % 7) * 30},${60 + Math.floor(i / 7) * 22},28,20">${i + 1}</td>`).join('');
     const page = `<html><body><form>
@@ -648,6 +751,27 @@ describe('资料库与选项匹配（确定性的那一半）', () => {
     expect(formatDate('2024-09', 'ym年')).toEqual({ value: '2024年09月' });
     expect(formatDate('2024-09', 'ymd-')).toEqual({ error: expect.stringMatching(/只写到月/) });
     expect(formatDate('至今', 'y')).toEqual({ error: expect.any(String) });
+  });
+
+  it('姓名拆开、国家、英文城市：拆得准才拆；英文地点只认同一个地方；选项带补充说明也认别名', () => {
+    expect(splitZhName('林知远')).toEqual({ family: '林', given: '知远' });
+    expect(splitZhName('欧阳娜娜')).toEqual({ family: '欧阳', given: '娜娜' });
+    expect(splitZhName('迪丽热巴·迪力木拉提')).toBeNull();
+    expect(splitEnName('Zhiyuan Lin', '林')).toEqual({ first: 'Zhiyuan', last: 'Lin' });
+    expect(splitEnName('Lin Zhiyuan', '林')).toEqual({ first: 'Zhiyuan', last: 'Lin' });
+    expect(splitEnName('Liang Yang', '杨')).toEqual({ first: 'Liang', last: 'Yang' });
+    expect(splitEnName('LIN Zhiyuan')).toEqual({ first: 'Zhiyuan', last: 'LIN' });
+    expect(splitEnName('Zhiyuan Lin')).toBeNull();
+    const lib = buildLibrary(SAMPLE_PROFILE);
+    const v = (k: string) => lib.find((x) => x.key === k)?.value;
+    expect([v('name.family'), v('name.given'), v('name.en_first'), v('name.en_last'), v('country'), v('city.en')]).toEqual(['林', '知远', 'Zhiyuan', 'Lin', '中国', 'Shanghai']);
+    expect(matchOption('上海', ['Shanghai, AL, USA', 'Shanghai, Shanghai Municipality, Shanghai, CHN', 'Shanghai, NC, USA'])).toEqual({ index: 1 });
+    expect(matchOption('上海', ['Shanghai, North Carolina, United States', 'Shanghai, China'])).toEqual({ index: 1 });
+    expect(matchOption('杭州', ['Hangzhou, Zhejiang, China'])).toEqual({ index: 0 });
+    expect(matchOption('台州', ['Taizhou, Jiangsu, China'])).toHaveProperty('error');
+    expect(matchOption('上海', ['Shanghai, AL, USA'])).toHaveProperty('error');
+    expect(matchOption('中国', ['China +86', 'Hong Kong SAR China +852', 'Macao SAR China +853'])).toEqual({ index: 0 });
+    expect(matchOption('英语', ['English (ENG)', 'Spanish (SPA)'])).toEqual({ index: 0 });
   });
 
   it('选项：同义、地名、数字认得；包含关系不算（另一所学校、相反的回答）；挑不出来不挑', () => {
