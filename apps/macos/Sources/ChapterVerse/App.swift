@@ -1875,8 +1875,13 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     // 提案是 sheet，离屏拍不到，直接把它的内容摆进来（同备战包）
     if panel == .kb {
         switch subTab {
-        case "page": if let p = model.kb?.pages.first { await model.openKbPage(p.slug) }
-        case "raw": if let r = model.kb?.raws.first { await model.openKbRaw(r.id) }
+        case "page":
+            let want = ProcessInfo.processInfo.environment["CV_SHOT_KB_PAGE"]
+            if let p = model.kb?.pages.first(where: { want == nil || $0.slug.contains(want!) }) { await model.openKbPage(p.slug) }
+        // CV_SHOT_KB_RAW / CV_SHOT_KB_PAGE=<名字里的一段> 拍指定的那份（看预览渲染得对不对）
+        case "raw":
+            let want = ProcessInfo.processInfo.environment["CV_SHOT_KB_RAW"]
+            if let r = model.kb?.raws.first(where: { want == nil || $0.file.contains(want!) }) { await model.openKbRaw(r.id) }
         // 一次提问的回答（写死的示例，不调模型）
         case "answer": model.kbAnswer = KbAnswer.shotSample(page: model.kb?.pages.first)
         case "proposal":

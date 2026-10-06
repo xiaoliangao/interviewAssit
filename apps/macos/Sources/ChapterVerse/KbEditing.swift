@@ -44,6 +44,17 @@ extension AppModel {
         } catch { failure = error.localizedDescription }
     }
 
+    /// 资料、页面里的本地图片（cvkb://file/<路径>）。只经 sidecar 取，外壳不自己读文件；取过的记在内存里
+    func kbImage(_ src: String) async -> NSImage? {
+        guard src.hasPrefix("cvkb://file/") else { return nil }
+        let rel = String(src.dropFirst("cvkb://file/".count)).removingPercentEncoding ?? ""
+        if let hit = KbImageCache.shared.object(forKey: rel as NSString) { return hit }
+        guard let a = try? await client.kbAsset(rel), let data = Data(base64Encoded: a.base64),
+              let img = NSImage(data: data) else { return nil }
+        KbImageCache.shared.setObject(img, forKey: rel as NSString)
+        return img
+    }
+
     /// 从别的面板跳进知识库的某一页（练习里「出自知识库『X』」）
     func showKbPage(_ slug: String) async {
         await openKbPage(slug)
@@ -73,6 +84,7 @@ extension AppModel {
             toast = Self.folderToast(r)
             kbFocus = .overview
             kbAnswer = nil
+            KbImageCache.shared.removeAllObjects()
             await loadKb()
         } catch { failure = error.localizedDescription }
     }
@@ -83,6 +95,7 @@ extension AppModel {
             toast = Self.folderToast(r)
             kbFocus = .overview
             kbAnswer = nil
+            KbImageCache.shared.removeAllObjects()
             await loadKb()
         } catch { failure = error.localizedDescription }
     }
@@ -309,4 +322,13 @@ enum KbWords {
         case .kb_new: return ("今日新题", false)
         }
     }
+}
+
+/// 本地图片的内存缓存。键是相对知识库根的路径，所以换文件夹时清空（两个文件夹里都有 `assets/1.png`）
+enum KbImageCache {
+    static let shared: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 200
+        return c
+    }()
 }

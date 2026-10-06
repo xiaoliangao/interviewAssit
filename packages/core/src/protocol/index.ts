@@ -11,7 +11,7 @@ import type {
   SourceRow, SourceRunResult, SyncReport,
   PdfResult, PrepPackRow, PrepPackView, TimelineEntry, TodaySummary, TrackView, TurnRow,
   VersionBullet, VersionDiff,
-  AcceptQuizItem, AddRawResult, ChooseKbFolderResult, DailyDigest, DailySet, KbAnswer, KbApplyResult, KbProposalView, KbQuizResult,
+  AcceptQuizItem, AddRawResult, ChooseKbFolderResult, DailyDigest, DailySet, KbAnswer, KbAsset, KbApplyResult, KbProposalView, KbQuizResult,
   KbRawRow, MdLlmResult, ModelGate, Task,
 } from '../index.js';
 import type { KbOverview, KbPageView, KbRawView } from '../usecases/kb.js';
@@ -416,6 +416,8 @@ export interface IpcProtocol {
   'kb:overview': { params: []; result: KbOverview };
   'kb:page': { params: [slug: string]; result: KbPageView };
   'kb:raw': { params: [rawId: string]; result: KbRawView };
+  /** 资料、页面里的一张本地图片（cvkb://file/<路径>）。只给知识库文件夹里的图片文件，拿不到是 null */
+  'kb:asset': { params: [rel: string]; result: KbAsset | null };
   /** 选文件 → 收进 raw/。选文件在这一侧弹（host:pick-file），外壳没有「读任意本地文件」的通道 */
   'kb:upload': { params: []; result: AddRawResult | null };
   /** 选一个文件夹作为知识库（选文件夹在这一侧弹）。新文件夹按 llm-wiki 的模板补骨架；null = 取消了 */
@@ -711,6 +713,7 @@ export const CHANNELS = [
   'jobs:parse-manual',
   'jobs:add-manual',
   'kb:apply',
+  'kb:asset',
   'kb:discard',
   'kb:ask',
   'kb:choose-folder',

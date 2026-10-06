@@ -17,6 +17,9 @@ import {
   openDb,
   paths,
   proposeIngest,
+  readKbAsset,
+  renderBlocks,
+  stripFrontmatter,
   readPage,
   readRules,
   saveAnswerToKb,
@@ -358,5 +361,80 @@ describe('提问', () => {
     const opts = { registry: new Map([['api:pub', provider]]), routes: { kb_query: { provider: 'api:pub', fallback: [] } }, availability: () => true };
     await expect(askKb(db, 'TCP 三次握手', opts)).rejects.toThrow(/私|敏感|private|保密/);
     expect(lintKb(db).brokenLinks).toEqual([]);
+  });
+});
+
+describe('预览', () => {
+  it('表格：表头、各行、对齐；格子里转义的竖线不切、[[a\\|名字]] 照样是链接', () => {
+    const b = renderBlocks('| 命令 | 说明 | 数 |\n|:---|:---:|---:|\n| SET | 设置 [[a\\|甲]] | 1 |\n| a \\| b | 短 |\n\n下一段', () => '甲');
+    expect(b[0]).toEqual({
+      kind: 'table',
+      header: ['命令', '说明', '数'],
+      rows: [['SET', '设置 [甲](cvkb://page/a)', '1'], ['a \\| b', '短', '']],
+      align: ['left', 'center', 'right'],
+    });
+    expect(b[1]).toEqual({ kind: 'para', text: '下一段' });
+  });
+
+  it('图片：网络图片只认 https；本地的按所在目录解析、出不了根；一行里有字有图按先后切开', () => {
+    const b = renderBlocks([
+      '![TCP 头部](https://cdn.example.com/tcp.png)',
+      '![](http://insecure.example.com/a.png)',
+      '前面的字 ![图](../assets/a.png "标题") 后面的字',
+      '![逃出去](../../../etc/passwd.png)',
+      '![[b.png|300]]',
+    ].join('\n'), undefined, { dir: 'raw/reading' });
+    expect(b).toEqual([
+      { kind: 'image', src: 'https://cdn.example.com/tcp.png', text: 'TCP 头部' },
+      { kind: 'para', text: '前面的字' },
+      { kind: 'image', src: 'cvkb://file/raw%2Fassets%2Fa.png', text: '图' },
+      { kind: 'para', text: '后面的字' },
+      { kind: 'para', text: '逃出去' },
+      { kind: 'image', src: 'cvkb://file/raw%2Freading%2Fb.png', text: 'b.png' },
+    ]);
+  });
+
+  it('列表：几级缩进按先后算（两格、四格都行）、勾选框、编号照原文（空一行接着编不从 1 重来）；平铺的无序列表不带附加信息', () => {
+    const b = renderBlocks('- 甲\n    - 甲一\n        - 甲一a\n    - 甲二\n- [x] 做完\n- [ ] 没做\n\n1. 一\n\n2. 二\n   1. 二之一\n\n- 平\n- 铺');
+    expect(b[0]).toEqual({
+      kind: 'list', ordered: false, items: ['甲', '甲一', '甲一a', '甲二', '做完', '没做'],
+      marks: [{ depth: 0 }, { depth: 1 }, { depth: 2 }, { depth: 1 }, { depth: 0, checked: true }, { depth: 0, checked: false }],
+    });
+    expect(b[1]).toMatchObject({ ordered: true, items: ['一'], marks: [{ depth: 0, n: 1 }] });
+    expect(b[2]).toMatchObject({ ordered: true, items: ['二', '二之一'], marks: [{ depth: 0, n: 2 }, { depth: 1, n: 1 }] });
+    expect(b[3]).toEqual({ kind: 'list', ordered: false, items: ['平', '铺'] });
+  });
+
+  it('frontmatter 不进预览；没有 frontmatter 原样；~~~ 也是代码块', () => {
+    expect(stripFrontmatter('---\ntitle: x\ntags: [a]\n---\n# 正文\n')).toBe('# 正文\n');
+    expect(stripFrontmatter('# 没有\n---\n')).toBe('# 没有\n---\n');
+    expect(renderBlocks('~~~\n| 不是表格 |\n~~~')).toEqual([{ kind: 'code', text: '| 不是表格 |' }]);
+  });
+
+  it('Markdown 资料带预览（图片按资料自己的目录解析）、纯文本没有；原文照旧一字不差', () => {
+    put('笔记/网络/TCP.md', '---\ntags: [net]\n---\n# TCP\n\n![握手](../img/hs.png)\n\n| a | b |\n|---|---|\n| 1 | 2 |\n');
+    put('笔记/纯文本.txt', '# 不渲染\n- 原样');
+    chooseKbFolder(db, ext);
+    const raws = ucKb.overview(db).raws;
+    const md = ucKb.raw(db, raws.find((r) => r.file.endsWith('.md'))!.id);
+    expect(md.text.startsWith('---\ntags')).toBe(true);
+    expect(md.blocks!.map((x) => x.kind)).toEqual(['heading', 'image', 'table']);
+    expect(md.blocks![1]!.src).toBe('cvkb://file/%E7%AC%94%E8%AE%B0%2Fimg%2Fhs.png');
+    expect(ucKb.raw(db, raws.find((r) => r.file.endsWith('.txt'))!.id).blocks).toBeNull();
+  });
+
+  it('本地图片只给知识库文件夹里的图片文件：出根的、指出去的软链接、不是图片的、文件夹外的都拿不到', () => {
+    put('assets/a.png', 'PNGDATA');
+    put('notes/secret.md', '不是图片');
+    const outside = path.join(dir, 'outside.png');
+    fs.writeFileSync(outside, 'OUT');
+    fs.symlinkSync(outside, path.join(ext, 'assets', 'link.png'));
+    chooseKbFolder(db, ext);
+    expect(readKbAsset('assets/a.png')).toEqual({ mime: 'image/png', base64: Buffer.from('PNGDATA').toString('base64') });
+    expect(readKbAsset('assets/link.png')).toBeNull();
+    expect(readKbAsset('notes/secret.md')).toBeNull();
+    expect(readKbAsset('../outside.png')).toBeNull();
+    expect(readKbAsset(outside)).toBeNull();
+    expect(readKbAsset('assets/none.png')).toBeNull();
   });
 });

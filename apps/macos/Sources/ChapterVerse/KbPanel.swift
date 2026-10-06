@@ -147,7 +147,7 @@ private struct KbOverviewView: View {
         VStack(alignment: .leading, spacing: D.group) {
             Text(a.grounded ? "依据 \(a.citations.count) 处页面原文" : "未找到依据，不能存进知识库")
                 .font(D.tiny).foregroundStyle(D.faint)
-            KbBlocksView(blocks: a.blocks) { url in model.followKbLink(url) }
+            KbBlocksView(blocks: a.blocks, loadImage: { await model.kbImage($0) }) { url in model.followKbLink(url) }
             if !a.citations.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(a.citations.enumerated()), id: \.offset) { _, c in
@@ -317,7 +317,7 @@ private struct KbPageReader: View {
                 }
                 if let s = page.summary { Prose(text: s, font: D.small).foregroundStyle(D.quiet) }
             }
-            KbBlocksView(blocks: page.blocks, skipTitle: page.title) { url in model.followKbLink(url) }
+            KbBlocksView(blocks: page.blocks, skipTitle: page.title, loadImage: { await model.kbImage($0) }) { url in model.followKbLink(url) }
             questions
             if !page.interview.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -411,6 +411,8 @@ private struct KbPageReader: View {
 private struct KbRawReader: View {
     @ObservedObject var model: AppModel
     let view: KbRawView
+    /// Markdown 资料默认看预览；出处核对要看的是原文，切过去一下就是
+    @State private var source = false
 
     var body: some View {
         let r = view.raw
@@ -418,7 +420,7 @@ private struct KbRawReader: View {
         VStack(alignment: .leading, spacing: D.between) {
             VStack(alignment: .leading, spacing: D.inline) {
                 Button("← 总览") { model.kbFocus = .overview }.buttonStyle(.note)
-                PanelHeader(title: r.name, summary: summary) {
+                PanelHeader(title: (r.name as NSString).lastPathComponent, summary: summary) {
                     let go = Button(model.busy ? "正在整理…" : (r.ingestedAt == nil ? "AI 整理" : "重新整理")) {
                         Task { await model.proposeKb(r.id) }
                     }
@@ -460,16 +462,20 @@ private struct KbRawReader: View {
                     }
                 }
             }
-            VStack(alignment: .leading, spacing: 4) {
-                SectionHead(text: "原文")
-                // 原件就是原件：等宽、原样，不渲染 —— 它是出处，不是读物
-                Text(verbatim: view.text)
-                    .font(D.verbatimSmall)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(D.group)
-                    .background(D.sunken)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: D.group) {
+                if let blocks = view.blocks {
+                    Picker("", selection: $source) {
+                        Text("预览").tag(false)
+                        Text("原文").tag(true)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 140)
+                    if source { verbatim } else {
+                        KbBlocksView(blocks: blocks, loadImage: { await model.kbImage($0) }) { url in model.followKbLink(url) }
+                    }
+                } else {
+                    SectionHead(text: "原文")
+                    verbatim
+                }
                 if view.truncated {
                     Text("内容较长，仅显示开头部分。").font(D.tiny).foregroundStyle(D.faint)
                 }
@@ -477,9 +483,23 @@ private struct KbRawReader: View {
         }
     }
 
+    /// 原文：等宽、原样。页面「出处」里引的句子要和这里一字不差
+    private var verbatim: some View {
+        Text(verbatim: view.text)
+            .font(D.verbatimSmall)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(D.group)
+            .background(D.sunken)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    /// 上传的资料在 raw/ 里，说什么时候传的；文件夹里原有的笔记说它在哪个子文件夹（标题只写文件名）
     private var summary: String {
         let r = view.raw
-        return "资料 · 上传于 \(Words.clock(r.addedAt)) · "
+        let dir = (r.file as NSString).deletingLastPathComponent
+        let origin = r.file.hasPrefix("raw/") && !dir.contains("/") ? "上传于 \(Words.clock(r.addedAt))" : (dir.isEmpty ? "文件夹根目录" : dir)
+        return "资料 · \(origin) · "
             + (r.ingestedAt.map { "已整理（\(Words.clock($0))）" } ?? "未整理")
             + " · \(Int(r.bytes / 1024) + 1) KB"
     }
@@ -598,6 +618,8 @@ struct KbBlocksView: View {
     let blocks: [KbBlock]
     /// 页面第一行常常就是一个和标题同名的一级标题，面板头上已经写过一遍了
     var skipTitle: String?
+    /// 本地图片（cvkb://file/…）怎么取。不给就只显示说明文字
+    var loadImage: ((String) async -> NSImage?)? = nil
     var onLink: (URL) -> OpenURLAction.Result
 
     var body: some View {
@@ -627,13 +649,20 @@ struct KbBlocksView: View {
         case .list:
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array((b.items ?? []).enumerated()), id: \.offset) { i, item in
+                    let m = b.marks.flatMap { i < $0.count ? $0[i] : nil }
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(b.ordered == true ? "\(i + 1)." : "·").font(D.body).foregroundStyle(D.quiet)
+                        Text(Self.bullet(b, m, i)).font(D.body).foregroundStyle(D.quiet)
                         Text(Self.md(item)).font(D.body).lineSpacing(3)
+                            .foregroundStyle(m?.checked == true ? D.quiet : D.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .padding(.leading, CGFloat(m?.depth ?? 0) * 18)
                 }
             }
+        case .table:
+            KbTableView(header: b.header ?? [], rows: b.rows ?? [], align: b.align ?? [])
+        case .image:
+            KbImageView(src: b.src ?? "", alt: b.text ?? "", load: loadImage)
         case .quote:
             HStack(alignment: .top, spacing: 10) {
                 Rectangle().fill(D.ink.opacity(0.22)).frame(width: 2)
@@ -653,6 +682,13 @@ struct KbBlocksView: View {
         }
     }
 
+    /// 列表项前面那个记号：勾选框、原文的编号（空一行接着编的不从 1 重来）、圆点
+    static func bullet(_ b: KbBlock, _ m: KbListMark?, _ i: Int) -> String {
+        if let c = m?.checked { return c ? "☑" : "☐" }
+        if b.ordered == true { return "\(Int(m?.n ?? Double(i + 1)))." }
+        return (m?.depth ?? 0) > 0 ? "◦" : "·"
+    }
+
     static func md(_ s: String?) -> AttributedString {
         let src = s ?? ""
         var a = (try? AttributedString(
@@ -663,6 +699,85 @@ struct KbBlocksView: View {
             a[r].foregroundColor = D.ink
         }
         return a
+    }
+}
+
+/// 表格。格子宽到 300 就折行；列多了整张表横着滚，不挤窄每一列
+private struct KbTableView: View {
+    let header: [String]
+    let rows: [[String]]
+    let align: [KbBlock_alignItem]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: true) {
+            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
+                    ForEach(header.indices, id: \.self) { k in cell(header[k], k).font(D.small.weight(.semibold)) }
+                }
+                .background(D.sunken)
+                ForEach(rows.indices, id: \.self) { r in
+                    Divider().overlay(D.rule)
+                    GridRow {
+                        ForEach(header.indices, id: \.self) { k in cell(k < rows[r].count ? rows[r][k] : "", k).font(D.small) }
+                    }
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(D.rule))
+            .padding(.bottom, 4)
+        }
+    }
+
+    private func cell(_ text: String, _ k: Int) -> some View {
+        let a = k < align.count ? align[k] : .left
+        return Text(KbBlocksView.md(text))
+            .lineSpacing(2)
+            .multilineTextAlignment(a == .center ? .center : a == .right ? .trailing : .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .frame(minWidth: 48, maxWidth: 300, alignment: a == .center ? .center : a == .right ? .trailing : .leading)
+    }
+}
+
+/// 图片：网络图片按地址去取（和任何一个 Markdown 阅读器一样），知识库里的本地图片经 sidecar 取。
+/// 取不到就显示说明文字 —— 防盗链、断网、文件挪走了都是这个样子
+private struct KbImageView: View {
+    let src: String
+    let alt: String
+    let load: ((String) async -> NSImage?)?
+    @State private var local: NSImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if src.hasPrefix("https://"), let url = URL(string: src) {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let img): img.resizable().scaledToFit()
+                    case .failure: caption("图片无法加载")
+                    default: caption("正在加载图片…")
+                    }
+                }
+            } else if let img = local {
+                Image(nsImage: img).resizable().scaledToFit()
+            } else {
+                caption(failed || load == nil ? "图片无法显示" : "正在加载图片…")
+                    .task(id: src) {
+                        guard let load else { return }
+                        local = await load(src)
+                        failed = local == nil
+                    }
+            }
+        }
+        .frame(maxWidth: D.proseWidth, alignment: .leading)
+        .help(alt)
+    }
+
+    private func caption(_ state: String) -> some View {
+        Text(alt.isEmpty ? state : "\(state)：\(alt)")
+            .font(D.tiny).foregroundStyle(D.faint)
+            .padding(.vertical, 6).padding(.horizontal, 8)
+            .background(D.sunken)
+            .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 }
 

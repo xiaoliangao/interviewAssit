@@ -3293,20 +3293,47 @@ public enum KbApplyResult_writtenItem_action: String, Codable, Sendable, CaseIte
     case update = "update"
 }
 
+public struct KbAsset: Codable, Sendable {
+    public let mime: String
+    public let base64: String
+
+    public init(mime: String, base64: String) {
+        self.mime = mime
+        self.base64 = base64
+    }
+}
+
 public struct KbBlock: Codable, Sendable {
     public let kind: KbBlock_kind
     public let level: Double?
     public let text: String?
     public let items: [String]?
     public let ordered: Bool?
+    public let marks: [KbListMark]?
+    public let header: [String]?
+    public let rows: [[String]]?
+    public let align: [KbBlock_alignItem]?
+    public let src: String?
 
-    public init(kind: KbBlock_kind, level: Double? = nil, text: String? = nil, items: [String]? = nil, ordered: Bool? = nil) {
+    public init(kind: KbBlock_kind, level: Double? = nil, text: String? = nil, items: [String]? = nil, ordered: Bool? = nil, marks: [KbListMark]? = nil, header: [String]? = nil, rows: [[String]]? = nil, align: [KbBlock_alignItem]? = nil, src: String? = nil) {
         self.kind = kind
         self.level = level
         self.text = text
         self.items = items
         self.ordered = ordered
+        self.marks = marks
+        self.header = header
+        self.rows = rows
+        self.align = align
+        self.src = src
     }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbBlock_alignItem: String, Codable, Sendable, CaseIterable {
+    case left = "left"
+    case center = "center"
+    case right = "right"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -3317,6 +3344,8 @@ public enum KbBlock_kind: String, Codable, Sendable, CaseIterable {
     case list = "list"
     case quote = "quote"
     case rule = "rule"
+    case table = "table"
+    case image = "image"
 }
 
 public struct KbCitation: Codable, Sendable {
@@ -3388,6 +3417,18 @@ public struct KbLint_brokenLinksItem: Codable, Sendable {
     public init(from: String, to: String) {
         self.from = from
         self.to = to
+    }
+}
+
+public struct KbListMark: Codable, Sendable {
+    public let depth: Double
+    public let checked: Bool?
+    public let n: Double?
+
+    public init(depth: Double, checked: Bool? = nil, n: Double? = nil) {
+        self.depth = depth
+        self.checked = checked
+        self.n = n
     }
 }
 
@@ -3783,13 +3824,15 @@ public enum KbRawState_visibility: String, Codable, Sendable, CaseIterable {
 public struct KbRawView: Codable, Sendable {
     public let raw: KbRawRow
     public let text: String
+    public let blocks: [KbBlock]?
     public let truncated: Bool
     public let proposals: [KbProposalRow]
     public let pages: [KbRawView_pagesItem]
 
-    public init(raw: KbRawRow, text: String, truncated: Bool, proposals: [KbProposalRow], pages: [KbRawView_pagesItem]) {
+    public init(raw: KbRawRow, text: String, blocks: [KbBlock]? = nil, truncated: Bool, proposals: [KbProposalRow], pages: [KbRawView_pagesItem]) {
         self.raw = raw
         self.text = text
+        self.blocks = blocks
         self.truncated = truncated
         self.proposals = proposals
         self.pages = pages
@@ -7533,6 +7576,13 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("kb:ask", args)
+    }
+
+    /// `kb:asset`
+    public func kbAsset(_ a0: String) async throws -> KbAsset? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("kb:asset", args)
     }
 
     /// `kb:choose-folder`

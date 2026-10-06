@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { Visibility } from '@assit/contract';
 import type { Db } from '../db/index.js';
 import { importVaultQuestions, kbScanConfig, scanVault, type VaultQuestion } from '../drill/vault.js';
@@ -8,7 +9,7 @@ import { lintKb, type KbLint } from '../kb/lint.js';
 import {
   KB_MAX_FILES, linkResolver, pageRows, rawRows, readPage, recentLog, syncKb, type KbPageRow, type KbRawRow,
 } from '../kb/pages.js';
-import { renderBlocks, type KbBlock } from '../kb/render.js';
+import { renderBlocks, stripFrontmatter, type KbBlock } from '../kb/render.js';
 
 /**
  * 知识库面板要的几张视图（DESIGN §9.7）。
@@ -144,6 +145,11 @@ export interface KbRawView {
   raw: KbRawRow;
   /** 原件正文。太长的截掉尾巴，界面上说明 */
   text: string;
+  /**
+   * Markdown 资料的预览（.md / .markdown），纯文本是 null。frontmatter 不画；图片、链接按这份资料自己所在的目录解析。
+   * 原文照旧给 —— 页面里的出处引的是原文一字不差的句子，核对时要看的是它
+   */
+  blocks: KbBlock[] | null;
   truncated: boolean;
   proposals: KbProposalRow[];
   /** 从这份原件整理出来的页面 */
@@ -155,12 +161,19 @@ const MAX_RAW_VIEW = 100_000;
 export function raw(db: Db, rawId: string): KbRawView {
   syncKb(db);
   const { raw: r, text } = readRawText(db, rawId);
+  const shown = text.length > MAX_RAW_VIEW ? text.slice(0, MAX_RAW_VIEW) : text;
+  const rows = pageRows(db);
+  const titles = new Map(rows.map((p) => [p.slug, p.title]));
+  const md = /\.(md|markdown)$/i.test(r.file);
   return {
     raw: r,
-    text: text.length > MAX_RAW_VIEW ? text.slice(0, MAX_RAW_VIEW) : text,
+    text: shown,
+    blocks: md
+      ? renderBlocks(stripFrontmatter(shown), (s) => titles.get(s) ?? null, { resolve: linkResolver(titles.keys()), dir: path.posix.dirname(r.file) })
+      : null,
     truncated: text.length > MAX_RAW_VIEW,
     proposals: proposalRows(db, { rawId }),
-    pages: pageRows(db).filter((p) => p.sources.includes(r.file)).map((p) => ({ slug: p.slug, title: p.title })),
+    pages: rows.filter((p) => p.sources.includes(r.file)).map((p) => ({ slug: p.slug, title: p.title })),
   };
 }
 

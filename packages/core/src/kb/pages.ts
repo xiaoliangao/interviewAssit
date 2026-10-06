@@ -85,11 +85,16 @@ function pageDir(slug: string): string {
 
 /** 页面里一条相对链接 → 相对知识库根的路径。指出根之外的认不出（null） */
 export function resolveFromPage(slug: string, link: string): string | null {
+  return resolveFrom(pageDir(slug), link);
+}
+
+/** 一个文件（相对根的目录 `dir`）里的相对链接 → 相对根的路径。资料里的图片、链接按资料自己所在的目录算 */
+export function resolveFrom(dir: string, link: string): string | null {
   const l = link.startsWith('<') && link.endsWith('>') ? link.slice(1, -1) : link;
   if (/^[a-z][a-z0-9+.-]*:/i.test(l) || l.startsWith('#') || l.startsWith('/')) return null;
-  let decoded = l;
-  try { decoded = decodeURI(l); } catch { /* 原样用 */ }
-  const rel = path.posix.normalize(path.posix.join(pageDir(slug), decoded));
+  let decoded = l.replace(/[?#].*$/, '');
+  try { decoded = decodeURI(decoded); } catch { /* 原样用 */ }
+  const rel = path.posix.normalize(path.posix.join(dir, decoded));
   return isSafeRel(rel) ? rel : null;
 }
 
@@ -472,4 +477,39 @@ export function recentLog(n = 8): string[] {
     .slice(-n)
     .reverse()
     .map((l) => l.slice(3));
+}
+
+export interface KbAsset {
+  mime: string;
+  base64: string;
+}
+
+const ASSET_MIME: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.svg': 'image/svg+xml', '.bmp': 'image/bmp', '.tif': 'image/tiff', '.tiff': 'image/tiff', '.heic': 'image/heic',
+};
+const MAX_ASSET_BYTES = 10 * 1024 * 1024;
+
+/**
+ * 知识库里的一张图片（资料、页面里写的本地图片），给外壳画。
+ *
+ * 外壳没有「读任意本地文件」的通道，这里也不开一个：只给知识库文件夹里的、扩展名是图片的、
+ * 解析软链接之后仍在文件夹里的那一个文件（笔记里一个 `../../etc/…` 或指出去的软链接拿不到东西）。
+ * 拿不到就是 null，界面上显示图片的说明文字
+ */
+export function readKbAsset(rel: string): KbAsset | null {
+  if (!isSafeRel(rel)) return null;
+  const mime = ASSET_MIME[path.extname(rel).toLowerCase()];
+  if (!mime) return null;
+  const root = kbPaths.root;
+  try {
+    const realRoot = fs.realpathSync(root);
+    const real = fs.realpathSync(path.join(root, rel));
+    if (!real.startsWith(realRoot + path.sep)) return null;
+    const st = fs.statSync(real);
+    if (!st.isFile() || st.size > MAX_ASSET_BYTES) return null;
+    return { mime, base64: fs.readFileSync(real).toString('base64') };
+  } catch {
+    return null;
+  }
 }
