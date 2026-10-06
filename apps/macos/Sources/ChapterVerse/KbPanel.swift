@@ -9,6 +9,8 @@ enum KbFocus: Equatable {
     case raw(String)
     /// 根上的规则 / 目录 / 日志文件
     case meta(String)
+    /// 文件夹里的一张图片（相对知识库根的路径）
+    case image(String)
 }
 
 /// 知识库（DESIGN §9.7，2026-10-04）：App 里维护的一份 wiki。
@@ -54,6 +56,8 @@ struct KbPanel: View {
         case .meta(let name):
             if let m = model.kbMeta, m.name == name { KbMetaReader(model: model, view: m) }
             else { Empty(text: "正在读取…") }
+        case .image(let rel):
+            KbImageReader(model: model, rel: rel)
         }
     }
 }
@@ -528,6 +532,7 @@ private struct KbTree: View {
         case .page(let slug): return "wiki/\(slug).md"
         case .raw(let id): return model.kb?.tree.first { $0.rawId == id }?.path
         case .meta(let name): return name
+        case .image(let rel): return rel
         case .overview: return nil
         }
     }
@@ -603,9 +608,13 @@ private struct KbTree: View {
         switch r.kind {
         case .dir:
             let open = model.kbDirOpen(r.path)
-            row(name: r.name, depth: depth, selected: false, dir: open ? "chevron.down" : "chevron.right",
-                count: r.count.map { Int($0) }) { model.toggleKbDir(r.path) }
-                .id(r.path)
+            let empty = (r.count ?? 0) == 0
+            // 空文件夹也列（照磁盘上的样子），只是没有东西可展开
+            row(name: r.name, depth: depth, selected: false, dir: empty ? "folder" : (open ? "chevron.down" : "chevron.right"),
+                count: empty ? nil : r.count.map { Int($0) }, note: empty ? "空" : nil, noteOwed: false) {
+                if !empty { model.toggleKbDir(r.path) }
+            }
+            .id(r.path)
         case .page:
             row(name: r.name, depth: depth, selected: model.kbFocus == .page(r.slug ?? ""), help: flat ? r.path : nil) {
                 Task { await model.openKbPage(r.slug ?? "") }
@@ -622,12 +631,23 @@ private struct KbTree: View {
                 Task { await model.openKbMeta(r.path) }
             }
             .id(r.path)
+        case .image:
+            row(name: r.name, depth: depth, selected: model.kbFocus == .image(r.path), quiet: true, help: flat ? r.path : nil) {
+                model.kbFocus = .image(r.path)
+            }
+            .id(r.path)
+        case .file:
+            // App 不显示的文件（drawio、日志…）：交给系统默认的程序打开
+            row(name: r.name, depth: depth, selected: false, quiet: true, help: "用默认应用打开") {
+                Task { await model.openKbFile(r.path) }
+            }
+            .id(r.path)
         }
     }
 
     /// 一行。文件夹前面一个箭头，文件在同一列空着，名字对齐；一级缩进 12
     private func row(name: String, depth: Int, selected: Bool, dir: String? = nil, count: Int? = nil,
-                     quiet: Bool = false, note: String? = nil, help: String? = nil,
+                     quiet: Bool = false, note: String? = nil, noteOwed: Bool = true, help: String? = nil,
                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
@@ -641,7 +661,7 @@ private struct KbTree: View {
                     .foregroundStyle(selected ? D.ink : (dir != nil ? D.ink : (quiet ? D.quiet : D.ink)))
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
-                if let note { Text(note).font(D.tiny).foregroundStyle(D.vermilion) }
+                if let note { Text(note).font(D.tiny).foregroundStyle(noteOwed ? D.vermilion : D.faint) }
                 if let count { Text("\(count)").font(D.tiny).foregroundStyle(D.faint) }
             }
             .padding(.leading, CGFloat(depth) * 12)
@@ -651,6 +671,25 @@ private struct KbTree: View {
         }
         .buttonStyle(.plain)
         .help(help ?? "")
+    }
+}
+
+/// 文件夹里的一张图片
+private struct KbImageReader: View {
+    @ObservedObject var model: AppModel
+    let rel: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: D.between) {
+            VStack(alignment: .leading, spacing: D.inline) {
+                Button("← 总览") { model.kbFocus = .overview }.buttonStyle(.note)
+                PanelHeader(title: (rel as NSString).lastPathComponent,
+                            summary: "图片 · " + ((rel as NSString).deletingLastPathComponent)) { EmptyView() }
+            }
+            KbImageView(src: "cvkb://file/" + (rel.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? rel),
+                        alt: "", load: { await model.kbImage($0) })
+                .id(rel)
+        }
     }
 }
 

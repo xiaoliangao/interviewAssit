@@ -19,6 +19,7 @@ import {
   proposeIngest,
   readKbAsset,
   buildKbTree,
+  kbFileForOpen,
   renderBlocks,
   stripFrontmatter,
   readPage,
@@ -473,6 +474,44 @@ describe('文件树', () => {
     ]);
     expect(tree.find((r) => r.name === 'RAG 检索增强')).toMatchObject({ kind: 'page', slug: 'concepts/rag', path: 'wiki/concepts/rag.md' });
     expect(tree.find((r) => r.name === '2-a')).toMatchObject({ kind: 'raw', path: 'raw/2026/2-a.md' });
+  });
+
+  it('照磁盘上的样子：空文件夹也列（wiki/ 还没页面时不消失）、图片和别的文件也列、隐藏目录和工具目录不列', () => {
+    put('raw/note.md', '# 笔记\n\n一份足够长的资料，二十个字以上，用来建索引。');
+    put('raw/assets/fig.png', 'PNG');
+    put('raw/img/flow.drawio', '<mxfile/>');
+    put('.obsidian/workspace.json', '{}');
+    put('.claude/settings.json', '{}');
+    chooseKbFolder(db, ext);
+    fs.mkdirSync(path.join(ext, 'wiki', 'concepts'), { recursive: true });
+    const tree = ucKb.overview(db).tree;
+    expect(tree.map((r) => `${'  '.repeat(r.depth)}${r.kind}:${r.name}${r.kind === 'dir' ? ` ${r.count}` : ''}`)).toEqual([
+      'dir:wiki 0',
+      '  dir:concepts 0',
+      'dir:raw 3',
+      '  dir:assets 1',
+      '    image:fig.png',
+      '  dir:img 1',
+      '    file:flow.drawio',
+      '  raw:note',
+      'meta:AGENTS.md',
+      'meta:CLAUDE.md',
+      'meta:index.md',
+      'meta:log.md',
+    ]);
+  });
+
+  it('App 不显示的文件交给系统打开：只给知识库文件夹里的普通文件，出根的、软链接指出去的、文件夹本身都不给', () => {
+    put('raw/img/flow.drawio', '<mxfile/>');
+    const outside = path.join(dir, 'outside.drawio');
+    fs.writeFileSync(outside, 'x');
+    fs.symlinkSync(outside, path.join(ext, 'raw', 'link.drawio'));
+    chooseKbFolder(db, ext);
+    expect(kbFileForOpen('raw/img/flow.drawio')).toBe(fs.realpathSync(path.join(ext, 'raw/img/flow.drawio')));
+    expect(kbFileForOpen('raw/link.drawio')).toBeNull();
+    expect(kbFileForOpen('../outside.drawio')).toBeNull();
+    expect(kbFileForOpen(outside)).toBeNull();
+    expect(kbFileForOpen('raw/img')).toBeNull();
   });
 
   it('有待确认的整理建议的资料带标记', () => {

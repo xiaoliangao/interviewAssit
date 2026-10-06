@@ -62,6 +62,13 @@ extension AppModel {
         } catch { failure = error.localizedDescription }
     }
 
+    /// 文件树上 App 不显示的文件（drawio、日志…）交给系统打开
+    func openKbFile(_ rel: String) async {
+        do {
+            if try await client.kbOpenFile(rel) == false { toast = "无法打开这个文件" }
+        } catch { failure = error.localizedDescription }
+    }
+
     // MARK: 文件树
 
     /// 没动过时只展开 wiki/ 这一层：底下的子文件夹（concepts、sources…）收着排成一列，一眼看得到有哪几类；

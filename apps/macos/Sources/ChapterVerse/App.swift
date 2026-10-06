@@ -1888,6 +1888,8 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
             if let r = model.kb?.raws.first(where: { want == nil || $0.file.contains(want!) }) { await model.openKbRaw(r.id) }
         // 根上的规则 / 目录 / 日志（CV_SHOT_KB_META=文件名，默认 index.md）
         case "meta": await model.openKbMeta(ProcessInfo.processInfo.environment["CV_SHOT_KB_META"] ?? "index.md")
+        // 文件夹里的一张图片（CV_SHOT_KB_IMAGE=相对知识库根的路径）
+        case "image": if let rel = ProcessInfo.processInfo.environment["CV_SHOT_KB_IMAGE"] { model.kbFocus = .image(rel) }
         // 一次提问的回答（写死的示例，不调模型）
         case "answer": model.kbAnswer = KbAnswer.shotSample(page: model.kb?.pages.first)
         case "proposal":

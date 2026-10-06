@@ -3339,13 +3339,13 @@ public enum KbBlock_alignItem: String, Codable, Sendable, CaseIterable {
 /// 取值来自 core，改了这里就编译不过
 public enum KbBlock_kind: String, Codable, Sendable, CaseIterable {
     case code = "code"
+    case image = "image"
     case heading = "heading"
     case para = "para"
     case list = "list"
     case quote = "quote"
     case rule = "rule"
     case table = "table"
-    case image = "image"
 }
 
 public struct KbCitation: Codable, Sendable {
@@ -3898,6 +3898,8 @@ public enum KbTreeRow_kind: String, Codable, Sendable, CaseIterable {
     case page = "page"
     case raw = "raw"
     case meta = "meta"
+    case image = "image"
+    case file = "file"
 }
 
 public struct LatexProbe: Codable, Sendable {
@@ -7654,6 +7656,13 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("kb:meta", args)
+    }
+
+    /// `kb:open-file`
+    public func kbOpenFile(_ a0: String) async throws -> Bool {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("kb:open-file", args)
     }
 
     /// `kb:overview`

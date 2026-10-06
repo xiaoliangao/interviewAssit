@@ -420,6 +420,8 @@ export interface IpcProtocol {
   'kb:asset': { params: [rel: string]; result: KbAsset | null };
   /** 根上的规则、目录、日志文件（文件树上点开），只读 */
   'kb:meta': { params: [name: string]; result: KbMetaView };
+  /** 文件树上 App 不显示的文件（drawio、日志…）交给系统默认的程序打开。只认知识库文件夹里的；打不开回 false */
+  'kb:open-file': { params: [rel: string]; result: boolean };
   /** 选文件 → 收进 raw/。选文件在这一侧弹（host:pick-file），外壳没有「读任意本地文件」的通道 */
   'kb:upload': { params: []; result: AddRawResult | null };
   /** 选一个文件夹作为知识库（选文件夹在这一侧弹）。新文件夹按 llm-wiki 的模板补骨架；null = 取消了 */
@@ -721,6 +723,7 @@ export const CHANNELS = [
   'kb:choose-folder',
   'kb:import-page-questions',
   'kb:meta',
+  'kb:open-file',
   'kb:overview',
   'kb:page',
   'kb:proposal',

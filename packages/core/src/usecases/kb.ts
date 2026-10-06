@@ -11,7 +11,7 @@ import {
   KB_MAX_FILES, linkResolver, pageRows, rawRows, readPage, recentLog, syncKb, type KbPageRow, type KbRawRow,
 } from '../kb/pages.js';
 import { renderBlocks, stripFrontmatter, type KbBlock } from '../kb/render.js';
-import { buildKbTree, KB_META_ORDER, metaFiles, type KbTreeRow } from '../kb/tree.js';
+import { buildKbTree, KB_META_ORDER, metaFiles, scanKbFolder, type KbTreeRow } from '../kb/tree.js';
 import { kbPaths } from '../kb/layout.js';
 
 /**
@@ -64,7 +64,7 @@ export function overview(db: Db): KbOverview {
     ready,
     folder,
     truncated: Boolean(sync && (sync.pages >= KB_MAX_FILES || sync.raws >= KB_MAX_FILES)),
-    tree: ready ? buildKbTree(pages, raws, metaFiles()) : [],
+    tree: ready ? buildKbTree(pages, raws, metaFiles(), scanKbFolder()) : [],
     categories: categoriesFrom(readRules()),
     pages,
     raws,
