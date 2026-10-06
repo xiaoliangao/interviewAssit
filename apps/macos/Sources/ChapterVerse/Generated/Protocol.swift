@@ -3432,10 +3432,23 @@ public struct KbListMark: Codable, Sendable {
     }
 }
 
+public struct KbMetaView: Codable, Sendable {
+    public let name: String
+    public let text: String
+    public let blocks: [KbBlock]
+
+    public init(name: String, text: String, blocks: [KbBlock]) {
+        self.name = name
+        self.text = text
+        self.blocks = blocks
+    }
+}
+
 public struct KbOverview: Codable, Sendable {
     public let ready: Bool
     public let folder: KbFolderInfo
     public let truncated: Bool
+    public let tree: [KbTreeRow]
     public let categories: [String]
     public let pages: [KbPageRow]
     public let raws: [KbRawState]
@@ -3444,10 +3457,11 @@ public struct KbOverview: Codable, Sendable {
     public let recentLog: [String]
     public let embeddedQuestions: Double
 
-    public init(ready: Bool, folder: KbFolderInfo, truncated: Bool, categories: [String], pages: [KbPageRow], raws: [KbRawState], pending: [KbProposalRow], lint: KbLint, recentLog: [String], embeddedQuestions: Double) {
+    public init(ready: Bool, folder: KbFolderInfo, truncated: Bool, tree: [KbTreeRow], categories: [String], pages: [KbPageRow], raws: [KbRawState], pending: [KbProposalRow], lint: KbLint, recentLog: [String], embeddedQuestions: Double) {
         self.ready = ready
         self.folder = folder
         self.truncated = truncated
+        self.tree = tree
         self.categories = categories
         self.pages = pages
         self.raws = raws
@@ -3854,6 +3868,36 @@ public enum KbSetVisibilityArg1: String, Codable, Sendable, CaseIterable {
     case `public` = "public"
     case `private` = "private"
     case nda = "nda"
+}
+
+public struct KbTreeRow: Codable, Sendable {
+    public let path: String
+    public let name: String
+    public let depth: Double
+    public let kind: KbTreeRow_kind
+    public let slug: String?
+    public let rawId: String?
+    public let count: Double?
+    public let pending: Bool?
+
+    public init(path: String, name: String, depth: Double, kind: KbTreeRow_kind, slug: String? = nil, rawId: String? = nil, count: Double? = nil, pending: Bool? = nil) {
+        self.path = path
+        self.name = name
+        self.depth = depth
+        self.kind = kind
+        self.slug = slug
+        self.rawId = rawId
+        self.count = count
+        self.pending = pending
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbTreeRow_kind: String, Codable, Sendable, CaseIterable {
+    case dir = "dir"
+    case page = "page"
+    case raw = "raw"
+    case meta = "meta"
 }
 
 public struct LatexProbe: Codable, Sendable {
@@ -7603,6 +7647,13 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("kb:import-page-questions", args)
+    }
+
+    /// `kb:meta`
+    public func kbMeta(_ a0: String) async throws -> KbMetaView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("kb:meta", args)
     }
 
     /// `kb:overview`

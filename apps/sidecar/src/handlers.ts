@@ -793,6 +793,7 @@ export function registerHandlers(): void {
   on('kb:page', (slug: string) => ucKb.page(getDb(), slug));
   on('kb:raw', (rawId: string) => ucKb.raw(getDb(), rawId));
   on('kb:asset', (rel: string) => readKbAsset(rel));
+  on('kb:meta', (name: string) => ucKb.metaFile(getDb(), name));
   // 选文件在这一侧弹 —— 不给外壳开「读任意本地文件」的通道（同 drill:pick-md）
   on('kb:upload', async () => {
     const file = await host('host:pick-file', [

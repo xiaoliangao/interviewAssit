@@ -55,6 +55,40 @@ extension AppModel {
         return img
     }
 
+    func openKbMeta(_ name: String) async {
+        do {
+            kbMeta = try await client.kbMeta(name)
+            kbFocus = .meta(name)
+        } catch { failure = error.localizedDescription }
+    }
+
+    // MARK: 文件树
+
+    /// 没动过时只展开 wiki/ 这一层：底下的子文件夹（concepts、sources…）收着排成一列，一眼看得到有哪几类；
+    /// 资料动辄几百篇，全展开等于没有树
+    func kbDirOpen(_ path: String) -> Bool {
+        kbOpenDirs.map { $0.contains(path) } ?? (path == "wiki")
+    }
+
+    func toggleKbDir(_ path: String) {
+        var open = kbOpenDirs ?? Set((kb?.tree ?? []).filter { $0.kind == .dir && kbDirOpen($0.path) }.map(\.path))
+        if open.contains(path) { open.remove(path) } else { open.insert(path) }
+        kbOpenDirs = open
+    }
+
+    /// 打开的那一项所在的文件夹一路展开（从页面里的链接跳过去时，右边要跟得上）
+    func revealInKbTree(_ path: String) {
+        let parts = path.split(separator: "/").dropLast()
+        guard !parts.isEmpty else { return }
+        var open = kbOpenDirs ?? Set((kb?.tree ?? []).filter { $0.kind == .dir && kbDirOpen($0.path) }.map(\.path))
+        var prefix = ""
+        for p in parts {
+            prefix = prefix.isEmpty ? String(p) : "\(prefix)/\(p)"
+            open.insert(prefix)
+        }
+        if open != kbOpenDirs { kbOpenDirs = open }
+    }
+
     /// 从别的面板跳进知识库的某一页（练习里「出自知识库『X』」）
     func showKbPage(_ slug: String) async {
         await openKbPage(slug)
@@ -85,6 +119,7 @@ extension AppModel {
             kbFocus = .overview
             kbAnswer = nil
             KbImageCache.shared.removeAllObjects()
+            kbOpenDirs = nil
             await loadKb()
         } catch { failure = error.localizedDescription }
     }
@@ -96,6 +131,7 @@ extension AppModel {
             kbFocus = .overview
             kbAnswer = nil
             KbImageCache.shared.removeAllObjects()
+            kbOpenDirs = nil
             await loadKb()
         } catch { failure = error.localizedDescription }
     }

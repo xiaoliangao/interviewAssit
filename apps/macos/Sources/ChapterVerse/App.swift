@@ -172,6 +172,10 @@ final class AppModel: ObservableObject {
     @Published var kbFocus: KbFocus = .overview
     @Published var kbPage: KbPageView?
     @Published var kbRaw: KbRawView?
+    /// 根上的规则 / 目录 / 日志文件（文件树上点开的）
+    @Published var kbMeta: KbMetaView?
+    /// 文件树上展开着的文件夹。nil = 还没动过，按默认（页面那一支展开、资料收着）
+    @Published var kbOpenDirs: Set<String>?
     /// 待看的整理提案（sheet）。模型写的东西先给人看，勾了才写
     @Published var kbProposal: KbProposalView?
     /// 最近一次提问的回答。不落盘，换文件夹或关掉就没了
@@ -1882,6 +1886,8 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
         case "raw":
             let want = ProcessInfo.processInfo.environment["CV_SHOT_KB_RAW"]
             if let r = model.kb?.raws.first(where: { want == nil || $0.file.contains(want!) }) { await model.openKbRaw(r.id) }
+        // 根上的规则 / 目录 / 日志（CV_SHOT_KB_META=文件名，默认 index.md）
+        case "meta": await model.openKbMeta(ProcessInfo.processInfo.environment["CV_SHOT_KB_META"] ?? "index.md")
         // 一次提问的回答（写死的示例，不调模型）
         case "answer": model.kbAnswer = KbAnswer.shotSample(page: model.kb?.pages.first)
         case "proposal":

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import type { Visibility } from '@assit/contract';
 import type { Db } from '../db/index.js';
@@ -10,6 +11,8 @@ import {
   KB_MAX_FILES, linkResolver, pageRows, rawRows, readPage, recentLog, syncKb, type KbPageRow, type KbRawRow,
 } from '../kb/pages.js';
 import { renderBlocks, stripFrontmatter, type KbBlock } from '../kb/render.js';
+import { buildKbTree, KB_META_ORDER, metaFiles, type KbTreeRow } from '../kb/tree.js';
+import { kbPaths } from '../kb/layout.js';
 
 /**
  * 知识库面板要的几张视图（DESIGN §9.7）。
@@ -30,6 +33,8 @@ export interface KbOverview {
   folder: KbFolderInfo;
   /** 资料或页面多到没扫完（一次最多认 KB_MAX_FILES 份） */
   truncated: boolean;
+  /** 右边的文件树（先序摊平，见 kb/tree.ts） */
+  tree: KbTreeRow[];
   categories: string[];
   pages: KbPageRow[];
   raws: KbRawState[];
@@ -53,13 +58,16 @@ export function overview(db: Db): KbOverview {
   const sync = ready ? syncKb(db) : null;
   const pending = ready ? proposalRows(db, { status: 'pending' }) : [];
   const pendingByRaw = new Map(pending.filter((p) => p.rawId).map((p) => [p.rawId!, p.id]));
+  const pages = ready ? pageRows(db) : [];
+  const raws = ready ? rawRows(db).map((r) => ({ ...r, pendingProposal: pendingByRaw.get(r.id) ?? null })) : [];
   return {
     ready,
     folder,
     truncated: Boolean(sync && (sync.pages >= KB_MAX_FILES || sync.raws >= KB_MAX_FILES)),
+    tree: ready ? buildKbTree(pages, raws, metaFiles()) : [],
     categories: categoriesFrom(readRules()),
-    pages: ready ? pageRows(db) : [],
-    raws: ready ? rawRows(db).map((r) => ({ ...r, pendingProposal: pendingByRaw.get(r.id) ?? null })) : [],
+    pages,
+    raws,
     pending,
     lint: ready ? lintKb(db) : { brokenLinks: [], orphans: [], noSources: [], rawPending: [] },
     recentLog: ready ? recentLog() : [],
@@ -186,3 +194,26 @@ export function importPageQuestions(db: Db, input: { slug?: string; ids?: string
   return importVaultQuestions(db, kbScanConfig(), { kbPage: input.slug, ids: input.ids });
 }
 
+
+export interface KbMetaView {
+  name: string;
+  text: string;
+  blocks: KbBlock[];
+}
+
+/**
+ * 根上那几个知识库自己的文件（规则、目录、日志），只读。名字只认这几个 ——
+ * 文件树上点得到，外壳照旧拿不到别的路径
+ */
+export function metaFile(db: Db, name: string): KbMetaView {
+  if (!(KB_META_ORDER as readonly string[]).includes(name)) throw new Error('只能打开知识库的规则、目录和日志文件。');
+  const file = path.join(kbPaths.root, name);
+  if (!fs.existsSync(file)) throw new Error(`「${name}」不在了。`);
+  const text = fs.readFileSync(file, 'utf8').slice(0, MAX_RAW_VIEW);
+  const titles = new Map(pageRows(db).map((p) => [p.slug, p.title]));
+  return {
+    name,
+    text,
+    blocks: renderBlocks(stripFrontmatter(text), (s) => titles.get(s) ?? null, { resolve: linkResolver(titles.keys()), dir: '' }),
+  };
+}

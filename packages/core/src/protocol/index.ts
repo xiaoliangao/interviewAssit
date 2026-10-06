@@ -14,7 +14,7 @@ import type {
   AcceptQuizItem, AddRawResult, ChooseKbFolderResult, DailyDigest, DailySet, KbAnswer, KbAsset, KbApplyResult, KbProposalView, KbQuizResult,
   KbRawRow, MdLlmResult, ModelGate, Task,
 } from '../index.js';
-import type { KbOverview, KbPageView, KbRawView } from '../usecases/kb.js';
+import type { KbMetaView, KbOverview, KbPageView, KbRawView } from '../usecases/kb.js';
 import type {
   AppContext, AppSnapshot, DomainView, Facets, FactsView, GuardRow, LatexProbe, ProviderView,
   RepoSession, SettingsView, TrackStageView,
@@ -418,6 +418,8 @@ export interface IpcProtocol {
   'kb:raw': { params: [rawId: string]; result: KbRawView };
   /** 资料、页面里的一张本地图片（cvkb://file/<路径>）。只给知识库文件夹里的图片文件，拿不到是 null */
   'kb:asset': { params: [rel: string]; result: KbAsset | null };
+  /** 根上的规则、目录、日志文件（文件树上点开），只读 */
+  'kb:meta': { params: [name: string]; result: KbMetaView };
   /** 选文件 → 收进 raw/。选文件在这一侧弹（host:pick-file），外壳没有「读任意本地文件」的通道 */
   'kb:upload': { params: []; result: AddRawResult | null };
   /** 选一个文件夹作为知识库（选文件夹在这一侧弹）。新文件夹按 llm-wiki 的模板补骨架；null = 取消了 */
@@ -718,6 +720,7 @@ export const CHANNELS = [
   'kb:ask',
   'kb:choose-folder',
   'kb:import-page-questions',
+  'kb:meta',
   'kb:overview',
   'kb:page',
   'kb:proposal',

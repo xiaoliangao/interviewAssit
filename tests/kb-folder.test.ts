@@ -18,6 +18,7 @@ import {
   paths,
   proposeIngest,
   readKbAsset,
+  buildKbTree,
   renderBlocks,
   stripFrontmatter,
   readPage,
@@ -436,5 +437,63 @@ describe('预览', () => {
     expect(readKbAsset('../outside.png')).toBeNull();
     expect(readKbAsset(outside)).toBeNull();
     expect(readKbAsset('assets/none.png')).toBeNull();
+  });
+});
+
+describe('文件树', () => {
+  it('摊平成先序 + 深度：页面那一支在最前、资料原件第二；文件夹在文件前；英文开头的排在汉字前；知识库自己的文件排在根的最后', () => {
+    put('CLAUDE.md', '# 规则\n');
+    put('index.md', '# 目录\n');
+    put('wiki/concepts/rag.md', PAGE('RAG 检索增强', '正文'));
+    put('wiki/concepts/agent.md', PAGE('智能体', '正文'));
+    put('wiki/udp.md', PAGE('UDP', '正文'));
+    put('raw/2026/10-b.md', '# b\n\n一份足够长的资料，二十个字以上，用来建索引。');
+    put('raw/2026/2-a.md', '# a\n\n另一份足够长的资料，二十个字以上，用来建索引。');
+    put('daily/周总结.md', '# 周\n\n第三份足够长的资料，二十个字以上，用来建索引。');
+    put('学习路线.md', '# 路线\n\n根上的一篇笔记，二十个字以上，用来建索引。');
+    chooseKbFolder(db, ext);
+    const tree = ucKb.overview(db).tree;
+    expect(tree.map((r) => `${'  '.repeat(r.depth)}${r.kind === 'dir' ? `${r.name}/ ${r.count}` : r.name}`)).toEqual([
+      'wiki/ 3',
+      '  concepts/ 2',
+      '    RAG 检索增强',
+      '    智能体',
+      '  UDP',
+      'raw/ 2',
+      '  2026/ 2',
+      '    2-a',
+      '    10-b',
+      'daily/ 1',
+      '  周总结',
+      '学习路线',
+      // 有 CLAUDE.md 当规则，就不再补一份 AGENTS.md
+      'CLAUDE.md',
+      'index.md',
+      'log.md',
+    ]);
+    expect(tree.find((r) => r.name === 'RAG 检索增强')).toMatchObject({ kind: 'page', slug: 'concepts/rag', path: 'wiki/concepts/rag.md' });
+    expect(tree.find((r) => r.name === '2-a')).toMatchObject({ kind: 'raw', path: 'raw/2026/2-a.md' });
+  });
+
+  it('有待确认的整理建议的资料带标记', () => {
+    const t = buildKbTree([], [
+      { id: 'r1', file: 'raw/a.md', name: 'a.md', sha256: 'x', bytes: 1, visibility: 'private', addedAt: '', ingestedAt: null, pendingProposal: 'kbp_1' },
+      { id: 'r2', file: 'raw/b.md', name: 'b.md', sha256: 'y', bytes: 1, visibility: 'private', addedAt: '', ingestedAt: null, pendingProposal: null },
+    ], []);
+    expect(t.filter((r) => r.kind === 'raw').map((r) => [r.name, r.pending ?? false])).toEqual([['a', true], ['b', false]]);
+  });
+
+  it('根上的规则、目录、日志能打开（带预览、链接认得出页面）；别的名字一概不给', () => {
+    put('wiki/tcp.md', PAGE('TCP', '正文'));
+    chooseKbFolder(db, ext);
+    fs.writeFileSync(path.join(ext, 'index.md'), '# 目录\n\n- [[tcp]]\n');
+    const m = ucKb.metaFile(db, 'index.md');
+    expect(m.blocks.map((b) => b.text ?? (b.items ?? []).join())).toEqual(['目录', '[TCP](cvkb://page/tcp)']);
+    expect(ucKb.metaFile(db, 'AGENTS.md').text).toContain('## 分类');
+    put('wiki/secret.md', PAGE('秘', '不该经这条路读'));
+    expect(() => ucKb.metaFile(db, 'wiki/secret.md')).toThrow();
+    expect(() => ucKb.metaFile(db, '../index.md')).toThrow();
+    fs.writeFileSync(path.join(dir, 'facts.md'), 'x');
+    expect(() => ucKb.metaFile(db, '../../facts.md')).toThrow();
   });
 });

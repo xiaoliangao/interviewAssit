@@ -7,6 +7,8 @@ enum KbFocus: Equatable {
     case overview
     case page(String)
     case raw(String)
+    /// 根上的规则 / 目录 / 日志文件
+    case meta(String)
 }
 
 /// 知识库（DESIGN §9.7，2026-10-04）：App 里维护的一份 wiki。
@@ -48,6 +50,9 @@ struct KbPanel: View {
             else { Empty(text: "正在读取…") }
         case .raw(let id):
             if let r = model.kbRaw, r.raw.id == id { KbRawReader(model: model, view: r) }
+            else { Empty(text: "正在读取…") }
+        case .meta(let name):
+            if let m = model.kbMeta, m.name == name { KbMetaReader(model: model, view: m) }
             else { Empty(text: "正在读取…") }
         }
     }
@@ -196,13 +201,15 @@ private struct KbOverviewView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     SectionHead(text: "待整理的资料", count: todo.count)
                     KbGateNote(model: model, task: .kb_ingest).padding(.vertical, 4)
-                    ForEach(todo, id: \.id) { r in
+                    // 选的是笔记文件夹时这里动辄几百份：只列前几份，其余在右边的文件树里
+                    ForEach(todo.prefix(8), id: \.id) { r in
                         LedgerRow(dense: true, leadWidth: 72) {
                             Text(KbWords.visibility(r.visibility.rawValue)).font(D.small).foregroundStyle(D.quiet)
                         } content: {
                             HStack(alignment: .firstTextBaseline, spacing: D.group) {
-                                Button(r.name) { Task { await model.openKbRaw(r.id) } }
+                                Button((r.name as NSString).lastPathComponent) { Task { await model.openKbRaw(r.id) } }
                                     .buttonStyle(.plain).font(D.body)
+                                    .help(r.name)
                                 Spacer(minLength: D.inline)
                                 Button(model.busy ? "正在整理…" : "AI 整理") { Task { await model.proposeKb(r.id) } }
                                     .controlSize(.small)
@@ -210,6 +217,10 @@ private struct KbOverviewView: View {
                             }
                         }
                         Divider().overlay(D.rule)
+                    }
+                    if todo.count > 8 {
+                        Text("另有 \(todo.count - 8) 份未整理的资料，可在右侧文件树中找到。")
+                            .font(D.small).foregroundStyle(D.quiet).padding(.top, 6)
                     }
                 }
             }
@@ -509,25 +520,22 @@ private struct KbRawReader: View {
 
 private struct KbTree: View {
     @ObservedObject var model: AppModel
-    @State private var tab = 0
+    @State private var query = ""
 
-    /// 正在看原件时文件树停在「原件」那一栏，看页面时停在「页面」—— 不然右边高亮的那一行根本不在眼前
-    private func follow(_ f: KbFocus) {
-        switch f {
-        case .raw: tab = 1
-        case .page: tab = 0
-        case .overview: break
+    /// 正在看的那一项在树上的路径
+    private var focusPath: String? {
+        switch model.kbFocus {
+        case .page(let slug): return "wiki/\(slug).md"
+        case .raw(let id): return model.kb?.tree.first { $0.rawId == id }?.path
+        case .meta(let name): return name
+        case .overview: return nil
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: D.inline) {
-                Picker("", selection: $tab) {
-                    Text("页面 \(model.kb?.pages.count ?? 0)").tag(0)
-                    Text("资料 \(model.kb?.raws.count ?? 0)").tag(1)
-                }
-                .pickerStyle(.segmented).labelsHidden()
+                TextField("筛选", text: $query).textFieldStyle(.paper)
                 // 还没选文件夹时不让传：传了就等于替人选了默认位置
                 Button { Task { await model.uploadKb() } } label: { Image(systemName: "plus") }
                     .buttonStyle(.icon).help("上传资料")
@@ -535,76 +543,156 @@ private struct KbTree: View {
             }
             .padding(.horizontal, D.group).padding(.vertical, D.group)
             Divider().overlay(D.rule)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    row("总览", selected: model.kbFocus == .overview) { model.kbFocus = .overview }
-                        .padding(.bottom, 6)
-                    if tab == 0 { pages } else { raws }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 1) {
+                        row(name: "总览", depth: 0, selected: model.kbFocus == .overview) { model.kbFocus = .overview }
+                            .padding(.bottom, 6)
+                        let tree = model.kb?.tree ?? []
+                        if tree.isEmpty {
+                            Text("暂无文件").font(D.small).foregroundStyle(D.faint).padding(.horizontal, D.inline)
+                        } else if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                            ForEach(visible(tree), id: \.path) { r in node(r) }
+                        } else {
+                            let hits = matches(tree)
+                            if hits.isEmpty {
+                                Text("没有匹配的文件").font(D.small).foregroundStyle(D.faint).padding(.horizontal, D.inline)
+                            }
+                            ForEach(hits, id: \.path) { r in node(r, flat: true) }
+                        }
+                    }
+                    .padding(.horizontal, D.inline).padding(.vertical, D.inline)
                 }
-                .padding(.horizontal, D.inline).padding(.vertical, D.inline)
+                .onChange(of: model.kbFocus) { _ in
+                    guard let p = focusPath else { return }
+                    model.revealInKbTree(p)
+                    withAnimation { proxy.scrollTo(p, anchor: .center) }
+                }
+                // 从别的面板跳进来时焦点已经定了，onChange 不会再响
+                .onAppear {
+                    guard let p = focusPath else { return }
+                    model.revealInKbTree(p)
+                    DispatchQueue.main.async { proxy.scrollTo(p, anchor: .center) }
+                }
             }
         }
         .background(D.sunken)
-        .onAppear { follow(model.kbFocus) }
-        .onChange(of: model.kbFocus) { follow($0) }
     }
 
-    /// 按规则文件里的分类顺序排；规则里没有的分类（有人手改过 frontmatter）排在后面，照样列出来
-    @ViewBuilder private var pages: some View {
-        let kb = model.kb
-        let all = kb?.pages ?? []
-        let cats = (kb?.categories ?? []).filter { c in all.contains { $0.category == c } }
-            + Array(Set(all.compactMap(\.category)).subtracting(kb?.categories ?? [])).sorted()
-        if all.isEmpty {
-            Text("暂无页面").font(D.small).foregroundStyle(D.faint).padding(.horizontal, D.inline)
+    /// 先序摊平的那一列里，跳过收起的文件夹底下的那几支
+    private func visible(_ tree: [KbTreeRow]) -> [KbTreeRow] {
+        var out: [KbTreeRow] = []
+        var hideBelow: Double?
+        for r in tree {
+            if let h = hideBelow, r.depth > h { continue }
+            hideBelow = nil
+            out.append(r)
+            if r.kind == .dir && !model.kbDirOpen(r.path) { hideBelow = r.depth }
         }
-        ForEach(cats, id: \.self) { c in
-            Text(c).font(D.tiny).foregroundStyle(D.faint)
-                .padding(.horizontal, D.inline).padding(.top, 8).padding(.bottom, 2)
-            ForEach(all.filter { $0.category == c }, id: \.slug) { p in
-                row(p.title, selected: model.kbFocus == .page(p.slug)) { Task { await model.openKbPage(p.slug) } }
+        return out
+    }
+
+    /// 筛选：名字或路径里有这几个字的文件，平铺列出来（最多 200 个）
+    private func matches(_ tree: [KbTreeRow]) -> [KbTreeRow] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return Array(tree.filter { $0.kind != .dir && ($0.name.lowercased().contains(q) || $0.path.lowercased().contains(q)) }.prefix(200))
+    }
+
+    @ViewBuilder private func node(_ r: KbTreeRow, flat: Bool = false) -> some View {
+        let depth = flat ? 0 : Int(r.depth)
+        switch r.kind {
+        case .dir:
+            let open = model.kbDirOpen(r.path)
+            row(name: r.name, depth: depth, selected: false, dir: open ? "chevron.down" : "chevron.right",
+                count: r.count.map { Int($0) }) { model.toggleKbDir(r.path) }
+                .id(r.path)
+        case .page:
+            row(name: r.name, depth: depth, selected: model.kbFocus == .page(r.slug ?? ""), help: flat ? r.path : nil) {
+                Task { await model.openKbPage(r.slug ?? "") }
             }
-        }
-        let loose = all.filter { $0.category == nil }
-        if !loose.isEmpty {
-            Text("未分类").font(D.tiny).foregroundStyle(D.faint)
-                .padding(.horizontal, D.inline).padding(.top, 8).padding(.bottom, 2)
-            ForEach(loose, id: \.slug) { p in
-                row(p.title, selected: model.kbFocus == .page(p.slug)) { Task { await model.openKbPage(p.slug) } }
+            .id(r.path)
+        case .raw:
+            row(name: r.name, depth: depth, selected: model.kbFocus == .raw(r.rawId ?? ""), quiet: true,
+                note: r.pending == true ? "待确认" : nil, help: flat ? r.path : nil) {
+                Task { await model.openKbRaw(r.rawId ?? "") }
             }
+            .id(r.path)
+        case .meta:
+            row(name: r.name, depth: depth, selected: model.kbFocus == .meta(r.path), quiet: true) {
+                Task { await model.openKbMeta(r.path) }
+            }
+            .id(r.path)
         }
     }
 
-    @ViewBuilder private var raws: some View {
-        let all = model.kb?.raws ?? []
-        if all.isEmpty {
-            Text("暂无资料").font(D.small).foregroundStyle(D.faint).padding(.horizontal, D.inline)
-        }
-        ForEach(all, id: \.id) { r in
-            row(r.name, selected: model.kbFocus == .raw(r.id),
-                note: r.pendingProposal != nil ? ("待确认", true) : (r.ingestedAt == nil ? ("未整理", false) : nil)) {
-                Task { await model.openKbRaw(r.id) }
-            }
-        }
-    }
-
-    private func row(_ title: String, selected: Bool, note: (String, Bool)? = nil,
+    /// 一行。文件夹前面一个箭头，文件在同一列空着，名字对齐；一级缩进 12
+    private func row(name: String, depth: Int, selected: Bool, dir: String? = nil, count: Int? = nil,
+                     quiet: Bool = false, note: String? = nil, help: String? = nil,
                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Text(title).font(selected ? D.bodyEmph : D.small)
-                    .foregroundStyle(selected ? D.ink : D.quiet)
+            HStack(spacing: 4) {
+                if let dir {
+                    Image(systemName: dir).font(.system(size: 9, weight: .semibold)).foregroundStyle(D.faint)
+                        .frame(width: 12)
+                } else if depth > 0 || name != "总览" {
+                    Color.clear.frame(width: 12, height: 1)
+                }
+                Text(name).font(selected ? D.bodyEmph : D.small)
+                    .foregroundStyle(selected ? D.ink : (dir != nil ? D.ink : (quiet ? D.quiet : D.ink)))
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
-                if let (t, owed) = note {
-                    Text(t).font(D.tiny).foregroundStyle(owed ? D.vermilion : D.faint)
-                }
+                if let note { Text(note).font(D.tiny).foregroundStyle(D.vermilion) }
+                if let count { Text("\(count)").font(D.tiny).foregroundStyle(D.faint) }
             }
+            .padding(.leading, CGFloat(depth) * 12)
             .padding(.horizontal, D.inline).padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 5).fill(selected ? D.ink.opacity(0.06) : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(help ?? "")
+    }
+}
+
+/// 规则、目录、日志：只读，和资料一样能切原文
+private struct KbMetaReader: View {
+    @ObservedObject var model: AppModel
+    let view: KbMetaView
+    @State private var source = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: D.between) {
+            VStack(alignment: .leading, spacing: D.inline) {
+                Button("← 总览") { model.kbFocus = .overview }.buttonStyle(.note)
+                PanelHeader(title: view.name, summary: Self.role(view.name)) { EmptyView() }
+            }
+            Picker("", selection: $source) {
+                Text("预览").tag(false)
+                Text("原文").tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden().frame(width: 140)
+            if source {
+                Text(verbatim: view.text)
+                    .font(D.verbatimSmall)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(D.group)
+                    .background(D.sunken)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            } else {
+                KbBlocksView(blocks: view.blocks, loadImage: { await model.kbImage($0) }) { url in model.followKbLink(url) }
+            }
+        }
+    }
+
+    static func role(_ name: String) -> String {
+        switch name {
+        case "AGENTS.md", "RULES.md": return "整理规则"
+        case "CLAUDE.md": return "整理规则（供 Claude Code 读取）"
+        case "index.md": return "目录"
+        case "log.md": return "日志"
+        default: return ""
+        }
     }
 }
 
