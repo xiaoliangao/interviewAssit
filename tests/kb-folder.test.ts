@@ -26,6 +26,7 @@ import {
   readRules,
   saveAnswerToKb,
   syncKb,
+  todayLocal,
   ucKb,
   withLogEntry,
   type Db,
@@ -314,6 +315,107 @@ describe('选文件夹', () => {
     } finally {
       fs.rmSync(out, { recursive: true, force: true });
     }
+  });
+});
+
+describe('整理照 llm-wiki 自己建的库', () => {
+  // 照用户的笔记拼的：规则在 CLAUDE.md、没有分类表，页面分在 concepts/ entities/ 底下，标题是「中文（English）」
+  const RULES = '# 我的 wiki\n\n页面放在 wiki/concepts、wiki/entities 下，frontmatter 带 type / layer / mastery / tags。\n';
+  const SKILLS = '---\ntitle: 技能渐进披露（Skills / Progressive Disclosure）\ntype: concept\nlayer: application\nmastery: applied\ntags: [agent, skills]\npractice:\nsources: []\ncreated: 2026-06-18\nupdated: 2026-06-18\n---\n\n# 技能渐进披露\n\n只放技能目录，用到再加载。见 [[tool-use]]\n';
+  const RAW = '# Agent Skills\n\nSkills 的关键是 progressive disclosure：先给模型一份轻量目录，真正用到哪块，再去加载哪块。LangChain4j 也有类似的工具描述。\n';
+
+  function setup(): void {
+    put('CLAUDE.md', RULES);
+    put('wiki/concepts/skills-progressive-disclosure.md', SKILLS);
+    put('wiki/concepts/tool-use.md', '---\ntitle: 工具调用（Function Calling）\ntype: concept\n---\n调用工具。\n');
+    put('wiki/entities/langchain4j.md', '---\ntitle: LangChain4j\ntype: entity\ncategory: framework\nhomepage: https://docs.langchain4j.dev/\ntags: [java]\n---\nJava 版 LangChain。\n');
+    put('raw/skills.md', RAW);
+    chooseKbFolder(db, ext);
+  }
+
+  it('改一页：长标题、子文件夹里的页也挑得中；frontmatter 在原来那份上改 —— 不认识的字段、列表写法、实体的 category 都原样留着', async () => {
+    setup();
+    const raw = ucKb.overview(db).raws.find((r) => r.file === 'raw/skills.md')!;
+    const body = '# 技能渐进披露\n\n只放技能目录，用到再加载。见 [[tool-use]]\n\n先给目录、用到再加载。';
+    const { opts, calls } = scripted(JSON.stringify({ summary: 's', ops: [
+      { action: 'update', slug: 'concepts/skills-progressive-disclosure', title: '技能渐进披露（Skills / Progressive Disclosure）',
+        category: '其它', summary: 'x', body, quotes: ['先给模型一份轻量目录，真正用到哪块，再去加载哪块。'] },
+      { action: 'update', slug: 'entities/langchain4j', title: 'LangChain4j', category: '其它', body: 'Java 版 LangChain。也有工具描述。',
+        quotes: ['LangChain4j 也有类似的工具描述。'] },
+    ] }));
+    const p = await proposeIngest(db, raw.id, opts);
+    // 以前只拿完整标题和带子文件夹的整个标识去找：一页都挑不中，两条修改都会被丢掉
+    expect(calls[0]!.prompt).toContain('<<<页面 slug=concepts/skills-progressive-disclosure>>>');
+    expect(calls[0]!.prompt).toContain('wiki/ 下已有的子文件夹：concepts、entities');
+    expect(p.dropped).toEqual([]);
+    // 子文件夹里的 [[tool-use]] 认得出，不算断链；修改不改分类，照原来的显示
+    expect(p.ops.map((o) => [o.slug, o.category, o.missingLinks])).toEqual([
+      ['concepts/skills-progressive-disclosure', 'concepts', []],
+      ['entities/langchain4j', 'framework', []],
+    ]);
+    applyIngest(db, p.id, p.ops.map((o) => o.slug));
+    const after = fs.readFileSync(path.join(ext, 'wiki/concepts/skills-progressive-disclosure.md'), 'utf8');
+    const head = after.slice(0, after.indexOf('\n---', 3) + 4);
+    expect(head).toBe([
+      '---', 'title: 技能渐进披露（Skills / Progressive Disclosure）', 'type: concept', 'layer: application', 'mastery: applied',
+      'tags: [agent, skills]', 'practice:', 'sources: [raw/skills.md]', 'created: 2026-06-18', `updated: ${todayLocal()}`, '---',
+    ].join('\n'));
+    expect(after).toContain('## 出处\n\n- 「先给模型一份轻量目录，真正用到哪块，再去加载哪块。」 —— [skills.md](../../raw/skills.md)');
+    const ent = fs.readFileSync(path.join(ext, 'wiki/entities/langchain4j.md'), 'utf8');
+    expect(ent).toContain('category: framework\n');
+    expect(ent).toContain('homepage: https://docs.langchain4j.dev/\n');
+    expect(ent).not.toContain('summary:');
+  });
+
+  it('新建：放进已有的子文件夹、照规则补的字段写进 frontmatter；程序管的字段模型改不了；没有的子文件夹、越界的写法照旧拦下', async () => {
+    setup();
+    const raw = ucKb.overview(db).raws.find((r) => r.file === 'raw/skills.md')!;
+    const op = (slug: string, extra: Record<string, unknown> = {}) => ({
+      action: 'create', slug, title: `T ${slug}`, category: '随便写的', summary: 's', body: '先给目录。',
+      quotes: ['先给模型一份轻量目录，真正用到哪块，再去加载哪块。'], ...extra,
+    });
+    const { opts } = scripted(JSON.stringify({ summary: 's', ops: [
+      op('concepts/progressive-loading', { front: { type: 'concept', mastery: 'introduced', tags: ['agent', 'context'], visibility: 'public', Sources: ['x'], 'bad key': 'x', created: '2026-10-07' } }),
+      op('drafts/x'),
+      op('../escape'),
+      op('concepts/../../x'),
+    ] }));
+    const p = await proposeIngest(db, raw.id, opts);
+    expect(p.ops.map((o) => [o.slug, o.category])).toEqual([['concepts/progressive-loading', 'concepts']]);
+    expect(p.ops[0]!.front).toEqual([
+      { key: 'type', value: ['concept'], list: false },
+      { key: 'mastery', value: ['introduced'], list: false },
+      { key: 'tags', value: ['agent', 'context'], list: true },
+      { key: 'created', value: ['2026-10-07'], list: false },
+    ]);
+    expect(p.dropped.map((d) => d.reason)).toEqual([
+      expect.stringContaining('子文件夹「drafts」不存在'),
+      expect.stringContaining('页面标识'),
+      expect.stringContaining('页面标识'),
+    ]);
+    applyIngest(db, p.id, ['concepts/progressive-loading']);
+    const t = fs.readFileSync(path.join(ext, 'wiki/concepts/progressive-loading.md'), 'utf8');
+    expect(t.slice(0, t.indexOf('\n---', 3) + 4)).toBe([
+      '---', 'title: T concepts/progressive-loading', 'type: concept', 'mastery: introduced', 'tags: [agent, context]', 'created: 2026-10-07',
+      'summary: s', 'visibility: private', 'sources: [raw/skills.md]', `updated: ${todayLocal()}`, '---',
+    ].join('\n'));
+    expect(fs.existsSync(path.join(ext, 'drafts'))).toBe(false);
+    expect(readPage('concepts/progressive-loading')!.front.category).toBe('concepts');
+  });
+
+  it('体检：实体页的 homepage 算出处；根目录文档（规则、规划）里的链接算引用，index.md 和 log.md 里的不算', () => {
+    setup();
+    put('wiki/practice/proj.md', '---\ntitle: 我的项目\ntype: practice\n---\n做了个项目。\n');
+    put('wiki/concepts/only-in-index.md', '---\ntitle: 只在目录里\n---\n没人链我。\n');
+    put('learning-paths.md', '# 规划\n\n主线是 [[proj]]。\n');
+    put('index.md', '# 目录\n\n- [[only-in-index]]\n- [[proj]]\n');
+    fs.appendFileSync(path.join(ext, 'log.md'), '\n## [2026-10-07] note | 动过 [[only-in-index]]\n');
+    syncKb(db);
+    const l = lintKb(db);
+    expect(l.orphans).toContain('concepts/only-in-index');
+    expect(l.orphans).not.toContain('practice/proj');
+    expect(l.noSources).not.toContain('entities/langchain4j');
+    expect(l.noSources).toContain('practice/proj');
   });
 });
 

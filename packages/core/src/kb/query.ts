@@ -282,6 +282,7 @@ export function saveAnswerToKb(db: Db, a: KbAnswer): KbProposalView {
     baseSha: null,
     shrinks: false,
     missingLinks: extractLinks(body).filter((l) => !linkResolver(existing)(l)),
+    front: [],
   };
   const id = newId('kbp_');
   db.prepare(

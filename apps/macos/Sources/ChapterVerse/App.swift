@@ -169,7 +169,16 @@ final class AppModel: ObservableObject {
     @Published var kb: KbOverview?
     /// 知识库面板里正在看的那一样。放在 model 上而不是面板的 @State：
     /// 练习面板上点「出自知识库『X』」要能把它切过去
-    @Published var kbFocus: KbFocus = .overview
+    @Published var kbFocus: KbFocus = .overview {
+        // 记下从哪来：顶上的「‹ 返回」回到上一样，不是一律回总览 —— 从一页的链接跳到另一页，返回该回那一页
+        didSet {
+            guard !kbGoingBack, oldValue != kbFocus else { return }
+            kbBack.append(oldValue)
+            if kbBack.count > 50 { kbBack.removeFirst() }
+        }
+    }
+    var kbBack: [KbFocus] = []
+    var kbGoingBack = false
     @Published var kbPage: KbPageView?
     @Published var kbRaw: KbRawView?
     /// 根上的规则 / 目录 / 日志文件（文件树上点开的）

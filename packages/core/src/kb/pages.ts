@@ -51,6 +51,10 @@ export interface PageFile {
   quotes: SourceQuote[];
   /** frontmatter 的 `source_url`：这一页本身就是一份资料的摘要页（别的工具建的 wiki 的 sources/ 页这么写） */
   sourceUrl: string | null;
+  /** frontmatter 的 `homepage`：实体页（一个工具、一家公司）的官方地址，它就是这一页的出处 */
+  homepage: string | null;
+  /** frontmatter 原文（不含 `---`）。改一页时在它上面改，不重写 —— 见 serializeUpdate */
+  frontText: string | null;
   sha256: string;
   text: string;
 }
@@ -63,19 +67,20 @@ export function maxVis(...vs: (Visibility | null | undefined)[]): Visibility {
   return vs.reduce<Visibility>((acc, v) => (v && VIS_RANK[v] > VIS_RANK[acc] ? v : acc), 'public');
 }
 
-function splitFront(text: string): { raw: Record<string, unknown>; rest: string } {
-  if (!text.startsWith('---')) return { raw: {}, rest: text };
+function splitFront(text: string): { raw: Record<string, unknown>; rest: string; head: string | null } {
+  if (!text.startsWith('---')) return { raw: {}, rest: text, head: null };
   const end = text.indexOf('\n---', 3);
-  if (end < 0) return { raw: {}, rest: text };
+  if (end < 0) return { raw: {}, rest: text, head: null };
+  const head = text.slice(3, end).replace(/^\r?\n/, '');
   let raw: unknown = {};
   try {
-    raw = YAML.parse(text.slice(3, end)) ?? {};
+    raw = YAML.parse(head) ?? {};
   } catch {
     // frontmatter 坏了不该让整页读不进来 —— 正文照样是正文
     raw = {};
   }
   const after = text.slice(end + 4).replace(/^\r?\n/, '');
-  return { raw: (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>, rest: after };
+  return { raw: (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>, rest: after, head };
 }
 
 const QUOTE_LINE = /^- 「(.*)」 —— \[([^\]]*)\]\((<[^>]+>|[^)\s]+)\)\s*$/;
@@ -127,7 +132,7 @@ export function splitSources(rest: string, slug = ''): { body: string; quotes: S
 }
 
 export function parsePage(slug: string, text: string): PageFile {
-  const { raw, rest } = splitFront(text);
+  const { raw, rest, head } = splitFront(text);
   const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
   const list = (v: unknown): string[] =>
     Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : [];
@@ -149,6 +154,8 @@ export function parsePage(slug: string, text: string): PageFile {
     body,
     quotes,
     sourceUrl: str(raw['source_url']),
+    homepage: str(raw['homepage']),
+    frontText: head,
     sha256: sha256(text),
     text,
   };
@@ -159,18 +166,21 @@ function oneLine(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
 }
 
-export function serializePage(front: PageFront, body: string, quotes: SourceQuote[], slug = ''): string {
-  const fm = YAML.stringify(
-    {
-      title: front.title,
-      category: front.category,
-      summary: front.summary,
-      visibility: front.visibility,
-      sources: front.sources,
-      updated: front.updated,
-    },
-    { lineWidth: 0 },
-  ).trimEnd();
+/**
+ * 模型给新建页面补的 frontmatter 字段（规则文件要求的 type / layer / mastery / tags …）。
+ * 程序管的那几个字段（标题、分类、摘要、敏感级、出处、更新日期）不在这里 —— 见 FRONT_RESERVED
+ */
+export interface FrontEntry {
+  key: string;
+  value: string[];
+  /** 写成列表（`tags: [a, b]`）还是单个值 */
+  list: boolean;
+}
+
+/** 程序自己写的 frontmatter 字段：模型给的同名字段一律不收（尤其是 visibility —— 它决定这一页能发给谁） */
+export const FRONT_RESERVED = new Set(['title', 'category', 'summary', 'visibility', 'sources', 'updated']);
+
+function assemble(fm: string, body: string, quotes: SourceQuote[], slug: string): string {
   const parts = [`---\n${fm}\n---\n`, body.trim(), ''];
   if (quotes.length > 0) {
     parts.push(SOURCES_HEADING, '');
@@ -180,6 +190,63 @@ export function serializePage(front: PageFront, body: string, quotes: SourceQuot
     parts.push('');
   }
   return parts.join('\n');
+}
+
+/** frontmatter 的写法：列表写成一行 `[a, b]`，方括号里不留空格 —— 和手写的、Obsidian 写的一个样子 */
+const FRONT_STYLE = { lineWidth: 0, flowCollectionPadding: false } as const;
+
+export function serializePage(front: PageFront, body: string, quotes: SourceQuote[], slug = '', extra: FrontEntry[] = []): string {
+  // 顺序：标题、（分类）、规则要求的字段、摘要、敏感级、出处、更新日期 —— 照着手写页面常见的样子，标题在前、日期在后
+  const head: Record<string, unknown> = { title: front.title };
+  // 没有的就不写：照子文件夹归类的页不写 category，免得 frontmatter 里多出一行 `category: null`
+  if (front.category) head['category'] = front.category;
+  for (const e of extra) if (!FRONT_RESERVED.has(e.key)) head[e.key] = e.list ? e.value : (e.value[0] ?? '');
+  if (front.summary) head['summary'] = front.summary;
+  head['visibility'] = front.visibility;
+  head['sources'] = front.sources;
+  head['updated'] = front.updated;
+  const doc = new YAML.Document(head);
+  YAML.visit(doc, { Seq: (_, node) => { node.flow = true; } });
+  return assemble(doc.toString(FRONT_STYLE).trimEnd(), body, quotes, slug);
+}
+
+/**
+ * 改一页已有的页面：frontmatter 在原来那份上改，不重写。
+ *
+ * 别的工具建的 wiki 的页面上有我们不认识的字段（type / layer / mastery / tags / created / homepage …），
+ * 照 serializePage 重写一遍会把它们一次清空 —— 用户的笔记就是这样，改一页丢一页的元数据。
+ * 所以只动这几处，别的字段、顺序、写法原样留着：
+ *   - updated 改成今天；sources 追加这次的原件
+ *   - title、summary 只在原来就有这个字段时改
+ *   - visibility 原来写了就改；没写（= private）只在这次升到 nda 时写上
+ *   - category 不动：实体页的 category 是「工具 / 公司」这类实体种类，和我们的分类不是一回事
+ */
+export function serializeUpdate(
+  cur: PageFile,
+  patch: { title: string; summary: string | null; visibility: Visibility; addSource: string; updated: string },
+  body: string,
+  quotes: SourceQuote[],
+): string {
+  const doc = YAML.parseDocument(cur.frontText ?? '');
+  // frontmatter 坏了（YAML 解析不了）：不在坏的上面改，退回整份重写 —— 正文和出处总比丢了强
+  if (doc.errors.length > 0 || (doc.contents !== null && !YAML.isMap(doc.contents))) {
+    return serializePage({ ...cur.front, title: patch.title, summary: patch.summary ?? cur.front.summary,
+      visibility: patch.visibility, sources: [...new Set([...cur.front.sources, patch.addSource])], updated: patch.updated }, body, quotes, cur.slug);
+  }
+  if (doc.contents === null) doc.contents = doc.createNode({}) as never;
+  if (doc.has('title')) doc.set('title', patch.title);
+  if (doc.has('summary') && patch.summary) doc.set('summary', patch.summary);
+  if (doc.has('visibility') || patch.visibility !== 'private') doc.set('visibility', patch.visibility);
+  const src = doc.get('sources');
+  if (YAML.isSeq(src)) {
+    if (!src.items.some((i) => String(YAML.isScalar(i) ? i.value : i) === patch.addSource)) src.add(doc.createNode(patch.addSource));
+  } else {
+    const seq = doc.createNode([...cur.front.sources, patch.addSource]);
+    seq.flow = true;
+    doc.set('sources', seq);
+  }
+  doc.set('updated', patch.updated);
+  return assemble(doc.toString(FRONT_STYLE).trimEnd(), body, quotes, cur.slug);
 }
 
 export function readPage(slug: string): PageFile | null {

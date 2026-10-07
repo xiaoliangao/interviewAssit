@@ -270,6 +270,18 @@ export function readRules(): string {
  * 就退回默认分类 —— 规则文件被改坏不该让整理整个停掉，但模型给出的分类
  * 照样要落在一张确定的表里，否则文件树会长出一堆一页一个的分类
  */
+/** 规则文件自己写了分类表没有。没写时 categoriesFrom 给的是我们的默认表 —— 那和这个知识库的分法未必是一回事 */
+export function hasCategoryTable(rules: string): boolean {
+  const lines = rules.split('\n');
+  const start = lines.findIndex((l) => /^##\s*分类\s*$/.test(l.trim()));
+  if (start < 0) return false;
+  for (const l of lines.slice(start + 1)) {
+    if (/^#{1,2}\s/.test(l)) break;
+    if (/^\s*[-*]\s+\S/.test(l)) return true;
+  }
+  return false;
+}
+
 export function categoriesFrom(rules: string): string[] {
   const lines = rules.split('\n');
   const start = lines.findIndex((l) => /^##\s*分类\s*$/.test(l.trim()));

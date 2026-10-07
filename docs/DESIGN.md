@@ -1893,6 +1893,13 @@ tab 做知识库阅读，直接在 app 维护这个 Karpathy 的框架，使用�
 写出来的页面只要照规则里的格式（frontmatter + 「出处」一节），App 照样读得回来、查得出没出处的页。
 别的工具建的 llm-wiki 常把引用写在 frontmatter 里（概念页 `sources: [资料页名]`、资料页 `source_url`），体检和反向链接照样认：`sources` 里点名的页算链到它，写着 `source_url` 的资料摘要页算有出处（2026-10-07）。
 
+**整理也照那个库自己的样子写**（2026-10-07，对着用户的笔记模拟过两轮）：
+- 修改一页只动 frontmatter 里该动的几项（`sources` 追加、`updated`，title / summary 原来有才改），用户自己的 type / layer / mastery / tags 原样留着、字段顺序不变；category 不碰
+- 新建可以放进 wiki/ 下**已有的**子文件夹（`concepts/transformer`），不建新文件夹；规则里没有分类表时分类就是那个文件夹，frontmatter 里不另写 category
+- 新建时模型可以照规则补 frontmatter 字段（`front`，最多 12 个，title / category / summary / visibility / sources / updated 归程序写，夹带了也丢），提案里摆出来给人看
+- 挑页面认页名的几种写法：完整标题、文件名（横线当空格）、标题里括号 / 顿号拆出来的段；英文段按词边界比
+- 体检：带 `homepage` 的实体页算有出处；根上的规则 / 路线图（index.md、log.md 之外的 `*.md`）链到的页不算孤页
+
 **没变的五条：**
 
 1. **SM-2 只有一份，在 `reviews`。** 页面上的 `mastery` 之类字段只显示，不初始化排期（§0.2 原则 4）

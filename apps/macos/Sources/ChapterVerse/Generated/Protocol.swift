@@ -2401,6 +2401,18 @@ public struct FormReviewField_suggestion: Codable, Sendable {
     }
 }
 
+public struct FrontEntry: Codable, Sendable {
+    public let key: String
+    public let value: [String]
+    public let list: Bool
+
+    public init(key: String, value: [String], list: Bool) {
+        self.key = key
+        self.value = value
+        self.list = list
+    }
+}
+
 public struct FrozenClaim: Codable, Sendable {
     public let id: String
     public let sourceFact: String
@@ -3610,8 +3622,9 @@ public struct KbProposalOpView: Codable, Sendable {
     public let baseSha: String?
     public let shrinks: Bool
     public let missingLinks: [String]
+    public let front: [FrontEntry]
 
-    public init(before: String? = nil, diff: [DiffLine], action: KbProposalOpView_action, slug: String, title: String, category: String, summary: String, body: String, quotes: [String], reason: String, baseSha: String? = nil, shrinks: Bool, missingLinks: [String]) {
+    public init(before: String? = nil, diff: [DiffLine], action: KbProposalOpView_action, slug: String, title: String, category: String, summary: String, body: String, quotes: [String], reason: String, baseSha: String? = nil, shrinks: Bool, missingLinks: [String], front: [FrontEntry]) {
         self.before = before
         self.diff = diff
         self.action = action
@@ -3625,6 +3638,7 @@ public struct KbProposalOpView: Codable, Sendable {
         self.baseSha = baseSha
         self.shrinks = shrinks
         self.missingLinks = missingLinks
+        self.front = front
     }
 }
 

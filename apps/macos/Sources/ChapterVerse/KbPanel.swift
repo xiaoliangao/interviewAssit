@@ -26,8 +26,27 @@ struct KbPanel: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ScrollView {
-                reader.panelSurface()
+            // 返回钉在顶上：长页面读到底不用再滑回去找它。它占的就是标题栏那一带（本来空着），正文的位置不变 ——
+            // 挂成滚动区的 safeAreaInset 会在标题栏底下再让一截，返回钮和标题之间空出一大块。
+            // 外层量标题栏多高、里层从窗口上沿排，和内置浏览器的工具条同一个做法（量的那层必须在外面）
+            GeometryReader { outer in
+                let band = outer.safeAreaInsets.top
+                let bar = max(band, 40)
+                let back = model.kbFocus != .overview
+                ZStack(alignment: .top) {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(spacing: 0) {
+                                Color.clear.frame(height: back ? bar : band).id(Self.top)
+                                reader.panelSurface()
+                            }
+                        }
+                        // 换一样看就从头读：不然点了页面里的链接，落在新一页的半中间
+                        .onChange(of: model.kbFocus) { _ in proxy.scrollTo(Self.top, anchor: .top) }
+                    }
+                    if back { backBar.frame(height: bar) }
+                }
+                .ignoresSafeArea(.container, edges: .top)
             }
             .frame(maxWidth: .infinity)
             // 通到窗口上沿：标题栏是透明的，竖线停在半空会让顶上那一截看着像少画了一笔
@@ -41,6 +60,24 @@ struct KbPanel: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await model.loadKb() }
         }
+    }
+
+    private static let top = "kb-reader-top"
+
+    private var backBar: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("‹ 返回") { Task { await model.kbGoBack() } }
+                    .keyboardShortcut("[", modifiers: .command)
+                Spacer()
+            }
+            .frame(maxWidth: D.column, maxHeight: .infinity, alignment: .leading)
+            .padding(.horizontal, D.page)
+            .frame(maxWidth: .infinity, alignment: .center)
+            Divider().overlay(D.rule)
+        }
+        // 正文从它底下滚过去：标题栏那一带本来是透明的，不垫底就看得见字从按钮后面穿过
+        .background(D.paper)
     }
 
     @ViewBuilder private var reader: some View {
@@ -318,7 +355,6 @@ private struct KbPageReader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: D.between) {
             VStack(alignment: .leading, spacing: D.inline) {
-                Button("← 总览") { model.kbFocus = .overview }.buttonStyle(.note)
                 PanelHeader(title: page.title, summary: summary) {
                     Button("生成题目") {
                         Task {
@@ -434,7 +470,6 @@ private struct KbRawReader: View {
         let pending = view.proposals.first { $0.status == "pending" }
         VStack(alignment: .leading, spacing: D.between) {
             VStack(alignment: .leading, spacing: D.inline) {
-                Button("← 总览") { model.kbFocus = .overview }.buttonStyle(.note)
                 PanelHeader(title: (r.name as NSString).lastPathComponent, summary: summary) {
                     let go = Button(model.busy ? "正在整理…" : (r.ingestedAt == nil ? "AI 整理" : "重新整理")) {
                         Task { await model.proposeKb(r.id) }
@@ -541,6 +576,9 @@ private struct KbTree: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: D.inline) {
                 TextField("筛选", text: $query).textFieldStyle(.paper)
+                Button { model.collapseKbTree() } label: { Image(systemName: "rectangle.compress.vertical") }
+                    .buttonStyle(.icon).help("全部折叠")
+                    .disabled(!model.kbTreeHasOpen)
                 // 还没选文件夹时不让传：传了就等于替人选了默认位置
                 Button { Task { await model.uploadKb() } } label: { Image(systemName: "plus") }
                     .buttonStyle(.icon).help("上传资料")
@@ -682,7 +720,6 @@ private struct KbImageReader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: D.between) {
             VStack(alignment: .leading, spacing: D.inline) {
-                Button("← 总览") { model.kbFocus = .overview }.buttonStyle(.note)
                 PanelHeader(title: (rel as NSString).lastPathComponent,
                             summary: "图片 · " + ((rel as NSString).deletingLastPathComponent)) { EmptyView() }
             }
@@ -702,7 +739,6 @@ private struct KbMetaReader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: D.between) {
             VStack(alignment: .leading, spacing: D.inline) {
-                Button("← 总览") { model.kbFocus = .overview }.buttonStyle(.note)
                 PanelHeader(title: view.name, summary: Self.role(view.name)) { EmptyView() }
             }
             Picker("", selection: $source) {
@@ -798,9 +834,12 @@ struct KbBlocksView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         case .code:
+            // 横向滚动框不按内容定高：不钉住高度的话，多行代码被压成一行、末尾一个「…」，后面几行全不见
             ScrollView(.horizontal) {
                 Text(verbatim: b.text ?? "").font(D.verbatimSmall).textSelection(.enabled).padding(10)
+                    .fixedSize()
             }
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(D.sunken)
             .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -852,6 +891,8 @@ private struct KbTableView: View {
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(D.rule))
             .padding(.bottom, 4)
         }
+        // 同代码块：横向滚动框的高度钉在表格本身的高度上
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func cell(_ text: String, _ k: Int) -> some View {
@@ -1025,6 +1066,12 @@ struct KbProposalSheet: View {
                     }
                 }
                 if !op.reason.isEmpty { Prose(text: op.reason, font: D.tiny).foregroundStyle(D.faint) }
+                // 新建页面时模型照规则补的字段（type / mastery / tags …）：写进文件之前摆出来
+                if !op.front.isEmpty {
+                    Prose(text: "页面属性：" + op.front.map { e in
+                        "\(e.key): " + (e.list ? "[\(e.value.joined(separator: ", "))]" : (e.value.first ?? ""))
+                    }.joined(separator: " · "), font: D.tiny).foregroundStyle(D.quiet)
+                }
                 Prose(text: "依据：" + op.quotes.prefix(2).map { "「\($0)」" }.joined(separator: " ")
                       + (op.quotes.count > 2 ? " 等 \(op.quotes.count) 条" : ""),
                       font: D.tiny).foregroundStyle(D.quiet)

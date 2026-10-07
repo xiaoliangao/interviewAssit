@@ -69,7 +69,32 @@ extension AppModel {
         } catch { failure = error.localizedDescription }
     }
 
+    /// 顶上的「‹ 返回」：回到上一样；那一样已经读不出来（文件夹里删了）就再往前，一样都没有就回总览
+    func kbGoBack() async {
+        kbGoingBack = true
+        defer { kbGoingBack = false }
+        while let prev = kbBack.popLast() {
+            guard prev != kbFocus else { continue }
+            do {
+                switch prev {
+                case .page(let slug): kbPage = try await client.kbPage(slug)
+                case .raw(let id): kbRaw = try await client.kbRaw(id)
+                case .meta(let name): kbMeta = try await client.kbMeta(name)
+                case .overview, .image: break
+                }
+                kbFocus = prev
+                return
+            } catch { continue }
+        }
+        kbFocus = .overview
+    }
+
     // MARK: 文件树
+
+    /// 文件树全部折叠
+    func collapseKbTree() { kbOpenDirs = [] }
+
+    var kbTreeHasOpen: Bool { (kb?.tree ?? []).contains { $0.kind == .dir && kbDirOpen($0.path) } }
 
     /// 没动过时只展开 wiki/ 这一层：底下的子文件夹（concepts、sources…）收着排成一列，一眼看得到有哪几类；
     /// 资料动辄几百篇，全展开等于没有树
@@ -127,6 +152,7 @@ extension AppModel {
             kbAnswer = nil
             KbImageCache.shared.removeAllObjects()
             kbOpenDirs = nil
+            kbBack = []
             await loadKb()
         } catch { failure = error.localizedDescription }
     }
@@ -139,6 +165,7 @@ extension AppModel {
             kbAnswer = nil
             KbImageCache.shared.removeAllObjects()
             kbOpenDirs = nil
+            kbBack = []
             await loadKb()
         } catch { failure = error.localizedDescription }
     }
