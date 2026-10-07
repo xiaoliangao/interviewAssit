@@ -219,6 +219,19 @@ describe('当日小结', () => {
     // 小结不改排期
     expect(db.prepare('SELECT COUNT(*) n FROM practice_attempts').get()).toEqual({ n: 1 });
   });
+
+  it('日志是新的写在最上面的：小结那条插在最上面，不追加到末尾', async () => {
+    page('tcp', 'TCP 三次握手', '计算机网络', '三次握手。');
+    syncKb(db);
+    const id = q('为什么三次握手？', 'concept', { kbPage: 'tcp' });
+    recordAttempt(db, { questionId: id, grade: 2, note: '说不清失效请求' });
+    const { opts } = scripted(JSON.stringify({ summary: '握手讲不清。', weak: [], next: ['重读握手那一页'] }));
+    fs.writeFileSync(kbPaths.log, '# Log\n\n新的在最上面。\n\n## [2020-03-01] note | 新\n\n## [2020-01-01] note | 旧\n\n');
+    saveDigest(db, await proposeDigest(db, todayLocal(), opts));
+    const heads = fs.readFileSync(kbPaths.log, 'utf8').split('\n').filter((l) => l.startsWith('## ['));
+    expect(heads[0]).toMatch(/^## \[\d{4}-\d{2}-\d{2}\] practice \| 今日练习小结（1 道）$/);
+    expect(heads.slice(1)).toEqual(['## [2020-03-01] note | 新', '## [2020-01-01] note | 旧']);
+  });
 });
 
 describe('让模型认 Markdown 里的题', () => {

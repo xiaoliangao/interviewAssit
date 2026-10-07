@@ -494,14 +494,48 @@ export function readLog(): string {
   return fs.existsSync(kbPaths.log) ? fs.readFileSync(kbPaths.log, 'utf8') : '# 知识库日志\n\n';
 }
 
-/** 最近几条日志的标题行，给概览页用 */
+const LOG_HEAD = /^## \[(\d{4}-\d{2}-\d{2})\]/;
+
+/**
+ * 这份日志是不是新的写在最上面。我们自己的往末尾追加（Karpathy 原文的写法）；
+ * 照 llm-wiki 自己建的库常反过来 —— 用户的笔记就是，规则里写着「新条目写在文件顶部」。
+ * 按相邻两条的日期是升还是降来数、哪边多算哪边：中间有几条放错了地方，也不至于整份认反
+ */
+export function logNewestFirst(text: string): boolean {
+  const days = text.split('\n').map((l) => LOG_HEAD.exec(l)?.[1]).filter((d): d is string => !!d);
+  let up = 0;
+  let down = 0;
+  for (let i = 1; i < days.length; i++) {
+    if (days[i]! > days[i - 1]!) up++;
+    else if (days[i]! < days[i - 1]!) down++;
+  }
+  return down > up;
+}
+
+/** 写一条日志：照这份日志自己的顺序放 —— 新的在最上面就插在第一条之前，不然追加在末尾 */
+export function withLogEntry(text: string, entry: string): string {
+  if (logNewestFirst(text)) {
+    // 只认行首的条目：表头里常有一句「条目格式：`## [YYYY-MM-DD] …`」，插到它前面会把表头劈开
+    const m = /^## \[\d{4}-\d{2}-\d{2}\]/m.exec(text);
+    if (m) return text.slice(0, m.index) + entry + text.slice(m.index);
+  }
+  return text + entry;
+}
+
+/**
+ * 最近几条日志的标题行，给概览页用。按标题里的日期取新的；同一天的几条照这份日志自己的顺序。
+ * 以前直接取文件末尾几条 —— 新的写在最上面的日志里，那是最早的几条
+ */
 export function recentLog(n = 8): string[] {
-  return readLog()
+  const text = readLog();
+  const newestFirst = logNewestFirst(text);
+  return text
     .split('\n')
     .filter((l) => l.startsWith('## ['))
-    .slice(-n)
-    .reverse()
-    .map((l) => l.slice(3));
+    .map((l, i) => ({ l, i, d: LOG_HEAD.exec(l)?.[1] ?? '' }))
+    .sort((a, b) => (a.d !== b.d ? (a.d < b.d ? 1 : -1) : newestFirst ? a.i - b.i : b.i - a.i))
+    .slice(0, n)
+    .map((x) => x.l.slice(3));
 }
 
 export interface KbAsset {

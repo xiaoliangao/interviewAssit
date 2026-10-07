@@ -27,6 +27,7 @@ import {
   saveAnswerToKb,
   syncKb,
   ucKb,
+  withLogEntry,
   type Db,
   type Provider,
 } from '@assit/core';
@@ -193,6 +194,40 @@ describe('选文件夹', () => {
     expect(fs.readFileSync(path.join(ext, 'log.md'), 'utf8')).toMatch(/ingest \| 笔记\/TCP 握手\.md/);
     // 笔记原件一字未动
     expect(fs.readFileSync(path.join(ext, '笔记/TCP 握手.md'), 'utf8')).toContain('突然又传到服务端');
+  });
+
+  it('日志是新的写在最上面的：概览取最近的几条（同一天照文件里的先后、被追加到末尾的新条目照样排前面）；整理写的那条插在最上面、表头不劈开', async () => {
+    const HEADER = '# Log\n\n时间倒序，最新在最上方。条目格式：`## [YYYY-MM-DD] <op> | <摘要>`。\n\n';
+    put('log.md', HEADER + '## [2020-03-07] note | 最新\n\n- a\n\n## [2020-03-07] lint | 同一天早一点\n\n## [2020-02-01] ingest | 中间\n\n## [2020-01-18] note | 最早\n\n'
+      + '## [2020-04-01] practice | 以前被追加到末尾的\n\n');
+    put('笔记/TCP 握手.md', '# TCP\n\n三次握手是为了防止已失效的连接请求报文突然又传到服务端。\n');
+    chooseKbFolder(db, ext);
+    expect(ucKb.overview(db).recentLog.slice(0, 4)).toEqual([
+      '[2020-04-01] practice | 以前被追加到末尾的', '[2020-03-07] note | 最新', '[2020-03-07] lint | 同一天早一点', '[2020-02-01] ingest | 中间',
+    ]);
+    const raw = ucKb.overview(db).raws[0]!;
+    const { opts } = scripted(JSON.stringify({
+      summary: 's',
+      ops: [{ action: 'create', slug: 'tcp', title: 'TCP 三次握手', category: '计算机网络', summary: 'x',
+        body: '三次握手防止失效请求被误收。', quotes: ['三次握手是为了防止已失效的连接请求报文突然又传到服务端。'] }],
+    }));
+    applyIngest(db, (await proposeIngest(db, raw.id, opts)).id, ['tcp']);
+    const log = fs.readFileSync(path.join(ext, 'log.md'), 'utf8');
+    expect(log.startsWith(HEADER + '## [')).toBe(true);
+    expect(log.split('\n').find((l) => l.startsWith('## ['))).toMatch(/^## \[\d{4}-\d{2}-\d{2}\] ingest \| 笔记\/TCP 握手\.md$/);
+    expect(ucKb.overview(db).recentLog[0]).toMatch(/ingest \| 笔记\/TCP 握手\.md$/);
+  });
+
+  it('日志是往末尾追加的（我们自己的模板）：照旧追加；概览取最后几条、同一天越靠后越新', () => {
+    const log = '# 知识库日志\n\n## [2020-01-01] ingest | 一\n\n## [2020-01-01] ingest | 二\n\n## [2020-02-01] practice | 三\n\n';
+    expect(withLogEntry(log, '## [2020-03-01] ingest | 四\n\n')).toBe(log + '## [2020-03-01] ingest | 四\n\n');
+    // 还没有条目、只有一条：都按追加
+    expect(withLogEntry('# 知识库日志\n\n', 'x')).toBe('# 知识库日志\n\nx');
+    const one = '# 知识库日志\n\n## [2020-01-01] ingest | 一\n\n';
+    expect(withLogEntry(one, '## [2020-01-02] ingest | 二\n\n')).toBe(one + '## [2020-01-02] ingest | 二\n\n');
+    put('log.md', log);
+    chooseKbFolder(db, ext);
+    expect(ucKb.overview(db).recentLog).toEqual(['[2020-02-01] practice | 三', '[2020-01-01] ingest | 二', '[2020-01-01] ingest | 一']);
   });
 
   it('子文件夹里的页面能被修改（目录里给的标识原样认）；新建页面的标识照旧收紧', async () => {

@@ -15,7 +15,7 @@ import {
 } from './layout.js';
 import {
   buildIndex, effectiveVisibility, extractLinks, logEntry, maxVis, pageRows, parsePage, rawOf,
-  readLog, readPage, serializePage, SOURCES_HEADING, syncKb, upsertPageRow, type KbRawRow, type SourceQuote,
+  readLog, readPage, serializePage, SOURCES_HEADING, syncKb, upsertPageRow, withLogEntry, type KbRawRow, type SourceQuote,
 } from './pages.js';
 
 /**
@@ -635,10 +635,10 @@ export function applyIngest(db: Db, proposalId: string, slugs: string[]): KbAppl
   const skipped = ops.length - chosen.length;
   writes.push({
     file: kbPaths.log,
-    content: readLog() + logEntry(day, 'ingest', raw.name, [
+    content: withLogEntry(readLog(), logEntry(day, 'ingest', raw.name, [
       ...chosen.map((o) => `${o.action === 'create' ? '新建' : '修改'}「${o.title}」`),
       ...(skipped > 0 ? [`没采纳 ${skipped} 页`] : []),
-    ]),
+    ])),
     note: `kb log (${proposalId})`,
   });
 

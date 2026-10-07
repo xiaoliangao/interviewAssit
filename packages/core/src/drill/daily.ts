@@ -3,7 +3,7 @@ import type { Visibility } from '@assit/contract';
 import type { Db } from '../db/index.js';
 import { commitFiles } from '../kb/commit.js';
 import { ALGO_CATEGORY, ensureKb, kbPaths } from '../kb/layout.js';
-import { logEntry, maxVis, pageRows, readLog, readPage, syncKb } from '../kb/pages.js';
+import { logEntry, maxVis, pageRows, readLog, readPage, syncKb, withLogEntry } from '../kb/pages.js';
 import { complete } from '../models/complete.js';
 import type { RouterOptions } from '../models/router.js';
 import { todayLocal } from '../util/paths.js';
@@ -520,7 +520,7 @@ export function saveDigest(db: Db, d: DailyDigest): DailyDigest {
     ...clean.weak.map((w) => `薄弱：${w.topic}（${w.why}）${w.page ? `[[${w.page}]]` : ''}`),
     ...clean.next.map((n) => `明天：${n}`),
   ];
-  commitFiles(db, [{ file: kbPaths.log, content: readLog() + logEntry(clean.day, 'practice', `今日练习小结（${clean.attempts} 道）`, lines), note: `kb log practice ${clean.day}` }], () => {
+  commitFiles(db, [{ file: kbPaths.log, content: withLogEntry(readLog(), logEntry(clean.day, 'practice', `今日练习小结（${clean.attempts} 道）`, lines)), note: `kb log practice ${clean.day}` }], () => {
     ensureSet(db, clean.day, DAILY_DEFAULT);
     db.prepare("UPDATE daily_sets SET digest = ?, digest_provider = ?, digested_at = datetime('now') WHERE day = ?")
       .run(JSON.stringify(clean), clean.provider, clean.day);
