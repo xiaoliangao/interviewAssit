@@ -11,8 +11,8 @@ import type {
   SourceRow, SourceRunResult, SyncReport,
   PdfResult, PrepPackRow, PrepPackView, TimelineEntry, TodaySummary, TrackView, TurnRow,
   VersionBullet, VersionDiff,
-  AcceptQuizItem, AddRawResult, ChooseKbFolderResult, DailyDigest, DailySet, KbAnswer, KbAsset, KbApplyResult, KbProposalView, KbQuizResult,
-  KbRawRow, MdLlmResult, ModelGate, Task,
+  AcceptQuizItem, ChooseKbFolderResult, DailyDigest, DailySet, KbAsset, KbQuizResult,
+  MdLlmResult, ModelGate, Task,
 } from '../index.js';
 import type { KbMetaView, KbOverview, KbPageView, KbRawView } from '../usecases/kb.js';
 import type {
@@ -411,8 +411,8 @@ export interface IpcProtocol {
   'tts:voices': { params: []; result: { available: boolean; voices: { id: string; label: string }[] } };
 
   // ── kb ──────────────────────────────────────────────────────
-  // 知识库（DESIGN §9.7）。2026-10-05 起是你选的一个本机文件夹（llm-wiki 的结构），App 读写的就是它。
-  // **模型产出落到页面只有一条路：`kb:apply`**，而它只写人勾中的那几页
+  // 知识库（DESIGN §9.7）：你在本地自己维护的一个文件夹（llm-wiki 那种排法）。App 只读 —— 看页面、看资料、按它出题，
+  // 不往那个文件夹里写任何东西（2026-10-07）
   'kb:overview': { params: []; result: KbOverview };
   'kb:page': { params: [slug: string]; result: KbPageView };
   'kb:raw': { params: [rawId: string]; result: KbRawView };
@@ -422,24 +422,10 @@ export interface IpcProtocol {
   'kb:meta': { params: [name: string]; result: KbMetaView };
   /** 文件树上 App 不显示的文件（drawio、日志…）交给系统默认的程序打开。只认知识库文件夹里的；打不开回 false */
   'kb:open-file': { params: [rel: string]; result: boolean };
-  /** 选文件 → 收进 raw/。选文件在这一侧弹（host:pick-file），外壳没有「读任意本地文件」的通道 */
-  'kb:upload': { params: []; result: AddRawResult | null };
-  /** 选一个文件夹作为知识库（选文件夹在这一侧弹）。新文件夹按 llm-wiki 的模板补骨架；null = 取消了 */
+  /** 选一个文件夹作为知识库（选文件夹在这一侧弹）。只记下、读它，不往里写；null = 取消了 */
   'kb:choose-folder': { params: []; result: ChooseKbFolderResult | null };
-  /** 改回数据目录里的默认位置 */
-  'kb:use-default-folder': { params: []; result: ChooseKbFolderResult };
   /** 在访达里打开知识库文件夹。界面上不出现路径，要看在哪就点这个 */
   'kb:reveal-folder': { params: []; result: boolean };
-  /** 对着知识库提问。只给人看、不落盘；引用都核对过是页面原文 */
-  'kb:ask': { params: [question: string]; result: KbAnswer };
-  /** 把一次回答存成资料并出一份新建页面的整理建议（照旧要人勾了才写） */
-  'kb:save-answer': { params: [answer: KbAnswer]; result: KbProposalView };
-  'kb:set-visibility': { params: [rawId: string, visibility: Visibility]; result: KbRawRow };
-  /** 让模型提出整理方案。不写任何文件 */
-  'kb:propose': { params: [rawId: string]; result: KbProposalView };
-  'kb:proposal': { params: [id: string]; result: KbProposalView };
-  'kb:apply': { params: [id: string, slugs: string[]]; result: KbApplyResult };
-  'kb:discard': { params: [id: string]; result: boolean };
   /** 页面里写好的面试题收进题库（不经模型）。slug 为空 = 整个知识库 */
   'kb:import-page-questions': { params: [input: { slug?: string | null; ids?: string[] | null }]; result: { added: number; skippedDuplicates: number; withAnswer: number } };
 
@@ -716,24 +702,15 @@ export const CHANNELS = [
   'jobs:manual-template',
   'jobs:parse-manual',
   'jobs:add-manual',
-  'kb:apply',
   'kb:asset',
-  'kb:discard',
-  'kb:ask',
   'kb:choose-folder',
   'kb:import-page-questions',
   'kb:meta',
   'kb:open-file',
   'kb:overview',
   'kb:page',
-  'kb:proposal',
-  'kb:propose',
   'kb:raw',
   'kb:reveal-folder',
-  'kb:save-answer',
-  'kb:set-visibility',
-  'kb:upload',
-  'kb:use-default-folder',
   'mail:attach',
   'mail:forget',
   'mail:save',

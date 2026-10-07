@@ -31,8 +31,6 @@ export interface KbTreeRow {
   rawId?: string;
   /** 文件夹底下一共有几个文件 */
   count?: number;
-  /** 这份资料有一份整理建议等你看 */
-  pending?: boolean;
 }
 
 interface Leaf {
@@ -41,7 +39,6 @@ interface Leaf {
   kind: 'page' | 'raw' | 'meta' | 'image' | 'file';
   slug?: string;
   rawId?: string;
-  pending?: boolean;
 }
 
 interface Dir {
@@ -100,7 +97,7 @@ export function scanKbFolder(): KbFolderScan {
 
 export function buildKbTree(
   pages: KbPageRow[],
-  raws: (KbRawRow & { pendingProposal?: string | null })[],
+  raws: KbRawRow[],
   meta: string[],
   scan: KbFolderScan = { dirs: [], files: [] },
 ): KbTreeRow[] {
@@ -120,7 +117,7 @@ export function buildKbTree(
   for (const d of scan.dirs) dirOf(d.split('/'));
   const taken = new Set<string>();
   for (const p of pages) { put({ path: `wiki/${p.slug}.md`, name: p.title, kind: 'page', slug: p.slug }); taken.add(`wiki/${p.slug}.md`); }
-  for (const r of raws) { put({ path: r.file, name: fileName(r.file), kind: 'raw', rawId: r.id, pending: Boolean(r.pendingProposal) }); taken.add(r.file); }
+  for (const r of raws) { put({ path: r.file, name: fileName(r.file), kind: 'raw', rawId: r.id }); taken.add(r.file); }
   for (const m of meta) { put({ path: m, name: m, kind: 'meta' }); taken.add(m); }
   // 剩下的文件：图片在面板里看；别的（drawio、日志、没进索引的重复笔记…）照名字列，点了交给系统打开
   for (const f of scan.files) {
@@ -145,7 +142,6 @@ export function buildKbTree(
         path: f.path, name: f.name, depth, kind: f.kind,
         ...(f.slug ? { slug: f.slug } : {}),
         ...(f.rawId ? { rawId: f.rawId } : {}),
-        ...(f.pending ? { pending: true } : {}),
       });
     }
   };

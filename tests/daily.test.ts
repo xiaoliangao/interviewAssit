@@ -10,7 +10,6 @@ import {
   acceptKbQuiz,
   addQuestion,
   dailySet,
-  ensureKb,
   importMarkdownLlm,
   kbPaths,
   openDb,
@@ -32,7 +31,7 @@ import type { Visibility } from '@assit/contract';
  *
  *   - 组卷顺序：到期的复习 → 上次没答上的 → 没练过的；同一天打开是同一组；不够就说差几道，不拿练稳的凑
  *   - 从知识库出的题必须指回一页存在的页面，依据必须是那一页的原文；收题时再核一遍
- *   - 当日小结提到的页面必须存在；小结只给人看，存下才写
+ *   - 当日小结提到的页面必须存在；小结只给人看，存下才写，而且只写进 App 自己的库 —— 知识库文件夹一个字节不动
  *   - 让模型认 Markdown 里的题：依据不是原文的整条丢，答案不是原文的扔掉答案
  */
 
@@ -72,7 +71,7 @@ function q(content: string, kind: 'concept' | 'algorithm' = 'concept', over: Rec
 }
 
 function page(slug: string, title: string, category: string, body: string, vis: Visibility = 'private'): void {
-  ensureKb();
+  fs.mkdirSync(kbPaths.wiki, { recursive: true });
   fs.writeFileSync(
     path.join(kbPaths.wiki, `${slug}.md`),
     `---\ntitle: ${title}\ncategory: ${category}\nvisibility: ${vis}\n---\n${body}\n`,
@@ -196,8 +195,9 @@ describe('当日小结', () => {
     await expect(proposeDigest(db, todayLocal(), scripted('{}').opts)).rejects.toBeInstanceOf(NothingToDigest);
   });
 
-  it('提到的页面必须存在；小结不存不写，存下才写进 log.md 和库里', async () => {
+  it('提到的页面必须存在；小结不存不写，存下只写进 App 的库 —— 知识库文件夹（连 log.md）一个字节不动', async () => {
     page('tcp', 'TCP 三次握手', '计算机网络', '三次握手。');
+    fs.writeFileSync(kbPaths.log, '# Log\n\n## [2020-03-01] note | 新\n\n## [2020-01-01] note | 旧\n\n');
     syncKb(db);
     const id = q('为什么三次握手？', 'concept', { kbPage: 'tcp' });
     recordAttempt(db, { questionId: id, grade: 2, note: '说不清失效请求' });
@@ -206,31 +206,22 @@ describe('当日小结', () => {
       weak: [{ topic: '计算机网络', why: '失效请求说不清', page: 'tcp' }, { topic: '编的', why: 'x', page: 'made-up' }],
       next: ['重读握手那一页'],
     }));
-    const logBefore = fs.readFileSync(kbPaths.log, 'utf8');
+    const tree = (): string => fs.readdirSync(kbPaths.root, { recursive: true }).map(String).sort()
+      .map((f) => {
+        const abs = path.join(kbPaths.root, f);
+        return fs.statSync(abs).isFile() ? `${f}\n${fs.readFileSync(abs, 'utf8')}` : `${f}/`;
+      }).join('\n---\n');
+    const before = tree();
     const d = await proposeDigest(db, todayLocal(), opts);
     expect(calls[0]!.prompt).toContain('卡点：说不清失效请求');
     expect(d.weak.map((w) => w.page)).toEqual(['tcp', null]);
-    expect(fs.readFileSync(kbPaths.log, 'utf8')).toBe(logBefore);
     expect(dailySet(db).digest).toBeNull();
 
     saveDigest(db, d);
-    expect(fs.readFileSync(kbPaths.log, 'utf8')).toMatch(/^## \[\d{4}-\d{2}-\d{2}\] practice \| 今日练习小结（1 道）$/m);
     expect(dailySet(db).digest?.summary).toBe('握手讲不清。');
+    expect(tree()).toBe(before);
     // 小结不改排期
     expect(db.prepare('SELECT COUNT(*) n FROM practice_attempts').get()).toEqual({ n: 1 });
-  });
-
-  it('日志是新的写在最上面的：小结那条插在最上面，不追加到末尾', async () => {
-    page('tcp', 'TCP 三次握手', '计算机网络', '三次握手。');
-    syncKb(db);
-    const id = q('为什么三次握手？', 'concept', { kbPage: 'tcp' });
-    recordAttempt(db, { questionId: id, grade: 2, note: '说不清失效请求' });
-    const { opts } = scripted(JSON.stringify({ summary: '握手讲不清。', weak: [], next: ['重读握手那一页'] }));
-    fs.writeFileSync(kbPaths.log, '# Log\n\n新的在最上面。\n\n## [2020-03-01] note | 新\n\n## [2020-01-01] note | 旧\n\n');
-    saveDigest(db, await proposeDigest(db, todayLocal(), opts));
-    const heads = fs.readFileSync(kbPaths.log, 'utf8').split('\n').filter((l) => l.startsWith('## ['));
-    expect(heads[0]).toMatch(/^## \[\d{4}-\d{2}-\d{2}\] practice \| 今日练习小结（1 道）$/);
-    expect(heads.slice(1)).toEqual(['## [2020-03-01] note | 新', '## [2020-01-01] note | 旧']);
   });
 });
 

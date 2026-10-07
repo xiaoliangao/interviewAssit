@@ -185,11 +185,6 @@ final class AppModel: ObservableObject {
     @Published var kbMeta: KbMetaView?
     /// 文件树上展开着的文件夹。nil = 还没动过，按默认（页面那一支展开、资料收着）
     @Published var kbOpenDirs: Set<String>?
-    /// 待看的整理提案（sheet）。模型写的东西先给人看，勾了才写
-    @Published var kbProposal: KbProposalView?
-    /// 最近一次提问的回答。不落盘，换文件夹或关掉就没了
-    @Published var kbAnswer: KbAnswer?
-    @Published var kbAsking = false
     /// 「这一步现在走不走得通」，按任务记。点之前就要能说缺什么
     @Published var gates: [String: ModelGate] = [:]
     @Published var daily: DailySet?
@@ -778,9 +773,8 @@ struct SidebarView: View {
                 row(.practice, count: model.practiceBoard.map { Int($0.total) },
                     owed: Int(model.drillBoard?.dueNow ?? 0))
                 // 知识库是练习的素材，不是另一种练习：所以排在练习后面、模拟面试前面。
-                // 欠的是「模型提了整理方案、还等你看」—— 那是一个判断
-                row(.kb, count: model.kb.map { $0.pages.count },
-                    owed: model.kb?.pending.count ?? 0)
+                // 它是你自己在本地维护的，App 只读 —— 这里没有「你欠的判断」，不上朱
+                row(.kb, count: model.kb.map { $0.pages.count })
                 row(.mock, count: model.sessions.count)
                 // 模拟面试是「我决定要做的一件事」，面经是「已经发生过的一场」——
                 // 两者去的地方不同：前者出题，后者记账
@@ -1653,7 +1647,7 @@ func runUICheck() async -> Int32 {
     // 敏感级不够和压根没有接入点是两句话，这里也分开印
     if let k = await model.kb {
         out.append("知识库        " + (k.ready
-            ? "\(k.pages.count) 页 · 原件 \(k.raws.count) 份 · 待看提案 \(k.pending.count) · 断链 \(k.lint.brokenLinks.count)"
+            ? "\(k.pages.count) 页 · 资料 \(k.raws.count) 份"
               + " · 页面里没收的题 \(Int(k.embeddedQuestions))"
             : k.folder.missing ? "文件夹找不到了" : "还没选文件夹") + " · 分类 \(k.categories.count) 个"
             + " · 文件夹 " + (k.folder.custom ? "自选" : "默认位置") + (k.folder.schema.map { "（规则 \($0)）" } ?? ""))
@@ -1662,7 +1656,7 @@ func runUICheck() async -> Int32 {
         return done(1)
     }
     let gates = await model.gates
-    out.append("模型闸        " + ["kb_ingest", "kb_query", "kb_quiz", "practice_digest", "md_extract"].map { t in
+    out.append("模型闸        " + ["kb_quiz", "practice_digest", "md_extract"].map { t in
         "\(t) " + (gates[t].map { $0.ok ? "通" : ($0.reason == .privacy ? "敏感级不够" : "没有接入点") } ?? "没问到")
     }.joined(separator: " · "))
     // 采集助手（2026-10-04）：能去哪几个站、默认勾了哪些、模型闸通不通。只读，不开一轮
@@ -1899,13 +1893,6 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
         case "meta": await model.openKbMeta(ProcessInfo.processInfo.environment["CV_SHOT_KB_META"] ?? "index.md")
         // 文件夹里的一张图片（CV_SHOT_KB_IMAGE=相对知识库根的路径）
         case "image": if let rel = ProcessInfo.processInfo.environment["CV_SHOT_KB_IMAGE"] { model.kbFocus = .image(rel) }
-        // 一次提问的回答（写死的示例，不调模型）
-        case "answer": model.kbAnswer = KbAnswer.shotSample(page: model.kb?.pages.first)
-        case "proposal":
-            if let p = model.kb?.pending.first { await model.openProposal(p.id) }
-            if let v = model.kbProposal {
-                return await shoot(KbProposalSheet(model: model, view: v), size: shotSize(), to: path, model: model)
-            }
         default: break
         }
     }

@@ -1,11 +1,10 @@
 import SwiftUI
 
-/// 知识库与每日练习的动作（DESIGN §9.7，2026-10-04）。
+/// 知识库与每日练习的动作（DESIGN §9.7）。知识库是你在本地自己维护的文件夹，这里只读它（2026-10-07）。
 ///
 /// 两条规矩在这一层看得见：
 ///
-/// - **模型写的东西先给人看。** 整理（`proposeKb`）只产出一份提案，`applyKb` 只写人勾中的那几页；
-///   出题（`quizFromKb`）和小结（`digestToday`）同理，收下 / 存下才落地
+/// - **模型写的东西先给人看。** 出题（`quizFromKb`）和小结（`digestToday`）都是提案，收下 / 存下才进 App 的库
 /// - **缺什么在点之前说。** `gate(_:)` 按真实路由问一遍，不发生成请求 ——
 ///   「敏感级不够」和「压根没有接入点」是两句不同的话，出路也不同
 extension AppModel {
@@ -14,8 +13,8 @@ extension AppModel {
     func loadKb() async {
         do {
             kb = try await client.kbOverview()
-            // 三个会用到模型的入口一次问齐。按 private 问：上传的资料默认就是 private
-            for t in [ProvidersGateArg0.kb_ingest, .kb_query, .kb_quiz, .practice_digest, .md_extract] {
+            // 会用到模型的几个入口一次问齐。按 private 问：页面没写敏感级就按 private 算
+            for t in [ProvidersGateArg0.kb_quiz, .practice_digest, .md_extract] {
                 gates[t.rawValue] = try await client.providersGate(t, .private)
             }
         } catch { failure = error.localizedDescription }
@@ -127,42 +126,16 @@ extension AppModel {
         jumpTo = .kb
     }
 
-    // MARK: 原件
-
-    /// 选文件在 sidecar 那边弹 —— 外壳没有「读任意本地文件」的通道
-    func uploadKb() async {
-        do {
-            guard let r = try await client.kbUpload() else { return }
-            toast = r.deduped ? "该资料已存在" : "已上传，可使用 AI 整理"
-            await loadKb()
-            await openKbRaw(r.raw.id)
-        } catch { failure = error.localizedDescription }
-    }
-
     // MARK: 文件夹
 
-    /// 知识库就是你选的那个文件夹，App 不拷贝。选文件夹在 sidecar 那边弹，可以当场新建一个空的
+    /// 知识库就是你选的那个文件夹，App 只读它。选文件夹在 sidecar 那边弹
     func chooseKbFolder() async {
         busy = true
         defer { busy = false }
         do {
             guard let r = try await client.kbChooseFolder() else { return }
-            toast = Self.folderToast(r)
+            toast = "知识库：\(r.folder.name)。\(Int(r.pages)) 页，\(Int(r.raws)) 份资料"
             kbFocus = .overview
-            kbAnswer = nil
-            KbImageCache.shared.removeAllObjects()
-            kbOpenDirs = nil
-            kbBack = []
-            await loadKb()
-        } catch { failure = error.localizedDescription }
-    }
-
-    func useDefaultKbFolder() async {
-        do {
-            let r = try await client.kbUseDefaultFolder()
-            toast = Self.folderToast(r)
-            kbFocus = .overview
-            kbAnswer = nil
             KbImageCache.shared.removeAllObjects()
             kbOpenDirs = nil
             kbBack = []
@@ -173,84 +146,6 @@ extension AppModel {
     func revealKbFolder() async {
         do { _ = try await client.kbRevealFolder() }
         catch { failure = error.localizedDescription }
-    }
-
-    private static func folderToast(_ r: ChooseKbFolderResult) -> String {
-        let made = r.created.contains("wiki") && r.created.contains("raw") ? "，已按模板初始化" : ""
-        return "知识库：\(r.folder.name)\(made)。\(Int(r.pages)) 页，\(Int(r.raws)) 份资料"
-    }
-
-    // MARK: 提问
-
-    /// 对着知识库提问。回答只给你看，不落盘
-    func askKb(_ question: String) async {
-        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return }
-        kbAsking = true
-        defer { kbAsking = false }
-        do { kbAnswer = try await client.kbAsk(q) }
-        catch { failure = error.localizedDescription }
-    }
-
-    /// 回答存成资料，出一份整理建议 —— 照旧在 sheet 里勾了才写
-    func saveKbAnswer() async {
-        guard let a = kbAnswer else { return }
-        do {
-            kbProposal = try await client.kbSaveAnswer(a)
-            kbAnswer = nil
-            await loadKb()
-        } catch { failure = error.localizedDescription }
-    }
-
-    func setKbVisibility(_ id: String, _ v: KbSetVisibilityArg1) async {
-        do {
-            _ = try await client.kbSetVisibility(id, v)
-            await loadKb()
-            await openKbRaw(id)
-        } catch { failure = error.localizedDescription }
-    }
-
-    // MARK: 整理
-
-    /// 让模型提一份整理方案。**不写任何文件** —— 提案出来了要你逐页看
-    func proposeKb(_ rawId: String) async {
-        busy = true
-        defer { busy = false }
-        do {
-            kbProposal = try await client.kbPropose(rawId)
-            await loadKb()
-        } catch { failure = error.localizedDescription }
-    }
-
-    func openProposal(_ id: String) async {
-        do { kbProposal = try await client.kbProposal(id) }
-        catch { failure = error.localizedDescription }
-    }
-
-    /// 只写勾中的那几页。这是模型产出落到文件的唯一一条路
-    func applyKb(_ id: String, _ slugs: [String]) async -> Bool {
-        busy = true
-        defer { busy = false }
-        do {
-            let r = try await client.kbApply(id, slugs)
-            toast = "已写入 \(r.written.count) 页：" + r.written.map(\.title).joined(separator: "、")
-            kbProposal = nil
-            await loadKb()
-            if let first = r.written.first { await openKbPage(first.slug) }
-            return true
-        } catch {
-            failure = error.localizedDescription
-            return false
-        }
-    }
-
-    func discardKb(_ id: String) async {
-        do {
-            _ = try await client.kbDiscard(id)
-            kbProposal = nil
-            toast = "已放弃整理建议"
-            await loadKb()
-        } catch { failure = error.localizedDescription }
     }
 
     /// 页面里写好的面试题收进题库。不经过模型，题和答案是页面结构切出来的

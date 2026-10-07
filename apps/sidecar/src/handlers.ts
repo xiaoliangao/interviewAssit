@@ -68,19 +68,10 @@ import {
   parseMarkdownQuestions,
   importMarkdownQuestions,
   ucKb,
-  addRawFile,
   chooseKbFolder,
   readKbAsset,
   kbFileForOpen,
   kbPaths,
-  askKb,
-  saveAnswerToKb,
-  type KbAnswer,
-  setRawVisibility,
-  proposeIngest,
-  proposalView,
-  applyIngest,
-  discardProposal,
   dailySet,
   proposeKbQuiz,
   acceptKbQuiz,
@@ -785,11 +776,10 @@ export function registerHandlers(): void {
   });
   on('tracks:remove-custom', (id: string) => removeCustomTrack(id));
 
-  // ── 知识库（DESIGN §9.7，2026-10-04）────────────────────────────────
+  // ── 知识库（DESIGN §9.7）────────────────────────────────────────────
   //
-  // 原来这一组是 `vault:*`：只读用户自己的 Obsidian 目录。用户改了方向 —— 知识库在 App 里维护，
-  // 资料上传进 raw/，模型按 RULES.md 提出整理方案，人逐页勾过才写进 wiki/。
-  // **模型产出落到文件只有 `kb:apply` 这一条路**，它只写人勾中的那几页
+  // 改过四次方向，现在是：知识库是你在本地自己维护的文件夹，App 只读（2026-10-07）。
+  // 这一组没有一条会往那个文件夹里写 —— 整理、上传、提问那几条通道已经删了
   on('kb:overview', () => ucKb.overview(getDb()));
   on('kb:page', (slug: string) => ucKb.page(getDb(), slug));
   on('kb:raw', (rawId: string) => ucKb.raw(getDb(), rawId));
@@ -799,29 +789,12 @@ export function registerHandlers(): void {
     const abs = kbFileForOpen(rel);
     return abs !== null && (await host('host:open-path', [abs])) === '';
   });
-  // 选文件在这一侧弹 —— 不给外壳开「读任意本地文件」的通道（同 drill:pick-md）
-  on('kb:upload', async () => {
-    const file = await host('host:pick-file', [
-      { title: '选一份资料放进知识库', extensions: ['md', 'markdown', 'txt'] },
-    ]);
-    if (!file) return null;
-    return addRawFile(getDb(), file);
-  });
-  // 知识库就是这个文件夹：App 读写它、不拷贝。可以新建一个空文件夹，会按 llm-wiki 的模板补骨架
   on('kb:choose-folder', async () => {
-    const dir = await host('host:pick-dir', [{ title: '选择或新建一个文件夹作为知识库', createDirectory: true }]);
+    const dir = await host('host:pick-dir', [{ title: '选择存放笔记的文件夹' }]);
     if (!dir) return null;
     return chooseKbFolder(getDb(), dir);
   });
-  on('kb:use-default-folder', () => chooseKbFolder(getDb(), null));
   on('kb:reveal-folder', async () => (await host('host:open-path', [kbPaths.root])) === '');
-  on('kb:ask', (question: string) => askKb(getDb(), question));
-  on('kb:save-answer', (answer: KbAnswer) => saveAnswerToKb(getDb(), answer));
-  on('kb:set-visibility', (rawId: string, visibility: Visibility) => setRawVisibility(getDb(), rawId, visibility));
-  on('kb:propose', (rawId: string) => proposeIngest(getDb(), rawId));
-  on('kb:proposal', (id: string) => proposalView(getDb(), id));
-  on('kb:apply', (id: string, slugs: string[]) => applyIngest(getDb(), id, slugs));
-  on('kb:discard', (id: string) => discardProposal(getDb(), id));
   on('kb:import-page-questions', (input: { slug?: string | null; ids?: string[] | null }) =>
     ucKb.importPageQuestions(getDb(), { slug: input?.slug ?? undefined, ids: input?.ids ?? undefined }));
 

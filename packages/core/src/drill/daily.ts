@@ -1,9 +1,8 @@
 import { z } from 'zod';
 import type { Visibility } from '@assit/contract';
 import type { Db } from '../db/index.js';
-import { commitFiles } from '../kb/commit.js';
-import { ALGO_CATEGORY, ensureKb, kbPaths } from '../kb/layout.js';
-import { logEntry, maxVis, pageRows, readLog, readPage, syncKb, withLogEntry } from '../kb/pages.js';
+import { ALGO_CATEGORY } from '../kb/layout.js';
+import { maxVis, pageRows, readPage, syncKb } from '../kb/pages.js';
 import { complete } from '../models/complete.js';
 import type { RouterOptions } from '../models/router.js';
 import { todayLocal } from '../util/paths.js';
@@ -369,8 +368,8 @@ export async function proposeKbQuiz(
   const pages = pickPages(db, input.kind, input.slugs);
   if (pages.length === 0) {
     throw new NoKbPages(input.kind === 'algorithm'
-      ? `知识库里还没有「${ALGO_CATEGORY}」这一类的页面，出不了算法题。先上传几份算法笔记整理进去。`
-      : '知识库里还没有可以出题的页面。先上传资料、整理成页面。');
+      ? `知识库里还没有「${ALGO_CATEGORY}」这一类的页面，出不了算法题。`
+      : '知识库里还没有可以出题的页面。');
   }
   const hints = interviewHints(db);
   const visibility = maxVis(...pages.map((p) => p.visibility), hints.length ? 'private' : 'public');
@@ -503,11 +502,10 @@ export async function proposeDigest(db: Db, day: string, opts: RouterOptions = {
 }
 
 /**
- * 人看过、点了「存下」才写：daily_sets 记一份，知识库 log.md 追加一条 `practice`。
- * 两处一起走 commitFiles 的三段式 —— 一份进了库、另一份没进文件，是两个说法
+ * 人看过、点了「存下」才写，只写 App 自己的库（daily_sets）。
+ * 以前还往知识库的 log.md 追加一条 `practice` —— 2026-10-07 起知识库由你自己维护，App 不往那个文件夹里写
  */
 export function saveDigest(db: Db, d: DailyDigest): DailyDigest {
-  ensureKb();
   const pages = new Set(pageRows(db).map((p) => p.slug));
   const clean: DailyDigest = {
     ...d,
@@ -515,15 +513,8 @@ export function saveDigest(db: Db, d: DailyDigest): DailyDigest {
     weak: d.weak.slice(0, 5).map((w) => ({ topic: norm(w.topic).slice(0, 60), why: norm(w.why).slice(0, 300), page: w.page && pages.has(w.page) ? w.page : null })),
     next: d.next.slice(0, 5).map((n) => norm(n).slice(0, 200)),
   };
-  const lines = [
-    clean.summary,
-    ...clean.weak.map((w) => `薄弱：${w.topic}（${w.why}）${w.page ? `[[${w.page}]]` : ''}`),
-    ...clean.next.map((n) => `明天：${n}`),
-  ];
-  commitFiles(db, [{ file: kbPaths.log, content: withLogEntry(readLog(), logEntry(clean.day, 'practice', `今日练习小结（${clean.attempts} 道）`, lines)), note: `kb log practice ${clean.day}` }], () => {
-    ensureSet(db, clean.day, DAILY_DEFAULT);
-    db.prepare("UPDATE daily_sets SET digest = ?, digest_provider = ?, digested_at = datetime('now') WHERE day = ?")
-      .run(JSON.stringify(clean), clean.provider, clean.day);
-  });
+  ensureSet(db, clean.day, DAILY_DEFAULT);
+  db.prepare("UPDATE daily_sets SET digest = ?, digest_provider = ?, digested_at = datetime('now') WHERE day = ?")
+    .run(JSON.stringify(clean), clean.provider, clean.day);
   return clean;
 }

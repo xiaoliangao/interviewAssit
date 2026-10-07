@@ -4,30 +4,23 @@ import type { Visibility } from '@assit/contract';
 import type { Db } from '../db/index.js';
 import { importVaultQuestions, kbScanConfig, scanVault, type VaultQuestion } from '../drill/vault.js';
 import { kbFolderInfo, type KbFolderInfo } from '../kb/folder.js';
-import { proposalRows, readRawText, type KbProposalRow } from '../kb/ingest.js';
 import { categoriesFrom, kbExists, readRules } from '../kb/layout.js';
-import { lintKb, type KbLint } from '../kb/lint.js';
 import {
-  KB_MAX_FILES, linkResolver, pageRows, pageTargets, rawRows, readPage, recentLog, syncKb, type KbPageRow, type KbRawRow,
+  KB_MAX_FILES, linkResolver, pageRows, pageTargets, rawRows, readPage, readRawText, recentLog, syncKb, type KbPageRow, type KbRawRow,
 } from '../kb/pages.js';
 import { renderBlocks, stripFrontmatter, type KbBlock } from '../kb/render.js';
 import { buildKbTree, KB_META_ORDER, metaFiles, scanKbFolder, type KbTreeRow } from '../kb/tree.js';
 import { kbPaths } from '../kb/layout.js';
 
 /**
- * 知识库面板要的几张视图（DESIGN §9.7）。
+ * 知识库面板要的几张视图（DESIGN §9.7）。全是读：知识库是你在本地自己维护的，App 只看、只按它出题。
  *
- * 放在 usecases 是因为它们横跨好几张表 —— 页面索引、原件、提案、题库、复习表、面经 ——
+ * 放在 usecases 是因为它们横跨好几张表 —— 页面索引、资料、题库、复习表、面经 ——
  * 外壳不该知道这些 SQL。每张视图读之前先 `syncKb`：你在外面改了一页，打开面板就该看到
  */
 
-export interface KbRawState extends KbRawRow {
-  /** 有一份提案等你看 */
-  pendingProposal: string | null;
-}
-
 export interface KbOverview {
-  /** 知识库建起来了没有。没有时面板只显示「选择文件夹」 */
+  /** 有没有知识库可读（选过文件夹、文件夹在）。没有时面板只显示「选择文件夹」 */
   ready: boolean;
   /** 用的是哪个文件夹 */
   folder: KbFolderInfo;
@@ -37,9 +30,7 @@ export interface KbOverview {
   tree: KbTreeRow[];
   categories: string[];
   pages: KbPageRow[];
-  raws: KbRawState[];
-  pending: KbProposalRow[];
-  lint: KbLint;
+  raws: KbRawRow[];
   /** log.md 最近几条的标题行 */
   recentLog: string[];
   /** 页面里已经写好、还没进题库的面试题（不用模型就能收的那种） */
@@ -56,10 +47,8 @@ export function overview(db: Db): KbOverview {
   const folder = kbFolderInfo();
   const ready = !folder.missing && kbExists();
   const sync = ready ? syncKb(db) : null;
-  const pending = ready ? proposalRows(db, { status: 'pending' }) : [];
-  const pendingByRaw = new Map(pending.filter((p) => p.rawId).map((p) => [p.rawId!, p.id]));
   const pages = ready ? pageRows(db) : [];
-  const raws = ready ? rawRows(db).map((r) => ({ ...r, pendingProposal: pendingByRaw.get(r.id) ?? null })) : [];
+  const raws = ready ? rawRows(db) : [];
   return {
     ready,
     folder,
@@ -68,8 +57,6 @@ export function overview(db: Db): KbOverview {
     categories: categoriesFrom(readRules()),
     pages,
     raws,
-    pending,
-    lint: ready ? lintKb(db) : { brokenLinks: [], orphans: [], noSources: [], rawPending: [] },
     recentLog: ready ? recentLog() : [],
     embeddedQuestions: embedded(db).filter((q) => !q.duplicate).length,
   };
@@ -143,7 +130,7 @@ export function page(db: Db, slug: string, now = new Date()): KbPageView {
       rawId: raws.get(f)?.id ?? null,
       quotes: p.quotes.filter((q) => q.raw === f).map((q) => q.text),
     })),
-    // 和体检数孤页同一条规矩：frontmatter `sources` 里点名这一页的也算链到它
+    // frontmatter `sources` 里点名这一页的也算链到它（llm-wiki 的概念页这样指资料页）
     backlinks: rows.filter((r) => pageTargets(r, resolve, rawFiles).includes(slug)).map((r) => ({ slug: r.slug, title: r.title })),
     questions,
     interview,
@@ -161,8 +148,7 @@ export interface KbRawView {
    */
   blocks: KbBlock[] | null;
   truncated: boolean;
-  proposals: KbProposalRow[];
-  /** 从这份原件整理出来的页面 */
+  /** 出处里写着这份资料的页面 */
   pages: { slug: string; title: string }[];
 }
 
@@ -182,7 +168,6 @@ export function raw(db: Db, rawId: string): KbRawView {
       ? renderBlocks(stripFrontmatter(shown), (s) => titles.get(s) ?? null, { resolve: linkResolver(titles.keys()), dir: path.posix.dirname(r.file) })
       : null,
     truncated: text.length > MAX_RAW_VIEW,
-    proposals: proposalRows(db, { rawId }),
     pages: rows.filter((p) => p.sources.includes(r.file)).map((p) => ({ slug: p.slug, title: p.title })),
   };
 }

@@ -4,27 +4,16 @@ import YAML from 'yaml';
 import { VIS_RANK, type Visibility } from '@assit/contract';
 import type { Db } from '../db/index.js';
 import { newId, sha256 } from '../util/hash.js';
-import { isPageRef, isSafeRel, KB_META_FILES, kbPaths, pageAbs } from './layout.js';
+import { BadKbFolder, isPageRef, isSafeRel, KB_META_FILES, kbPaths, pageAbs } from './layout.js';
 
 /**
- * 页面文件的读写和索引（DESIGN §9.7）。
+ * 页面文件的读取和索引（DESIGN §9.7）。只读 —— 知识库是你自己维护的文件夹，App 不往里写。
  *
- * **文件是真源，`kb_pages` 只是索引。** 你在外面用编辑器改了一页、删了一页，
- * 下一次 `syncKb` 就跟上；索引表整个删掉也能从文件重建。
+ * **文件是真源，`kb_pages` 只是索引。** 你在外面改了一页、删了一页，下一次 `syncKb` 就跟上；
+ * 索引表整个删掉也能从文件重建。
  *
- * 一页长这样：
- *
- *   ---
- *   title / category / summary / visibility / sources / updated
- *   ---
- *   正文（模型写的，人读的）
- *
- *   ## 出处
- *   - 「原文里的一句」 —— [网络笔记.md](../raw/2026-10-04-网络笔记.md)
- *
- * 「出处」一节由程序写、程序读：模型只交引用原文，拼成哪种格式、指到哪个原件是确定的。
- * 这样每一句被写进 wiki 的话都能顺着这一节找回原件。链接是相对这一页的（子文件夹里的页面多几个 `../`），
- * 原件不在 raw/（你选的文件夹里原有的笔记）也照样指得到；文件名带空格括号时写成 `(<…>)`。
+ * 页面末尾若有「## 出处」一节、每行写成 `- 「原文里的一句」 —— [文件名](相对链接)`，就认成逐句出处
+ * （早先 App 自己整理出来的页面是这么写的）；没有也照样是一页。
  */
 
 export interface PageFront {
@@ -53,8 +42,6 @@ export interface PageFile {
   sourceUrl: string | null;
   /** frontmatter 的 `homepage`：实体页（一个工具、一家公司）的官方地址，它就是这一页的出处 */
   homepage: string | null;
-  /** frontmatter 原文（不含 `---`）。改一页时在它上面改，不重写 —— 见 serializeUpdate */
-  frontText: string | null;
   sha256: string;
   text: string;
 }
@@ -67,10 +54,10 @@ export function maxVis(...vs: (Visibility | null | undefined)[]): Visibility {
   return vs.reduce<Visibility>((acc, v) => (v && VIS_RANK[v] > VIS_RANK[acc] ? v : acc), 'public');
 }
 
-function splitFront(text: string): { raw: Record<string, unknown>; rest: string; head: string | null } {
-  if (!text.startsWith('---')) return { raw: {}, rest: text, head: null };
+function splitFront(text: string): { raw: Record<string, unknown>; rest: string } {
+  if (!text.startsWith('---')) return { raw: {}, rest: text };
   const end = text.indexOf('\n---', 3);
-  if (end < 0) return { raw: {}, rest: text, head: null };
+  if (end < 0) return { raw: {}, rest: text };
   const head = text.slice(3, end).replace(/^\r?\n/, '');
   let raw: unknown = {};
   try {
@@ -80,7 +67,7 @@ function splitFront(text: string): { raw: Record<string, unknown>; rest: string;
     raw = {};
   }
   const after = text.slice(end + 4).replace(/^\r?\n/, '');
-  return { raw: (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>, rest: after, head };
+  return { raw: (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>, rest: after };
 }
 
 const QUOTE_LINE = /^- 「(.*)」 —— \[([^\]]*)\]\((<[^>]+>|[^)\s]+)\)\s*$/;
@@ -105,12 +92,6 @@ export function resolveFrom(dir: string, link: string): string | null {
   return isSafeRel(rel) ? rel : null;
 }
 
-/** 从一页指向一个原件的相对链接。带空格括号的写成 `<…>`，Markdown 的链接地址里放不下它们 */
-export function linkFromPage(slug: string, rel: string): string {
-  const l = path.posix.relative(pageDir(slug), rel);
-  return /[\s()<>]/.test(l) ? `<${l}>` : l;
-}
-
 /** 把正文末尾的「出处」一节拆出来。认不出的行留在正文里，不吞 */
 export function splitSources(rest: string, slug = ''): { body: string; quotes: SourceQuote[] } {
   const lines = rest.split('\n');
@@ -132,7 +113,7 @@ export function splitSources(rest: string, slug = ''): { body: string; quotes: S
 }
 
 export function parsePage(slug: string, text: string): PageFile {
-  const { raw, rest, head } = splitFront(text);
+  const { raw, rest } = splitFront(text);
   const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
   const list = (v: unknown): string[] =>
     Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : [];
@@ -155,105 +136,9 @@ export function parsePage(slug: string, text: string): PageFile {
     quotes,
     sourceUrl: str(raw['source_url']),
     homepage: str(raw['homepage']),
-    frontText: head,
     sha256: sha256(text),
     text,
   };
-}
-
-/** 引用里的换行压成空格：一条引用占一行，「出处」一节才读得回来 */
-function oneLine(s: string): string {
-  return s.replace(/\s+/g, ' ').trim();
-}
-
-/**
- * 模型给新建页面补的 frontmatter 字段（规则文件要求的 type / layer / mastery / tags …）。
- * 程序管的那几个字段（标题、分类、摘要、敏感级、出处、更新日期）不在这里 —— 见 FRONT_RESERVED
- */
-export interface FrontEntry {
-  key: string;
-  value: string[];
-  /** 写成列表（`tags: [a, b]`）还是单个值 */
-  list: boolean;
-}
-
-/** 程序自己写的 frontmatter 字段：模型给的同名字段一律不收（尤其是 visibility —— 它决定这一页能发给谁） */
-export const FRONT_RESERVED = new Set(['title', 'category', 'summary', 'visibility', 'sources', 'updated']);
-
-function assemble(fm: string, body: string, quotes: SourceQuote[], slug: string): string {
-  const parts = [`---\n${fm}\n---\n`, body.trim(), ''];
-  if (quotes.length > 0) {
-    parts.push(SOURCES_HEADING, '');
-    for (const q of quotes) {
-      parts.push(`- 「${oneLine(q.text)}」 —— [${path.basename(q.raw).replace(/[[\]]/g, '')}](${linkFromPage(slug || 'x', q.raw)})`);
-    }
-    parts.push('');
-  }
-  return parts.join('\n');
-}
-
-/** frontmatter 的写法：列表写成一行 `[a, b]`，方括号里不留空格 —— 和手写的、Obsidian 写的一个样子 */
-const FRONT_STYLE = { lineWidth: 0, flowCollectionPadding: false } as const;
-
-export function serializePage(
-  front: PageFront, body: string, quotes: SourceQuote[], slug = '', extra: FrontEntry[] = [],
-  opts: { quietPrivate?: boolean } = {},
-): string {
-  // 顺序：标题、（分类）、规则要求的字段、摘要、敏感级、出处、建立 / 更新日期 —— 照着手写页面常见的样子，标题在前、两个日期挨着放最后
-  const head: Record<string, unknown> = { title: front.title };
-  // 没有的就不写：照子文件夹归类的页不写 category，免得 frontmatter 里多出一行 `category: null`
-  if (front.category) head['category'] = front.category;
-  const value = (e: FrontEntry) => (e.list ? e.value : (e.value[0] ?? ''));
-  for (const e of extra) if (!FRONT_RESERVED.has(e.key) && e.key !== 'created') head[e.key] = value(e);
-  if (front.summary) head['summary'] = front.summary;
-  // 别的工具建的库里页面不写 visibility（没写 = private）：新建的一页也别多出这一行；升到 public / nda 才写
-  if (!opts.quietPrivate || front.visibility !== 'private') head['visibility'] = front.visibility;
-  head['sources'] = front.sources;
-  const created = extra.find((e) => e.key === 'created');
-  if (created) head['created'] = value(created);
-  head['updated'] = front.updated;
-  const doc = new YAML.Document(head);
-  YAML.visit(doc, { Seq: (_, node) => { node.flow = true; } });
-  return assemble(doc.toString(FRONT_STYLE).trimEnd(), body, quotes, slug);
-}
-
-/**
- * 改一页已有的页面：frontmatter 在原来那份上改，不重写。
- *
- * 别的工具建的 wiki 的页面上有我们不认识的字段（type / layer / mastery / tags / created / homepage …），
- * 照 serializePage 重写一遍会把它们一次清空 —— 用户的笔记就是这样，改一页丢一页的元数据。
- * 所以只动这几处，别的字段、顺序、写法原样留着：
- *   - updated 改成今天；sources 追加这次的原件
- *   - title、summary 只在原来就有这个字段时改
- *   - visibility 原来写了就改；没写（= private）只在这次升到 nda 时写上
- *   - category 不动：实体页的 category 是「工具 / 公司」这类实体种类，和我们的分类不是一回事
- */
-export function serializeUpdate(
-  cur: PageFile,
-  patch: { title: string; summary: string | null; visibility: Visibility; addSource: string; updated: string },
-  body: string,
-  quotes: SourceQuote[],
-): string {
-  const doc = YAML.parseDocument(cur.frontText ?? '');
-  // frontmatter 坏了（YAML 解析不了）：不在坏的上面改，退回整份重写 —— 正文和出处总比丢了强
-  if (doc.errors.length > 0 || (doc.contents !== null && !YAML.isMap(doc.contents))) {
-    return serializePage({ ...cur.front, title: patch.title, summary: patch.summary ?? cur.front.summary,
-      visibility: patch.visibility, sources: [...new Set([...cur.front.sources, patch.addSource])], updated: patch.updated }, body, quotes, cur.slug);
-  }
-  if (doc.contents === null) doc.contents = doc.createNode({}) as never;
-  if (doc.has('title')) doc.set('title', patch.title);
-  if (doc.has('summary') && patch.summary) doc.set('summary', patch.summary);
-  if (doc.has('visibility') || patch.visibility !== 'private') doc.set('visibility', patch.visibility);
-  const src = doc.get('sources');
-  if (YAML.isSeq(src)) {
-    if (!src.items.some((i) => String(YAML.isScalar(i) ? i.value : i) === patch.addSource)) src.add(doc.createNode(patch.addSource));
-  } else {
-    const seq = doc.createNode([...cur.front.sources, patch.addSource]);
-    seq.flow = true;
-    doc.set('sources', seq);
-  }
-  doc.set('updated', patch.updated);
-  return assemble(doc.toString(FRONT_STYLE).trimEnd(), body, quotes, cur.slug);
 }
 
 export function readPage(slug: string): PageFile | null {
@@ -293,10 +178,7 @@ export function listPageSlugs(): string[] {
 
 export const SOURCE_EXT = new Set(['.md', '.markdown', '.txt']);
 
-/**
- * 知识库里算资料的文件（相对根）：wiki/ 之外的文本文件，知识库自己的几个文件除外。
- * 模板建的知识库里就是 raw/ 下那些；你选的是一个原本就有笔记的文件夹时，原有的笔记原地算资料
- */
+/** 知识库里算资料的文件（相对根）：wiki/ 之外的文本文件，规则 / 目录 / 日志那几个除外 */
 export function listSourceFiles(): string[] {
   const root = kbPaths.root;
   if (!fs.existsSync(root)) return [];
@@ -345,11 +227,10 @@ export function linkResolver(slugs: Iterable<string>): (target: string) => strin
 }
 
 /**
- * 一页指向哪些页：正文里的 `[[链接]]`，加上 frontmatter `sources` 里点名的页。
+ * 一页指向哪些页（反向链接用）：正文里的 `[[链接]]`，加上 frontmatter `sources` 里点名的页。
  *
- * 照 llm-wiki 自己建的库，概念页靠 `sources: [2026-05-19-jichi-mcp]` 指向 sources/ 下的资料页，正文里不再链一遍 ——
- * 只数正文的话，那些资料页全成了「没有页面链到它」（用户的笔记里 13 个孤页有 10 个是这么来的）。
- * 我们自己写的页 `sources` 里是原件路径（kb_raw.file），不是页：跳过，不然一份叫 `raw/TCP.md` 的原件会按文件名认成 TCP 那一页。
+ * 照 llm-wiki 自己建的库，概念页靠 `sources: [2026-05-19-jichi-mcp]` 指向 sources/ 下的资料页，正文里不再链一遍。
+ * `sources` 里写的是资料路径（kb_raw.file）的跳过，不然一份叫 `raw/TCP.md` 的资料会按文件名认成 TCP 那一页。
  * tags 之类的别的字段不算 —— 标签和页名撞上是常事，那不是链接
  */
 export function pageTargets(row: Pick<KbPageRow, 'slug' | 'links' | 'sources'>, resolve: (t: string) => string | null, rawFiles: ReadonlySet<string>): string[] {
@@ -414,6 +295,17 @@ export function rawOf(r: any): KbRawRow {
   };
 }
 
+/** 一份资料的正文 */
+export function readRawText(db: Db, rawId: string): { raw: KbRawRow; text: string } {
+  const r = db.prepare('SELECT * FROM kb_raw WHERE id = ?').get(rawId);
+  if (!r) throw new BadKbFolder('找不到这份资料');
+  const raw = rawOf(r);
+  if (!isSafeRel(raw.file)) throw new BadKbFolder('资料路径无效');
+  const abs = path.join(kbPaths.root, raw.file);
+  if (!fs.existsSync(abs)) throw new BadKbFolder(`资料「${raw.name}」不在了`);
+  return { raw, text: fs.readFileSync(abs, 'utf8') };
+}
+
 /**
  * 一页的有效敏感级：frontmatter 写的和它所有原件当前的敏感级里取最高。
  *
@@ -455,20 +347,19 @@ export interface SyncResult {
   removed: string[];
 }
 
-/** 原地读的资料多大以内才收。上传那条路的上限是同一个（ingest.ts 的 MAX_BYTES） */
+/** 资料多大以内才收：一份笔记不该这么大，超了多半是别的东西 */
 const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
 
 /**
- * 让索引跟上文件。
+ * 让索引跟上文件（只写 App 自己的库，不碰文件夹）。
  *
- * 资料里出现了库里没记过的文件（你直接拷进去的、在别的工具里写的）也收下，按 private 记 ——
- * 我们无从知道它能不能外传。文件没了的原件把索引行去掉，提案里的指针随外键置空
+ * 新冒出来的资料按 private 记 —— 我们无从知道它能不能外传。文件没了的把索引行去掉
  */
 export function syncKb(db: Db): SyncResult {
   const removed: string[] = [];
   const n = (t: string): number => (db.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n;
   // 文件夹不在（外接盘没插、被改名）时一行都不动：照常同步会把索引当成「文件全被删了」清空，
-  // 你标过的敏感级、提案指着的原件都跟着没了 —— 而文件其实好好的
+  // 题目挂着的页面指针在 UI 上全成了「页面不在了」—— 而文件其实好好的
   if (!fs.existsSync(kbPaths.root)) return { pages: n('kb_pages'), raws: n('kb_raw'), removed };
   const slugs = new Set(listPageSlugs());
   const tx = db.transaction(() => {
@@ -531,47 +422,14 @@ export function syncKb(db: Db): SyncResult {
   return { pages: n('kb_pages'), raws: n('kb_raw'), removed };
 }
 
-/**
- * 总目录。按分类分组，一页一行：链接 + 一句话。
- *
- * 由程序算，不让模型写（见 layout.ts 文件头）。分类顺序跟着规则文件里的分类表走，
- * 表里没有的分类排在后面 —— 那是有人手改过 frontmatter，照样列出来，不吞
- */
-export function buildIndex(rows: { slug: string; title: string; category: string | null; summary: string | null }[], categories: string[]): string {
-  if (rows.length === 0) return '# 知识库目录\n\n（还没有页面）\n';
-  const groups = new Map<string, typeof rows>();
-  for (const r of rows) {
-    const c = r.category ?? '未分类';
-    groups.set(c, [...(groups.get(c) ?? []), r]);
-  }
-  const order = [...categories.filter((c) => groups.has(c)), ...[...groups.keys()].filter((c) => !categories.includes(c)).sort()];
-  const out = ['# 知识库目录', '', `共 ${rows.length} 页。这份目录由程序按每页的标题和摘要生成，改了也会被下一次整理覆盖。`, ''];
-  for (const c of order) {
-    out.push(`## ${c}`, '');
-    for (const r of [...groups.get(c)!].sort((a, b) => a.title.localeCompare(b.title, 'zh'))) {
-      out.push(`- [[${r.slug}|${r.title}]]${r.summary ? ` —— ${oneLine(r.summary)}` : ''}`);
-    }
-    out.push('');
-  }
-  return out.join('\n');
-}
-
-/**
- * 日志条目。前缀固定成 `## [日期] 动作 | 标题` —— Karpathy 原文的建议：
- * 前缀一致，`grep "^## \[" log.md | tail -5` 就能看最近五条
- */
-export function logEntry(day: string, action: string, title: string, lines: string[]): string {
-  return [`## [${day}] ${action} | ${oneLine(title)}`, '', ...lines.map((l) => `- ${oneLine(l)}`), '', ''].join('\n');
-}
-
 export function readLog(): string {
-  return fs.existsSync(kbPaths.log) ? fs.readFileSync(kbPaths.log, 'utf8') : '# 知识库日志\n\n';
+  return fs.existsSync(kbPaths.log) ? fs.readFileSync(kbPaths.log, 'utf8') : '';
 }
 
 const LOG_HEAD = /^## \[(\d{4}-\d{2}-\d{2})\]/;
 
 /**
- * 这份日志是不是新的写在最上面。我们自己的往末尾追加（Karpathy 原文的写法）；
+ * 这份日志是不是新的写在最上面。Karpathy 原文往末尾追加；
  * 照 llm-wiki 自己建的库常反过来 —— 用户的笔记就是，规则里写着「新条目写在文件顶部」。
  * 按相邻两条的日期是升还是降来数、哪边多算哪边：中间有几条放错了地方，也不至于整份认反
  */
@@ -584,16 +442,6 @@ export function logNewestFirst(text: string): boolean {
     else if (days[i]! < days[i - 1]!) down++;
   }
   return down > up;
-}
-
-/** 写一条日志：照这份日志自己的顺序放 —— 新的在最上面就插在第一条之前，不然追加在末尾 */
-export function withLogEntry(text: string, entry: string): string {
-  if (logNewestFirst(text)) {
-    // 只认行首的条目：表头里常有一句「条目格式：`## [YYYY-MM-DD] …`」，插到它前面会把表头劈开
-    const m = /^## \[\d{4}-\d{2}-\d{2}\]/m.exec(text);
-    if (m) return text.slice(0, m.index) + entry + text.slice(m.index);
-  }
-  return text + entry;
 }
 
 /**
