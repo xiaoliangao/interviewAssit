@@ -25,7 +25,7 @@ struct PracticePanel: View {
 
     /// 「今日一组」排第一（2026-10-04）：每天打开要做的是一份定量的清单，
     /// 挑一块练、按排期复习仍在后面几栏
-    enum Tab: String, Hashable { case daily, concept, algorithm, tracks, due }
+    enum Tab: String, Hashable { case daily, concept, algorithm, tracks, due, sources }
 
     enum Sheet: Identifiable {
         case add(topic: String)
@@ -46,6 +46,8 @@ struct PracticePanel: View {
             else { outline }
         }
         .background(D.paper)
+        .onAppear(perform: takeTabRequest)
+        .onChange(of: model.practiceTabRequest) { _ in takeTabRequest() }
         .paperSheet(item: $sheet) { s in
             switch s {
             case .add(let topic):
@@ -56,6 +58,13 @@ struct PracticePanel: View {
                 ImportMdSheet(model: model) { sheet = nil }
             }
         }
+    }
+
+    private func takeTabRequest() {
+        guard let t = model.practiceTabRequest else { return }
+        model.practiceTabRequest = nil
+        tab = t
+        if t == .sources { Task { await model.loadPracticeSources() } }
     }
 
     // MARK: 大纲
@@ -96,6 +105,7 @@ struct PracticePanel: View {
                 case .due: DrillView(model: model)
                 case .tracks: TracksView(model: model)
                 case .concept, .algorithm: coverage
+                case .sources: PracticeSourcesView(model: model)
                 }
             }
             .panelSurface()
@@ -115,6 +125,9 @@ struct PracticePanel: View {
         case .concept, .algorithm:
             guard let b = model.practiceBoard else { return "按主题自由练习" }
             return "共 \(Int(b.total)) 题 · 今日到期 \(Int(b.due))"
+        case .sources:
+            guard let s = model.practiceSources, s.ready else { return "知识库中用于出题的笔记" }
+            return "\(Int(s.notes)) 篇笔记 · 原有题目：基础知识 \(Int(s.cards.concept)) · 算法 \(Int(s.cards.algorithm))"
         }
     }
 
@@ -128,6 +141,7 @@ struct PracticePanel: View {
             // 「今天该复习」和前面三栏的区别只有一个：谁决定练什么。
             // 它曾经是侧栏上一个独立入口，于是同一批题在两个地方露面
             tabButton("待复习", .due, owed: Int(model.drillBoard?.dueNow ?? 0))
+            tabButton("题源", .sources)
             Spacer()
         }
     }
@@ -138,6 +152,7 @@ struct PracticePanel: View {
             if t == .concept || t == .algorithm {
                 Task { await model.switchKind(t == .concept ? .concept : .algorithm) }
             }
+            if t == .sources { Task { await model.loadPracticeSources() } }
         } label: {
             HStack(spacing: 4) {
                 Text(label).font(tab == t ? D.bodyEmph : D.body)
@@ -174,7 +189,7 @@ struct PracticePanel: View {
                 if !b.offSyllabus.isEmpty {
                     SectionHead(text: "大纲外", count: b.offSyllabus.count)
                         .padding(.top, D.group)
-                    Text("你自行添加的分类。")
+                    Text("自行添加的分类，以及知识库中大纲之外的主题。")
                         .font(D.small).foregroundStyle(D.quiet)
                     ForEach(b.offSyllabus, id: \.topic) { t in
                         topicRow(t, offSyllabus: true)
@@ -209,10 +224,7 @@ struct PracticePanel: View {
                                + (t.points.isEmpty ? "" : "，大纲含 \(t.points.count) 个考点"))
                             .font(D.small)
                             .foregroundStyle(offSyllabus ? D.faint : (owed ? D.vermilion : D.quiet))
-                        if t.kbPages > 0 {
-                            // 知识库的分类就是这份提纲：这块没题但有页面，就能从页面出题
-                            Text("知识库 \(Int(t.kbPages)) 页").font(D.small).foregroundStyle(D.quiet)
-                        }
+                        kbCount(t)
                     } else {
                         // 总数要在这里出现一次：左栏到期时显示的是到期数，
                         // 只看「稳 0 弱 0」会以为这块是空的
@@ -221,11 +233,20 @@ struct PracticePanel: View {
                         if t.real > 0 {
                             Text("真题 \(Int(t.real))").font(D.small).foregroundStyle(D.quiet)
                         }
-                        if t.kbPages > 0 {
-                            Text("知识库 \(Int(t.kbPages)) 页").font(D.small).foregroundStyle(D.quiet)
-                        }
+                        kbCount(t)
                     }
                     Spacer(minLength: D.inline)
+                    if t.kbCards > 0 {
+                        // 这一块笔记里原有的题，挑几道进题库（不问模型）
+                        let n = min(5, Int(t.kbCards))
+                        Button("加入 \(n) 道") {
+                            Task {
+                                await model.takeKbCards(kind: tab == .algorithm ? .algorithm : .concept, topic: t.topic, count: n)
+                            }
+                        }
+                        .controlSize(.small)
+                        .help("从知识库笔记中原有的题目加入")
+                    }
                     if t.total > 0 {
                         Button("练习") {
                             Task { await model.startPractice(topic: t.topic, label: "\(t.topic) 专项") }
@@ -250,6 +271,14 @@ struct PracticePanel: View {
                     }
                 }
             }
+        }
+    }
+
+    /// 这一块在知识库里有几篇笔记、笔记里原有几道还没加入的题
+    @ViewBuilder private func kbCount(_ t: TopicCoverage) -> some View {
+        if t.kbNotes > 0 || t.kbCards > 0 {
+            Text("知识库 \(Int(t.kbNotes)) 篇" + (t.kbCards > 0 ? " · 原有题目 \(Int(t.kbCards))" : ""))
+                .font(D.small).monospacedDigit().foregroundStyle(D.quiet)
         }
     }
 
@@ -327,9 +356,9 @@ struct PracticePanel: View {
                 if let u = q.url, !u.isEmpty {
                     Button("打开原题") { model.openLink(u) }.controlSize(.small)
                 }
-                if let p = q.kbPage {
-                    // 出自知识库的题，练完能直接回那一页 —— 答不上来的时候最该看的就是它
-                    Button("查看知识库页面") { Task { await model.showKbPage(p) } }.buttonStyle(.note)
+                if let f = q.kbFile ?? q.kbPage.map({ "wiki/\($0).md" }) {
+                    // 出自知识库的题，练完能直接回那份笔记 —— 答不上来的时候最该看的就是它
+                    Button("查看知识库笔记") { Task { await model.showKbFile(f) } }.buttonStyle(.note)
                 }
             }
 

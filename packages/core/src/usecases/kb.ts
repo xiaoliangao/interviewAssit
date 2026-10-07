@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Visibility } from '@assit/contract';
 import type { Db } from '../db/index.js';
-import { importVaultQuestions, kbScanConfig, scanVault, type VaultQuestion } from '../drill/vault.js';
+import { syncPractice } from '../drill/cards.js';
+import { bankNorms, effectiveCards, effectiveNotes } from '../drill/sources.js';
+import type { QuestionKind } from '../drill/syllabus.js';
 import { kbFolderInfo, type KbFolderInfo } from '../kb/folder.js';
 import { categoriesFrom, kbExists, readRules } from '../kb/layout.js';
 import {
@@ -33,22 +35,57 @@ export interface KbOverview {
   raws: KbRawRow[];
   /** log.md 最近几条的标题行 */
   recentLog: string[];
-  /** 页面里已经写好、还没进题库的面试题（不用模型就能收的那种） */
-  embeddedQuestions: number;
+  /** 笔记里写好、还没收进题库的题（不出题的文件夹不算）。每日一组题库挑不够时从这里补 */
+  cards: { concept: number; algorithm: number };
 }
 
-function embedded(db: Db, slug?: string): VaultQuestion[] {
-  if (!kbExists()) return [];
-  const scan = scanVault(db, kbScanConfig());
-  return scan.questions.filter((q) => q.kbPage && (!slug || q.kbPage === slug));
+/** 一份笔记在练习那一侧的样子：归哪一块、参不参与出题、里面写好的题还有哪些没收 */
+export interface KbNotePractice {
+  file: string;
+  topic: string;
+  kind: QuestionKind;
+  /** 所在的文件夹在「题源」里设成了不出题 */
+  excluded: boolean;
+  /** 笔记里写好、还没收进题库的题 */
+  cards: { question: string; kind: QuestionKind; line: number }[];
+}
+
+function notePractice(db: Db, file: string): KbNotePractice | null {
+  const notes = effectiveNotes(db);
+  const n = notes.find((x) => x.file === file);
+  if (!n) return null;
+  const bank = bankNorms(db);
+  const seen = new Set<string>();
+  const cards = effectiveCards(db, notes).filter((c) => c.file === file && !bank.has(c.norm) && !seen.has(c.norm) && seen.add(c.norm));
+  return {
+    file,
+    topic: n.topic,
+    kind: n.algo ? 'algorithm' : 'concept',
+    excluded: n.excluded,
+    cards: cards.map((c) => ({ question: c.question, kind: c.kind, line: c.line })),
+  };
+}
+
+function noteQuestions(db: Db, file: string, now: Date): KbPageQuestion[] {
+  const iso = now.toISOString();
+  return (db.prepare(
+    `SELECT q.id, q.content, q.kind, r.repetitions, r.last_grade, r.next_review_at
+       FROM questions q JOIN reviews r ON r.question_id = q.id WHERE q.kb_file = ? ORDER BY q.collected_at`,
+  ).all(file) as any[]).map((q) => ({
+    id: q.id, content: q.content, kind: q.kind, due: q.next_review_at <= iso,
+    repetitions: q.repetitions, lastGrade: q.last_grade, nextReviewAt: q.next_review_at,
+  }));
 }
 
 export function overview(db: Db): KbOverview {
   const folder = kbFolderInfo();
   const ready = !folder.missing && kbExists();
   const sync = ready ? syncKb(db) : null;
+  if (ready) syncPractice(db);
   const pages = ready ? pageRows(db) : [];
   const raws = ready ? rawRows(db) : [];
+  const bank = bankNorms(db);
+  const fresh = ready ? effectiveCards(db).filter((c) => !bank.has(c.norm)) : [];
   return {
     ready,
     folder,
@@ -58,7 +95,7 @@ export function overview(db: Db): KbOverview {
     pages,
     raws,
     recentLog: ready ? recentLog() : [],
-    embeddedQuestions: embedded(db).filter((q) => !q.duplicate).length,
+    cards: { concept: fresh.filter((c) => c.kind === 'concept').length, algorithm: fresh.filter((c) => c.kind === 'algorithm').length },
   };
 }
 
@@ -86,12 +123,12 @@ export interface KbPageView {
   questions: KbPageQuestion[];
   /** 面经里问过这一块的（按标题命中）。只给题面和你当时的自评 */
   interview: { session: string; question: string; verdict: string | null }[];
-  /** 页面里写好、还没进题库的面试题 */
-  embedded: VaultQuestion[];
+  /** 练习那一侧：归哪一块、页面里写好还没收的题 */
+  practice: KbNotePractice | null;
 }
 
 export function page(db: Db, slug: string, now = new Date()): KbPageView {
-  syncKb(db);
+  syncPractice(db);
   const p = readPage(slug);
   if (!p) throw new Error('这一页还没有。');
   const rows = pageRows(db);
@@ -100,14 +137,7 @@ export function page(db: Db, slug: string, now = new Date()): KbPageView {
   const resolve = linkResolver(titles.keys());
   const raws = new Map(rawRows(db).map((r) => [r.file, r]));
   const rawFiles = new Set(raws.keys());
-  const iso = now.toISOString();
-  const questions = (db.prepare(
-    `SELECT q.id, q.content, q.kind, r.repetitions, r.last_grade, r.next_review_at
-       FROM questions q JOIN reviews r ON r.question_id = q.id WHERE q.kb_page = ? ORDER BY q.collected_at`,
-  ).all(slug) as any[]).map((q) => ({
-    id: q.id, content: q.content, kind: q.kind, due: q.next_review_at <= iso,
-    repetitions: q.repetitions, lastGrade: q.last_grade, nextReviewAt: q.next_review_at,
-  }));
+  const questions = noteQuestions(db, `wiki/${slug}.md`, now);
   const title = p.front.title;
   const interview = [...title].length >= 2
     ? (db.prepare(
@@ -134,7 +164,7 @@ export function page(db: Db, slug: string, now = new Date()): KbPageView {
     backlinks: rows.filter((r) => pageTargets(r, resolve, rawFiles).includes(slug)).map((r) => ({ slug: r.slug, title: r.title })),
     questions,
     interview,
-    embedded: embedded(db, slug),
+    practice: notePractice(db, `wiki/${slug}.md`),
   };
 }
 
@@ -150,12 +180,15 @@ export interface KbRawView {
   truncated: boolean;
   /** 出处里写着这份资料的页面 */
   pages: { slug: string; title: string }[];
+  /** 按这份资料出过的题，带复习状态 */
+  questions: KbPageQuestion[];
+  practice: KbNotePractice | null;
 }
 
 const MAX_RAW_VIEW = 100_000;
 
-export function raw(db: Db, rawId: string): KbRawView {
-  syncKb(db);
+export function raw(db: Db, rawId: string, now = new Date()): KbRawView {
+  syncPractice(db);
   const { raw: r, text } = readRawText(db, rawId);
   const shown = text.length > MAX_RAW_VIEW ? text.slice(0, MAX_RAW_VIEW) : text;
   const rows = pageRows(db);
@@ -169,16 +202,9 @@ export function raw(db: Db, rawId: string): KbRawView {
       : null,
     truncated: text.length > MAX_RAW_VIEW,
     pages: rows.filter((p) => p.sources.includes(r.file)).map((p) => ({ slug: p.slug, title: p.title })),
+    questions: noteQuestions(db, r.file, now),
+    practice: notePractice(db, r.file),
   };
-}
-
-/**
- * 把页面里写好的面试题收进题库。不经过模型 —— 题和答案是页面结构切出来的（drill/vault.ts）。
- * 只给 slug 就收这一页的全部新题；什么都不给就收整个知识库的
- */
-export function importPageQuestions(db: Db, input: { slug?: string; ids?: string[] }): { added: number; skippedDuplicates: number; withAnswer: number } {
-  if (!kbExists()) return { added: 0, skippedDuplicates: 0, withAnswer: 0 };
-  return importVaultQuestions(db, kbScanConfig(), { kbPage: input.slug, ids: input.ids });
 }
 
 

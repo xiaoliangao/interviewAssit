@@ -126,6 +126,22 @@ extension AppModel {
         jumpTo = .kb
     }
 
+    /// 同上，按笔记的路径：wiki/ 下的是页面，别的是资料
+    func showKbFile(_ file: String) async {
+        if file.hasPrefix("wiki/"), file.hasSuffix(".md") {
+            await showKbPage(String(file.dropFirst(5).dropLast(3)))
+            return
+        }
+        if kb == nil { await loadKb() }
+        guard let id = kb?.raws.first(where: { $0.file == file })?.id else {
+            toast = "这份笔记已不在知识库中"
+            return
+        }
+        await openKbRaw(id)
+        revealInKbTree(file)
+        jumpTo = .kb
+    }
+
     // MARK: 文件夹
 
     /// 知识库就是你选的那个文件夹，App 只读它。选文件夹在 sidecar 那边弹
@@ -148,16 +164,45 @@ extension AppModel {
         catch { failure = error.localizedDescription }
     }
 
-    /// 页面里写好的面试题收进题库。不经过模型，题和答案是页面结构切出来的
-    func importPageQuestions(_ slug: String?) async {
+    /// 笔记里原有的题收进题库。不经过模型：题是笔记里写好的问句标题、问答对、「面试」标记、力扣链接，参考答案是笔记原文
+    func takeKbCards(file: String) async {
         do {
-            let r = try await client.kbImportPageQuestions(KbImportPageQuestionsArg0(slug: slug))
-            toast = "已加入题库 \(Int(r.added)) 道，其中 \(Int(r.withAnswer)) 道含答案"
-                + (r.skippedDuplicates > 0 ? "，\(Int(r.skippedDuplicates)) 道已存在" : "")
+            let r = try await client.practiceTakeCards(PracticeTakeCardsArg0(file: file, count: 50))
+            toast = "已加入题库 \(Int(r.added)) 道"
+            if case .page(let slug) = kbFocus { await openKbPage(slug) }
+            if case .raw(let id) = kbFocus { await openKbRaw(id) }
             await loadKb()
-            if let slug { await openKbPage(slug) }
             await loadPractice()
-            await loadDaily()
+        } catch { failure = error.localizedDescription }
+    }
+
+    /// 大纲、题源里「加入 N 道」：这一块从笔记原有的题里挑几道
+    func takeKbCards(kind: PracticeTakeCardsArg0_kind, topic: String, count: Int) async {
+        do {
+            let r = try await client.practiceTakeCards(PracticeTakeCardsArg0(kind: kind, topic: topic, count: Double(count)))
+            toast = r.added > 0 ? "已加入题库 \(Int(r.added)) 道" : "这一块没有可加入的题目"
+            await loadPractice()
+            if practiceSources != nil { await loadPracticeSources() }
+        } catch { failure = error.localizedDescription }
+    }
+
+    func openPracticeTab(_ t: PracticePanel.Tab) {
+        practiceTabRequest = t
+        jumpTo = .practice
+    }
+
+    // MARK: 题源
+
+    func loadPracticeSources() async {
+        do { practiceSources = try await client.practiceSources() }
+        catch { failure = error.localizedDescription }
+    }
+
+    /// 按文件夹设「出不出题」「归哪一块」。记在 App 的配置里，知识库文件夹不动
+    func setSourceRule(_ rule: PracticeSourceRuleArg0) async {
+        do {
+            practiceSources = try await client.practiceSourceRule(rule)
+            await loadPractice()
         } catch { failure = error.localizedDescription }
     }
 
@@ -184,23 +229,23 @@ extension AppModel {
         } catch { failure = error.localizedDescription }
     }
 
-    /// 从知识库出题。产出是提案，不进题库
-    func quizFromKb(kind: DailyQuizArg0_kind, count: Int, slugs: [String]? = nil) async {
+    /// 从知识库出题（不给 files 就由 core 挑笔记）。产出是提案，不进题库
+    func quizFromKb(kind: DailyQuizArg0_kind, count: Int, files: [String]? = nil) async {
         busy = true
         defer { busy = false }
         do {
-            quiz = try await client.dailyQuiz(DailyQuizArg0(kind: kind, count: Double(count), slugs: slugs))
+            quiz = try await client.dailyQuiz(DailyQuizArg0(kind: kind, count: Double(count), files: files))
         } catch { failure = error.localizedDescription }
     }
 
-    /// 收下勾中的题，并放进今天这一组。收进来的题可信度是「未核实」，参考是页面原文
+    /// 收下勾中的题，并放进今天这一组。收进来的题可信度是「未核实」，参考是笔记原文
     func acceptQuiz(_ picked: [KbQuizProposal], toToday: Bool = true) async {
         busy = true
         defer { busy = false }
         do {
             let r = try await client.dailyAccept(DailyAcceptArg0(
                 items: picked.map {
-                    AcceptQuizItem(page: $0.page, question: $0.question, quote: $0.quote,
+                    AcceptQuizItem(file: $0.file, question: $0.question, quote: $0.quote,
                                    kind: AcceptQuizItem_kind(rawValue: $0.kind.rawValue) ?? .concept,
                                    difficulty: $0.difficulty.flatMap { AcceptQuizItem_difficulty(rawValue: $0.rawValue) })
                 },
@@ -222,7 +267,7 @@ extension AppModel {
         catch { failure = error.localizedDescription }
     }
 
-    /// 你点了「存下」才写：练习记录里一份，知识库日志里一条
+    /// 你点了「保存」才写，只写进练习记录（知识库文件夹不动）
     func saveDigest() async {
         guard let d = digest else { return }
         do {
@@ -284,6 +329,7 @@ enum KbWords {
         case .due: return ("到期", true)
         case .weak: return ("上次未答出", true)
         case .fresh: return ("未练习", false)
+        case .kb_card: return ("知识库题目", false)
         case .kb_new: return ("今日新题", false)
         }
     }

@@ -53,6 +53,8 @@ export interface AddQuestionInput {
   answerMineClaimIds?: string[];
   /** 出自知识库的哪一页（slug）。出过的题按它挂回页面（DESIGN §9.7） */
   kbPage?: string | null;
+  /** 出自知识库的哪个文件（相对知识库根）。页面之外的资料也算 —— 资料里的问句标题、力扣题目链接都是题源 */
+  kbFile?: string | null;
 }
 
 export class MissingSource extends Error {
@@ -66,7 +68,8 @@ export class MissingSource extends Error {
 }
 
 /** 同一道题重复录入很常见（不同面经抄来抄去）。按内容归一化去重。 */
-function normalizeContent(s: string): string {
+/** 两道题算不算同一道：去掉空白和常见标点、不分大小写之后相等。题库去重和知识库现成题去重用同一种认法 */
+export function normalizeContent(s: string): string {
   return s.replace(/\s+/g, '').replace(/[？?。.，,、；;：:！!]/g, '').toLowerCase();
 }
 
@@ -107,8 +110,8 @@ export function addQuestion(db: Db, input: AddQuestionInput): AddQuestionResult 
     `INSERT INTO questions
        (id, content, topic, kind, difficulty, url, source_type, source_ref, credibility, informant, claim_id,
         answer_standard, answer_standard_refs, answer_mine, answer_mine_claim_ids, applies_to,
-        derived_from, from_turn_id, kb_page)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        derived_from, from_turn_id, kb_page, kb_file)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     id, input.content.trim(), input.topic ?? null,
     input.kind ?? 'concept', input.difficulty ?? null, input.url?.trim() || null,
@@ -122,6 +125,7 @@ export function addQuestion(db: Db, input: AddQuestionInput): AddQuestionResult 
     input.derivedFrom ?? null,
     input.fromTurnId ?? null,
     input.kbPage ?? null,
+    input.kbFile ?? (input.kbPage ? `wiki/${input.kbPage}.md` : null),
   );
 
   const origin = input.sourceType === 'real_interview' ? 'real_interview'
@@ -316,3 +320,6 @@ export * from './vault.js';
 export * from './md-track.js';
 export * from './import-md-llm.js';
 export * from './daily.js';
+export * from './topics.js';
+export * from './cards.js';
+export * from './sources.js';

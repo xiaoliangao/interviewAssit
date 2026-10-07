@@ -2,9 +2,10 @@ import SwiftUI
 
 /// 今日一组（DESIGN §9.7，2026-10-04）：每天一份定量的清单 —— 八股几道、算法几道。
 ///
-/// 题从题库里挑，顺序就是规则：到期的复习先上，上次没答上的其次，然后是没练过的。
-/// **不够就说差几道，不拿练稳的题凑数**：没到期的题提前练对了不改排期，凑进来只是多花时间。
-/// 差的那几道可以从知识库出 —— 模型按页面出题，每道题都指回一页、带一句页面原文，你勾了才收。
+/// 题从题库里挑，顺序就是规则：到期的复习先上，上次没答上的其次，然后是没练过的；
+/// 题库不够再从知识库笔记里原有的题补（问句标题、问答对、力扣链接…，core 认的，不问模型）。
+/// **还不够就说差几道，不拿练稳的题凑数**：没到期的题提前练对了不改排期，凑进来只是多花时间。
+/// 差的那几道可以让模型按笔记出 —— 每道题都指回一份笔记、带一句笔记原文，你勾了才收。
 ///
 /// 做完让模型看看今天的自评和卡点，说说哪里薄弱。小结只给你看，存不存你定，它不改任何排期。
 struct DailyView: View {
@@ -71,8 +72,8 @@ struct DailyView: View {
                     Text(i.kind == .algorithm ? "算法" : (i.kind == .coding ? "代码练习" : "基础知识"))
                         .font(D.tiny).foregroundStyle(D.faint)
                     if let t = i.topic, !t.isEmpty { Text(t).font(D.tiny).foregroundStyle(D.faint) }
-                    if let p = i.kbPage {
-                        Button("来自知识库「\(i.kbTitle ?? p)」") { Task { await model.showKbPage(p) } }
+                    if let f = i.kbFile {
+                        Button("来自知识库「\(i.kbTitle ?? f)」") { Task { await model.showKbFile(f) } }
                             .buttonStyle(.note)
                     }
                 }
@@ -86,12 +87,12 @@ struct DailyView: View {
         let c = Int(d.short.concept)
         let a = Int(d.short.algorithm)
         if c > 0 || a > 0 {
-            let noPages = model.kb?.pages.isEmpty != false
+            let noPages = noNotes
             let gate = model.gate(.kb_quiz)
             VStack(alignment: .leading, spacing: D.inline) {
                 SectionHead(text: "题目不足")
                 Prose(text: "还差 " + [c > 0 ? "\(c) 道基础知识" : "", a > 0 ? "\(a) 道算法" : ""].filter { !$0.isEmpty }.joined(separator: "、")
-                      + "。已掌握的题目不会重复加入。",
+                      + "。题库和知识库里的原有题目已全部排入，已掌握的题目不会重复加入。",
                       font: D.small).foregroundStyle(D.quiet)
                 HStack(spacing: D.inline) {
                     if c > 0 {
@@ -130,8 +131,8 @@ struct DailyView: View {
                 Spacer()
                 Button("放弃") { model.quiz = nil }.buttonStyle(.note)
             }
-            Text("使用 \(q.provider) · 来自 " + q.pages.map { "「\($0.title)」" }.joined(separator: "")
-                 + "。题目依据均来自页面原文，请勾选要收录的题目。")
+            Text("使用 \(q.provider) · 来自 " + q.notes.map { "「\($0.title)」" }.joined(separator: "")
+                 + "。题目依据均来自笔记原文，请勾选要收录的题目。")
                 .font(D.tiny).foregroundStyle(D.faint)
                 .frame(maxWidth: D.proseWidth, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -140,7 +141,7 @@ struct DailyView: View {
                       font: D.tiny).foregroundStyle(D.faint)
             }
             if q.proposals.isEmpty {
-                Empty(text: "未生成可用的题目，请重试或选择其他页面。")
+                Empty(text: "未生成可用的题目，请重试或选择其他笔记。")
             }
             ForEach(Array(q.proposals.enumerated()), id: \.offset) { idx, p in
                 HStack(alignment: .top, spacing: D.inline) {
@@ -153,7 +154,7 @@ struct DailyView: View {
                             Prose(text: p.question, font: D.small).foregroundStyle(p.duplicate ? D.faint : D.ink)
                             if p.duplicate { StateWord(text: "题库已有") }
                         }
-                        Prose(text: "来自「\(p.pageTitle)」：「\(p.quote)」", font: D.tiny).foregroundStyle(D.quiet)
+                        Prose(text: "来自「\(p.title)」：「\(p.quote)」", font: D.tiny).foregroundStyle(D.quiet)
                     }
                 }
                 .padding(.vertical, 3)
@@ -164,7 +165,7 @@ struct DailyView: View {
                     Task { await model.acceptQuiz(chosen) }
                 }
                 .buttonStyle(.ink).disabled(model.busy || picked.isEmpty)
-                Text("收录的题目标记为「未核实」，参考答案为页面原文。")
+                Text("收录的题目标记为「未核实」，参考答案为笔记原文。")
                     .font(D.tiny).foregroundStyle(D.faint)
             }
         }
@@ -200,8 +201,13 @@ struct DailyView: View {
         }
     }
 
+    /// 知识库里一份笔记都没有（没选文件夹、文件夹是空的）
+    private var noNotes: Bool {
+        (model.kb?.pages.isEmpty ?? true) && (model.kb?.raws.isEmpty ?? true)
+    }
+
     private func sameGateShownAbove(_ d: DailySet) -> Bool {
-        let shortShown = (d.short.concept > 0 || d.short.algorithm > 0) && model.kb?.pages.isEmpty == false
+        let shortShown = (d.short.concept > 0 || d.short.algorithm > 0) && !noNotes
         guard shortShown, let q = model.gate(.kb_quiz), let g = model.gate(.practice_digest), !q.ok, !g.ok else { return false }
         return q.reason == g.reason
     }
@@ -213,8 +219,8 @@ struct DailyView: View {
                 HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                     Text(w.topic).font(D.bodyEmph)
                     Prose(text: w.why, font: D.small).foregroundStyle(D.quiet)
-                    if let p = w.page {
-                        Button("查看页面") { Task { await model.showKbPage(p) } }.buttonStyle(.note)
+                    if let f = w.file ?? w.page.map({ "wiki/\($0).md" }) {
+                        Button("查看笔记") { Task { await model.showKbFile(f) } }.buttonStyle(.note)
                     }
                 }
             }

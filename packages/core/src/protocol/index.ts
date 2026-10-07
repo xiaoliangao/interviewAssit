@@ -12,7 +12,7 @@ import type {
   PdfResult, PrepPackRow, PrepPackView, TimelineEntry, TodaySummary, TrackView, TurnRow,
   VersionBullet, VersionDiff,
   AcceptQuizItem, ChooseKbFolderResult, DailyDigest, DailySet, KbAsset, KbQuizResult,
-  MdLlmResult, ModelGate, Task,
+  MdLlmResult, ModelGate, PracticeSources, Task,
 } from '../index.js';
 import type { KbMetaView, KbOverview, KbPageView, KbRawView } from '../usecases/kb.js';
 import type {
@@ -228,6 +228,15 @@ export interface IpcProtocol {
   'practice:board': { params: [kind: QuestionKind]; result: PracticeBoard };
   'practice:history': { params: [questionId: string]; result: AttemptRow[] };
   'practice:queue': { params: [q: PracticeQuery]; result: PracticeItem[] };
+  /** 题源：知识库里哪些文件夹出题、各归哪一块、写好的题有多少（drill/sources.ts） */
+  'practice:sources': { params: []; result: PracticeSources };
+  /**
+   * 按文件夹设：exclude 打开 / 取消「不出题」，topic 改主题，resetTopic 改回自动认的。
+   * 记在 App 自己的配置里，不写进知识库文件夹
+   */
+  'practice:source-rule': { params: [rule: { path: string; exclude?: boolean | null; topic?: string | null; resetTopic?: boolean | null }]; result: PracticeSources };
+  /** 知识库里写好的题收进题库：给 file 收那一份的，给 kind（+ topic）按那一块挑 count 道 */
+  'practice:take-cards': { params: [input: { kind?: QuestionKind | null; topic?: string | null; file?: string | null; count: number }]; result: { added: number; ids: string[] } };
 
   // ── providers ───────────────────────────────────────────────
   /** 这一步现在走不走得通（按真实路由判，不发生成请求）。按钮在点之前就说缺什么 */
@@ -426,19 +435,17 @@ export interface IpcProtocol {
   'kb:choose-folder': { params: []; result: ChooseKbFolderResult | null };
   /** 在访达里打开知识库文件夹。界面上不出现路径，要看在哪就点这个 */
   'kb:reveal-folder': { params: []; result: boolean };
-  /** 页面里写好的面试题收进题库（不经模型）。slug 为空 = 整个知识库 */
-  'kb:import-page-questions': { params: [input: { slug?: string | null; ids?: string[] | null }]; result: { added: number; skippedDuplicates: number; withAnswer: number } };
 
   // ── daily ───────────────────────────────────────────────────
   // 每日练习：一份定量的清单。排期仍是那一张 reviews
   'daily:get': { params: []; result: DailySet };
-  /** 按知识库页面出题。产出是提案，不入库 */
-  'daily:quiz': { params: [input: { kind: QuestionKind; count: number; slugs?: string[] | null }]; result: KbQuizResult };
+  /** 按知识库笔记出题（页面、资料都行；不给 files 就自己挑）。产出是提案，不入库 */
+  'daily:quiz': { params: [input: { kind: QuestionKind; count: number; files?: string[] | null }]; result: KbQuizResult };
   /** 收下勾中的题；toToday 时同时放进今天这一组 */
   'daily:accept': { params: [input: { items: AcceptQuizItem[]; toToday?: boolean }]; result: { added: number; duplicates: number; rejected: number; ids: string[] } };
   /** 模型的当日小结。只给人看，不存 */
   'daily:digest': { params: []; result: DailyDigest };
-  /** 人点了「存下」才写：daily_sets + 知识库 log.md */
+  /** 人点了「存下」才写，只写 App 自己的库（daily_sets） */
   'daily:save-digest': { params: [digest: DailyDigest]; result: DailyDigest };
 
   // ── web ─────────────────────────────────────────────────────
@@ -704,7 +711,6 @@ export const CHANNELS = [
   'jobs:add-manual',
   'kb:asset',
   'kb:choose-folder',
-  'kb:import-page-questions',
   'kb:meta',
   'kb:open-file',
   'kb:overview',
@@ -726,6 +732,9 @@ export const CHANNELS = [
   'practice:board',
   'practice:history',
   'practice:queue',
+  'practice:sources',
+  'practice:source-rule',
+  'practice:take-cards',
   'providers:gate',
   'providers:models',
   'providers:remove',

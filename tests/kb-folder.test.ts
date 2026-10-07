@@ -8,9 +8,11 @@ import {
   chooseKbFolder,
   categoriesFrom,
   createBackup,
+  dailySet,
   kbPaths,
   openDb,
   paths,
+  practiceSources,
   proposeDigest,
   proposeKbQuiz,
   readKbAsset,
@@ -20,7 +22,9 @@ import {
   stripFrontmatter,
   readRules,
   saveDigest,
+  setSourceRule,
   syncKb,
+  takeCardsFor,
   todayLocal,
   ucKb,
   type Db,
@@ -106,7 +110,7 @@ describe('只读', () => {
     expect(fs.readdirSync(ext)).toEqual([]);
   });
 
-  it('看、收题、出题、存小结：知识库文件夹里的文件和目录一个都没变', async () => {
+  it('看、收题、设题源、出题、存小结：知识库文件夹里的文件和目录一个都没变', async () => {
     put('CLAUDE.md', '# 我的 wiki 规则\n\n## 分类\n\n- 网络\n- 算法与数据结构\n');
     put('index.md', '# 我手写的目录\n\n- [[TCP Handshake]]\n');
     put('log.md', '# Log\n\n## [2020-03-01] note | 新\n\n## [2020-01-01] note | 旧\n\n');
@@ -124,15 +128,19 @@ describe('只读', () => {
     ucKb.metaFile(db, 'index.md');
     ucKb.metaFile(db, 'log.md');
     readKbAsset('raw/fig.png');
-    // 页面里写好的题收进题库
-    expect(ucKb.importPageQuestions(db, {}).added).toBe(1);
-    // 按页面出题、收题
+    // 页面里写好的题收进题库；题源设置（不出题、改主题）记在 App 的配置里
+    expect(takeCardsFor(db, { file: 'wiki/concepts/TCP Handshake.md', count: 10 }).added).toBe(1);
+    setSourceRule(db, { path: 'raw', exclude: true });
+    setSourceRule(db, { path: 'wiki', topic: '计算机网络' });
+    expect(practiceSources(db).dirs.find((d) => d.path === 'raw')?.excluded).toBe(true);
+    dailySet(db);
+    // 按笔记出题、收题
     const { opts } = scripted((prompt) => (prompt.includes('卡点') || prompt.includes('自评')
-      ? JSON.stringify({ summary: '握手讲不清。', weak: [{ topic: '网络', why: '失效请求', page: 'concepts/TCP Handshake' }], next: ['重读握手'] })
-      : JSON.stringify({ questions: [{ page: 'concepts/TCP Handshake', question: '握手为什么不是两次？', quote: '防止已失效的连接请求报文突然又传到服务端' }] })));
-    const quiz = await proposeKbQuiz(db, { kind: 'concept', count: 1 }, opts);
+      ? JSON.stringify({ summary: '握手讲不清。', weak: [{ topic: '网络', why: '失效请求', note: 1 }], next: ['重读握手'] })
+      : JSON.stringify({ questions: [{ note: 1, question: '握手为什么不是两次？', quote: '防止已失效的连接请求报文突然又传到服务端' }] })));
+    const quiz = await proposeKbQuiz(db, { kind: 'concept', count: 1, files: ['wiki/concepts/TCP Handshake.md'] }, opts);
     expect(quiz.proposals).toHaveLength(1);
-    const accepted = acceptKbQuiz(db, { day: todayLocal(), items: quiz.proposals.map((p) => ({ page: p.page, question: p.question, quote: p.quote, kind: p.kind })) });
+    const accepted = acceptKbQuiz(db, { day: todayLocal(), items: quiz.proposals.map((p) => ({ file: p.file, question: p.question, quote: p.quote, kind: p.kind })) });
     expect(accepted.added).toBe(1);
     // 做一道、写小结、存下
     const qid = (db.prepare("SELECT id FROM questions WHERE kb_page IS NOT NULL ORDER BY collected_at DESC LIMIT 1").get() as { id: string }).id;

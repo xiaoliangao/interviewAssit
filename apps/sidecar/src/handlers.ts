@@ -73,6 +73,9 @@ import {
   kbFileForOpen,
   kbPaths,
   dailySet,
+  practiceSources,
+  setSourceRule,
+  takeCardsFor,
   proposeKbQuiz,
   acceptKbQuiz,
   proposeDigest,
@@ -795,14 +798,12 @@ export function registerHandlers(): void {
     return chooseKbFolder(getDb(), dir);
   });
   on('kb:reveal-folder', async () => (await host('host:open-path', [kbPaths.root])) === '');
-  on('kb:import-page-questions', (input: { slug?: string | null; ids?: string[] | null }) =>
-    ucKb.importPageQuestions(getDb(), { slug: input?.slug ?? undefined, ids: input?.ids ?? undefined }));
 
   // ── 每日练习 ─────────────────────────────────────────────────────────
   // 按当前招聘类型挑题 —— 实习和社招问的不是一套（同 drill:due）
   on('daily:get', () => dailySet(getDb(), { seeking: seeking() }));
-  on('daily:quiz', (input: { kind: QuestionKind; count: number; slugs?: string[] | null }) =>
-    proposeKbQuiz(getDb(), { kind: input.kind, count: input.count, slugs: input.slugs ?? undefined }));
+  on('daily:quiz', (input: { kind: QuestionKind; count: number; files?: string[] | null }) =>
+    proposeKbQuiz(getDb(), { kind: input.kind, count: input.count, files: input.files ?? undefined }));
   on('daily:accept', (input: { items: AcceptQuizItem[]; toToday?: boolean }) =>
     acceptKbQuiz(getDb(), { items: input.items, day: input.toToday ? todayLocal() : undefined }));
   on('daily:digest', () => proposeDigest(getDb(), todayLocal()));
@@ -1431,6 +1432,9 @@ export function registerHandlers(): void {
 
   on('practice:board', (kind: QuestionKind) => practiceBoard(getDb(), kind, myRoles()));
   on('practice:queue', (q: any) => practiceQueue(getDb(), q));
+  on('practice:sources', () => practiceSources(getDb()));
+  on('practice:source-rule', (rule) => setSourceRule(getDb(), rule));
+  on('practice:take-cards', (input) => takeCardsFor(getDb(), input));
   on('practice:attempt', (input: any) => recordAttempt(getDb(), input));
   on('practice:history', (questionId: string) => attemptHistory(getDb(), questionId));
 

@@ -160,12 +160,13 @@ private struct KbOverviewView: View {
                 Empty(text: "wiki/ 下还没有页面。")
             }
 
-            if kb.embeddedQuestions > 0 {
+            if kb.cards.concept + kb.cards.algorithm > 0 {
+                // 笔记里原有的题（问句标题、问答对、力扣链接…）。今日练习题库不够时从这里补，不用一次全加
                 HStack(alignment: .firstTextBaseline, spacing: D.group) {
-                    Prose(text: "页面中有 \(Int(kb.embeddedQuestions)) 道面试题尚未加入题库。",
+                    Prose(text: "笔记中的原有题目：基础知识 \(Int(kb.cards.concept)) 道 · 算法 \(Int(kb.cards.algorithm)) 道。题库不足时，今日练习从这里补充。",
                           font: D.small)
                     Spacer(minLength: D.inline)
-                    Button("加入题库") { Task { await model.importPageQuestions(nil) } }.controlSize(.small)
+                    Button("题源") { model.openPracticeTab(.sources) }.controlSize(.small)
                 }
             }
 
@@ -211,6 +212,83 @@ struct KbGateNote: View {
     }
 }
 
+// MARK: - 笔记的题（页面和资料共用）
+
+/// 「生成题目」：按这一份笔记请模型出 3 道。产出是提案，在「练习」里勾了才收
+private struct KbQuizButton: View {
+    @ObservedObject var model: AppModel
+    let file: String
+    let practice: KbNotePractice?
+    let isPublic: Bool
+
+    var body: some View {
+        Button("生成题目") {
+            Task {
+                await model.quizFromKb(kind: practice?.kind == .algorithm ? .algorithm : .concept, count: 3, files: [file])
+                if model.quiz != nil { model.openPracticeTab(.daily) }
+            }
+        }
+        .disabled(model.busy || practice?.excluded == true || model.blocked(.kb_quiz, publicPayload: isPublic))
+        // 灰着的按钮要说为什么灰 —— 每一页都摆一段「缺什么」太吵，挂在悬停上
+        .help(practice?.excluded == true
+              ? "所在文件夹已关闭出题"
+              : model.gate(.kb_quiz).flatMap { $0.ok ? nil : $0.message } ?? "根据这份笔记生成 3 道题")
+    }
+}
+
+/// 出过的题带复习状态（读的是那一张复习表，知识库里不另记一份「我会不会」），
+/// 外加笔记里原有、还没加入题库的题
+private struct KbNoteQuestions: View {
+    @ObservedObject var model: AppModel
+    let questions: [KbPageQuestion]
+    let practice: KbNotePractice?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHead(text: "相关题目", count: questions.count)
+            if questions.isEmpty {
+                Text("暂无题目。").font(D.small).foregroundStyle(D.quiet).padding(.vertical, 4)
+            }
+            ForEach(questions, id: \.id) { q in
+                let (word, owed) = KbWords.review(due: q.due, repetitions: q.repetitions, lastGrade: q.lastGrade)
+                LedgerRow(dense: true, leadWidth: 84) {
+                    StateWord(text: word, owed: owed)
+                } content: {
+                    Prose(text: q.content, font: D.small)
+                }
+                Divider().overlay(D.rule)
+            }
+            if let p = practice {
+                if p.excluded {
+                    Text("所在文件夹已关闭出题。").font(D.small).foregroundStyle(D.faint).padding(.top, D.inline)
+                } else if !p.cards.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: D.group) {
+                            Text("笔记中有 \(p.cards.count) 道原有题目尚未加入题库").font(D.small).foregroundStyle(D.quiet)
+                            Spacer(minLength: D.inline)
+                            Button("加入题库") { Task { await model.takeKbCards(file: p.file) } }.controlSize(.small)
+                        }
+                        DisclosureGroup {
+                            VStack(alignment: .leading, spacing: 2) {
+                                ForEach(Array(p.cards.prefix(30).enumerated()), id: \.offset) { _, c in
+                                    Prose(text: "· " + c.question, font: D.small).foregroundStyle(D.quiet)
+                                }
+                                if p.cards.count > 30 {
+                                    Text("另有 \(p.cards.count - 30) 道").font(D.tiny).foregroundStyle(D.faint)
+                                }
+                            }
+                            .padding(.top, 4)
+                        } label: {
+                            Text("查看题目").font(D.tiny).foregroundStyle(D.faint)
+                        }
+                    }
+                    .padding(.top, D.inline)
+                }
+            }
+        }
+    }
+}
+
 // MARK: - 页面
 
 private struct KbPageReader: View {
@@ -221,15 +299,8 @@ private struct KbPageReader: View {
         VStack(alignment: .leading, spacing: D.between) {
             VStack(alignment: .leading, spacing: D.inline) {
                 PanelHeader(title: page.title, summary: summary) {
-                    Button("生成题目") {
-                        Task {
-                            await model.quizFromKb(kind: isAlgo ? .algorithm : .concept, count: 3, slugs: [page.slug])
-                            if model.quiz != nil { model.jumpTo = .practice }
-                        }
-                    }
-                    .disabled(model.busy || model.blocked(.kb_quiz, publicPayload: page.visibility == .public))
-                    // 灰着的按钮要说为什么灰 —— 每一页都摆一段「缺什么」太吵，挂在悬停上
-                    .help(model.gate(.kb_quiz).flatMap { $0.ok ? nil : $0.message } ?? "根据本页生成 3 道题")
+                    KbQuizButton(model: model, file: "wiki/\(page.slug).md", practice: page.practice,
+                                 isPublic: page.visibility == .public)
                 }
                 if let s = page.summary { Prose(text: s, font: D.small).foregroundStyle(D.quiet) }
             }
@@ -261,8 +332,6 @@ private struct KbPageReader: View {
         }
     }
 
-    private var isAlgo: Bool { page.category == "算法与数据结构" }
-
     private var summary: String {
         var parts: [String] = []
         if let c = page.category { parts.append(c) }
@@ -272,32 +341,8 @@ private struct KbPageReader: View {
         return parts.joined(separator: " · ")
     }
 
-    /// 出过的题，带复习状态。状态读的是那一张复习表 —— 知识库里不另记一份「我会不会」
-    @ViewBuilder private var questions: some View {
-        let fresh = page.embedded.filter { !$0.duplicate }
-        VStack(alignment: .leading, spacing: 0) {
-            SectionHead(text: "相关题目", count: page.questions.count)
-            if page.questions.isEmpty {
-                Text("暂无题目。").font(D.small).foregroundStyle(D.quiet).padding(.vertical, 4)
-            }
-            ForEach(page.questions, id: \.id) { q in
-                let (word, owed) = KbWords.review(due: q.due, repetitions: q.repetitions, lastGrade: q.lastGrade)
-                LedgerRow(dense: true, leadWidth: 84) {
-                    StateWord(text: word, owed: owed)
-                } content: {
-                    Prose(text: q.content, font: D.small)
-                }
-                Divider().overlay(D.rule)
-            }
-            if !fresh.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: D.group) {
-                    Text("页面中有 \(fresh.count) 道面试题尚未加入题库").font(D.small).foregroundStyle(D.quiet)
-                    Spacer(minLength: D.inline)
-                    Button("加入题库") { Task { await model.importPageQuestions(page.slug) } }.controlSize(.small)
-                }
-                .padding(.top, D.inline)
-            }
-        }
+    private var questions: some View {
+        KbNoteQuestions(model: model, questions: page.questions, practice: page.practice)
     }
 
     @ViewBuilder private var sources: some View {
@@ -333,7 +378,9 @@ private struct KbRawReader: View {
     var body: some View {
         let r = view.raw
         VStack(alignment: .leading, spacing: D.between) {
-            PanelHeader(title: (r.name as NSString).lastPathComponent, summary: summary) { EmptyView() }
+            PanelHeader(title: (r.name as NSString).lastPathComponent, summary: summary) {
+                KbQuizButton(model: model, file: r.file, practice: view.practice, isPublic: r.visibility == .public)
+            }
             if !view.pages.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     SectionHead(text: "引用它的页面", count: view.pages.count)
@@ -362,6 +409,7 @@ private struct KbRawReader: View {
                     Text("内容较长，仅显示开头部分。").font(D.tiny).foregroundStyle(D.faint)
                 }
             }
+            KbNoteQuestions(model: model, questions: view.questions, practice: view.practice)
         }
     }
 

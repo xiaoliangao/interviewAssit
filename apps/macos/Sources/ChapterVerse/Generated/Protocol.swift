@@ -7,14 +7,14 @@
 import Foundation
 
 public struct AcceptQuizItem: Codable, Sendable {
-    public let page: String
+    public let file: String
     public let question: String
     public let quote: String
     public let kind: AcceptQuizItem_kind
     public let difficulty: AcceptQuizItem_difficulty?
 
-    public init(page: String, question: String, quote: String, kind: AcceptQuizItem_kind, difficulty: AcceptQuizItem_difficulty? = nil) {
-        self.page = page
+    public init(file: String, question: String, quote: String, kind: AcceptQuizItem_kind, difficulty: AcceptQuizItem_difficulty? = nil) {
+        self.file = file
         self.question = question
         self.quote = quote
         self.kind = kind
@@ -1064,11 +1064,13 @@ public struct DailyDigest_weakItem: Codable, Sendable {
     public let topic: String
     public let why: String
     public let page: String?
+    public let file: String?
 
-    public init(topic: String, why: String, page: String? = nil) {
+    public init(topic: String, why: String, page: String? = nil, file: String? = nil) {
         self.topic = topic
         self.why = why
         self.page = page
+        self.file = file
     }
 }
 
@@ -1080,12 +1082,13 @@ public struct DailyItem: Codable, Sendable {
     public let topic: String?
     public let kind: DailyItem_kind
     public let kbPage: String?
+    public let kbFile: String?
     public let kbTitle: String?
     public let sourceRef: String
     public let done: Bool
     public let grade: Double?
 
-    public init(questionId: String, seq: Double, reason: DailyItem_reason, content: String, topic: String? = nil, kind: DailyItem_kind, kbPage: String? = nil, kbTitle: String? = nil, sourceRef: String, done: Bool, grade: Double? = nil) {
+    public init(questionId: String, seq: Double, reason: DailyItem_reason, content: String, topic: String? = nil, kind: DailyItem_kind, kbPage: String? = nil, kbFile: String? = nil, kbTitle: String? = nil, sourceRef: String, done: Bool, grade: Double? = nil) {
         self.questionId = questionId
         self.seq = seq
         self.reason = reason
@@ -1093,6 +1096,7 @@ public struct DailyItem: Codable, Sendable {
         self.topic = topic
         self.kind = kind
         self.kbPage = kbPage
+        self.kbFile = kbFile
         self.kbTitle = kbTitle
         self.sourceRef = sourceRef
         self.done = done
@@ -1112,18 +1116,19 @@ public enum DailyItem_reason: String, Codable, Sendable, CaseIterable {
     case weak = "weak"
     case due = "due"
     case fresh = "fresh"
+    case kb_card = "kb_card"
     case kb_new = "kb_new"
 }
 
 public struct DailyQuizArg0: Codable, Sendable {
     public let kind: DailyQuizArg0_kind
     public let count: Double
-    public let slugs: [String]?
+    public let files: [String]?
 
-    public init(kind: DailyQuizArg0_kind, count: Double, slugs: [String]? = nil) {
+    public init(kind: DailyQuizArg0_kind, count: Double, files: [String]? = nil) {
         self.kind = kind
         self.count = count
-        self.slugs = slugs
+        self.files = files
     }
 }
 
@@ -3253,28 +3258,6 @@ public struct KbFolderInfo: Codable, Sendable {
     }
 }
 
-public struct KbImportPageQuestionsArg0: Codable, Sendable {
-    public let slug: String?
-    public let ids: [String]?
-
-    public init(slug: String? = nil, ids: [String]? = nil) {
-        self.slug = slug
-        self.ids = ids
-    }
-}
-
-public struct KbImportPageQuestionsResult: Codable, Sendable {
-    public let added: Double
-    public let skippedDuplicates: Double
-    public let withAnswer: Double
-
-    public init(added: Double, skippedDuplicates: Double, withAnswer: Double) {
-        self.added = added
-        self.skippedDuplicates = skippedDuplicates
-        self.withAnswer = withAnswer
-    }
-}
-
 public struct KbListMark: Codable, Sendable {
     public let depth: Double
     public let checked: Bool?
@@ -3299,6 +3282,48 @@ public struct KbMetaView: Codable, Sendable {
     }
 }
 
+public struct KbNotePractice: Codable, Sendable {
+    public let file: String
+    public let topic: String
+    public let kind: KbNotePractice_kind
+    public let excluded: Bool
+    public let cards: [KbNotePractice_cardsItem]
+
+    public init(file: String, topic: String, kind: KbNotePractice_kind, excluded: Bool, cards: [KbNotePractice_cardsItem]) {
+        self.file = file
+        self.topic = topic
+        self.kind = kind
+        self.excluded = excluded
+        self.cards = cards
+    }
+}
+
+public struct KbNotePractice_cardsItem: Codable, Sendable {
+    public let question: String
+    public let kind: KbNotePractice_cardsItem_kind
+    public let line: Double
+
+    public init(question: String, kind: KbNotePractice_cardsItem_kind, line: Double) {
+        self.question = question
+        self.kind = kind
+        self.line = line
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbNotePractice_cardsItem_kind: String, Codable, Sendable, CaseIterable {
+    case concept = "concept"
+    case algorithm = "algorithm"
+    case coding = "coding"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum KbNotePractice_kind: String, Codable, Sendable, CaseIterable {
+    case concept = "concept"
+    case algorithm = "algorithm"
+    case coding = "coding"
+}
+
 public struct KbOverview: Codable, Sendable {
     public let ready: Bool
     public let folder: KbFolderInfo
@@ -3308,9 +3333,9 @@ public struct KbOverview: Codable, Sendable {
     public let pages: [KbPageRow]
     public let raws: [KbRawRow]
     public let recentLog: [String]
-    public let embeddedQuestions: Double
+    public let cards: KbOverview_cards
 
-    public init(ready: Bool, folder: KbFolderInfo, truncated: Bool, tree: [KbTreeRow], categories: [String], pages: [KbPageRow], raws: [KbRawRow], recentLog: [String], embeddedQuestions: Double) {
+    public init(ready: Bool, folder: KbFolderInfo, truncated: Bool, tree: [KbTreeRow], categories: [String], pages: [KbPageRow], raws: [KbRawRow], recentLog: [String], cards: KbOverview_cards) {
         self.ready = ready
         self.folder = folder
         self.truncated = truncated
@@ -3319,7 +3344,17 @@ public struct KbOverview: Codable, Sendable {
         self.pages = pages
         self.raws = raws
         self.recentLog = recentLog
-        self.embeddedQuestions = embeddedQuestions
+        self.cards = cards
+    }
+}
+
+public struct KbOverview_cards: Codable, Sendable {
+    public let concept: Double
+    public let algorithm: Double
+
+    public init(concept: Double, algorithm: Double) {
+        self.concept = concept
+        self.algorithm = algorithm
     }
 }
 
@@ -3386,9 +3421,9 @@ public struct KbPageView: Codable, Sendable {
     public let backlinks: [KbPageView_backlinksItem]
     public let questions: [KbPageQuestion]
     public let interview: [KbPageView_interviewItem]
-    public let embedded: [VaultQuestion]
+    public let practice: KbNotePractice?
 
-    public init(slug: String, title: String, category: String? = nil, summary: String? = nil, visibility: KbPageView_visibility, updated: String? = nil, blocks: [KbBlock], sources: [KbPageView_sourcesItem], backlinks: [KbPageView_backlinksItem], questions: [KbPageQuestion], interview: [KbPageView_interviewItem], embedded: [VaultQuestion]) {
+    public init(slug: String, title: String, category: String? = nil, summary: String? = nil, visibility: KbPageView_visibility, updated: String? = nil, blocks: [KbBlock], sources: [KbPageView_sourcesItem], backlinks: [KbPageView_backlinksItem], questions: [KbPageQuestion], interview: [KbPageView_interviewItem], practice: KbNotePractice? = nil) {
         self.slug = slug
         self.title = title
         self.category = category
@@ -3400,7 +3435,7 @@ public struct KbPageView: Codable, Sendable {
         self.backlinks = backlinks
         self.questions = questions
         self.interview = interview
-        self.embedded = embedded
+        self.practice = practice
     }
 }
 
@@ -3448,17 +3483,17 @@ public enum KbPageView_visibility: String, Codable, Sendable, CaseIterable {
 }
 
 public struct KbQuizProposal: Codable, Sendable {
-    public let page: String
-    public let pageTitle: String
+    public let file: String
+    public let title: String
     public let question: String
     public let quote: String
     public let kind: KbQuizProposal_kind
     public let difficulty: KbQuizProposal_difficulty?
     public let duplicate: Bool
 
-    public init(page: String, pageTitle: String, question: String, quote: String, kind: KbQuizProposal_kind, difficulty: KbQuizProposal_difficulty? = nil, duplicate: Bool) {
-        self.page = page
-        self.pageTitle = pageTitle
+    public init(file: String, title: String, question: String, quote: String, kind: KbQuizProposal_kind, difficulty: KbQuizProposal_difficulty? = nil, duplicate: Bool) {
+        self.file = file
+        self.title = title
         self.question = question
         self.quote = quote
         self.kind = kind
@@ -3484,14 +3519,14 @@ public enum KbQuizProposal_kind: String, Codable, Sendable, CaseIterable {
 public struct KbQuizResult: Codable, Sendable {
     public let proposals: [KbQuizProposal]
     public let dropped: [KbQuizResult_droppedItem]
-    public let pages: [KbQuizResult_pagesItem]
+    public let notes: [KbQuizResult_notesItem]
     public let provider: String
     public let visibility: KbQuizResult_visibility
 
-    public init(proposals: [KbQuizProposal], dropped: [KbQuizResult_droppedItem], pages: [KbQuizResult_pagesItem], provider: String, visibility: KbQuizResult_visibility) {
+    public init(proposals: [KbQuizProposal], dropped: [KbQuizResult_droppedItem], notes: [KbQuizResult_notesItem], provider: String, visibility: KbQuizResult_visibility) {
         self.proposals = proposals
         self.dropped = dropped
-        self.pages = pages
+        self.notes = notes
         self.provider = provider
         self.visibility = visibility
     }
@@ -3507,12 +3542,12 @@ public struct KbQuizResult_droppedItem: Codable, Sendable {
     }
 }
 
-public struct KbQuizResult_pagesItem: Codable, Sendable {
-    public let slug: String
+public struct KbQuizResult_notesItem: Codable, Sendable {
+    public let file: String
     public let title: String
 
-    public init(slug: String, title: String) {
-        self.slug = slug
+    public init(file: String, title: String) {
+        self.file = file
         self.title = title
     }
 }
@@ -3559,13 +3594,17 @@ public struct KbRawView: Codable, Sendable {
     public let blocks: [KbBlock]?
     public let truncated: Bool
     public let pages: [KbRawView_pagesItem]
+    public let questions: [KbPageQuestion]
+    public let practice: KbNotePractice?
 
-    public init(raw: KbRawRow, text: String, blocks: [KbBlock]? = nil, truncated: Bool, pages: [KbRawView_pagesItem]) {
+    public init(raw: KbRawRow, text: String, blocks: [KbBlock]? = nil, truncated: Bool, pages: [KbRawView_pagesItem], questions: [KbPageQuestion], practice: KbNotePractice? = nil) {
         self.raw = raw
         self.text = text
         self.blocks = blocks
         self.truncated = truncated
         self.pages = pages
+        self.questions = questions
+        self.practice = practice
     }
 }
 
@@ -4281,8 +4320,9 @@ public struct PracticeItem: Codable, Sendable {
     public let attempts: Double
     public let lastGrade: Double?
     public let kbPage: String?
+    public let kbFile: String?
 
-    public init(id: String, content: String, topic: String? = nil, kind: String, difficulty: String? = nil, url: String? = nil, sourceType: String, sourceRef: String, credibility: String, answerStandard: String? = nil, answerMine: String? = nil, origin: String? = nil, repetitions: Double, nextReviewAt: String, due: Bool, attempts: Double, lastGrade: Double? = nil, kbPage: String? = nil) {
+    public init(id: String, content: String, topic: String? = nil, kind: String, difficulty: String? = nil, url: String? = nil, sourceType: String, sourceRef: String, credibility: String, answerStandard: String? = nil, answerMine: String? = nil, origin: String? = nil, repetitions: Double, nextReviewAt: String, due: Bool, attempts: Double, lastGrade: Double? = nil, kbPage: String? = nil, kbFile: String? = nil) {
         self.id = id
         self.content = content
         self.topic = topic
@@ -4301,6 +4341,7 @@ public struct PracticeItem: Codable, Sendable {
         self.attempts = attempts
         self.lastGrade = lastGrade
         self.kbPage = kbPage
+        self.kbFile = kbFile
     }
 }
 
@@ -4327,6 +4368,132 @@ public enum PracticeQuery_kind: String, Codable, Sendable, CaseIterable {
     case concept = "concept"
     case algorithm = "algorithm"
     case coding = "coding"
+}
+
+public struct PracticeSourceDir: Codable, Sendable {
+    public let path: String
+    public let name: String
+    public let depth: Double
+    public let notes: Double
+    public let concept: Double
+    public let algorithm: Double
+    public let topic: String?
+    public let override: String?
+    public let excluded: Bool
+    public let ownExcluded: Bool
+
+    public init(path: String, name: String, depth: Double, notes: Double, concept: Double, algorithm: Double, topic: String? = nil, override: String? = nil, excluded: Bool, ownExcluded: Bool) {
+        self.path = path
+        self.name = name
+        self.depth = depth
+        self.notes = notes
+        self.concept = concept
+        self.algorithm = algorithm
+        self.topic = topic
+        self.override = override
+        self.excluded = excluded
+        self.ownExcluded = ownExcluded
+    }
+}
+
+public struct PracticeSourceRuleArg0: Codable, Sendable {
+    public let path: String
+    public let exclude: Bool?
+    public let topic: String?
+    public let resetTopic: Bool?
+
+    public init(path: String, exclude: Bool? = nil, topic: String? = nil, resetTopic: Bool? = nil) {
+        self.path = path
+        self.exclude = exclude
+        self.topic = topic
+        self.resetTopic = resetTopic
+    }
+}
+
+public struct PracticeSources: Codable, Sendable {
+    public let ready: Bool
+    public let notes: Double
+    public let cards: PracticeSources_cards
+    public let taken: Double
+    public let excludedCards: Double
+    public let dirs: [PracticeSourceDir]
+    public let topics: [PracticeSourceTopic]
+    public let topicChoices: [String]
+
+    public init(ready: Bool, notes: Double, cards: PracticeSources_cards, taken: Double, excludedCards: Double, dirs: [PracticeSourceDir], topics: [PracticeSourceTopic], topicChoices: [String]) {
+        self.ready = ready
+        self.notes = notes
+        self.cards = cards
+        self.taken = taken
+        self.excludedCards = excludedCards
+        self.dirs = dirs
+        self.topics = topics
+        self.topicChoices = topicChoices
+    }
+}
+
+public struct PracticeSources_cards: Codable, Sendable {
+    public let concept: Double
+    public let algorithm: Double
+
+    public init(concept: Double, algorithm: Double) {
+        self.concept = concept
+        self.algorithm = algorithm
+    }
+}
+
+public struct PracticeSourceTopic: Codable, Sendable {
+    public let topic: String
+    public let kind: PracticeSourceTopic_kind
+    public let syllabus: Bool
+    public let notes: Double
+    public let cards: Double
+
+    public init(topic: String, kind: PracticeSourceTopic_kind, syllabus: Bool, notes: Double, cards: Double) {
+        self.topic = topic
+        self.kind = kind
+        self.syllabus = syllabus
+        self.notes = notes
+        self.cards = cards
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum PracticeSourceTopic_kind: String, Codable, Sendable, CaseIterable {
+    case concept = "concept"
+    case algorithm = "algorithm"
+    case coding = "coding"
+}
+
+public struct PracticeTakeCardsArg0: Codable, Sendable {
+    public let kind: PracticeTakeCardsArg0_kind?
+    public let topic: String?
+    public let file: String?
+    public let count: Double
+
+    public init(kind: PracticeTakeCardsArg0_kind? = nil, topic: String? = nil, file: String? = nil, count: Double) {
+        self.kind = kind
+        self.topic = topic
+        self.file = file
+        self.count = count
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum PracticeTakeCardsArg0_kind: String, Codable, Sendable, CaseIterable {
+    case concept = "concept"
+    case algorithm = "algorithm"
+    case coding = "coding"
+}
+
+public struct PracticeTakeCardsResult: Codable, Sendable {
+    public let added: Double
+    public let ids: [String]
+
+    public init(added: Double, ids: [String]) {
+        self.added = added
+        self.ids = ids
+    }
 }
 
 public struct Preflight: Codable, Sendable {
@@ -5954,9 +6121,10 @@ public struct TopicCoverage: Codable, Sendable {
     public let weak: Double
     public let real: Double
     public let lastPracticedAt: String?
-    public let kbPages: Double
+    public let kbNotes: Double
+    public let kbCards: Double
 
-    public init(topic: String, points: [String], total: Double, due: Double, solid: Double, weak: Double, real: Double, lastPracticedAt: String? = nil, kbPages: Double) {
+    public init(topic: String, points: [String], total: Double, due: Double, solid: Double, weak: Double, real: Double, lastPracticedAt: String? = nil, kbNotes: Double, kbCards: Double) {
         self.topic = topic
         self.points = points
         self.total = total
@@ -5965,7 +6133,8 @@ public struct TopicCoverage: Codable, Sendable {
         self.weak = weak
         self.real = real
         self.lastPracticedAt = lastPracticedAt
-        self.kbPages = kbPages
+        self.kbNotes = kbNotes
+        self.kbCards = kbCards
     }
 }
 
@@ -6346,28 +6515,6 @@ public enum UploadResume_kind: String, Codable, Sendable, CaseIterable {
     case other = "other"
     case job = "job"
     case general = "general"
-}
-
-public struct VaultQuestion: Codable, Sendable {
-    public let id: String
-    public let content: String
-    public let answer: String?
-    public let topic: String
-    public let file: String
-    public let line: Double
-    public let kbPage: String?
-    public let duplicate: Bool
-
-    public init(id: String, content: String, answer: String? = nil, topic: String, file: String, line: Double, kbPage: String? = nil, duplicate: Bool) {
-        self.id = id
-        self.content = content
-        self.answer = answer
-        self.topic = topic
-        self.file = file
-        self.line = line
-        self.kbPage = kbPage
-        self.duplicate = duplicate
-    }
 }
 
 public struct VersionBullet: Codable, Sendable {
@@ -7325,13 +7472,6 @@ public extension SidecarClient {
         return try await call("kb:choose-folder", args)
     }
 
-    /// `kb:import-page-questions`
-    public func kbImportPageQuestions(_ a0: KbImportPageQuestionsArg0) async throws -> KbImportPageQuestionsResult {
-        var args: [JSONValue] = []
-        args.append(try JSONValue(a0))
-        return try await call("kb:import-page-questions", args)
-    }
-
     /// `kb:meta`
     public func kbMeta(_ a0: String) async throws -> KbMetaView {
         var args: [JSONValue] = []
@@ -7458,6 +7598,26 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("practice:queue", args)
+    }
+
+    /// `practice:source-rule`
+    public func practiceSourceRule(_ a0: PracticeSourceRuleArg0) async throws -> PracticeSources {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("practice:source-rule", args)
+    }
+
+    /// `practice:sources`
+    public func practiceSources() async throws -> PracticeSources {
+        let args: [JSONValue] = []
+        return try await call("practice:sources", args)
+    }
+
+    /// `practice:take-cards`
+    public func practiceTakeCards(_ a0: PracticeTakeCardsArg0) async throws -> PracticeTakeCardsResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("practice:take-cards", args)
     }
 
     /// `prep:create`

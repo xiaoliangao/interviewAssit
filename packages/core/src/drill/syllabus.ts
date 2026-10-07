@@ -269,6 +269,23 @@ export const SYLLABUS: SyllabusTopic[] = [
       '行列转换与去重',
     ],
   },
+  // 2026-10-07 加：用户的知识库一大半是 RAG / Agent / LLM，投的岗位 JD 里也越来越常见。
+  // 提纲里没有这一块时，这些笔记全落进「提纲外」，覆盖看板对它们一个字都说不出来
+  {
+    topic: '大模型应用',
+    kind: 'concept',
+    roles: [],
+    points: [
+      'RAG 的完整链路：切分、向量化、召回、重排、生成，各环节的取舍',
+      'Embedding 与向量检索：相似度、HNSW / IVF、混合检索',
+      'Agent 的组成：规划、工具调用、记忆；ReAct 与 Plan-and-Execute',
+      'Function Calling、MCP、A2A 各解决什么问题',
+      'Prompt 工程：结构化输出、Few-shot、思维链',
+      '幻觉从哪来、怎么缓解，怎么评估一个 LLM 应用',
+      '微调还是 RAG：全量微调、LoRA、指令微调各在什么时候用',
+      'Token、上下文窗口、成本与延迟的工程取舍',
+    ],
+  },
 
   // ── 算法 ──
   {

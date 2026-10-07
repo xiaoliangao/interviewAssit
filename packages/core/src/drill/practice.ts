@@ -1,6 +1,7 @@
 import type { Db } from '../db/index.js';
 import { newId } from '../util/hash.js';
 import { gradeQuestion } from './index.js';
+import { bankNorms, effectiveCards, effectiveNotes } from './sources.js';
 import type { Grade } from './sm2.js';
 import { SYLLABUS, syllabusFor, type QuestionKind, type SyllabusTopic } from './syllabus.js';
 
@@ -64,10 +65,12 @@ export interface TopicCoverage {
   real: number;
   lastPracticedAt: string | null;
   /**
-   * 知识库里归在这一块的页面数（DESIGN §9.7：知识库的默认分类就是这份提纲）。
-   * 「一道题都没有，但知识库里有 3 页」是能立刻行动的 —— 从那几页出题
+   * 知识库里归在这一块的笔记数（DESIGN §9.7，页面和资料都算，不出题的文件夹不算）。
+   * 「一道题都没有，但知识库里有 3 篇」是能立刻行动的 —— 从那几篇出题
    */
-  kbPages: number;
+  kbNotes: number;
+  /** 这一块知识库笔记里写好、还没收进题库的题 —— 「加入」一下就进题库 */
+  kbCards: number;
 }
 
 export interface PracticeBoard {
@@ -106,9 +109,10 @@ function loadRows(db: Db, kind: QuestionKind): QRow[] {
     .all(kind) as QRow[];
 }
 
-function summarize(topic: string, points: string[], rows: QRow[], now: string, kbPages = 0): TopicCoverage {
+function summarize(topic: string, points: string[], rows: QRow[], now: string, kb = { notes: 0, cards: 0 }): TopicCoverage {
   return {
-    kbPages,
+    kbNotes: kb.notes,
+    kbCards: kb.cards,
     topic,
     points,
     total: rows.length,
@@ -130,15 +134,25 @@ export function practiceBoard(
   const rows = loadRows(db, kind);
   const outline = syllabusFor(kind, roles);
 
-  const pagesBy = new Map(
-    (db.prepare('SELECT category, COUNT(*) n FROM kb_pages GROUP BY category').all() as { category: string | null; n: number }[])
-      .map((r) => [r.category ?? '', r.n]),
-  );
+  // 知识库那一侧按套过「题源」设置的主题数（索引由每日一组、题源那几处同步，这里只读）
+  const notes = effectiveNotes(db).filter((n) => !n.excluded && n.algo === (kind === 'algorithm'));
+  const bank = bankNorms(db);
+  const cards = effectiveCards(db).filter((c) => c.kind === kind && !bank.has(c.norm));
+  const kbOf = (match: (topic: string) => boolean) => ({
+    notes: notes.filter((n) => match(n.topic)).length,
+    cards: cards.filter((c) => match(c.topic)).length,
+  });
   const claimed = new Set<string>();
+  const kbClaimed = new Set<string>();
   const topics = outline.map((t) => {
     const mine = rows.filter((r) => matchTopic(r.topic, t));
     for (const m of mine) claimed.add(m.id);
-    return summarize(t.topic, t.points, mine, iso, pagesBy.get(t.topic) ?? 0);
+    // 知识库的主题是按提纲的名字认出来的（或者在「题源」里从提纲里选的），对名字就够；
+    // 用 matchTopic 的包含关系的话，叫 algo 的文件夹会被认成 Go
+    const hit = (topic: string): boolean => topic === t.topic;
+    for (const c of cards) if (hit(c.topic)) kbClaimed.add(c.topic);
+    for (const n of notes) if (hit(n.topic)) kbClaimed.add(n.topic);
+    return summarize(t.topic, t.points, mine, iso, kbOf(hit));
   });
 
   // 提纲外的按原样分组，绝不并成一个「其它」——
@@ -150,8 +164,11 @@ export function practiceBoard(
     byTopic.set(k, [...(byTopic.get(k) ?? []), r]);
   }
   const offSyllabus = [...byTopic.entries()]
-    .map(([k, v]) => summarize(k, [], v, iso))
+    .map(([k, v]) => summarize(k, [], v, iso, kbOf((t) => t === k)))
     .sort((a, b) => b.total - a.total);
+  // 只在知识库里有写好的题、题库里一道都没有的那几块（文件夹名、「算法与数据结构」）也列出来，排在最后
+  const kbOnly = [...new Set(cards.map((c) => c.topic))].filter((t) => !kbClaimed.has(t) && !byTopic.has(t));
+  for (const t of kbOnly.sort((a, b) => a.localeCompare(b, 'zh'))) offSyllabus.push(summarize(t, [], [], iso, kbOf((x) => x === t)));
 
   return {
     kind,
@@ -186,6 +203,8 @@ export interface PracticeItem {
   lastGrade: number | null;
   /** 出自知识库的哪一页。练的时候能点回去看 */
   kbPage: string | null;
+  /** 出自知识库的哪份笔记（页面是 wiki/…） */
+  kbFile: string | null;
 }
 
 export interface PracticeQuery {
@@ -278,6 +297,7 @@ function toItem(r: any, iso: string): PracticeItem {
     attempts: r.attempts,
     lastGrade: r.last_grade,
     kbPage: r.kb_page ?? null,
+    kbFile: r.kb_file ?? null,
   };
 }
 

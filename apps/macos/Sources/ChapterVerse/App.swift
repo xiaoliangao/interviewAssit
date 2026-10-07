@@ -188,6 +188,10 @@ final class AppModel: ObservableObject {
     /// 「这一步现在走不走得通」，按任务记。点之前就要能说缺什么
     @Published var gates: [String: ModelGate] = [:]
     @Published var daily: DailySet?
+    /// 题源：知识库里哪些文件夹出题、各归哪一块（练习面板的「题源」一栏）
+    @Published var practiceSources: PracticeSources?
+    /// 从别的面板跳进练习的某一栏（知识库总览「题源」、生成题目之后回今日练习）。练习面板读到就清掉
+    @Published var practiceTabRequest: PracticePanel.Tab?
     @Published var quiz: KbQuizResult?
     @Published var digest: DailyDigest?
     @Published var guards: [GuardRow] = []
@@ -364,11 +368,12 @@ final class AppModel: ObservableObject {
         await loadApply()
         await loadSettings()
         await loadSessions()
+        // 知识库和今日一组在前：它们顺带同步出题索引，大纲上「知识库 N 篇」读的是那份索引
+        await loadKb()
+        await loadDaily()
         await loadPractice()
         await loadDrill()
         await loadTracks()
-        await loadKb()
-        await loadDaily()
         await loadGuards()
     }
 
@@ -1648,11 +1653,19 @@ func runUICheck() async -> Int32 {
     if let k = await model.kb {
         out.append("知识库        " + (k.ready
             ? "\(k.pages.count) 页 · 资料 \(k.raws.count) 份"
-              + " · 页面里没收的题 \(Int(k.embeddedQuestions))"
+              + " · 笔记里原有的题 基础知识 \(Int(k.cards.concept)) / 算法 \(Int(k.cards.algorithm))"
             : k.folder.missing ? "文件夹找不到了" : "还没选文件夹") + " · 分类 \(k.categories.count) 个"
             + " · 文件夹 " + (k.folder.custom ? "自选" : "默认位置") + (k.folder.schema.map { "（规则 \($0)）" } ?? ""))
     } else {
         out.append("知识库        ✗ 没读到")
+        return done(1)
+    }
+    // 题源（2026-10-07）：出题用的笔记、各块的原有题目。经 sidecar 问回来的，读不到就是这条链路断了
+    if let ps = try? await model.client.practiceSources() {
+        out.append("题源          笔记 \(Int(ps.notes)) 篇 · 文件夹 \(ps.dirs.count) 个 · 主题 \(ps.topics.count) 块"
+            + " · 已加入 \(Int(ps.taken)) · 关闭出题的 \(Int(ps.excludedCards))")
+    } else {
+        out.append("题源          ✗ 没读到")
         return done(1)
     }
     let gates = await model.gates
@@ -1874,6 +1887,7 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     // 投递管线：展开第一条，时间线那块（含备战包那一行）才画得出来
     if panel == .apply, let a = model.pipeline.first { await model.openApplication(a.id) }
     // 导入 Markdown 是 sheet：`practice.import` 把它（让模型认题那一栏）直接摆出来拍
+    if panel == .practice, subTab == "sources" { await model.loadPracticeSources() }
     if panel == .practice, subTab == "import" {
         return await shoot(ImportMdSheet(model: model, byModel: true) {}.background(D.paper),
                            size: shotSize(), to: path, model: model)

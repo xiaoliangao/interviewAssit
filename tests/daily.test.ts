@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   BadMarkdown,
-  NoKbPages,
+  NoKbNotes,
   NothingToDigest,
   PrivacyBlocked,
   acceptKbQuiz,
@@ -30,8 +30,8 @@ import type { Visibility } from '@assit/contract';
  * 每日练习守门（DESIGN §9.7）。
  *
  *   - 组卷顺序：到期的复习 → 上次没答上的 → 没练过的；同一天打开是同一组；不够就说差几道，不拿练稳的凑
- *   - 从知识库出的题必须指回一页存在的页面，依据必须是那一页的原文；收题时再核一遍
- *   - 当日小结提到的页面必须存在；小结只给人看，存下才写，而且只写进 App 自己的库 —— 知识库文件夹一个字节不动
+ *   - 从知识库出的题必须指回一份交给它的笔记，依据必须是那一份的原文；收题时再核一遍
+ *   - 当日小结提到的笔记必须是交给它的那几份；小结只给人看，存下才写，而且只写进 App 自己的库 —— 知识库文件夹一个字节不动
  *   - 让模型认 Markdown 里的题：依据不是原文的整条丢，答案不是原文的扔掉答案
  */
 
@@ -128,21 +128,23 @@ describe('组卷', () => {
 describe('从知识库出题', () => {
   const BODY = '# TCP 三次握手\n\n三次握手是为了防止已失效的连接请求报文突然又传到服务端。\n第三次握手可以携带数据。';
 
-  it('每道题必须指回一页交给它的页面、依据必须是那一页的原文；对不上的丢掉', async () => {
+  it('每道题必须指回一份交给它的笔记、依据必须是那一份的原文；对不上的丢掉', async () => {
     page('tcp', 'TCP 三次握手', '计算机网络', BODY);
-    const { opts } = scripted(JSON.stringify({
+    const { opts, calls } = scripted(JSON.stringify({
       questions: [
-        { page: 'tcp', question: '为什么 TCP 建立连接要三次握手？', quote: '防止已失效的连接请求报文突然又传到服务端' },
-        { page: 'nope', question: '这一页根本不存在吧？', quote: '第三次握手可以携带数据' },
-        { page: 'tcp', question: '四次挥手为什么要等 2MSL？', quote: 'TIME_WAIT 要等 2MSL' },
+        { note: 1, question: '为什么 TCP 建立连接要三次握手？', quote: '防止已失效的连接请求报文突然又传到服务端' },
+        { note: 9, question: '这一份根本不存在吧？', quote: '第三次握手可以携带数据' },
+        { note: '1', question: '四次挥手为什么要等 2MSL？', quote: 'TIME_WAIT 要等 2MSL' },
       ],
     }));
     const r = await proposeKbQuiz(db, { kind: 'concept', count: 5 }, opts);
+    // 提示词里给的是编号，不是路径
+    expect(calls[0]!.prompt).toContain('<<<笔记 编号=1 标题=TCP 三次握手>>>');
     expect(r.proposals).toHaveLength(1);
-    expect(r.proposals[0]).toMatchObject({ page: 'tcp', pageTitle: 'TCP 三次握手', kind: 'concept' });
+    expect(r.proposals[0]).toMatchObject({ file: 'wiki/tcp.md', title: 'TCP 三次握手', kind: 'concept' });
     expect(r.dropped.map((d) => d.reason)).toEqual([
-      expect.stringContaining('不在给它的页面里'),
-      expect.stringContaining('依据对不上页面原文'),
+      expect.stringContaining('交给它的笔记里没有这一份'),
+      expect.stringContaining('依据对不上笔记原文'),
     ]);
     // 产出是提案：题库里还什么都没有
     expect(db.prepare('SELECT COUNT(*) n FROM questions').get()).toEqual({ n: 0 });
@@ -154,24 +156,24 @@ describe('从知识库出题', () => {
     const r = acceptKbQuiz(db, {
       day: todayLocal(),
       items: [
-        { page: 'tcp', question: '为什么要三次握手？', quote: '防止已失效的连接请求报文突然又传到服务端', kind: 'concept' },
-        { page: 'ghost', question: '伪造页面的题？', quote: '防止已失效的连接请求报文', kind: 'concept' },
-        { page: 'tcp', question: '依据被改过的题？', quote: '握手是为了提升吞吐量', kind: 'concept' },
+        { file: 'wiki/tcp.md', question: '为什么要三次握手？', quote: '防止已失效的连接请求报文突然又传到服务端', kind: 'concept' },
+        { file: 'wiki/ghost.md', question: '伪造页面的题？', quote: '防止已失效的连接请求报文', kind: 'concept' },
+        { file: 'wiki/tcp.md', question: '依据被改过的题？', quote: '握手是为了提升吞吐量', kind: 'concept' },
       ],
     });
     expect(r).toMatchObject({ added: 1, rejected: 2 });
-    const row = db.prepare('SELECT topic, kb_page, source_type, credibility, answer_standard FROM questions').get() as any;
-    expect(row).toMatchObject({ topic: '计算机网络', kb_page: 'tcp', source_type: 'manual', credibility: 'unverified' });
+    const row = db.prepare('SELECT topic, kb_page, kb_file, source_type, credibility, answer_standard FROM questions').get() as any;
+    expect(row).toMatchObject({ topic: '计算机网络', kb_page: 'tcp', kb_file: 'wiki/tcp.md', source_type: 'manual', credibility: 'unverified' });
     // 参考答案是页面原文那一句，不是模型写的「标准答案」
     expect(row.answer_standard).toContain('防止已失效的连接请求报文突然又传到服务端');
     expect(fs.existsSync(path.join(kbPaths.wiki, `${row.kb_page}.md`))).toBe(true);
     expect(dailySet(db).items.map((i) => i.reason)).toEqual(['kb_new']);
   });
 
-  it('算法题只从算法类页面出；没有就说清楚缺什么', async () => {
+  it('算法题只从算法笔记出；没有就说清楚缺什么', async () => {
     page('tcp', 'TCP 三次握手', '计算机网络', BODY);
     syncKb(db);
-    await expect(proposeKbQuiz(db, { kind: 'algorithm', count: 2 }, scripted('{}').opts)).rejects.toBeInstanceOf(NoKbPages);
+    await expect(proposeKbQuiz(db, { kind: 'algorithm', count: 2 }, scripted('{}').opts)).rejects.toBeInstanceOf(NoKbNotes);
   });
 
   it('页面是 private 的，只配了 public 接入点 → PrivacyBlocked，不降级', async () => {
@@ -195,7 +197,7 @@ describe('当日小结', () => {
     await expect(proposeDigest(db, todayLocal(), scripted('{}').opts)).rejects.toBeInstanceOf(NothingToDigest);
   });
 
-  it('提到的页面必须存在；小结不存不写，存下只写进 App 的库 —— 知识库文件夹（连 log.md）一个字节不动', async () => {
+  it('提到的笔记必须是交给它的那几份；小结不存不写，存下只写进 App 的库 —— 知识库文件夹（连 log.md）一个字节不动', async () => {
     page('tcp', 'TCP 三次握手', '计算机网络', '三次握手。');
     fs.writeFileSync(kbPaths.log, '# Log\n\n## [2020-03-01] note | 新\n\n## [2020-01-01] note | 旧\n\n');
     syncKb(db);
@@ -203,7 +205,7 @@ describe('当日小结', () => {
     recordAttempt(db, { questionId: id, grade: 2, note: '说不清失效请求' });
     const { opts, calls } = scripted(JSON.stringify({
       summary: '握手讲不清。',
-      weak: [{ topic: '计算机网络', why: '失效请求说不清', page: 'tcp' }, { topic: '编的', why: 'x', page: 'made-up' }],
+      weak: [{ topic: '计算机网络', why: '失效请求说不清', note: 1 }, { topic: '编的', why: 'x', note: 7 }],
       next: ['重读握手那一页'],
     }));
     const tree = (): string => fs.readdirSync(kbPaths.root, { recursive: true }).map(String).sort()
@@ -214,7 +216,8 @@ describe('当日小结', () => {
     const before = tree();
     const d = await proposeDigest(db, todayLocal(), opts);
     expect(calls[0]!.prompt).toContain('卡点：说不清失效请求');
-    expect(d.weak.map((w) => w.page)).toEqual(['tcp', null]);
+    expect(calls[0]!.prompt).toContain('笔记 1「TCP 三次握手」');
+    expect(d.weak.map((w) => [w.file, w.page])).toEqual([['wiki/tcp.md', 'tcp'], [null, null]]);
     expect(dailySet(db).digest).toBeNull();
 
     saveDigest(db, d);
