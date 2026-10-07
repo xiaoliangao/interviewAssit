@@ -195,15 +195,22 @@ function assemble(fm: string, body: string, quotes: SourceQuote[], slug: string)
 /** frontmatter 的写法：列表写成一行 `[a, b]`，方括号里不留空格 —— 和手写的、Obsidian 写的一个样子 */
 const FRONT_STYLE = { lineWidth: 0, flowCollectionPadding: false } as const;
 
-export function serializePage(front: PageFront, body: string, quotes: SourceQuote[], slug = '', extra: FrontEntry[] = []): string {
-  // 顺序：标题、（分类）、规则要求的字段、摘要、敏感级、出处、更新日期 —— 照着手写页面常见的样子，标题在前、日期在后
+export function serializePage(
+  front: PageFront, body: string, quotes: SourceQuote[], slug = '', extra: FrontEntry[] = [],
+  opts: { quietPrivate?: boolean } = {},
+): string {
+  // 顺序：标题、（分类）、规则要求的字段、摘要、敏感级、出处、建立 / 更新日期 —— 照着手写页面常见的样子，标题在前、两个日期挨着放最后
   const head: Record<string, unknown> = { title: front.title };
   // 没有的就不写：照子文件夹归类的页不写 category，免得 frontmatter 里多出一行 `category: null`
   if (front.category) head['category'] = front.category;
-  for (const e of extra) if (!FRONT_RESERVED.has(e.key)) head[e.key] = e.list ? e.value : (e.value[0] ?? '');
+  const value = (e: FrontEntry) => (e.list ? e.value : (e.value[0] ?? ''));
+  for (const e of extra) if (!FRONT_RESERVED.has(e.key) && e.key !== 'created') head[e.key] = value(e);
   if (front.summary) head['summary'] = front.summary;
-  head['visibility'] = front.visibility;
+  // 别的工具建的库里页面不写 visibility（没写 = private）：新建的一页也别多出这一行；升到 public / nda 才写
+  if (!opts.quietPrivate || front.visibility !== 'private') head['visibility'] = front.visibility;
   head['sources'] = front.sources;
+  const created = extra.find((e) => e.key === 'created');
+  if (created) head['created'] = value(created);
   head['updated'] = front.updated;
   const doc = new YAML.Document(head);
   YAML.visit(doc, { Seq: (_, node) => { node.flow = true; } });

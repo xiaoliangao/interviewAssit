@@ -161,6 +161,8 @@ describe('整理：提案 → 人勾 → 写', () => {
     applyIngest(db, p.id, ['tcp-handshake']);
     const page = readPage('tcp-handshake')!;
     expect(page.front).toMatchObject({ title: 'TCP 三次握手', category: '计算机网络', visibility: 'private', sources: [raw.file] });
+    // App 自己的页面格式把敏感级写出来（照规则里的格式；别的工具建的库才省掉 private 那一行）
+    expect(fs.readFileSync(path.join(kbPaths.root, 'wiki/tcp-handshake.md'), 'utf8')).toContain('\nvisibility: private\n');
     expect(page.quotes).toEqual([{ text: createOp().quotes[0], raw: raw.file }]);
     expect(page.body).not.toContain('## 出处');
     const rawText = fs.readFileSync(path.join(kbPaths.root, raw.file), 'utf8');

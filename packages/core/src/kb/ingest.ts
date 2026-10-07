@@ -681,6 +681,7 @@ export function applyIngest(db: Db, proposalId: string, slugs: string[]): KbAppl
         newQuotes,
         op.slug,
         op.front ?? [],
+        { quietPrivate: followsFolder(op) },
       );
     } else {
       const cur = readPage(op.slug);

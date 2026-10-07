@@ -396,8 +396,9 @@ describe('整理照 llm-wiki 自己建的库', () => {
     applyIngest(db, p.id, ['concepts/progressive-loading']);
     const t = fs.readFileSync(path.join(ext, 'wiki/concepts/progressive-loading.md'), 'utf8');
     expect(t.slice(0, t.indexOf('\n---', 3) + 4)).toBe([
-      '---', 'title: T concepts/progressive-loading', 'type: concept', 'mastery: introduced', 'tags: [agent, context]', 'created: 2026-10-07',
-      'summary: s', 'visibility: private', 'sources: [raw/skills.md]', `updated: ${todayLocal()}`, '---',
+      // 那个库的页面都不写 visibility（= private），新建的也不多这一行；created 和 updated 挨着
+      '---', 'title: T concepts/progressive-loading', 'type: concept', 'mastery: introduced', 'tags: [agent, context]',
+      'summary: s', 'sources: [raw/skills.md]', 'created: 2026-10-07', `updated: ${todayLocal()}`, '---',
     ].join('\n'));
     expect(fs.existsSync(path.join(ext, 'drafts'))).toBe(false);
     expect(readPage('concepts/progressive-loading')!.front.category).toBe('concepts');
