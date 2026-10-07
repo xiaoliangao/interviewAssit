@@ -49,6 +49,8 @@ export interface PageFile {
   /** 正文，不含 frontmatter，也不含「出处」一节 */
   body: string;
   quotes: SourceQuote[];
+  /** frontmatter 的 `source_url`：这一页本身就是一份资料的摘要页（别的工具建的 wiki 的 sources/ 页这么写） */
+  sourceUrl: string | null;
   sha256: string;
   text: string;
 }
@@ -146,6 +148,7 @@ export function parsePage(slug: string, text: string): PageFile {
     },
     body,
     quotes,
+    sourceUrl: str(raw['source_url']),
     sha256: sha256(text),
     text,
   };
@@ -265,6 +268,28 @@ export function linkResolver(slugs: Iterable<string>): (target: string) => strin
     if (exact.has(t)) return t;
     return lower.get(t.toLowerCase()) ?? base.get(t.slice(t.lastIndexOf('/') + 1).toLowerCase()) ?? null;
   };
+}
+
+/**
+ * 一页指向哪些页：正文里的 `[[链接]]`，加上 frontmatter `sources` 里点名的页。
+ *
+ * 照 llm-wiki 自己建的库，概念页靠 `sources: [2026-05-19-jichi-mcp]` 指向 sources/ 下的资料页，正文里不再链一遍 ——
+ * 只数正文的话，那些资料页全成了「没有页面链到它」（用户的笔记里 13 个孤页有 10 个是这么来的）。
+ * 我们自己写的页 `sources` 里是原件路径（kb_raw.file），不是页：跳过，不然一份叫 `raw/TCP.md` 的原件会按文件名认成 TCP 那一页。
+ * tags 之类的别的字段不算 —— 标签和页名撞上是常事，那不是链接
+ */
+export function pageTargets(row: Pick<KbPageRow, 'slug' | 'links' | 'sources'>, resolve: (t: string) => string | null, rawFiles: ReadonlySet<string>): string[] {
+  const out = new Set<string>();
+  for (const l of row.links) {
+    const to = resolve(l);
+    if (to && to !== row.slug) out.add(to);
+  }
+  for (const s of row.sources) {
+    if (rawFiles.has(s)) continue;
+    const to = resolve(s);
+    if (to && to !== row.slug) out.add(to);
+  }
+  return [...out];
 }
 
 export interface KbPageRow {

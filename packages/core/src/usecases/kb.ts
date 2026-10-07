@@ -8,7 +8,7 @@ import { proposalRows, readRawText, type KbProposalRow } from '../kb/ingest.js';
 import { categoriesFrom, kbExists, readRules } from '../kb/layout.js';
 import { lintKb, type KbLint } from '../kb/lint.js';
 import {
-  KB_MAX_FILES, linkResolver, pageRows, rawRows, readPage, recentLog, syncKb, type KbPageRow, type KbRawRow,
+  KB_MAX_FILES, linkResolver, pageRows, pageTargets, rawRows, readPage, recentLog, syncKb, type KbPageRow, type KbRawRow,
 } from '../kb/pages.js';
 import { renderBlocks, stripFrontmatter, type KbBlock } from '../kb/render.js';
 import { buildKbTree, KB_META_ORDER, metaFiles, scanKbFolder, type KbTreeRow } from '../kb/tree.js';
@@ -112,6 +112,7 @@ export function page(db: Db, slug: string, now = new Date()): KbPageView {
   const titles = new Map(rows.map((r) => [r.slug, r.title]));
   const resolve = linkResolver(titles.keys());
   const raws = new Map(rawRows(db).map((r) => [r.file, r]));
+  const rawFiles = new Set(raws.keys());
   const iso = now.toISOString();
   const questions = (db.prepare(
     `SELECT q.id, q.content, q.kind, r.repetitions, r.last_grade, r.next_review_at
@@ -142,7 +143,8 @@ export function page(db: Db, slug: string, now = new Date()): KbPageView {
       rawId: raws.get(f)?.id ?? null,
       quotes: p.quotes.filter((q) => q.raw === f).map((q) => q.text),
     })),
-    backlinks: rows.filter((r) => r.slug !== slug && r.links.some((l) => resolve(l) === slug)).map((r) => ({ slug: r.slug, title: r.title })),
+    // 和体检数孤页同一条规矩：frontmatter `sources` 里点名这一页的也算链到它
+    backlinks: rows.filter((r) => pageTargets(r, resolve, rawFiles).includes(slug)).map((r) => ({ slug: r.slug, title: r.title })),
     questions,
     interview,
     embedded: embedded(db, slug),

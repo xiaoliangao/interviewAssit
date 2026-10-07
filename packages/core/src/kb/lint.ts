@@ -1,5 +1,5 @@
 import type { Db } from '../db/index.js';
-import { linkResolver, pageRows, rawRows, readPage } from './pages.js';
+import { linkResolver, pageRows, pageTargets, rawRows, readPage } from './pages.js';
 
 /**
  * 知识库体检的确定性那一半（Karpathy 原文的 lint）。
@@ -11,9 +11,9 @@ import { linkResolver, pageRows, rawRows, readPage } from './pages.js';
 export interface KbLint {
   /** 链到了不存在的页面：[来自哪页, 链到哪] */
   brokenLinks: { from: string; to: string }[];
-  /** 没有任何一页链到它 */
+  /** 没有任何一页链到它（正文的 `[[链接]]` 和 frontmatter `sources` 里点名都算） */
   orphans: string[];
-  /** 「出处」一节是空的、frontmatter 也没列出处 —— 多半是有人在外面手写的页 */
+  /** 「出处」一节是空的、frontmatter 也没列出处、也不是资料摘要页 —— 多半是有人在外面手写的页 */
   noSources: string[];
   /** 还没整理过、也没有待看提案的原件 */
   rawPending: string[];
@@ -21,17 +21,16 @@ export interface KbLint {
 
 export function lintKb(db: Db): KbLint {
   const pages = pageRows(db);
+  const raws = rawRows(db);
   // 链接按 Obsidian 的认法找页：`[[TCP]]` 指的是 `concepts/TCP` 也算链上了
   const resolve = linkResolver(pages.map((p) => p.slug));
+  const rawFiles = new Set(raws.map((r) => r.file));
   const inbound = new Map<string, number>();
   const brokenLinks: KbLint['brokenLinks'] = [];
   for (const p of pages) {
-    for (const l of p.links) {
-      const to = resolve(l);
-      if (to === p.slug) continue;
-      if (to) inbound.set(to, (inbound.get(to) ?? 0) + 1);
-      else brokenLinks.push({ from: p.slug, to: l });
-    }
+    // 断链只看正文：frontmatter `sources` 里对不上页的多半是原件名，不是一页没建的页
+    for (const l of p.links) if (!resolve(l)) brokenLinks.push({ from: p.slug, to: l });
+    for (const to of pageTargets(p, resolve, rawFiles)) inbound.set(to, (inbound.get(to) ?? 0) + 1);
   }
   const pending = new Set(
     (db.prepare("SELECT raw_id FROM kb_proposals WHERE status='pending' AND raw_id IS NOT NULL").all() as { raw_id: string }[])
@@ -41,8 +40,15 @@ export function lintKb(db: Db): KbLint {
     brokenLinks,
     // 只有一页的时候不叫孤页 —— 它没有可以被谁链
     orphans: pages.length > 1 ? pages.filter((p) => !inbound.get(p.slug)).map((p) => p.slug) : [],
-    // frontmatter 里列了出处（别的工具建的 wiki 常这么写，列的是资料名）也算有出处
-    noSources: pages.filter((p) => (readPage(p.slug)?.quotes.length ?? 0) === 0 && p.sources.length === 0).map((p) => p.slug),
-    rawPending: rawRows(db).filter((r) => !r.ingestedAt && !pending.has(r.id)).map((r) => r.id),
+    // frontmatter 里列了出处（别的工具建的 wiki 常这么写，列的是资料名）也算有出处；
+    // 写着 source_url 的是一份资料的摘要页，它自己就是出处
+    noSources: pages
+      .filter((p) => {
+        if (p.sources.length > 0) return false;
+        const f = readPage(p.slug);
+        return (f?.quotes.length ?? 0) === 0 && !f?.sourceUrl;
+      })
+      .map((p) => p.slug),
+    rawPending: raws.filter((r) => !r.ingestedAt && !pending.has(r.id)).map((r) => r.id),
   };
 }

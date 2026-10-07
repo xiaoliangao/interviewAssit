@@ -155,6 +155,25 @@ describe('选文件夹', () => {
     expect(ucKb.page(db, 'concepts/rag').blocks.map((b) => b.text ?? '').join('')).not.toContain('cvkb://page/agent%5C');
   });
 
+  it('体检照 llm-wiki 的写法认引用：frontmatter sources 点名的资料页不算孤页、反向链接里有它；带 source_url 的资料页不算没出处；标签、原件名撞上页名不算链接', () => {
+    put('CLAUDE.md', '# 规则\n');
+    // 概念页只在 frontmatter 里指向资料页，正文不再链一遍
+    put('wiki/concepts/mcp.md', '---\ntitle: MCP\ntags: [lonely]\nsources: [2026-05-19-jichi-mcp]\n---\n协议。\n');
+    put('wiki/sources/2026-05-19-jichi-mcp.md', '---\ntitle: 鸡翅课·MCP\nsource_url: https://example.com/mcp\n---\n课程摘要。见 [[mcp]]\n');
+    put('wiki/concepts/lonely.md', '---\ntitle: 孤页\n---\n没人链我。\n');
+    // 我们自己写的页：sources 是原件路径，那份原件的文件名恰好和 lonely 一样
+    put('raw/lonely.md', '# 一份原件\n\n这一句足够长，算一份资料。');
+    put('wiki/notes.md', '---\ntitle: 笔记\nsources:\n  - raw/lonely.md\n---\n见 [[mcp]]\n');
+    chooseKbFolder(db, ext);
+    const ov = ucKb.overview(db);
+    expect(ov.lint.brokenLinks).toEqual([]);
+    // notes 只往外链、没人链它；lonely 只被标签和原件名「撞上」
+    expect([...ov.lint.orphans].sort()).toEqual(['concepts/lonely', 'notes']);
+    expect(ov.lint.noSources).toEqual(['concepts/lonely']);
+    expect(ucKb.page(db, 'sources/2026-05-19-jichi-mcp').backlinks.map((b) => b.slug)).toEqual(['concepts/mcp']);
+    expect(ucKb.page(db, 'concepts/lonely').backlinks).toEqual([]);
+  });
+
   it('从原地的笔记整理：出处指回那份笔记（带空格的写成 <…>，读回来是同一个路径）；你手写的 index.md 不被重算', async () => {
     put('index.md', '# 我手写的目录\n');
     put('笔记/TCP 握手.md', '# TCP\n\n三次握手是为了防止已失效的连接请求报文突然又传到服务端。\n');
