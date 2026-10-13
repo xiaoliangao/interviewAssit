@@ -319,9 +319,15 @@ func runGreetCheck(_ args: [String]) async -> Int32 {
     guard let tab = WebHost.shared.userOpen("https://www.zhipin.com/web/geek/chat", newTab: true) else { return 2 }
     print("聊天页已打开：请在窗口里点开一个已有的对话（挑没有未读的）。最多等 3 分钟，不会发出任何东西")
     let probe = "测试写入，不会发送"
+    var seen = ""
+    var picked = false
     for _ in 0..<90 {
         try? await Task.sleep(nanoseconds: 2_000_000_000)
         guard let r = try? await model.client.webChatCheck(tab, probe) else { continue }
+        // 认不出输入框时只打卡在哪一步（对话区、没选中那一屏、顶上几个字），不打页面上的字
+        let at = "对话区 \(r.root ? "✓" : "✗") · 没选中 \(r.empty ? "是" : "否") · 输入框 \(r.input ? "✓" : "✗") · 顶上 \(r.header.count) 字"
+        if at != seen { print("  \(at)"); seen = at }
+        if r.root && !r.empty { picked = true }
         if !r.input { continue }
         print("  地址：\(r.url)")
         print("  对话顶上：\(r.header.isEmpty ? "（没认出）" : "认出了 \(r.header.count) 个字")")
@@ -335,6 +341,8 @@ func runGreetCheck(_ args: [String]) async -> Int32 {
         print(pass ? "GREET-CHECK OK" : "GREET-CHECK 写入这一段没过")
         return pass && ok ? 0 : 1
     }
-    print("GREET-CHECK 没等到你点开对话")
+    // 等满了还没认出输入框：多半是选择器对不上真实页面，留一份结构大纲对着改
+    if let o = try? await model.client.webOutline(tab) { print("  结构大纲：\(o.path)（\(Int(o.lines)) 行）") }
+    print(picked ? "GREET-CHECK 对话打开了，但没认出输入框：选择器对不上这一页，对着结构大纲改" : "GREET-CHECK 没等到你点开对话")
     return 1
 }

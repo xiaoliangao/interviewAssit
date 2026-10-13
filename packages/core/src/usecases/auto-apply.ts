@@ -887,18 +887,21 @@ function greetingOrigin(it: Item): string {
   return g.source === 'model' ? '按岗位写的招呼语，你确认过' : '模板拼的招呼语，你确认过';
 }
 
-interface ChatPage { url: string; root: boolean; input: boolean; inputText: string; header: string; mine: string[] }
+interface ChatPage { url: string; root: boolean; empty: boolean; input: boolean; inputText: string; header: string; mine: string[] }
 
 async function chatPage(bridge: BrowserBridge, tab: string): Promise<ChatPage> {
   const r = (await bridge.exec(tab, BOSS_CHAT_PAGE_JS).catch(() => null)) as Partial<ChatPage> | null;
   return {
-    url: r?.url ?? '', root: Boolean(r?.root), input: Boolean(r?.input), inputText: r?.inputText ?? '',
+    url: r?.url ?? '', root: Boolean(r?.root), empty: Boolean(r?.empty), input: Boolean(r?.input), inputText: r?.inputText ?? '',
     header: r?.header ?? '', mine: Array.isArray(r?.mine) ? r!.mine : [],
   };
 }
 
 export interface ChatWriteCheck {
   url: string;
+  /** 认出了聊天页的对话区 / 对话区还是「没选中对话」那一屏 —— 选择器对不上真实页面时，先看这两项卡在哪一步 */
+  root: boolean;
+  empty: boolean;
   input: boolean;
   /** 对话顶上那一条（核对是哪个岗位的对话靠它） */
   header: string;
@@ -920,7 +923,7 @@ export interface ChatWriteCheck {
 export async function chatWriteCheck(bridge: BrowserBridge, tab: string, text: string): Promise<ChatWriteCheck> {
   const st = await chatPage(bridge, tab);
   const out: ChatWriteCheck = {
-    url: st.url, input: st.input, header: st.header, mine: st.mine.length, wrote: false, readBack: '', send: false, cleared: false, error: null,
+    url: st.url, root: st.root, empty: st.empty, input: st.input, header: st.header, mine: st.mine.length, wrote: false, readBack: '', send: false, cleared: false, error: null,
   };
   if (!st.input) { out.error = '没有找到输入框'; return out; }
   if (st.inputText) { out.error = '输入框里已经有字，不动它'; return out; }

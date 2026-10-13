@@ -710,6 +710,8 @@ public struct BridgeStatus: Codable, Sendable {
 
 public struct ChatWriteCheck: Codable, Sendable {
     public let url: String
+    public let root: Bool
+    public let empty: Bool
     public let input: Bool
     public let header: String
     public let mine: Double
@@ -719,8 +721,10 @@ public struct ChatWriteCheck: Codable, Sendable {
     public let cleared: Bool
     public let error: String?
 
-    public init(url: String, input: Bool, header: String, mine: Double, wrote: Bool, readBack: String, send: Bool, cleared: Bool, error: String? = nil) {
+    public init(url: String, root: Bool, empty: Bool, input: Bool, header: String, mine: Double, wrote: Bool, readBack: String, send: Bool, cleared: Bool, error: String? = nil) {
         self.url = url
+        self.root = root
+        self.empty = empty
         self.input = input
         self.header = header
         self.mine = mine
