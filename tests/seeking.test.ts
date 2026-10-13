@@ -26,6 +26,8 @@ describe('JD 的招聘类型', () => {
   it('实习最硬：写了实习就是实习，哪怕同时提了经验', () => {
     expect(parseHireType('后端开发实习生，每周到岗 4 天，3 年以上经验优先').value).toBe('实习');
     expect(parseHireType('Backend Engineer Internship, summer 2027').value).toBe('实习');
+    // BOSS 实习岗的写法，和「2027 届」一起出现时也是实习
+    expect(parseHireType('2027 届本科及以上学历在读，到岗 4天/周').value).toBe('实习');
   });
 
   it('校招认得出应届、届数、管培生', () => {

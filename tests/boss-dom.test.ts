@@ -164,6 +164,18 @@ describe('新版列表页（2026-10-04 对过真实结构）', () => {
     expect(ps[1]!.city).toContain('杭州');
   });
 
+  it('卡片上的「4天/周」「3个月」只有实习岗才有：记成实习，盖过 JD 里「2027 届」认出的校招', () => {
+    const ps = bossDom.parseListDom(stubPage(bossNewListHtml(), NEW_LIST_URL).run(bossDom.listJs));
+    expect(ps[1]!.attrs.hire_type).toMatchObject({ value: '实习', confidence: 'explicit_jd', source: '4天/周' });
+    const detail = bossDom.parseDetailDom(stubPage(bossNewListHtml(), NEW_LIST_URL).run(bossDom.detailJs));
+    expect(detail.attrs.hire_type?.value).toBe('实习');
+    const r = ingestPosting(db, { ...ps[1]!, jd_text: '职位要求：2027 届本科及以上学历在读' });
+    const stored = db.prepare('SELECT attrs FROM jobs WHERE id = ?').get(r.jobId) as { attrs: string };
+    expect(JSON.parse(stored.attrs).hire_type.value).toBe('实习');
+    // 社招卡片上是「3-5年」：不是实习
+    expect(bossDom.parseListDom(listPage(bossListHtml([BOSS_CARDS.normal])))[0]!.attrs.hire_type).toBeUndefined();
+  });
+
   it('右边嵌着的详情：id 取那一块「查看更多信息」的链接，公司取选中的卡片，城市 / 周期 / 学历按顺序', () => {
     const p = bossDom.parseDetailDom(stubPage(bossNewListHtml(), NEW_LIST_URL).run(bossDom.detailJs));
     expect(p).toMatchObject({

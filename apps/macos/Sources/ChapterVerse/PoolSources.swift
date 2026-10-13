@@ -326,7 +326,10 @@ struct PortalSheet: View {
 /// `--collect-check [来源 id]`（默认 boss）：照「采 BOSS」那条路跑一轮 —— 真 sidecar、内置浏览器（WebKit）、
 /// 你自己在内置浏览器里的登录态 —— 跑之前、跑之后各打一遍那个平台的闸门。
 /// 闸门一条不少：首次采集没确认时只开 1 页、收 1 条；暂停着的一页不开。
-/// 会往岗位池里收、会记账、撞上验证会上锁，所以**不指 `ASSIT_DATA_DIR` 不跑**
+/// 会往岗位池里收、会记账、撞上验证会上锁，所以**不指 `ASSIT_DATA_DIR` 不跑**。
+///
+/// `CV_COLLECT_DETAIL=<岗位页网址>`：不采集，照人那样开那一页、走「收进岗位池」那条路读一次。
+/// 首次采集不开详情页，读 JD 全文这一段只有这样才验得到（一页，和人点开一样）
 @MainActor
 func runCollectCheck(_ args: [String]) async -> Int32 {
     guard ProcessInfo.processInfo.environment["ASSIT_DATA_DIR"] != nil else {
@@ -360,6 +363,9 @@ func runCollectCheck(_ args: [String]) async -> Int32 {
         }
         await gate("跑之前")
         let win = BrowserPanel.show(model, source: nil)
+        if let u = ProcessInfo.processInfo.environment["CV_COLLECT_DETAIL"], u.hasPrefix("http") {
+            return await readDetail(model, win, u)
+        }
         let started = Date()
         // 采集开的页跑完就关了；记下它最后停在哪儿，一个都没收时好回去看
         var lastUrl = ""
@@ -408,5 +414,23 @@ private func lookAgain(_ model: AppModel, _ win: NSWindow, _ url: String) async 
     if let r = try? await model.client.webOutline(tab) { print("  结构大纲：\(r.path)（\(Int(r.lines)) 行）") }
     if let path = ProcessInfo.processInfo.environment["CV_COLLECT_SHOT"] {
         print("  截图：" + (await shootBrowser(win, to: path) ?? "✗ 没拍下来"))
+    }
+}
+
+@MainActor
+private func readDetail(_ model: AppModel, _ win: NSWindow, _ url: String) async -> Int32 {
+    print("详情 \(url)")
+    guard let tab = WebHost.shared.userOpen(url, newTab: true) else { return 2 }
+    try? await Task.sleep(nanoseconds: 10_000_000_000)
+    do {
+        let r = try await model.client.webIngestCurrent(tab)
+        print("  \(r.outcome) · \(r.company) · \(r.title) · JD \(Int(r.jdChars)) 字" + (r.finalScore.map { " · \(Int($0)) 分" } ?? ""))
+        for n in r.notes { print("    · \(n)") }
+        print(r.jdChars > 0 ? "COLLECT-CHECK OK" : "COLLECT-CHECK 没读到 JD")
+        return r.jdChars > 0 ? 0 : 1
+    } catch {
+        print("COLLECT-CHECK FAIL \(error.localizedDescription)")
+        await lookAgain(model, win, url)
+        return 1
     }
 }

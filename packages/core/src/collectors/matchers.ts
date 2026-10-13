@@ -395,10 +395,14 @@ function bossCity(area: string | null | undefined): string | null {
 function bossAttrs(tags: string, skills: string[]): Posting['attrs'] {
   const exp = parseExperience(tags);
   const edu = parseEducation(tags);
+  // 「4天/周」「4个月」只挂在实习岗上。JD 里多半写着「2027 届」，光看 JD 会认成校招，
+  // 你要实习时就被「招聘类型不对」封到 20 分（2026-10-13 真实页面上踩过：「27届可转正」的实习岗）
+  const intern = tags.match(/\d+\s*天\s*\/\s*周|(?:^|\s)\d+\s*个月(?=\s|$)/);
   return {
     ...(skills.length > 0 ? { tech_stack: { value: skills, confidence: 'explicit_jd' as const, source: null } } : {}),
     ...(edu.value !== null ? { education: edu } : {}),
     ...(exp.value !== null ? { exp_years_min: exp } : {}),
+    ...(intern ? { hire_type: { value: '实习', confidence: 'explicit_jd' as const, source: intern[0].trim() } } : {}),
   };
 }
 
