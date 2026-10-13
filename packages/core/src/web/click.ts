@@ -5,7 +5,7 @@
  * 而外壳发的是真的鼠标事件，页面收到的点击和人点的一样（`isTrusted`，能触发只允许用户手势打开的新标签页）。
  *
  * 点击**不用来做决定**：投递、沟通、打招呼、提交、登录、关注、验证一律不点 —— 这是 DESIGN §7.2 的红线一，
- * 不因为换成了点击就松。这些按钮不列给模型（看不见就点不了），点之前再按落点处的字核一遍
+ * 不因为换成了点击就松（唯一的口子是自动投递，见下面的 `ClickIntent`）。这些按钮不列给模型（看不见就点不了），点之前再按落点处的字核一遍
  * （列出来之后页面可能变了，卡片里也可能压着一颗「立即投递」）。
  *
  * 判断全在这里，外壳只负责「往这个坐标点一下」—— 换平台时被替换的那一侧不需要知道哪些字不能点。
@@ -83,7 +83,7 @@ export class ClickStale extends Error {
  *
  * 登录、验证、滑块、付款、删除无论说是为了什么都不点：登录由人来，验证遇到就停（不绕过风控）
  */
-export type ClickIntent = 'entry' | 'next' | 'consent' | 'submit' | 'confirm';
+export type ClickIntent = 'entry' | 'next' | 'consent' | 'submit' | 'confirm' | 'chat';
 
 const INTENT_WORDS: Record<ClickIntent, RegExp> = {
   // 岗位详情页上进申请表的那一颗
@@ -96,10 +96,13 @@ const INTENT_WORDS: Record<ClickIntent, RegExp> = {
   submit: /^(提交|提交申请|提交简历|提交报名|确认提交|确认投递|确认并提交|立即投递|投递|投递简历|立即申请|完成并提交|submit|submitapplication|apply|sendapplication)$/i,
   // 提交之后弹出来问「确认投递吗」，只在对话框里
   confirm: /^(确认|确定|确认投递|确认提交|提交|投递|是|好的|ok|yes|confirm|submit)$/i,
+  // BOSS 岗位页上打招呼的那一颗（2026-10-13 用户：「完善官网自动网申 + Boss」）。
+  // 「继续沟通」不算：那是聊过的，点它只是进聊天页；「发送简历」「交换微信」这类聊天里的动作更不算
+  chat: /^(立即沟通|立即开聊|开始沟通|打招呼|立即打招呼)$/,
 };
 
 const INTENT_LABEL: Record<ClickIntent, string> = {
-  entry: '申请入口', next: '下一步', consent: '同意 / 承诺的勾选', submit: '提交', confirm: '确认',
+  entry: '申请入口', next: '下一步', consent: '同意 / 承诺的勾选', submit: '提交', confirm: '确认', chat: '立即沟通',
 };
 
 /** 说是为了什么也不点的字 */

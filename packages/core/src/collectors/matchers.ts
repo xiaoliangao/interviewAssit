@@ -194,6 +194,11 @@ export const BOSS_DOM = {
   },
   /** 弹层。风控的滑块、验证提示常常是盖在正常页面上的一层 */
   overlay: '.dialog-wrap, .boss-popup__wrapper, .geetest_panel, .geetest_holder, .verify-wrap, .page-verify',
+  /**
+   * 点「立即沟通」之后说结果的地方：「已向 BOSS 发送消息」的弹层、「今日沟通已达上限」的提示条。
+   * 没对过真实页面，按类名里的词放宽着认（自动投递拿点之前那一份比，页面上本来就有的不算）
+   */
+  notice: '.dialog-wrap, .boss-popup__wrapper, [class*="dialog"], [class*="popup"], [class*="toast"], [class*="tip"], [role=dialog], [role=alert]',
 } as const;
 
 /** 页面里跑的公共几行：容错的选择、取字、弹层的字、认不出结构时的正文 */
@@ -272,6 +277,31 @@ const bossCurrentJs = `(() => {
   const S = ${JSON.stringify(BOSS_DOM)};
   ${DOM_HELPERS}
   return { url: location.href, href: hrefOf(document, S.detail.link) };
+})()`;
+
+/**
+ * 自动投递在 BOSS 上打招呼前后各看一眼（2026-10-13）：弹层、提示条里说了什么。
+ * 只收看得见的：发送成功的那个弹层常常一开始就在文档里、只是藏着，不按看得见比，点之前和点之后的字一样，就认不出「刚弹出来」。
+ * 风控照旧交给 bossPageRisk，所以 url / title / root / overlayText / bodyText 和读详情同一个口径
+ */
+export const BOSS_CHAT_STATE_JS = `(() => {
+  const S = ${JSON.stringify(BOSS_DOM)};
+  ${DOM_HELPERS}
+  const seen = (el) => {
+    const st = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+    if (st && (st.display === 'none' || st.visibility === 'hidden')) return false;
+    const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    return !r || (r.width > 1 && r.height > 1);
+  };
+  const found = !!q(document, S.detail.root);
+  const notes = [];
+  for (const el of qa(document, S.notice)) {
+    if (!seen(el)) continue;
+    const t = text(el);
+    if (t && t.length <= 120 && !notes.includes(t)) notes.push(t);
+    if (notes.length >= 16) break;
+  }
+  return { url: location.href, title: document.title, root: found, overlayText, bodyText: bodyIf(found), notes };
 })()`;
 
 const readyJs = (what: string): string => `(() => {

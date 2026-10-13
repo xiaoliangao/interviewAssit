@@ -340,6 +340,7 @@ public struct AutoApplyItem: Codable, Sendable {
     public let jobId: String
     public let company: String
     public let title: String
+    public let channel: AutoApplyItem_channel
     public let status: AutoApplyItem_status
     public let why: String?
     public let url: String?
@@ -347,11 +348,13 @@ public struct AutoApplyItem: Codable, Sendable {
     public let form: FormAgentView?
     public let consented: [String]
     public let applicationId: String?
+    public let resumeLabel: String?
 
-    public init(jobId: String, company: String, title: String, status: AutoApplyItem_status, why: String? = nil, url: String? = nil, tabId: String? = nil, form: FormAgentView? = nil, consented: [String], applicationId: String? = nil) {
+    public init(jobId: String, company: String, title: String, channel: AutoApplyItem_channel, status: AutoApplyItem_status, why: String? = nil, url: String? = nil, tabId: String? = nil, form: FormAgentView? = nil, consented: [String], applicationId: String? = nil, resumeLabel: String? = nil) {
         self.jobId = jobId
         self.company = company
         self.title = title
+        self.channel = channel
         self.status = status
         self.why = why
         self.url = url
@@ -359,7 +362,14 @@ public struct AutoApplyItem: Codable, Sendable {
         self.form = form
         self.consented = consented
         self.applicationId = applicationId
+        self.resumeLabel = resumeLabel
     }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum AutoApplyItem_channel: String, Codable, Sendable, CaseIterable {
+    case portal = "portal"
+    case boss = "boss"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -7109,6 +7119,14 @@ public extension SidecarClient {
     public func autoApplyCurrent() async throws -> AutoApplyView? {
         let args: [JSONValue] = []
         return try await call("auto-apply:current", args)
+    }
+
+    /// `auto-apply:mark-sent`
+    public func autoApplyMarkSent(_ a0: String, _ a1: String) async throws -> AutoApplyView {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("auto-apply:mark-sent", args)
     }
 
     /// `auto-apply:resume`

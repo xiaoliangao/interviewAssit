@@ -515,14 +515,16 @@ export interface IpcProtocol {
   /** 自检：拿合成资料在合成表单上跑完、和预期逐项比。真模型、真点击，不落快照 */
   'form-agent:check': { params: [input: { tabId: string; fixtureId: string; resumePath: string }]; result: FormCheckReport };
 
-  // ── 自动投递（2026-10-05）：待投队列逐个进申请表、填写，按模式提交或等你审核 ──
+  // ── 自动投递（2026-10-05）：待投队列逐个进申请表、填写，按模式提交或等你审核；2026-10-13 起只挂在 BOSS 上的点「立即沟通」 ──
   /** 开一轮（不开页、不调模型）。review = 填完等你点提交；direct = 填完整了直接提交，有缺项退回审核 */
   'auto-apply:start': { params: [input: { mode: 'review' | 'direct' }]; result: AutoApplyView };
-  /** 走一步：开详情页 / 点进申请表 / 填一屏 / 提交，一次一件。和采集共用一把锁 */
+  /** 走一步：开详情页 / 点进申请表 / 填一屏 / 提交（BOSS 上是点「立即沟通」），一次一件。和采集共用一把锁 */
   'auto-apply:step': { params: [runId: string]; result: AutoApplyView };
-  /** 审核过的那一份：替你点提交 */
+  /** 审核过的那一份：替你点提交（BOSS 上是点「立即沟通」） */
   'auto-apply:confirm': { params: [runId: string, jobId: string]; result: AutoApplyView };
   'auto-apply:skip': { params: [runId: string, jobId: string]; result: AutoApplyView };
+  /** 「未确认」的那一份你在页面上看过、确实发出去了：按当时传的那一版记投递 */
+  'auto-apply:mark-sent': { params: [runId: string, jobId: string]; result: AutoApplyView };
   /** 登录好了 / 看过验证页了，接着跑 */
   'auto-apply:resume': { params: [runId: string]; result: AutoApplyView };
   'auto-apply:stop': { params: [runId: string]; result: AutoApplyView };
@@ -875,6 +877,7 @@ export const CHANNELS = [
   'auto-apply:step',
   'auto-apply:confirm',
   'auto-apply:skip',
+  'auto-apply:mark-sent',
   'auto-apply:resume',
   'auto-apply:stop',
   'auto-apply:current',

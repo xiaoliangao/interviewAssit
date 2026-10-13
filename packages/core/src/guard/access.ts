@@ -197,6 +197,14 @@ export function usedToday(db: Db, platform: string, stage?: string): number {
   return (db.prepare(sql).get(...args) as { n: number }).n;
 }
 
+/** 今天做过几次这个动作（自动投递在 BOSS 上打了几次招呼：每次点之前记一笔 `greet`） */
+export function actionsToday(db: Db, platform: string, action: string): number {
+  return (db.prepare(
+    `SELECT COUNT(*) n FROM platform_access_events
+      WHERE platform = ? AND action = ? AND date(occurred_at, 'localtime') = ?`,
+  ).get(platform, action, todayLocal()) as { n: number }).n;
+}
+
 export interface ReserveInput {
   stage?: string;
   action?: string;

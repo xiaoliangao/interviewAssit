@@ -72,3 +72,15 @@
 不提命令、不露文件路径。`BrowserWindow.swift` 的自检按这句话认，改的时候一起改。
 
 `tests/claims-create.test.ts` 守这些，24 处变异全红。
+
+## 索引跟不上文件（2026-10-13）
+
+经历要点从**文件**选（`selectClaims(facts.claims, …)`），`resume_bullets.claim_id` 却按外键指向**库里的索引**。
+索引落后于文件时（脚手架的示例要点从没同步过、手改过文件、库是新的）生成简历报一句 `FOREIGN KEY constraint failed` ——
+2026-09-18 和 2026-10-13 两次在用户真实数据上撞到（文件里一条示例要点，claims 表 0 行；经历要点面板也因此一条都没有）。现在两处对账：
+
+- `generateResume` 写 bullets 的那个事务里先 `syncFacts(db, facts)`，用的是刚选要点的同一份文件；写失败时同步一起退回，水位线在同步之后取
+- sidecar 启动时同步一次，面板读到的和文件一致；个人资料有错就跳过（打开个人资料、生成简历时会原样报出来）
+
+同步的语义没变：文件里删掉的要点在库里标「不采用」、不物理删；库里来自面试而文件没跟上的值保留并报 `staleFiles`。
+`tests/resume-usecase.test.ts` 守「要点只在文件里也能生成」，拿掉那一行就红

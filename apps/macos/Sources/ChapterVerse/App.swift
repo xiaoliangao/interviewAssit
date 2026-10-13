@@ -1900,6 +1900,13 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     }
     // 投递管线：展开第一条，时间线那块（含备战包那一行）才画得出来
     if panel == .apply, let a = model.pipeline.first { await model.openApplication(a.id) }
+    // `apply.auto` 拍自动投递跑完一轮的那一块（官网和 BOSS 各几种结果，写死的示例，不进库、不开页）
+    if panel == .apply, subTab == "auto" {
+        let pane = AutoApplyPane(model: model, run: .shotSample)
+            .padding(16).frame(width: D.column, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(D.paper)
+        return await shoot(pane, size: shotSize(), to: path, model: model)
+    }
     // 经历要点的两张 sheet：`claims.create` 拍添加那张，`claims.import` 拍识别结果（写死的示例，不进库）
     if panel == .claims, subTab == "create" {
         return await shoot(NewClaimSheet(model: model) {}.background(D.paper), size: shotSize(), to: path, model: model)

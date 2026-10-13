@@ -323,6 +323,16 @@ export function registerHandlers(): void {
     console.error('[rec] 启动清理失败：', (e as Error).message);
   }
 
+  // 文件是真源、库是索引。手改过文件、库是新的、示例要点从没同步过，经历要点面板读到的就和文件对不上
+  // （2026-10-13 真实数据：文件里有一条，面板一条都没有，生成简历报外键错误）。启动时对一次账；
+  // 个人资料有错就跳过 —— 那些错打开个人资料、生成简历时会原样报给人看，不该挡住启动
+  try {
+    const r = syncFacts(getDb(), loadFactsOrThrow());
+    if (r.claimsInserted || r.claimsUpdated) console.error(`[facts] 启动同步：经历要点新增 ${r.claimsInserted}，更新 ${r.claimsUpdated}`);
+  } catch (e) {
+    console.error('[facts] 启动同步跳过：', (e as Error).message.split('\n')[0]);
+  }
+
   // 主题。渲染层负责自己的配色，这里只管窗口边框 / 原生滚动条 / 右键菜单 ——
   // 它们归 Chromium 管，不设的话深色界面会配一圈白边。
   
@@ -475,6 +485,7 @@ export function registerHandlers(): void {
   on('auto-apply:confirm', (runId: string, jobId: string) =>
     exclusiveWait('自动投递', () => ucAutoApply.confirmAutoApplyItem(getDb(), runId, jobId, { bridge: webBridge() })));
   on('auto-apply:skip', (runId: string, jobId: string) => ucAutoApply.skipAutoApplyItem(runId, jobId));
+  on('auto-apply:mark-sent', (runId: string, jobId: string) => ucAutoApply.markAutoApplySent(getDb(), runId, jobId));
   on('auto-apply:resume', (runId: string) => ucAutoApply.resumeAutoApply(runId));
   on('auto-apply:stop', (runId: string) => ucAutoApply.stopAutoApply(runId));
   on('auto-apply:current', () => ucAutoApply.currentAutoApply());

@@ -169,7 +169,7 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。225 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/sidecar/        领域进程。226 个 handler，唯一打开数据库的进程，不认识任何外壳
 apps/macos/          SwiftUI 外壳（唯一的图形外壳）+ cv-transcribe（本机转写的命令行小工具）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
 tests/               90 个测试文件，全部在根 tests/ 下，不与源码同目录
@@ -191,7 +191,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（231 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（13 项反向能力：前六条是 PDF / 对话框 / 重启，后七条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（232 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（13 项反向能力：前六条是 PDF / 对话框 / 重启，后七条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -388,7 +388,7 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | `transcribe-engine` / `mock-talk` | 本机转写引擎顺序、不提云端；对话模式的落库规则 |
 | `openai-provider` / `secrets` | 参数按服务端点名改；密钥文件不进备份、没指临时数据目录就抛错 |
 | `find-site` / `collect-agent` | 找官网不替人订阅；采集助手给不出网址、BOSS 首轮不碰、只收页面上有的公司名 |
-| `form-fill` / `form-agent` / `auto-apply` | 网申三类字段与快照；模型写不进值、紧急联系人不填本人；自动投递那条窄路 |
+| `form-fill` / `form-agent` / `auto-apply` | 网申三类字段与快照；模型写不进值、紧急联系人不填本人；自动投递那条窄路（BOSS 只点「立即沟通」、不点第二次） |
 | `kb-folder` / `kb` / `daily` / `kb-practice` | **App 不往知识库文件夹写一个字节**；读取；每日一组；按知识库出题 |
 | `claims-create` | 新建、导入的要点一律待确认；越级用词当场拦；导入只收原文、参与程度不往上抬、联系方式不进提示词；确认写核实日期 |
 | `discipline` | DESIGN §12.3 四条纪律（读语法树）：路由表里的任务都有调用方；CLI 的 option 都被读到；字符串里没有「还没做 / 暂不支持」；没有提交表单的写法 |
@@ -400,7 +400,9 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 全文（每条的来龙去脉、用户原话和日期）见 [notes/boundaries.md](docs/notes/boundaries.md)。
 
 - **投递默认由用户在招聘网站亲手完成，再显式记录。** 生成、预填或程序成功退出都不是送达证明，不做无人值守海投。
-  唯一的例外是「自动投递」（2026-10-05 用户要求）：只跑你放进待投队列的岗位、一轮最多 10 个，提交只走 `usecases/auto-apply.ts` 那条窄路，看到成功提示才记投递
+  唯一的例外是「自动投递」（2026-10-05 用户要求）：只跑你放进待投队列的岗位、一轮最多 10 个，提交只走 `usecases/auto-apply.ts` 那条窄路，看到成功提示才记投递。
+  2026-10-13 同一个口子扩到 BOSS（「完善官网自动网申 + Boss」）：只挂在 BOSS 上的岗位**只点「立即沟通」**（发的是用户在 BOSS 上设的招呼语，不往聊天框写字、不发简历），
+  开页和点击都先记账、首次采集没确认 / 已暂停不开页、一天最多 20 次、撞上验证当场暂停 BOSS
 - **自动填表做，自动提交不做（§7.2）。** 登记字段从档案照抄、**不经过模型**；叙事字段**先展示、人确认后再写入**；决策字段不替人做决定（网申助手只填你明写的预设，单列让你核对）。
   改写不能突破 claim 的 `responsibility_level` 且必须记录 `claim_ids`；填表结果进快照
 - 采集借用户自己已登录的浏览器会话，串行、限频，遇验证码/风控即停，不绕过

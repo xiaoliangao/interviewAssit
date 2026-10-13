@@ -4,6 +4,7 @@ import { VIS_RANK, type Claim, type Visibility } from '@assit/contract';
 import { putArtifact } from '../artifacts.js';
 import type { Db } from '../db/index.js';
 import type { FactBase } from '../facts/load.js';
+import { syncFacts } from '../facts/sync.js';
 import { currentProfileVersion } from '../facts/version.js';
 import { allReadiness } from '../interview/readiness.js';
 import { complete, type CompleteOptions } from '../models/complete.js';
@@ -347,6 +348,11 @@ export async function generateResume(
 
   if (db) {
     db.transaction(() => {
+      // 要点是从文件里选的，resume_bullets 却按外键指向库里那张索引表。索引落后于文件时
+      // （示例要点从没同步过、手改过文件、库是新的）这里会抛一句看不懂的外键错误 ——
+      // 2026-09-18、2026-10-13 两次在真实数据上撞到。先按这一份文件把索引对齐，再写指向它的行；
+      // 放在同一个事务里，写失败时同步一起退回。水位线在同步之后取，同步留的事件不算「生成之后又改过」
+      syncFacts(db, facts);
       // 事件水位线：这一版生成时，claim_events 最大的 id 是多少。
       // 之后只有 id 更大的事件才算「生成之后又改过」。
       // 不用时间戳比 —— 两边都是秒级的 datetime('now')，
