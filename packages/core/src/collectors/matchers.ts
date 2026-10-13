@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Posting } from '@assit/contract';
 import type { CapturedResponse, DomMatcher, RiskVerdict, SiteMatcher } from './cdp.js';
-import { DETAIL_SUFFIX, RISK_MESSAGE_KEYWORDS, riskFromMessage } from './cdp.js';
+import { DETAIL_SUFFIX, LoginRequired, RISK_MESSAGE_KEYWORDS, riskFromMessage } from './cdp.js';
 import { paths } from '../util/paths.js';
 import { parseEducation, parseExperience, perMonthFactor } from '../jobs/parse.js';
 
@@ -199,6 +199,12 @@ export const BOSS_DOM = {
    * 没对过真实页面，按类名里的词放宽着认（自动投递拿点之前那一份比，页面上本来就有的不算）
    */
   notice: '.dialog-wrap, .boss-popup__wrapper, [class*="dialog"], [class*="popup"], [class*="toast"], [class*="tip"], [role=dialog], [role=alert]',
+  /**
+   * 没登录的记号。2026-10-13 对过真实页面（没登录时的列表页）：页头是「登录/注册」，结果区只有
+   * 「没有更多职位，尝试登录查看全部职位」和「立即登录」，页面底部还嵌着登录框，写着「发送验证码」——
+   * 拿正文去碰风控关键字就成了「验证」，没登录被当成风控锁上（真踩过）
+   */
+  login: '.header-login-btn, .job-empty-box .login-btn',
 } as const;
 
 /** 页面里跑的公共几行：容错的选择、取字、弹层的字、认不出结构时的正文 */
@@ -227,6 +233,14 @@ const DOM_HELPERS = `
   const block = (el) => el ? String(el.innerText || el.textContent || '')
     .replace(/[ \\t\\u00a0]+/g, ' ').replace(/ *\\n */g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim() : '';
   const overlayText = qa(document, S.overlay).map(text).filter(Boolean).join(' ').slice(0, 500);
+  const seen = (el) => {
+    const st = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+    if (st && (st.display === 'none' || st.visibility === 'hidden')) return false;
+    const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    return !r || (r.width > 1 && r.height > 1);
+  };
+  // 只认看得见的：登录后页头里未必没有这颗按钮，只是藏着
+  const loginShown = qa(document, S.login).some(seen);
   // 认出了岗位结构就不带正文：JD 里写着「身份验证」「芯片验证」的岗位多的是，
   // 拿整页正文去碰风控关键字，会把这类岗位全当成验证页锁上
   const bodyIf = (found) => found ? '' : text(document.body).slice(0, 2000);
@@ -249,7 +263,7 @@ const bossListJs = `(() => {
     };
   });
   const found = cards.length > 0;
-  return { url: location.href, title: document.title, root: found,
+  return { url: location.href, title: document.title, root: found, login: loginShown,
     empty: !found && !!q(document, S.list.empty), overlayText, bodyText: bodyIf(found), cards };
 })()`;
 
@@ -269,7 +283,7 @@ const bossDetailJs = `(() => {
     company: first(document, S.detail.company),
     href: hrefOf(document, S.detail.link),
   } : null;
-  return { url: location.href, title: document.title, root: found, overlayText, bodyText: bodyIf(found), job };
+  return { url: location.href, title: document.title, root: found, login: loginShown, overlayText, bodyText: bodyIf(found), job };
 })()`;
 
 /** 眼前这一页在讲哪个岗位：只读地址和一条链接。侧栏两秒问一次，所以不搬正文 */
@@ -287,12 +301,6 @@ const bossCurrentJs = `(() => {
 export const BOSS_CHAT_STATE_JS = `(() => {
   const S = ${JSON.stringify(BOSS_DOM)};
   ${DOM_HELPERS}
-  const seen = (el) => {
-    const st = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
-    if (st && (st.display === 'none' || st.visibility === 'hidden')) return false;
-    const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-    return !r || (r.width > 1 && r.height > 1);
-  };
   const found = !!q(document, S.detail.root);
   const notes = [];
   for (const el of qa(document, S.notice)) {
@@ -301,7 +309,7 @@ export const BOSS_CHAT_STATE_JS = `(() => {
     if (t && t.length <= 120 && !notes.includes(t)) notes.push(t);
     if (notes.length >= 16) break;
   }
-  return { url: location.href, title: document.title, root: found, overlayText, bodyText: bodyIf(found), notes };
+  return { url: location.href, title: document.title, root: found, login: loginShown, overlayText, bodyText: bodyIf(found), notes };
 })()`;
 
 const readyJs = (what: string): string => `(() => {
@@ -309,7 +317,8 @@ const readyJs = (what: string): string => `(() => {
   const has = (sel) => { try { return !!document.querySelector(sel); } catch (e) { return false; } };
   // 安全校验页（security-check）通常是一闪而过、算完令牌自己跳回来的 —— 那不算好了，接着等。
   // 等到超时还停在那儿，pageRisk 会按地址认出来
-  return ${what} || has(S.overlay) || /\\/web\\/user\\/|\\/passport\\//i.test(location.pathname);
+  // 它的地址也在 /passport/ 底下（/web/passport/zp/security.html），所以登录页那条要把它排除在外
+  return ${what} || has(S.overlay) || /\\/web\\/user\\/|\\/passport\\/(?!zp\\/security)/i.test(location.pathname);
 })()`;
 
 interface DomPage {
@@ -317,6 +326,8 @@ interface DomPage {
   title: string;
   root: boolean;
   empty?: boolean;
+  /** 看得见平台自己的「登录/注册」。只在认不出岗位结构时才说明「要登录」 */
+  login?: boolean;
   overlayText: string;
   bodyText: string;
   cards?: { href: string; title: string; salary: string; area: string; company: string; tags: string[]; skills: string[] }[];
@@ -340,7 +351,7 @@ function asPage(raw: unknown): DomPage {
     throw new UnrecognizedResponse('BOSS', '(页面)', '读页面脚本没有返回记录（外壳没跑起来，或页面还没开）');
   }
   return {
-    url: o.url, title: String(o.title ?? ''), root: Boolean(o.root), empty: Boolean(o.empty),
+    url: o.url, title: String(o.title ?? ''), root: Boolean(o.root), empty: Boolean(o.empty), login: Boolean(o.login),
     overlayText: String(o.overlayText ?? ''), bodyText: String(o.bodyText ?? ''),
     cards: Array.isArray(o.cards) ? o.cards : undefined, job: o.job ?? null,
   };
@@ -400,6 +411,9 @@ function keywordLock(reason: string): RiskVerdict['lock'] {
   return /频繁/.test(reason) ? 'rate_limited' : 'captcha';
 }
 
+/** 认不出岗位结构，又看得见「登录/注册」。认出了岗位就照读 —— 没登录也看得到的岗位，读的是你眼前那一页 */
+const needsLogin = (page: DomPage): boolean => !page.root && page.login === true;
+
 export function bossPageRisk(raw: unknown): RiskVerdict {
   const page = asPage(raw);
   let pathname = '';
@@ -408,12 +422,15 @@ export function bossPageRisk(raw: unknown): RiskVerdict {
   } catch {
     pathname = '';
   }
+  // 安全校验页先认：它的地址也在 /passport/ 底下（/web/passport/zp/security.html），按登录页认会让人去反复重登
+  if (/\/passport\/zp\/security|security-check|verify|captcha|slider/i.test(pathname)) {
+    return { blocked: true, lock: 'captcha', reason: `停在了安全校验页（${pathname}）` };
+  }
   if (/\/web\/user\/|\/passport\//i.test(pathname)) {
     return { blocked: true, lock: 'login_wall', reason: `跳到了登录页（${pathname}）：登录态没了，或者平台要你重新登录` };
   }
-  if (/security-check|verify|captcha|slider/i.test(pathname)) {
-    return { blocked: true, lock: 'captcha', reason: `停在了安全校验页（${pathname}）` };
-  }
+  // 没登录不是风控：登录框里写着「发送验证码」，再往下拿关键字去碰就锁上了。由 parse 抛 LoginRequired
+  if (needsLogin(page)) return { blocked: false };
   for (const [where, text] of [['标题', page.title], ['弹层', page.overlayText]] as const) {
     const v = riskFromMessage(text);
     if (v.blocked) return { blocked: true, lock: keywordLock(v.reason!), reason: `${where}${v.reason!.replace('响应 message', '')}` };
@@ -451,6 +468,8 @@ export const bossDom: DomMatcher = {
 
   parseListDom(raw) {
     const page = asPage(raw);
+    // 排在「没有结果」前面：没登录的列表页也挂着那块空结果，按空结果认就成了静悄悄的 0 条
+    if (needsLogin(page)) throw new LoginRequired('BOSS 直聘');
     if (!page.root || !page.cards) {
       // 明确认出来的空结果是一个答案；零张卡片又认不出空结果，是结构变了
       if (page.empty) return [];
@@ -500,6 +519,7 @@ export const bossDom: DomMatcher = {
   parseDetailDom(raw) {
     const page = asPage(raw);
     const j = page.job;
+    if (needsLogin(page)) throw new LoginRequired('BOSS 直聘');
     if (!page.root || !j) {
       throw new UnrecognizedResponse('BOSS', page.url, `详情页找不到岗位区（${BOSS_DOM.detail.root}）`);
     }

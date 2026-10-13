@@ -77,13 +77,13 @@ export interface DomMatcher {
   /** 列表页「好了没有」：卡片、空结果、登录墙、风控弹层任一出现都算好了 —— 好了才读 */
   listReadyJs: string;
   listJs: string;
-  /** 列表页原始记录 → Posting[]。认不出结构必须抛，并说清缺哪一项 */
+  /** 列表页原始记录 → Posting[]。认不出结构必须抛，并说清缺哪一项；页面在叫你登录时抛 LoginRequired */
   parseListDom(raw: unknown): Posting[];
   detailReadyJs: string;
   detailJs: string;
   /** 详情页原始记录 → 一条 Posting，`jd_text` 是 JD 全文，`collected_by` 以 DETAIL_SUFFIX 结尾 */
   parseDetailDom(raw: unknown): Posting;
-  /** 页面级风控：跳到了登录 / 验证页，或者弹层里、认不出结构的正文里有风控关键字 */
+  /** 页面级风控：跳到了登录 / 验证页，或者弹层里、认不出结构的正文里有风控关键字。没登录的页不算 */
   pageRisk(raw: unknown): RiskVerdict;
   /** 眼前这一页在讲哪个岗位：只读地址和一条链接，侧栏两秒问一次 */
   currentJs: string;
@@ -120,6 +120,17 @@ export class DomModeUnsupported extends Error {
         '现在能用的替代：在岗位池里「粘贴岗位」，复制 JD 粘进来 —— 下游处理和自动采集完全一样。',
     );
     this.name = 'DomModeUnsupported';
+  }
+}
+
+/**
+ * 页面在叫你登录：认不出岗位结构，又看得见平台自己的「登录/注册」。
+ * 不是风控，不上锁；开到登录页的那一页也不算首次采集（什么都没看到，确认它没有意义）
+ */
+export class LoginRequired extends Error {
+  constructor(readonly label: string) {
+    super(`${label}未登录。请在内置浏览器中登录后重试。`);
+    this.name = 'LoginRequired';
   }
 }
 

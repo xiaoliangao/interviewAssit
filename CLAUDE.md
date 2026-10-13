@@ -137,6 +137,7 @@ pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，25 项，要本机 
 | `--voice-check` | 模拟面试对话的状态机 + 本机中文声音，**不开麦**，打印 `VOICE-CHECK OK` |
 | `--form-check` | 网申助手：真模型填三张合成网申表逐项比；`auto` / `live` 在真实页面上跑。**不指 `ASSIT_DATA_DIR`（复制一份）不跑** |
 | `--agent-check` | 采集助手 / 找官网真跑一轮，会往岗位池里收。**不指 `ASSIT_DATA_DIR`（复制一份）不跑** |
+| `--collect-check` | 照「采 BOSS」那条路真采一轮（借内置浏览器的登录态），前后打闸门，一个没收就回去看那一页。**不指 `ASSIT_DATA_DIR`（复制一份）不跑** |
 
 ## 改这一块之前先读
 
@@ -383,7 +384,7 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | `protocol` | 每个通道都有实现、sidecar 不认识外壳、Swift 生成物没漂移、交给页面的脚本不含 fetch / click / submit |
 | `sidecar` | 真起进程走真实帧，帧在任意字节处被切开都能拼回来 |
 | `shell-style` | sheet / NSHostingView 只经 `paperSheet` / `paperHost`，不出现系统按钮样式 |
-| `web-scripts` / `boss-dom` / `web-click` | 页面脚本；BOSS 读页面与风控上锁；点击的红线 |
+| `web-scripts` / `boss-dom` / `web-click` | 页面脚本；BOSS 读页面与风控上锁（没登录不算风控、不占首次采集那 1 页）；点击的红线 |
 | `maintain` / `collect-target` / `pool-manage` | 岗位池生命周期与保护名单；采集目标落到各站的参数；删与「别再收」、手动录入 |
 | `transcribe-engine` / `mock-talk` | 本机转写引擎顺序、不提云端；对话模式的落库规则 |
 | `openai-provider` / `secrets` | 参数按服务端点名改；密钥文件不进备份、没指临时数据目录就抛错 |

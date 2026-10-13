@@ -2284,6 +2284,14 @@ struct Main {
             app.run()
             return
         }
+        // 照「采 BOSS」那条路跑一轮采集（PoolSources.swift）。WebKit 要真窗口才画，所以是 regular
+        if args.contains("--collect-check") {
+            app.setActivationPolicy(.regular)
+            installMainMenu()
+            Task { @MainActor in exit(await runCollectCheck(args)) }
+            app.run()
+            return
+        }
         // 网申助手的真路自检（FormAgent.swift）：真模型、内置浏览器、合成表单
         if args.contains("--form-check") {
             app.setActivationPolicy(.regular)

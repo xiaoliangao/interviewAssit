@@ -320,3 +320,93 @@ struct PortalSheet: View {
         await model.startFindSite(q)
     }
 }
+
+// MARK: - `--collect-check`
+
+/// `--collect-check [来源 id]`（默认 boss）：照「采 BOSS」那条路跑一轮 —— 真 sidecar、内置浏览器（WebKit）、
+/// 你自己在内置浏览器里的登录态 —— 跑之前、跑之后各打一遍那个平台的闸门。
+/// 闸门一条不少：首次采集没确认时只开 1 页、收 1 条；暂停着的一页不开。
+/// 会往岗位池里收、会记账、撞上验证会上锁，所以**不指 `ASSIT_DATA_DIR` 不跑**
+@MainActor
+func runCollectCheck(_ args: [String]) async -> Int32 {
+    guard ProcessInfo.processInfo.environment["ASSIT_DATA_DIR"] != nil else {
+        print("COLLECT-CHECK 不跑：先复制一份数据目录（连 assit.sqlite-wal 和 secrets/），用 ASSIT_DATA_DIR 指过去")
+        return 2
+    }
+    let id = args.firstIndex(of: "--collect-check").flatMap { i in
+        args.count > i + 1 && !args[i + 1].hasPrefix("-") ? args[i + 1] : nil
+    } ?? "boss"
+    let model = AppModel()
+    await model.boot()
+    if let f = model.failure, !model.needsSetup {
+        print("COLLECT-CHECK FAIL 启动就失败了：\(f)")
+        return 1
+    }
+    do {
+        guard let s = try await model.client.sourcesList().first(where: { $0.id == id }) else {
+            print("COLLECT-CHECK FAIL 没有来源「\(id)」")
+            return 2
+        }
+        let t = try await model.client.sourcesTarget()
+        print("来源 \(s.id) · \(s.platform.rawValue) · \(s.site ?? "—") · \(s.enabled ? "启用" : "停用")")
+        print("  采集目标：\(t.seeking?.rawValue ?? "不限") · 城市 \(t.cities.joined(separator: "、")) · 关键词 \(t.keywords.joined(separator: "、"))")
+        if !s.needs.isEmpty { print("  缺：\(s.needs)") }
+        let platform = s.site ?? s.platform.rawValue
+        func gate(_ when: String) async {
+            guard let g = try? await model.client.guardList().first(where: { $0.platform == platform }) else { return }
+            print("  闸门（\(when)）：\(g.locked ? "已暂停 \(g.lockKind ?? "") \(g.lockReason ?? "")" : "未暂停")"
+                  + " · 首次采集 \(g.firstRunPending ? "待确认（试过 \(Int(g.firstRunAttempts)) 次）" : "已确认")"
+                  + " · 今天 \(Int(g.usedToday))/\(Int(g.dailyLimit)) 页")
+        }
+        await gate("跑之前")
+        let win = BrowserPanel.show(model, source: nil)
+        let started = Date()
+        // 采集开的页跑完就关了；记下它最后停在哪儿，一个都没收时好回去看
+        var lastUrl = ""
+        let watch = Task { @MainActor in
+            while !Task.isCancelled {
+                if let u = WebHost.shared.tabs.last?.url, u.hasPrefix("http") { lastUrl = u }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+        }
+        let rs = try await model.client.sourcesCollect(id)
+        watch.cancel()
+        for r in rs {
+            print(String(format: "%5.1fs  ", Date().timeIntervalSince(started))
+                  + "\(r.ok ? "✓" : "✗") 读到 \(Int(r.fetched)) · 收录 \(Int(r.ingested)) · 新岗位 \(Int(r.newJobs))"
+                  + (r.error.map { " · \($0)" } ?? ""))
+            for x in r.rejected { print("    · \(x.reason)") }
+        }
+        await gate("跑之后")
+        let ok = rs.allSatisfy(\.ok) && rs.contains { $0.ingested > 0 }
+        if !ok, !lastUrl.isEmpty {
+            await lookAgain(model, win, lastUrl)
+        }
+        print(ok ? "COLLECT-CHECK OK" : "COLLECT-CHECK 一个都没收")
+        return ok ? 0 : 1
+    } catch {
+        print("COLLECT-CHECK FAIL \(error.localizedDescription)")
+        return 1
+    }
+}
+
+/// 一个都没收时回去看那一页上到底是什么：照人在地址栏里敲的那样开（不经采集、不记账），
+/// 打出地址、标题和正文开头，存一份结构大纲；`CV_COLLECT_SHOT=<图>` 再拍下窗口。
+/// 「认不出岗位结构」可能是没登录、验证页，也可能是改版 —— 只有看到页面才分得清
+@MainActor
+private func lookAgain(_ model: AppModel, _ win: NSWindow, _ url: String) async {
+    print("回看 \(url)")
+    guard let tab = WebHost.shared.userOpen(url, newTab: true) else { return }
+    try? await Task.sleep(nanoseconds: 12_000_000_000)
+    let js = "JSON.stringify({u: location.href, t: document.title, b: document.body ? document.body.innerText.slice(0, 1200) : ''})"
+    if case .string(let s)? = try? await WebHost.shared.eval(tab, js),
+       let d = s.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: String] {
+        print("  地址：\(o["u"] ?? "")")
+        print("  标题：\(o["t"] ?? "")")
+        print("  正文开头：\((o["b"] ?? "").replacingOccurrences(of: "\n", with: " ⏎ "))")
+    }
+    if let r = try? await model.client.webOutline(tab) { print("  结构大纲：\(r.path)（\(Int(r.lines)) 行）") }
+    if let path = ProcessInfo.processInfo.environment["CV_COLLECT_SHOT"] {
+        print("  截图：" + (await shootBrowser(win, to: path) ?? "✗ 没拍下来"))
+    }
+}

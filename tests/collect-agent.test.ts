@@ -20,7 +20,7 @@ import {
 } from '@assit/core';
 import type { Visibility } from '@assit/contract';
 import {
-  BOSS_CARDS, BOSS_DETAIL_URL, BOSS_JOB_ID, BOSS_RISK_HTML, GOOGLE_SEARCH, GOOGLE_SORRY_HTML,
+  BOSS_CARDS, BOSS_DETAIL_URL, BOSS_JOB_ID, BOSS_LOGGED_OUT_HTML, BOSS_RISK_HTML, GOOGLE_SEARCH, GOOGLE_SORRY_HTML,
   bossDetailHtml, bossListHtml, fakeWebHost, googleHtml, googleRedirect, type GoogleResult,
 } from './web-fakes.js';
 
@@ -351,6 +351,23 @@ describe('BOSS：闸门照旧', () => {
     expect(lockState(db, 'boss').locked).toBe(true);
     // 列表一页、详情一页，撞了之后不再开第二个详情
     expect(f.opened.filter((u) => u.includes('/job_detail/'))).toHaveLength(1);
+  });
+
+  it('BOSS 没登录：不上锁、不停整轮，说要登录；这一轮再搜 BOSS 一页不开', async () => {
+    reserve(db, 'boss', { stage: 'list' });
+    blessFirstRun(db, 'boss', '测试');
+    const { f, deps } = harness((url) => (url.includes('zhipin.com') ? BOSS_LOGGED_OUT_HTML : null), [
+      { action: 'search', site: 'boss', keyword: '后端' },
+      { action: 'search', site: 'boss', keyword: '前端' },
+      { action: 'finish' },
+    ]);
+    const run = ucAgent.startAgentRun(goal(['boss']));
+    const v = await runAll(run, deps);
+    expect(v.steps[0]).toMatchObject({ ok: false, result: expect.stringContaining('未登录') });
+    expect(v.steps[1]).toMatchObject({ ok: false, result: expect.stringContaining('未登录') });
+    expect(v.stopReason).not.toContain('风控');
+    expect(lockState(db, 'boss').locked).toBe(false);
+    expect(f.opened).toHaveLength(1);
   });
 
   it('等 BOSS 详情页间隔的时候人按了停：不开那一页', async () => {

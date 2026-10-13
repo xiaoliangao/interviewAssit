@@ -1,6 +1,7 @@
 import { Posting, type SeekingKind } from '@assit/contract';
 import { z } from 'zod';
 import type { BridgeTab, BrowserBridge } from '../collectors/bridge/types.js';
+import { LoginRequired } from '../collectors/cdp.js';
 import { RiskTripped } from '../collectors/cdp-run.js';
 import { collectTencent, parseFeishuUrl } from '../collectors/cn-portals.js';
 import { bossDom, bossMatcher, citiesInText } from '../collectors/matchers.js';
@@ -456,7 +457,8 @@ export async function stepAgentRun(db: Db, run: AgentRun, deps: AgentDeps): Prom
           await openDetail(db, run, c, deps);
         } catch (e) {
           // 闸门（预算、首轮）、人按停、Google 验证不是这一页的毛病，不记在它头上
-          if (!(e instanceof AgentStopped || e instanceof GuardBlocked || e instanceof SearchWalled || e instanceof RiskTripped)) {
+          if (!(e instanceof AgentStopped || e instanceof GuardBlocked || e instanceof SearchWalled || e instanceof RiskTripped
+            || e instanceof LoginRequired)) {
             c.failed = (e as Error).message.split('\n')[0]?.slice(0, 80) ?? '读取失败';
           }
           throw e;
@@ -510,6 +512,11 @@ export async function stepAgentRun(db: Db, run: AgentRun, deps: AgentDeps): Prom
     if (e instanceof SearchWalled) {
       // 搜索时撞上，或者开一条跳转时被拦在 Google 的验证页：这一轮都不再用它，不绕
       if (!run.blocked.includes('search')) run.blocked.push('search');
+      return step(what, e.message, false);
+    }
+    if (e instanceof LoginRequired) {
+      // 没登录不是风控：不上锁、不停整轮（别的站照跑），这一轮不再开 BOSS
+      if (!run.blocked.includes(BOSS_LOGIN)) run.blocked.push(BOSS_LOGIN);
       return step(what, e.message, false);
     }
     if (e instanceof RiskTripped) {
@@ -697,10 +704,15 @@ function addCandidate(run: AgentRun, c: NewCandidate): Candidate | null {
  * 助手是人点的，但它挑词、挑页是模型在挑 —— 首轮要验证的恰恰是「拿回来的是不是你想要的」，
  * 交给模型跑等于没验。所以没放行就整站不碰，连那 1 页的额度都不替你用掉
  */
-function bossReady(db: Db): void {
+/** `run.blocked` 里的这一项：这一轮已经撞见过 BOSS 没登录 */
+const BOSS_LOGIN = 'boss:login';
+
+function bossReady(db: Db, run: AgentRun): void {
   if (firstRunState(db, 'boss').pending) {
     throw new GuardBlocked('boss', 'BOSS 尚未完成首次采集确认。请先在「找岗位」中手动采集一次，并在「今日」确认', 'first_run');
   }
+  // 撞见过一次就不再开：再开也是登录页，白白多一次访问
+  if (run.blocked.includes(BOSS_LOGIN)) throw new LoginRequired('BOSS 直聘');
 }
 
 function hostOf(url: string): string {
@@ -716,7 +728,7 @@ async function search(
   if (site === 'web') return searchWeb(db, run, keyword, deps);
 
   if (site === 'boss') {
-    bossReady(db);
+    bossReady(db, run);
     reserve(db, 'boss', { stage: 'list', action: 'search' });
     const tabId = await show(run, deps.bridge, bossMatcher.searchUrl(keyword, city ?? cities[0], hire));
     await waitFor(deps.bridge, tabId, bossDom.listReadyJs, Boolean, deps);
@@ -975,7 +987,7 @@ async function clickStep(db: Db, run: AgentRun, ref: string, deps: AgentDeps, st
   const host = hostOf(fromUrl);
   if (run.blocked.includes(host)) return step(did, '该站点本次遇到过验证，不再点击', false);
   const onBoss = isBossHost(host);
-  if (onBoss) bossReady(db);
+  if (onBoss) bossReady(db, run);
   // 人点一下要看一眼：两次点击之间隔几秒。等的时候人可能按了停 —— 停了就不点
   const gap = pace(deps.clickPaceMs ?? [2_500, 6_000]);
   const since = Date.now() - run.lastClickAt;
@@ -1129,7 +1141,7 @@ async function backToList(
 async function openDetail(db: Db, run: AgentRun, c: Candidate, deps: AgentDeps): Promise<void> {
   if (!c.url && !c.via) throw new Error('缺少详情页地址');
   if (c.kind === 'boss') {
-    bossReady(db);
+    bossReady(db, run);
     // 同采集器：BOSS 详情页之间隔一会儿再开。等的这十几秒里人可能按了停 —— 停了就不开
     await (deps.sleep ?? realSleep)(pace(deps.bossPaceMs ?? [10_000, 25_000]));
     if (run.done) throw new AgentStopped();

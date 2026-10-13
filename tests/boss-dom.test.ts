@@ -6,15 +6,18 @@ import {
   BOSS_DOM,
   GuardBlocked,
   HostBrowserBridge,
+  LoginRequired,
   RiskTripped,
   UnrecognizedResponse,
   bossDom,
   bossMatcher,
   collectViaCdp,
+  firstRunState,
   ingestPosting,
   lockState,
   openDb,
   reserve,
+  usedToday,
   type Db,
 } from '@assit/core';
 import { JobSource } from '@assit/contract';
@@ -24,11 +27,13 @@ import {
   BOSS_DETAIL_URL,
   BOSS_EMPTY_HTML,
   BOSS_JOB_ID,
+  BOSS_LOGGED_OUT_HTML,
   BOSS_REDESIGNED_HTML,
   BOSS_RISK_HTML,
   NEW_LIST_JOB_ID,
   NEW_LIST_URL,
   bossDetailHtml,
+  bossHiddenLoginHtml,
   bossListHtml,
   bossNewListHtml,
   fakeWebHost,
@@ -212,6 +217,34 @@ describe('页面级风控', () => {
       .toMatchObject({ blocked: true, lock: 'login_wall' });
     expect(bossDom.pageRisk(listPage('<html><body></body></html>', 'https://www.zhipin.com/web/common/security-check.html?seed=x')))
       .toMatchObject({ blocked: true, lock: 'captcha' });
+    // 真实的安全校验页挂在 /passport/ 底下：认成登录页会让人去反复重登
+    expect(bossDom.pageRisk(listPage('<html><body></body></html>', 'https://www.zhipin.com/web/passport/zp/security.html?code=37')))
+      .toMatchObject({ blocked: true, lock: 'captcha' });
+  });
+
+  it('安全校验页一闪而过、自己跳回来：停在上面时不算「好了」，接着等', () => {
+    const at = (url: string): unknown => stubPage('<html><body></body></html>', url).run(bossDom.listReadyJs);
+    expect(at('https://www.zhipin.com/web/passport/zp/security.html?code=37')).toBe(false);
+    expect(at('https://www.zhipin.com/web/user/?ka=header-login')).toBe(true);
+  });
+
+  it('没登录不是风控：登录框里写着「发送验证码」也不上锁，读的时候说要登录 —— 不按空结果静悄悄给 0 条', () => {
+    const raw = listPage(BOSS_LOGGED_OUT_HTML);
+    expect(bossDom.pageRisk(raw).blocked).toBe(false);
+    expect(() => bossDom.parseListDom(raw)).toThrow(LoginRequired);
+    // 详情页同理：认不出岗位、看得见「登录/注册」
+    const d = detailPage(BOSS_LOGGED_OUT_HTML);
+    expect(bossDom.pageRisk(d).blocked).toBe(false);
+    expect(() => bossDom.parseDetailDom(d)).toThrow(LoginRequired);
+  });
+
+  it('「登录/注册」藏着的、或者岗位都认出来了：照常读，登录的记号不算数', () => {
+    expect(() => bossDom.parseListDom(listPage(bossHiddenLoginHtml(BOSS_EMPTY_HTML)))).not.toThrow();
+    expect(bossDom.parseListDom(listPage(bossHiddenLoginHtml(BOSS_EMPTY_HTML)))).toEqual([]);
+    const anon = BOSS_LOGGED_OUT_HTML.replace('<div class="search-job-result">', bossListHtml([BOSS_CARDS.normal]).replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, '') + '<div class="search-job-result">');
+    expect(bossDom.parseListDom(listPage(anon))).toHaveLength(1);
+    // 认不出岗位结构时，看不见登录记号的空白页照旧拿正文碰关键字
+    expect(bossDom.pageRisk(listPage(bossHiddenLoginHtml(BOSS_RISK_HTML)))).toMatchObject({ blocked: true, lock: 'captcha' });
   });
 
   it('卡片都在，但弹层里写着访问频繁：照样停', () => {
@@ -285,8 +318,36 @@ describe('读页面模式的内核', () => {
     expect(r.postings).toHaveLength(1);
     expect(f.scrolls()).toBe(0);
     expect(f.opened).toHaveLength(1);
-    // 只有首轮那一句：详情页是压根没去试，不是试了被闸门拦下
-    expect(r.rejected.map((x) => x.reason)).toEqual([expect.stringContaining('首轮闸门')]);
+    // 只有首次采集那一句：详情页是压根没去试，不是试了被闸门拦下
+    expect(r.rejected.map((x) => x.reason)).toEqual([expect.stringContaining('首次采集')]);
+  });
+
+  it('首次采集撞上没登录：不上锁、整轮停下；那一页照算今天的页数，但不算首次采集 —— 登录后再采还有那 1 页', async () => {
+    db.prepare("DELETE FROM platform_safety_state WHERE platform = 'boss'").run();
+    const out = site({ [SEARCH]: BOSS_LOGGED_OUT_HTML });
+    await expect(collectViaCdp(db, src({ keywords: ['后端', '前端'] }), { bridge: new HostBrowserBridge(out.host), sleepImpl: noSleep }))
+      .rejects.toThrow(LoginRequired);
+    expect(lockState(db, 'boss').locked).toBe(false);
+    expect(out.opened).toHaveLength(1);
+    expect(out.pages.size).toBe(0);
+    expect(usedToday(db, 'boss')).toBe(1);
+    expect(firstRunState(db, 'boss')).toMatchObject({ pending: true, attempts: 0 });
+
+    // 登录好了再点一次：首次采集那 1 页还在
+    const f = site();
+    const r = await collectViaCdp(db, src(), { bridge: new HostBrowserBridge(f.host), sleepImpl: noSleep });
+    expect(r.postings).toHaveLength(1);
+    expect(firstRunState(db, 'boss').attempts).toBe(1);
+  });
+
+  it('列表读得到、详情页要登录：不上锁，后面的详情页不再开，收摘要并说出来', async () => {
+    const f = site({ [BOSS_DETAIL_URL]: BOSS_LOGGED_OUT_HTML });
+    const r = await collectViaCdp(db, src(), { bridge: new HostBrowserBridge(f.host), sleepImpl: noSleep, scrolls: 0 });
+    expect(r.postings).toHaveLength(2);
+    expect(r.postings.every((p) => p.collected_by === 'boss-dom@1')).toBe(true);
+    expect(f.opened).toEqual([expect.stringContaining('/web/geek/job'), BOSS_DETAIL_URL]);
+    expect(r.rejected.some((x) => x.reason.startsWith('详情页停在这里') && x.reason.includes('未登录'))).toBe(true);
+    expect(lockState(db, 'boss').locked).toBe(false);
   });
 
   it('详情页预算用完就停：后面的收摘要，并且说出来', async () => {

@@ -683,12 +683,13 @@ function bossResume(db: Db): UploadResume | null {
   return r?.kind === 'general' ? r : null;
 }
 
-interface BossState { url: string; title: string; root: boolean; overlayText: string; bodyText: string; notes: string[] }
+interface BossState { url: string; title: string; root: boolean; login: boolean; overlayText: string; bodyText: string; notes: string[] }
 
 async function bossState(bridge: BrowserBridge, tabId: string): Promise<BossState> {
   const r = (await bridge.exec(tabId, BOSS_CHAT_STATE_JS)) as Partial<BossState> | null;
   return {
-    url: r?.url ?? '', title: r?.title ?? '', root: Boolean(r?.root), overlayText: r?.overlayText ?? '', bodyText: r?.bodyText ?? '',
+    url: r?.url ?? '', title: r?.title ?? '', root: Boolean(r?.root), login: Boolean(r?.login),
+    overlayText: r?.overlayText ?? '', bodyText: r?.bodyText ?? '',
     notes: Array.isArray(r?.notes) ? r!.notes : [],
   };
 }
@@ -708,7 +709,10 @@ async function lookBoss(db: Db, bridge: BrowserBridge, tabId: string): Promise<B
   const st = await bossState(bridge, tabId);
   const ps = await pageState(bridge, tabId);
   // 先认登录：BOSS 的登录弹层里有「验证码登录」，按风控关键字认会被当成验证、锁上整个平台
-  if (ps.loginWall || /\/web\/user\/|\/passport\//i.test(pathOf(st.url))) return { kind: 'login', url: st.url };
+  // 安全校验页的地址也在 /passport/ 底下，交给 bossPageRisk 认；没认出岗位、看得见「登录/注册」的也是要登录
+  if (ps.loginWall || /\/web\/user\/|\/passport\/(?!zp\/security)/i.test(pathOf(st.url)) || (st.login && !st.root)) {
+    return { kind: 'login', url: st.url };
+  }
   const risk = bossPageRisk(st);
   if (risk.blocked) {
     trip(db, 'boss', risk.lock ?? 'captcha', risk.reason ?? '自动投递时出现验证');

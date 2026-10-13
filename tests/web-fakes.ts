@@ -162,6 +162,24 @@ export const BOSS_EMPTY_HTML = `<!doctype html><html><head><title>BOSS直聘</ti
 <div class="search-job-result"><div class="job-empty-wrapper">没有找到相关职位，换个关键词试试</div></div>
 </body></html>`;
 
+/**
+ * 没登录时的新版列表页（2026-10-13 对着真实页面摆的）：页头「登录/注册」，结果区是空结果加「立即登录」，
+ * 底部嵌着登录框，写着「发送验证码」「首次验证通过即注册」—— 拿正文碰风控关键字就是「验证」
+ */
+export const BOSS_LOGGED_OUT_HTML = `<!doctype html><html><head><title>「杭州招聘」-2026年杭州人才招聘信息 - BOSS直聘</title></head><body>
+<div id="header"><div class="user-nav"><a class="link-sign-resume" href="https://www.zhipin.com/web/user/">我要找工作</a>
+  <a class="btn btn-outline header-login-btn" href="https://www.zhipin.com/web/user/">登录/注册</a></div></div>
+<div class="search-job-result"><div class="job-empty-wrapper"><div class="job-empty-box">
+  <p>没有更多职位，尝试登录查看全部职位</p><a class="login-btn" href="javascript:;">立即登录</a>
+</div></div></div>
+<div class="login-entry"><p>APP扫码登录</p><p>登录立即与BOSS沟通</p><p>首次验证通过即注册BOSS直聘账号</p>
+  <span>+86</span><a href="javascript:;">发送验证码</a><a href="javascript:;">登录/注册</a></div>
+</body></html>`;
+
+/** 登录之后的页头里还留着那颗按钮，只是藏着 */
+export const bossHiddenLoginHtml = (inner: string): string =>
+  inner.replace('<body>', '<body><a class="header-login-btn" style="display:none" href="https://www.zhipin.com/web/user/">登录/注册</a>');
+
 /** 改了版的列表页：卡片换了类名，旧选择器一个都对不上 */
 export const BOSS_REDESIGNED_HTML = `<!doctype html><html><head><title>BOSS直聘</title></head><body>
 <div class="job-feed"><div class="feed-item"><span class="t">后端开发</span><span class="c">某某科技</span></div></div>

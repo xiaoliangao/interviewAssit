@@ -15,6 +15,7 @@ import {
   CdpNotImplemented,
   DETAIL_SUFFIX,
   DomModeUnsupported,
+  LoginRequired,
   type CapturedResponse,
   type CdpSite,
   type DomMatcher,
@@ -297,11 +298,16 @@ async function collectViaDom(
           if (firstRun && parsed.length > postings.length) {
             rejected.push({
               reason:
-                `首轮闸门：这一页有 ${parsed.length} 条，只收了 ${postings.length} 条。` +
-                '看过之后放行，下次才会全收。',
+                `首次采集：本页共 ${parsed.length} 条，仅收录 ${postings.length} 条。` +
+                '确认结果后，下次将全部收录。',
             });
           }
         } catch (e) {
+          // 没登录：整轮停下（别的关键词也是登录页），不上锁。记成 login，这一页就不算首次采集
+          if (e instanceof LoginRequired) {
+            record(db, source.site, 'login', '未登录');
+            throw e;
+          }
           // 结构认不出不上锁：改版和风控是两回事，混在一起会让改版误触发一个只能手动解的锁
           rejected.push({ reason: (e as Error).message.split('\n')[0] ?? '解析失败' });
         }
@@ -379,6 +385,14 @@ async function fillDetails(
         out.push(withDetail(p, dom.parseDetailDom(raw)));
         record(db, source.site, 'ok', p.platform_job_id);
       } catch (e) {
+        if (e instanceof LoginRequired) {
+          // 列表读得到、详情要登录：后面的详情页也一样，不再开
+          record(db, source.site, 'login', p.platform_job_id);
+          rejected.push({ reason: `详情页停在这里：${e.message}` });
+          stopped = true;
+          out.push(p);
+          continue;
+        }
         rejected.push({ reason: `详情页「${p.title}」：${(e as Error).message.split('\n')[0] ?? '解析失败'}` });
         record(db, source.site, 'unrecognized', p.platform_job_id);
         out.push(p);

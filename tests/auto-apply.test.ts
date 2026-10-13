@@ -8,7 +8,7 @@ import {
   type Db, type HostCall, type Provider,
 } from '@assit/core';
 import { stubPage, type StubElement } from './dom-stub.js';
-import { BOSS_RISK_HTML, bossDetailHtml, fakeWebHost } from './web-fakes.js';
+import { BOSS_LOGGED_OUT_HTML, BOSS_RISK_HTML, bossDetailHtml, fakeWebHost } from './web-fakes.js';
 import { recordApp } from './helpers.js';
 
 /**
@@ -532,6 +532,14 @@ describe('自动投递 · BOSS：只点「立即沟通」，发的是你在 BOSS
     addJob('b1', '丙公司', BOSS);
     const LOGIN = '<div class="boss-popup__wrapper" data-rect="300,100,400,300"><div>扫码登录</div><div>验证码登录</div><div>密码登录</div></div>';
     const r = await runAll('direct', { [BOSS]: bossPage({ extra: LOGIN }) });
+    expect(r.v.stop).toBe('login');
+    expect(effectiveLock(db, 'boss')).toBeNull();
+    expect(r.sh.clicked).toEqual([]);
+  });
+
+  it('没登录时开到的岗位页（页头「登录/注册」、底部登录框写着「发送验证码」）：是登录，不是验证，不上锁', async () => {
+    addJob('b1', '丙公司', BOSS);
+    const r = await runAll('direct', { [BOSS]: BOSS_LOGGED_OUT_HTML });
     expect(r.v.stop).toBe('login');
     expect(effectiveLock(db, 'boss')).toBeNull();
     expect(r.sh.clicked).toEqual([]);

@@ -128,9 +128,11 @@ export interface FirstRunState {
 
 export function firstRunState(db: Db, platform: string): FirstRunState {
   const r = row(db, platform);
+  // 开到登录页的那一页不算：什么都没看到，没有可确认的东西；不然登录之后再采，闸门说「首次采集待确认」，
+  // 你只能对着空结果点确认。今天的页数照算（usedToday 不看 outcome）
   const attempts = (
     db
-      .prepare('SELECT COUNT(*) n FROM platform_access_events WHERE platform = ?')
+      .prepare("SELECT COUNT(*) n FROM platform_access_events WHERE platform = ? AND outcome IS NOT 'login'")
       .get(platform) as { n: number }
   ).n;
   return {
