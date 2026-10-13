@@ -64,6 +64,13 @@ export class StubElement extends StubNode {
   constructor(readonly localName: string) { super(); this.nodeType = 1; }
 
   get tagName(): string { return this.localName.toUpperCase(); }
+  /** 可编辑区（contenteditable）写字就是换掉里面的字：BOSS 聊天页的输入框可能是这一种 */
+  override get textContent(): string { return super.textContent; }
+  set textContent(x: string) {
+    const t = new StubText(String(x));
+    t.parentNode = this;
+    this.childNodes = [t];
+  }
   getAttribute(k: string): string | null { return this.attrs.get(k.toLowerCase()) ?? null; }
   setAttribute(k: string, v: string): void { this.attrs.set(k.toLowerCase(), String(v)); }
   removeAttribute(k: string): void { this.attrs.delete(k.toLowerCase()); }
@@ -375,7 +382,7 @@ export function stubPage(html: string, url = 'https://example.test/'): StubPage 
       visibility: e.styleOf('visibility') || 'visible', opacity: e.styleOf('opacity') || '1',
     }),
     HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement,
-    Event: StubEvent, KeyboardEvent: StubEvent, FocusEvent: StubEvent, File: StubFile, DataTransfer: StubDataTransfer,
+    Event: StubEvent, KeyboardEvent: StubEvent, FocusEvent: StubEvent, InputEvent: StubEvent, File: StubFile, DataTransfer: StubDataTransfer,
     atob: (s: string) => Buffer.from(s, 'base64').toString('latin1'),
   });
   return page;

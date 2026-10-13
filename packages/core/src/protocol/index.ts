@@ -29,7 +29,8 @@ import type { DetectResult } from '../collectors/detect.js';
 import type { AgentGoal, AgentRunView, AgentSetup } from '../usecases/collect-agent.js';
 import type { FindSiteView } from '../usecases/find-site.js';
 import type { FormAgentView, FormCheckReport } from '../usecases/form-agent.js';
-import type { AutoApplyView } from '../usecases/auto-apply.js';
+import type { AutoApplyView, ChatWriteCheck } from '../usecases/auto-apply.js';
+import type { GreetingDraft } from '../usecases/greeting.js';
 import type { FormFixtureView } from '../forms/fixtures.js';
 import type { DeleteJobsResult } from '../jobs/manage.js';
 import type { JobCounts } from '../jobs/query.js';
@@ -523,8 +524,11 @@ export interface IpcProtocol {
   'auto-apply:start': { params: [input: { mode: 'review' | 'direct' }]; result: AutoApplyView };
   /** 走一步：开详情页 / 点进申请表 / 填一屏 / 提交（BOSS 上是点「立即沟通」），一次一件。和采集共用一把锁 */
   'auto-apply:step': { params: [runId: string]; result: AutoApplyView };
-  /** 审核过的那一份：替你点提交（BOSS 上是点「立即沟通」） */
-  'auto-apply:confirm': { params: [runId: string, jobId: string]; result: AutoApplyView };
+  /**
+   * 审核过的那一份：替你点提交。BOSS 上是点「立即沟通」、在聊天页写进你确认过的那句招呼语（greeting：侧栏里改过的；
+   * 不传就是草稿原样）—— 审核后提交写进去就停、由你按「发送」，直接提交替你点「发送」
+   */
+  'auto-apply:confirm': { params: [runId: string, jobId: string, greeting?: string]; result: AutoApplyView };
   'auto-apply:skip': { params: [runId: string, jobId: string]; result: AutoApplyView };
   /** 「未确认」的那一份你在页面上看过、确实发出去了：按当时传的那一版记投递 */
   'auto-apply:mark-sent': { params: [runId: string, jobId: string]; result: AutoApplyView };
@@ -533,6 +537,10 @@ export interface IpcProtocol {
   'auto-apply:stop': { params: [runId: string]; result: AutoApplyView };
   /** 最近一轮（外壳重画时取回） */
   'auto-apply:current': { params: []; result: AutoApplyView | null };
+  /** 给一个岗位写一句招呼语（模型写、过闸门，没过用模板）。不开页、不发 */
+  'greeting:draft': { params: [jobId: string]; result: GreetingDraft };
+  /** 自检用（`--greet-check`）：在你点开的已有对话里写一句、读回、擦掉，不点「发送」 */
+  'web:chat-check': { params: [tabId: string, text: string]; result: ChatWriteCheck };
 }
 
 
@@ -885,4 +893,6 @@ export const CHANNELS = [
   'auto-apply:resume',
   'auto-apply:stop',
   'auto-apply:current',
+  'greeting:draft',
+  'web:chat-check',
 ] as const satisfies readonly Channel[];

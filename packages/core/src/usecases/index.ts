@@ -10,6 +10,7 @@ export * as ucWeb from './web.js';
 export * as ucForm from './form.js';
 export * as ucFormAgent from './form-agent.js';
 export * as ucAutoApply from './auto-apply.js';
+export * as ucGreeting from './greeting.js';
 export * as ucKb from './kb.js';
 export * as ucAgent from './collect-agent.js';
 export * as ucFindSite from './find-site.js';

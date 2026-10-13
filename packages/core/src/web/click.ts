@@ -83,7 +83,7 @@ export class ClickStale extends Error {
  *
  * 登录、验证、滑块、付款、删除无论说是为了什么都不点：登录由人来，验证遇到就停（不绕过风控）
  */
-export type ClickIntent = 'entry' | 'next' | 'consent' | 'submit' | 'confirm' | 'chat';
+export type ClickIntent = 'entry' | 'next' | 'consent' | 'submit' | 'confirm' | 'chat' | 'send';
 
 const INTENT_WORDS: Record<ClickIntent, RegExp> = {
   // 岗位详情页上进申请表的那一颗
@@ -99,10 +99,13 @@ const INTENT_WORDS: Record<ClickIntent, RegExp> = {
   // BOSS 岗位页上打招呼的那一颗（2026-10-13 用户：「完善官网自动网申 + Boss」）。
   // 「继续沟通」不算：那是聊过的，点它只是进聊天页；「发送简历」「交换微信」这类聊天里的动作更不算
   chat: /^(立即沟通|立即开聊|开始沟通|打招呼|立即打招呼)$/,
+  // BOSS 聊天页上发出你确认过的那句招呼语（2026-10-13 用户要「App 按岗位写一句」）。只认「发送」两个字：
+  // 「发送简历」「发送附件」不是它。只在聊天页、只在写进去的字读回无误之后才点（usecases/auto-apply.ts 的 chatSend）
+  send: /^发送$/,
 };
 
 const INTENT_LABEL: Record<ClickIntent, string> = {
-  entry: '申请入口', next: '下一步', consent: '同意 / 承诺的勾选', submit: '提交', confirm: '确认', chat: '立即沟通',
+  entry: '申请入口', next: '下一步', consent: '同意 / 承诺的勾选', submit: '提交', confirm: '确认', chat: '立即沟通', send: '发送',
 };
 
 /** 说是为了什么也不点的字 */

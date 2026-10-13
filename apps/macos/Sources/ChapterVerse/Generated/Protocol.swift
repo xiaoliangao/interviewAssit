@@ -349,8 +349,9 @@ public struct AutoApplyItem: Codable, Sendable {
     public let consented: [String]
     public let applicationId: String?
     public let resumeLabel: String?
+    public let greeting: GreetingDraft?
 
-    public init(jobId: String, company: String, title: String, channel: AutoApplyItem_channel, status: AutoApplyItem_status, why: String? = nil, url: String? = nil, tabId: String? = nil, form: FormAgentView? = nil, consented: [String], applicationId: String? = nil, resumeLabel: String? = nil) {
+    public init(jobId: String, company: String, title: String, channel: AutoApplyItem_channel, status: AutoApplyItem_status, why: String? = nil, url: String? = nil, tabId: String? = nil, form: FormAgentView? = nil, consented: [String], applicationId: String? = nil, resumeLabel: String? = nil, greeting: GreetingDraft? = nil) {
         self.jobId = jobId
         self.company = company
         self.title = title
@@ -363,6 +364,7 @@ public struct AutoApplyItem: Codable, Sendable {
         self.consented = consented
         self.applicationId = applicationId
         self.resumeLabel = resumeLabel
+        self.greeting = greeting
     }
 }
 
@@ -703,6 +705,30 @@ public struct BridgeStatus: Codable, Sendable {
         self.ok = ok
         self.detail = detail
         self.install = install
+    }
+}
+
+public struct ChatWriteCheck: Codable, Sendable {
+    public let url: String
+    public let input: Bool
+    public let header: String
+    public let mine: Double
+    public let wrote: Bool
+    public let readBack: String
+    public let send: Bool
+    public let cleared: Bool
+    public let error: String?
+
+    public init(url: String, input: Bool, header: String, mine: Double, wrote: Bool, readBack: String, send: Bool, cleared: Bool, error: String? = nil) {
+        self.url = url
+        self.input = input
+        self.header = header
+        self.mine = mine
+        self.wrote = wrote
+        self.readBack = readBack
+        self.send = send
+        self.cleared = cleared
+        self.error = error
     }
 }
 
@@ -2858,6 +2884,26 @@ public enum GhStatus_tier: String, Codable, Sendable, CaseIterable {
     case anonymous = "anonymous"
 }
 
+public struct GreetingDraft: Codable, Sendable {
+    public let text: String
+    public let source: GreetingDraft_source
+    public let claimIds: [String]
+    public let fallback: String?
+
+    public init(text: String, source: GreetingDraft_source, claimIds: [String], fallback: String? = nil) {
+        self.text = text
+        self.source = source
+        self.claimIds = claimIds
+        self.fallback = fallback
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum GreetingDraft_source: String, Codable, Sendable, CaseIterable {
+    case model = "model"
+    case template = "template"
+}
+
 public struct GuardBlessResult: Codable, Sendable {
     public let clearedAt: String?
 
@@ -4263,6 +4309,7 @@ public enum ModelGate_task: String, Codable, Sendable, CaseIterable {
     case site_finder = "site_finder"
     case form_fill = "form_fill"
     case claim_extract = "claim_extract"
+    case greeting = "greeting"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -4864,6 +4911,7 @@ public enum ProvidersGateArg0: String, Codable, Sendable, CaseIterable {
     case site_finder = "site_finder"
     case form_fill = "form_fill"
     case claim_extract = "claim_extract"
+    case greeting = "greeting"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -7120,10 +7168,11 @@ public extension SidecarClient {
     }
 
     /// `auto-apply:confirm`
-    public func autoApplyConfirm(_ a0: String, _ a1: String) async throws -> AutoApplyView {
+    public func autoApplyConfirm(_ a0: String, _ a1: String, _ a2: String?) async throws -> AutoApplyView {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         args.append(try JSONValue(a1))
+        args.append(try JSONValue(a2))
         return try await call("auto-apply:confirm", args)
     }
 
@@ -7512,6 +7561,13 @@ public extension SidecarClient {
         args.append(try JSONValue(a0))
         args.append(try JSONValue(a1))
         return try await call("form:plan", args)
+    }
+
+    /// `greeting:draft`
+    public func greetingDraft(_ a0: String) async throws -> GreetingDraft {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("greeting:draft", args)
     }
 
     /// `guard:bless`
@@ -8444,6 +8500,14 @@ public extension SidecarClient {
     public func webCapabilities() async throws -> WebCapabilities {
         let args: [JSONValue] = []
         return try await call("web:capabilities", args)
+    }
+
+    /// `web:chat-check`
+    public func webChatCheck(_ a0: String, _ a1: String) async throws -> ChatWriteCheck {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("web:chat-check", args)
     }
 
     /// `web:check`

@@ -16,7 +16,7 @@ import {
   ucForm,
   ucAgent,
   ucFindSite,
-  ucFormAgent, ucAutoApply,
+  ucFormAgent, ucAutoApply, ucGreeting,
   FORM_FIXTURES,
   HostBrowserBridge,
   webClickCheck,
@@ -484,13 +484,15 @@ export function registerHandlers(): void {
   on('auto-apply:start', (input: { mode: 'review' | 'direct' }) => ucAutoApply.startAutoApply(getDb(), { mode: input.mode }));
   on('auto-apply:step', (runId: string) =>
     exclusiveWait('自动投递', () => ucAutoApply.stepAutoApply(getDb(), runId, { bridge: webBridge() })));
-  on('auto-apply:confirm', (runId: string, jobId: string) =>
-    exclusiveWait('自动投递', () => ucAutoApply.confirmAutoApplyItem(getDb(), runId, jobId, { bridge: webBridge() })));
+  on('auto-apply:confirm', (runId: string, jobId: string, greeting?: string) =>
+    exclusiveWait('自动投递', () => ucAutoApply.confirmAutoApplyItem(getDb(), runId, jobId, { bridge: webBridge() }, greeting)));
   on('auto-apply:skip', (runId: string, jobId: string) => ucAutoApply.skipAutoApplyItem(runId, jobId));
   on('auto-apply:mark-sent', (runId: string, jobId: string) => ucAutoApply.markAutoApplySent(getDb(), runId, jobId));
   on('auto-apply:resume', (runId: string) => ucAutoApply.resumeAutoApply(runId));
   on('auto-apply:stop', (runId: string) => ucAutoApply.stopAutoApply(runId));
   on('auto-apply:current', () => ucAutoApply.currentAutoApply());
+  on('greeting:draft', (jobId: string) => ucGreeting.draftGreeting(getDb(), jobId, { db: getDb() }));
+  on('web:chat-check', (tabId: string, text: string) => ucAutoApply.chatWriteCheck(webBridge(), tabId, text));
 
   on('score:run', (force?: boolean) => ucIngest.scoreAll(getDb(), { force: Boolean(force) }));
 

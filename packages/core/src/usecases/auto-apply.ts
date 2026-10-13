@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { BrowserBridge } from '../collectors/bridge/types.js';
 import type { Db } from '../db/index.js';
 import { listQueue, preflight, recordApplication } from '../apply/index.js';
-import { BOSS_CHAT_STATE_JS, bossPageRisk } from '../collectors/matchers.js';
+import { BOSS_CHAT_PAGE_JS, BOSS_CHAT_STATE_JS, bossChatWriteJs, bossPageRisk } from '../collectors/matchers.js';
 import { GuardBlocked, actionsToday, effectiveLock, firstRunState, reserve, trip } from '../guard/access.js';
 import { BOSS_PLATFORMS } from '../jobs/query.js';
 import { newId } from '../util/hash.js';
@@ -12,6 +12,7 @@ import { APPLY_STATE_JS } from '../web/form-scripts.js';
 import { CLICKABLES_JS, type Clickable } from '../web/scripts.js';
 import { realSleep } from './agent-kit.js';
 import { startFormAgent, stepFormAgent, type FormAgentDeps, type FormAgentView } from './form-agent.js';
+import { draftGreeting, editedGreetingProblem, type GreetingDraft } from './greeting.js';
 import { uploadDefault, type UploadResume } from './web.js';
 
 /**
@@ -64,6 +65,10 @@ export interface AutoApplyItem {
   applicationId: string | null;
   /** 这一份传的（BOSS：投递记录里存的）是哪一版简历。没有就记不了投递 */
   resumeLabel: string | null;
+  /**
+   * BOSS：要发的那句招呼语的草稿（2026-10-13）。开岗位页时写好，你在侧栏看过、可以改，点「打招呼」才发。官网的是 null
+   */
+  greeting: GreetingDraft | null;
 }
 
 export interface AutoApplyView {
@@ -86,6 +91,10 @@ interface Item extends Omit<AutoApplyItem, 'resumeLabel'> {
   entryTries: number;
   /** 给这个岗位传的那一份（为它定制的 → 通用版 → 别的），进申请表时定 */
   resume: UploadResume | null;
+  /** BOSS：你点「打招呼」时确认的那一句（可能改过）。null = 还没确认 */
+  greetingText: string | null;
+  /** 那一句已经写进了聊天框（发出去了，或者等你按「发送」）。记投递时才把它存进快照 */
+  wrote: boolean;
 }
 
 interface Run {
@@ -144,7 +153,8 @@ export class EmptyQueue extends Error {
 function view(run: Run): AutoApplyView {
   return {
     runId: run.runId, mode: run.mode, cursor: run.cursor, done: run.done, stop: run.stop, message: run.message, deferred: run.deferred,
-    items: run.items.map(({ postingId: _p, formRunId: _f, entryTries: _e, resume, ...it }) => ({ ...it, resumeLabel: resume?.label ?? null })),
+    items: run.items.map(({ postingId: _p, formRunId: _f, entryTries: _e, greetingText: _g, wrote: _w, resume, ...it }) =>
+      ({ ...it, resumeLabel: resume?.label ?? null })),
   };
 }
 
@@ -188,6 +198,7 @@ export function startAutoApply(db: Db, input: AutoApplyStartInput): AutoApplyVie
     items: take.map((q) => ({
       jobId: q.jobId, company: q.company, title: q.title, channel: channelOf(db, q.jobId), status: 'pending', why: null, url: null, tabId: null,
       form: null, consented: [], applicationId: null, postingId: null, formRunId: null, entryTries: 0, resume: null,
+      greeting: null, greetingText: null, wrote: false,
     })),
   };
   runs.set(run.runId, run);
@@ -295,7 +306,9 @@ export async function stepAutoApply(db: Db, runId: string, deps: AutoApplyDeps):
             return view(run);
           }
           it.resume = run.resumeOverride ? { ...run.resumeOverride, versionId: null, kind: 'general' } : bossResume(db);
-          if (run.mode === 'direct' && it.resume) { it.status = 'submitting'; return view(run); }
+          // 招呼语先写成草稿、停在这里等你确认 —— 两种模式都一样（DESIGN §7.2：叙事字段先展示、人确认后再写入）。
+          // 模式只管确认之后谁按「发送」
+          it.greeting = await draftGreeting(db, it.jobId, run.profile ? { ...deps, facts: { profile: run.profile, claims: [] } } : deps);
           it.status = 'review';
           it.why = it.resume ? null : BOSS_NO_RESUME;
           return next();
@@ -398,13 +411,20 @@ export async function stepAutoApply(db: Db, runId: string, deps: AutoApplyDeps):
 }
 
 /** 审核模式（或缺项退回审核）的那一份，你看过之后点「提交」 */
-export async function confirmAutoApplyItem(db: Db, runId: string, jobId: string, deps: AutoApplyDeps): Promise<AutoApplyView> {
+export async function confirmAutoApplyItem(
+  db: Db, runId: string, jobId: string, deps: AutoApplyDeps, greeting?: string,
+): Promise<AutoApplyView> {
   const run = runs.get(runId);
   if (!run) throw new AutoApplyNotFound();
   run.touched = Date.now();
   const it = run.items.find((x) => x.jobId === jobId);
   if (!it || it.status !== 'review' || !it.tabId) return view(run);
   if (it.channel === 'boss') {
+    // 你在侧栏看过（可能改过）的那一句。没传就是草稿原样
+    const text = (greeting ?? it.greeting?.text ?? '').trim();
+    const bad = editedGreetingProblem(text);
+    if (bad) { it.why = bad; return view(run); }
+    it.greetingText = text;
     // 这一轮可能已经跑完了，不再整轮停下：话留在这一行上，处理好了再点一次
     const said = await greet(db, run, it, deps, 'auto-apply:confirm');
     if (said === 'login') { it.status = 'review'; it.why = '需要登录 BOSS 直聘。请在内置浏览器中登录后再点「打招呼」。'; }
@@ -430,7 +450,7 @@ export function markAutoApplySent(db: Db, runId: string, jobId: string): AutoApp
   if (id) {
     it.status = 'submitted';
     it.applicationId = id;
-    it.why = it.channel === 'boss' ? '你确认招呼已发出' : '你确认已投递';
+    it.why = it.channel === 'boss' ? (it.wrote ? '你确认招呼语已发送' : '你确认招呼已发出') : '你确认已投递';
   }
   return view(run);
 }
@@ -622,10 +642,19 @@ function record(db: Db, run: Run, it: Item, gesture: string): string | null {
         gesture,
         note: `自动投递（${run.mode === 'direct' ? '直接提交' : '审核后提交'}），本轮开始于 ${run.startedAt}`
           + (it.consented.length ? `；代为勾选：${it.consented.join('；')}` : '')
-          + (gesture === 'auto-apply:checked' ? '；点击后未看到成功提示，你在页面上看过后确认已发出' : '')
-          // 招呼语不记：发出去的是你在 BOSS 上设置的那句，页面上看不见它。简历这一栏是认定不是事实，写明白
-          + (boss ? '；在 BOSS 上点「立即沟通」打招呼，招呼语为 BOSS 上的设置；对方先看到 BOSS 上的在线简历，此处存采用的通用版简历' : ''),
+          + (gesture === 'auto-apply:checked'
+            ? (boss && it.wrote ? '；招呼语写进聊天框后，由你在页面上发送并确认' : '；点击后未看到成功提示，你在页面上看过后确认已发出')
+            : '')
+          // 写进聊天框的那一句存进快照（greeting.txt）；没写的（BOSS 自己发了你在 BOSS 上设的那句）页面上看不见它，不记。
+          // 简历这一栏是认定不是事实，写明白
+          + (boss
+            ? (it.wrote
+              ? `；在 BOSS 上点「立即沟通」后在聊天页发送招呼语（${greetingOrigin(it)}）`
+              : '；在 BOSS 上点「立即沟通」打招呼，招呼语为 BOSS 上的设置')
+              + '；对方先看到 BOSS 上的在线简历，此处存采用的通用版简历'
+            : ''),
       },
+      ...(boss && it.wrote && it.greetingText ? { greeting: it.greetingText } : {}),
       ...(boss ? {} : { formDomain: host(it.form?.url ?? it.url ?? ''), formUrl: it.form?.url ?? it.url ?? undefined }),
     });
     return r.id;
@@ -651,6 +680,8 @@ const BOSS_NO_RESUME = '没有采用的通用版简历，打招呼后无法记�
 const BOSS_SENT = /已向.{0,16}发送|发送成功|打招呼成功|已打招呼|消息已发送/;
 const BOSS_LIMIT = /上限|明天再来|次数已用完|已用完|已达.{0,4}(次数|人数)/;
 const BOSS_NEED_RESUME = /完善.{0,8}简历|简历.{0,6}(不完整|未完善|待完善)|请先.{0,8}简历/;
+/** BOSS 替你发了你在 BOSS 上设的招呼语：这一句就不再发（2026-10-13 用户选的：关掉 BOSS 的自动招呼语，App 不和它叠着发） */
+const BOSS_AUTO_GREETED = 'BOSS 已自动发出你在 BOSS 上设置的招呼语，这句没有再发。要发这句，请先在 BOSS 上关闭自动招呼语。';
 
 /** BOSS 这一轮还能不能打招呼。不能就返回原因（暂停了、首次采集没确认、今天的次数到了） */
 function bossHold(db: Db, run: Run): string | null {
@@ -749,6 +780,9 @@ async function greet(db: Db, run: Run, it: Item, deps: AutoApplyDeps, gesture: s
 
   const before = await bossState(bridge, tab);
   const hadChatted = (await listClickables(bridge, tab)).some((c) => squash(c.text) === '继续沟通');
+  // 你确认过的那一句。null 是只点「立即沟通」的旧路（发 BOSS 上设的招呼语），确认时总会给，留着防半路的旧状态
+  const own = it.greetingText;
+  const tabsBefore = new Set((await bridge.tabs()).map((t) => t.tabId));
   const blocked = book(db, run, 'greet');
   if (blocked) { it.status = 'skipped'; it.why = blocked; return null; }
 
@@ -774,7 +808,7 @@ async function greet(db: Db, run: Run, it: Item, deps: AutoApplyDeps, gesture: s
     const sent = said(BOSS_SENT);
     if (sent) {
       it.status = 'submitted';
-      it.why = sent.slice(0, 60);
+      it.why = own ? BOSS_AUTO_GREETED : sent.slice(0, 60);
       it.applicationId = record(db, run, it, gesture);
       return null;
     }
@@ -788,7 +822,9 @@ async function greet(db: Db, run: Run, it: Item, deps: AutoApplyDeps, gesture: s
     const need = said(BOSS_NEED_RESUME);
     if (need) { it.status = 'review'; it.why = `BOSS 提示：${need.slice(0, 60)}`; return null; }
     // 聊天页里是聊天记录，不拿它去碰风控关键字（对方一句「需要验证一下」就会锁上整个平台）
-    if (/\/web\/geek\/chat/i.test(pathOf(st.url))) {
+    const chat = /\/web\/geek\/chat/i.test(pathOf(st.url)) ? tab : await newChatTab(bridge, tabsBefore);
+    if (chat) {
+      if (own) return chatSend(db, run, it, deps, chat, gesture);
       it.status = 'unconfirmed';
       it.why = `已进入 BOSS 聊天页，未看到发送提示。${checkThen(it).replace('页面上', '聊天页')}`;
       return null;
@@ -800,14 +836,159 @@ async function greet(db: Db, run: Run, it: Item, deps: AutoApplyDeps, gesture: s
       it.why = `点击后出现了验证，不确定是否已发出。${checkThen(it)}`;
       return 'risk';
     }
-    if (!hadChatted && (await listClickables(bridge, tab)).some((c) => squash(c.text) === '继续沟通')) {
+    const cont = hadChatted ? undefined : (await listClickables(bridge, tab)).find((c) => squash(c.text) === '继续沟通');
+    if (cont) {
+      if (own) {
+        // 关了自动招呼语时，点完多半只是按钮变成「继续沟通」、什么都没发。它指向聊天页就照着地址开（和人在地址栏里敲一样，先记账）
+        const href = cont.href ?? '';
+        if (!/\/web\/geek\/chat/i.test(href) || !onBoss(href)) return notSent(it, '已点「立即沟通」，没有进入聊天页。');
+        const hold = book(db, run, 'view');
+        if (hold) return notSent(it, `已点「立即沟通」，没有打开聊天页（${hold}）。`);
+        const opened = await bridge.open(href, { background: false });
+        return chatSend(db, run, it, deps, opened.tabId, gesture);
+      }
       it.status = 'submitted';
       it.why = '已打招呼';
       it.applicationId = record(db, run, it, gesture);
       return null;
     }
   }
+  if (own) return notSent(it, '已点「立即沟通」，没有进入聊天页。');
   it.status = 'unconfirmed';
   it.why = `已点击「立即沟通」，未看到发送提示。${checkThen(it)}`;
+  return null;
+}
+
+/** 点完「立即沟通」开出来的新标签页里，有没有聊天页 */
+async function newChatTab(bridge: BrowserBridge, before: Set<string>): Promise<string | null> {
+  const t = (await bridge.tabs()).find((x) => !before.has(x.tabId) && /\/web\/geek\/chat/i.test(pathOf(x.url)) && onBoss(x.url));
+  return t?.tabId ?? null;
+}
+
+/** 招呼语没发出去：说清卡在哪，留给你在聊天页里发 */
+function notSent(it: Item, why: string): null {
+  it.status = 'unconfirmed';
+  it.why = `${why}招呼语没有发，请在聊天页里发送，${it.resume ? '发出后点「记录投递」' : '发出后到「投递进度」中记录投递'}。`;
+  return null;
+}
+
+/** 聊天页顶上那一条说的是不是这个岗位：公司名或岗位名（去掉「【27届可转正！】」这类标语）对得上一个 */
+function talksAbout(header: string, it: Item): boolean {
+  const h = squash(header);
+  if (!h) return false;
+  const company = squash(it.company);
+  const title = squash(it.title.replace(/【[^】]*】|\[[^\]]*\]/g, ''));
+  return (company.length >= 2 && h.includes(company)) || (title.length >= 2 && h.includes(title.slice(0, 8)));
+}
+
+function greetingOrigin(it: Item): string {
+  const g = it.greeting;
+  if (!g || g.text.trim() !== it.greetingText) return '你改过的招呼语';
+  return g.source === 'model' ? '按岗位写的招呼语，你确认过' : '模板拼的招呼语，你确认过';
+}
+
+interface ChatPage { url: string; root: boolean; input: boolean; inputText: string; header: string; mine: string[] }
+
+async function chatPage(bridge: BrowserBridge, tab: string): Promise<ChatPage> {
+  const r = (await bridge.exec(tab, BOSS_CHAT_PAGE_JS).catch(() => null)) as Partial<ChatPage> | null;
+  return {
+    url: r?.url ?? '', root: Boolean(r?.root), input: Boolean(r?.input), inputText: r?.inputText ?? '',
+    header: r?.header ?? '', mine: Array.isArray(r?.mine) ? r!.mine : [],
+  };
+}
+
+export interface ChatWriteCheck {
+  url: string;
+  input: boolean;
+  /** 对话顶上那一条（核对是哪个岗位的对话靠它） */
+  header: string;
+  /** 这个对话里你自己发过几条 */
+  mine: number;
+  wrote: boolean;
+  readBack: string;
+  /** 页面上有没有一颗过得了 intentVeto(…, 'send') 的「发送」—— 只看，不点 */
+  send: boolean;
+  /** 写完擦掉了：输入框读回来是空的 */
+  cleared: boolean;
+  error: string | null;
+}
+
+/**
+ * 自检用（`--greet-check`，2026-10-13）：在你点开的一个已有对话里，把一句话写进输入框、读回来、再擦掉。
+ * 不点「发送」—— 聊天页的结构没对过真实页面，这是「写得进去、找得到发送」唯一能不发出东西就验到的办法
+ */
+export async function chatWriteCheck(bridge: BrowserBridge, tab: string, text: string): Promise<ChatWriteCheck> {
+  const st = await chatPage(bridge, tab);
+  const out: ChatWriteCheck = {
+    url: st.url, input: st.input, header: st.header, mine: st.mine.length, wrote: false, readBack: '', send: false, cleared: false, error: null,
+  };
+  if (!st.input) { out.error = '没有找到输入框'; return out; }
+  if (st.inputText) { out.error = '输入框里已经有字，不动它'; return out; }
+  const w = (await bridge.exec(tab, bossChatWriteJs(text))) as { ok?: boolean; value?: string; error?: string } | null;
+  out.wrote = Boolean(w?.ok);
+  out.readBack = w?.value ?? '';
+  if (w?.error) out.error = w.error;
+  out.send = (await listClickables(bridge, tab)).some((c) => !c.dialog && intentVeto(c, 'send') === null);
+  const c = (await bridge.exec(tab, bossChatWriteJs(''))) as { ok?: boolean } | null;
+  out.cleared = Boolean(c?.ok) && !(await chatPage(bridge, tab)).inputText;
+  return out;
+}
+
+/**
+ * 聊天页上发你确认过的那一句（2026-10-13 用户：「App 按岗位写一句」，关掉 BOSS 的自动招呼语，按模式选谁按「发送」）。
+ *
+ * 写之前三道：输入框在、开着的对话对得上这个岗位（写进别人的对话就是发错了人）、这个对话里你还没发过东西
+ * （有一条就是 BOSS 替你发了自动招呼语 —— 这一句不再叠着发）。写进去之后读回来核对。
+ * 审核后提交：写进去就停，由你在页面上按「发送」、再点「记录投递」；直接提交：点「发送」（`intent: 'send'`，只认这两个字），
+ * 聊天记录里出现这一句才记投递，没出现记「未确认」、不点第二次
+ */
+async function chatSend(db: Db, run: Run, it: Item, deps: AutoApplyDeps, tab: string, gesture: string): Promise<null> {
+  const { bridge } = deps;
+  const sleep = deps.sleep ?? realSleep;
+  const text = it.greetingText!;
+  it.tabId = tab;
+  let st = await chatPage(bridge, tab);
+  for (let i = 0; i < AUTO_APPLY_LIMITS.polls && !st.input; i++) {
+    await sleep(deps.settleMs ?? AUTO_APPLY_LIMITS.pollMs);
+    st = await chatPage(bridge, tab);
+  }
+  if (!st.input) return notSent(it, '聊天页上没有找到输入框。');
+  if (!talksAbout(st.header, it)) return notSent(it, '聊天页上开着的对话对不上这个岗位。');
+  if (st.mine.length) {
+    it.status = 'submitted';
+    it.why = BOSS_AUTO_GREETED;
+    it.applicationId = record(db, run, it, gesture);
+    return null;
+  }
+  const w = (await bridge.exec(tab, bossChatWriteJs(text))) as { ok?: boolean; error?: string } | null;
+  if (!w?.ok) return notSent(it, `招呼语没有写进输入框（${w?.error ?? '读回的字对不上'}）。`);
+  it.wrote = true;
+  const after = it.resume ? '发出后点「记录投递」' : '发出后到「投递进度」中记录投递';
+  if (run.mode !== 'direct') {
+    it.status = 'unconfirmed';
+    it.why = `招呼语已写进聊天框。请在页面上按「发送」，${after}。`;
+    return null;
+  }
+  const btn = (await listClickables(bridge, tab)).find((c) => !c.dialog && intentVeto(c, 'send') === null);
+  let clicked = false;
+  if (btn) { try { await click(bridge, tab, btn, 'send'); clicked = true; } catch { /* 被盖住：留给你按 */ } }
+  if (!clicked) {
+    it.status = 'unconfirmed';
+    it.why = `招呼语已写进聊天框，没能点「发送」。请在页面上按「发送」，${after}。`;
+    return null;
+  }
+  const key = squash(text).slice(0, 24);
+  for (let i = 0; i < AUTO_APPLY_LIMITS.polls; i++) {
+    await sleep(deps.settleMs ?? AUTO_APPLY_LIMITS.pollMs);
+    st = await chatPage(bridge, tab);
+    if (st.mine.some((m) => squash(m).includes(key))) {
+      it.status = 'submitted';
+      it.why = '已发送招呼语';
+      it.applicationId = record(db, run, it, gesture);
+      return null;
+    }
+  }
+  it.status = 'unconfirmed';
+  it.why = `已点「发送」，聊天记录里没有看到这句。${checkThen(it).replace('页面上', '聊天页')}`;
   return null;
 }

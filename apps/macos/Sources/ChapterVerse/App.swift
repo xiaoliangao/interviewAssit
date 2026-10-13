@@ -2301,6 +2301,14 @@ struct Main {
             app.run()
             return
         }
+        // 招呼语：真模型写几句；CV_GREET_CHAT=1 再在你点开的已有对话里写进去、擦掉，不发（AutoApply.swift）
+        if args.contains("--greet-check") {
+            app.setActivationPolicy(.regular)
+            installMainMenu()
+            Task { @MainActor in exit(await runGreetCheck(args)) }
+            app.run()
+            return
+        }
         // 网申助手的真路自检（FormAgent.swift）：真模型、内置浏览器、合成表单
         if args.contains("--form-check") {
             app.setActivationPolicy(.regular)

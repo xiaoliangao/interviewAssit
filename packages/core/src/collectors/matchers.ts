@@ -205,6 +205,22 @@ export const BOSS_DOM = {
    * 拿正文去碰风控关键字就成了「验证」，没登录被当成风控锁上（真踩过）
    */
   login: '.header-login-btn, .job-empty-box .login-btn',
+  /**
+   * 聊天页（`/web/geek/chat`），自动投递在这里写招呼语（2026-10-13 用户要「App 按岗位写一句」）。
+   * 2026-10-13 对过没选中对话时的那一页：左边 `.user-list` 里一条条对话（没读的带 `.notice-badge`），
+   * 右边 `.chat-conversation`，没选中时里面只有 `.chat-no-data`。
+   * 选中对话之后的输入框、对话顶上那一条、自己发的消息没对过真实页面 —— 按类名里的词放宽着认，
+   * 都只在 `.chat-conversation` 里面找；认不出就不写，招呼语留给你自己发（usecases/auto-apply.ts 的 chatSend）
+   */
+  chat: {
+    root: '.chat-conversation',
+    empty: '.chat-no-data',
+    input: '#chat-input, .chat-input, [contenteditable="true"], textarea',
+    /** 对话顶上：对方、公司、岗位。写之前拿它核对开着的是不是这个岗位的对话 */
+    header: '.top-info, .chat-header, .conversation-header, [class*="top-info"], [class*="header"]',
+    /** 自己发出去的消息。有一条就说明 BOSS 已经替你发过招呼语 */
+    mine: '.item-myself, [class*="myself"], [class*="item-self"], .message-item.self',
+  },
 } as const;
 
 /** 页面里跑的公共几行：容错的选择、取字、弹层的字、认不出结构时的正文 */
@@ -311,6 +327,55 @@ export const BOSS_CHAT_STATE_JS = `(() => {
   }
   return { url: location.href, title: document.title, root: found, login: loginShown, overlayText, bodyText: bodyIf(found), notes };
 })()`;
+
+/**
+ * 聊天页上现在是什么样：开着哪个对话、输入框在不在、里面有什么、自己发过几条。
+ * 不读对方说了什么 —— 只收自己发的那几条（核对招呼语发没发出去要用），别人的话不出页面
+ */
+export const BOSS_CHAT_PAGE_JS = `(() => {
+  const S = ${JSON.stringify(BOSS_DOM)};
+  ${DOM_HELPERS}
+  const root = q(document, S.chat.root);
+  const inRoot = (sel) => root ? cands(sel).flatMap((c) => qa(root, c)).filter(seen) : [];
+  const input = inRoot(S.chat.input)[0] || null;
+  const field = input && /^(textarea|input)$/i.test(input.tagName);
+  const inputText = input ? String(field ? input.value : (input.innerText || input.textContent || '')).trim() : '';
+  const mine = inRoot(S.chat.mine).map(text).filter(Boolean).slice(-20);
+  return { url: location.href, title: document.title, root: !!root, empty: !!(root && q(root, S.chat.empty)),
+    login: loginShown, input: !!input, inputText, header: root ? first(root, S.chat.header).slice(0, 200) : '', mine, overlayText };
+})()`;
+
+/**
+ * 往聊天页的输入框里写一句，**返回读回来的字**。只写值、派 input / change ——
+ * 不派回车（BOSS 的输入框上回车就是发送），发送是外壳送的鼠标事件、过 `intentVeto(…, 'send')`。
+ * 写空串就是清掉（自检写完要擦干净）
+ */
+export function bossChatWriteJs(value: string): string {
+  return `(() => {
+  const S = ${JSON.stringify(BOSS_DOM)};
+  const v = ${JSON.stringify(value)};
+  ${DOM_HELPERS}
+  const root = q(document, S.chat.root);
+  if (!root) return { ok: false, error: '不在聊天页上' };
+  const el = cands(S.chat.input).flatMap((c) => qa(root, c)).find(seen);
+  if (!el) return { ok: false, error: '找不到输入框' };
+  const field = /^(textarea|input)$/i.test(el.tagName);
+  // 页面限的字数：写进去也会被截掉，发出去的就不是你确认的那一句
+  const max = parseInt(el.getAttribute('maxlength') || '', 10);
+  if (max > 0 && v.length > max) return { ok: false, error: '超过输入框的字数上限 ' + max };
+  if (field) {
+    const proto = /^textarea$/i.test(el.tagName) ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
+  } else {
+    if (typeof el.focus === 'function') el.focus();
+    el.textContent = v;
+  }
+  el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: v }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  const back = String(field ? el.value : (el.innerText || el.textContent || '')).trim();
+  return { ok: back === v.trim(), value: back };
+})()`;
+}
 
 const readyJs = (what: string): string => `(() => {
   const S = ${JSON.stringify(BOSS_DOM)};

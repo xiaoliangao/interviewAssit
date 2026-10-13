@@ -367,6 +367,9 @@ func runCollectCheck(_ args: [String]) async -> Int32 {
         if let u = ProcessInfo.processInfo.environment["CV_COLLECT_DETAIL"], u.hasPrefix("http") {
             return await readDetail(model, win, u)
         }
+        if let u = ProcessInfo.processInfo.environment["CV_COLLECT_OUTLINE"], u.hasPrefix("http") {
+            return await outlineOnly(model, win, u)
+        }
         let started = Date()
         // 采集开的页跑完就关了；记下它最后停在哪儿，一个都没收时好回去看
         var lastUrl = ""
@@ -416,6 +419,23 @@ private func lookAgain(_ model: AppModel, _ win: NSWindow, _ url: String) async 
     if let path = ProcessInfo.processInfo.environment["CV_COLLECT_SHOT"] {
         print("  截图：" + (await shootBrowser(win, to: path) ?? "✗ 没拍下来"))
     }
+}
+
+/// `CV_COLLECT_OUTLINE=<网址>`：照人那样开一页（不经采集、不记账），只存结构大纲、打出地址和标题 ——
+/// 不打正文（聊天页的正文是别人发给你的话）。对着没见过的页面写选择器用（2026-10-13：BOSS 聊天页的输入框和「发送」）。
+/// `CV_COLLECT_SHOT=<图>` 再拍窗口
+@MainActor
+private func outlineOnly(_ model: AppModel, _ win: NSWindow, _ url: String) async -> Int32 {
+    guard let tab = WebHost.shared.userOpen(url, newTab: true) else { return 2 }
+    try? await Task.sleep(nanoseconds: 12_000_000_000)
+    if case .string(let s)? = try? await WebHost.shared.eval(tab, "JSON.stringify([location.href, document.title])") {
+        print("  页面：\(s)")
+    }
+    if let r = try? await model.client.webOutline(tab) { print("  结构大纲：\(r.path)（\(Int(r.lines)) 行）") }
+    if let path = ProcessInfo.processInfo.environment["CV_COLLECT_SHOT"] {
+        print("  截图：" + (await shootBrowser(win, to: path) ?? "✗ 没拍下来"))
+    }
+    return 0
 }
 
 @MainActor

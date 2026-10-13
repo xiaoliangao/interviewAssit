@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   CHANNELS, FILL_JS, HOST_CHANNELS, READ_LOCATION_JS, READ_TEXT_JS, OUTLINE_JS, SCROLL_JS, SHELL_ONLY, SNAPSHOT_JS,
-  UPLOAD_BODY, UPLOAD_JS, bossDom, BOSS_CHAT_STATE_JS, PORTAL_DETAIL_JS, ucAgent,
+  UPLOAD_BODY, UPLOAD_JS, bossDom, BOSS_CHAT_STATE_JS, BOSS_CHAT_PAGE_JS, bossChatWriteJs, PORTAL_DETAIL_JS, ucAgent,
   GOOGLE_RESULTS_JS, PAGE_LD_JS, PAGE_LINKS_JS, PAGE_TEXT_JS, CLICKABLES_JS, CLICK_POINT_JS,
   FORM_OUTLINE_JS, OPTIONS_JS, DATE_PANEL_JS, TYPE_FOCUSED_JS, ESCAPE_JS, READ_REFS_JS, APPLY_STATE_JS, POPUP_PROBE_JS, ucFormAgent,
 } from '@assit/core';
@@ -213,6 +213,8 @@ describe('内置浏览器：零注入、隔离世界、页面脚本不点击', (
       'BOSS 列表就绪': bossDom.listReadyJs, 'BOSS 详情就绪': bossDom.detailReadyJs, 'BOSS 当前页': bossDom.currentJs,
       // 自动投递打招呼前后读的那一眼：只读弹层里的字，点「立即沟通」的是外壳送的鼠标事件
       'BOSS 打招呼前后': BOSS_CHAT_STATE_JS,
+      // 聊天页：读开着哪个对话、写进招呼语。「发送」是外壳送的鼠标事件，写的那一段不派回车
+      'BOSS 聊天页': BOSS_CHAT_PAGE_JS, 'BOSS 写进聊天框': bossChatWriteJs('您好'),
       '官网详情页': PORTAL_DETAIL_JS, '采集助手读搜索结果': ucAgent.LIST_LINKS_JS,
       'Google 结果': GOOGLE_RESULTS_JS, '页面结构化数据': PAGE_LD_JS, '页面上的招聘链接': PAGE_LINKS_JS, '页面文字': PAGE_TEXT_JS,
       // 点击的两段只读：列出能点的、算出点在哪。真的点下去是外壳送的鼠标事件，不在页面脚本里

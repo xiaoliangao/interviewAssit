@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  HostBrowserBridge, SAMPLE_PROFILE, actionsToday, clickVeto, effectiveLock, intentVeto, openDb, putArtifact, queueJob,
+  HostBrowserBridge, SAMPLE_PROFILE, actionsToday, applicationSnapshot, clickVeto, effectiveLock, intentVeto, openDb, putArtifact, queueJob,
   scaffold, trip, ucAutoApply, ucFormAgent, ucJobs, ucWeb,
   type Db, type HostCall, type Provider,
 } from '@assit/core';
@@ -420,7 +420,44 @@ function bossApps() {
 
 const greets = (): number => actionsToday(db, 'boss', 'greet');
 
-describe('自动投递 · BOSS：只点「立即沟通」，发的是你在 BOSS 上设的招呼语', () => {
+const CHAT = 'https://www.zhipin.com/web/geek/chat?id=b1';
+const GREETING = '您好，我是示例大学计算机专业的硕士研究生，对这个岗位很感兴趣，希望能进一步沟通。';
+/**
+ * 合成的 BOSS 聊天页：对话顶上写着对方、公司、岗位，下面是聊天记录（item-myself 是你发的）、输入框和「发送」。
+ * 对方的话里有「验证」：聊天页不拿聊天记录碰风控关键字
+ */
+const chatHtml = (o: { header?: string; mine?: string[]; input?: string; sendTo?: string } = {}): string => `<html><head><title>BOSS直聘</title></head><body>
+<div class="chat-conversation">
+<div class="top-info" data-rect="300,10,600,40">王女士 · ${o.header ?? '丙公司 · 后端开发实习生'}</div>
+<div class="im-list">${(o.mine ?? []).map((m) => `<div class="message-item item-myself" data-rect="300,100,600,30">${m}</div>`).join('')}
+<div class="message-item item-friend" data-rect="300,140,600,30">入职前需要验证一下学历</div></div>
+${o.input ?? '<textarea class="chat-input" data-rect="300,600,500,80"></textarea>'}
+<button class="btn-v2 btn-send" data-rect="820,640,60,30"${o.sendTo ? ` data-swap="${o.sendTo}"` : ''}>发送</button>
+</div></body></html>`;
+
+/** 岗位页的「立即沟通」点完跳进聊天页（关掉了 BOSS 的自动招呼语时就是这样）；聊天页上按「发送」，记录里出现这一句 */
+function chatSite(chat: string = chatHtml({ sendTo: `${CHAT}&sent` })): Route {
+  return {
+    [BOSS]: bossPage().replace('data-rect="10,300,120,30"', `data-rect="10,300,120,30" data-go="${CHAT}"`),
+    [CHAT]: chat,
+    [`${CHAT}&sent`]: chatHtml({ mine: [GREETING] }),
+  };
+}
+
+/** 跑完一轮，再把停在「待你确认」的 BOSS 岗位按侧栏里那一句（或给定的那一句）点「打招呼」 */
+async function runBoss(mode: 'review' | 'direct', routes: Route, greeting?: string) {
+  const r = await runAll(mode, routes);
+  let v = r.v;
+  for (const it of r.v.items) {
+    if (it.channel === 'boss' && it.status === 'review') v = await ucAutoApply.confirmAutoApplyItem(db, r.v.runId, it.jobId, r.deps, greeting);
+  }
+  return { ...r, v };
+}
+
+const inputOf = (r: { sh: ReturnType<typeof shell> }, tab: string): string =>
+  ((r.sh.f.pages.get(tab)!.document as unknown as { querySelector(s: string): { value: string } | null }).querySelector('.chat-input')?.value ?? '');
+
+describe('自动投递 · BOSS：写好一句招呼语等你确认，确认后点「立即沟通」、在聊天页写进去', () => {
   // 首次采集确认过（blessFirstRun 要先真采过一页，这里直接落那一行）
   const release = (): void => {
     db.prepare(`INSERT INTO platform_safety_state (platform, locked, hits, first_run_cleared_at) VALUES ('boss', 0, 0, datetime('now'))
@@ -428,48 +465,131 @@ describe('自动投递 · BOSS：只点「立即沟通」，发的是你在 BOSS
   };
   beforeEach(release);
 
-  it('直接提交：开页、点「立即沟通」、看到「已向 BOSS 发送消息」才记一条投递；开页和打招呼各记一笔账', async () => {
-    addJob('b1', '丙公司', BOSS);
-    const r = await runAll('direct', bossSite());
+  it('两种模式都停在岗位页、写好草稿，一下都不点；招呼语是空的不点「立即沟通」', async () => {
+    const id = addJob('b1', '丙公司', BOSS);
+    for (const mode of ['direct', 'review'] as const) {
+      ucAutoApply.resetAutoApplyRuns();
+      const r = await runAll(mode, chatSite());
+      expect(r.v.items[0]).toMatchObject({ channel: 'boss', status: 'review', why: null });
+      // 合成资料里的学校照抄进草稿（这一轮没有给 greeting 配模型：用的是模板）
+      expect(r.v.items[0]!.greeting).toMatchObject({ source: 'template' });
+      expect(r.v.items[0]!.greeting!.text).toContain(SAMPLE_PROFILE.records.education[0]!.school);
+      expect(r.sh.clicked).toEqual([]);
+      expect(greets()).toBe(0);
+      const v = await ucAutoApply.confirmAutoApplyItem(db, r.v.runId, id, r.deps, '   ');
+      expect(v.items[0]).toMatchObject({ status: 'review', why: '招呼语是空的' });
+      expect(r.sh.clicked).toEqual([]);
+    }
+  });
+
+  it('审核后提交：确认后进聊天页，把你改过的那一句写进输入框就停 —— 不按「发送」；你发完点「记录投递」，快照里存的是这一句', async () => {
+    const id = addJob('b1', '丙公司', BOSS);
+    const r = await runBoss('review', chatSite(), GREETING);
     const it = r.v.items[0]!;
-    expect(it.channel).toBe('boss');
-    expect(it.status).toBe('submitted');
-    expect(it.why).toBe('已向BOSS发送消息');
-    // 只点了那一颗：弹层里的「继续沟通」「留在此页」不点，页面上的「立即沟通」也不点第二次
+    expect(it.status).toBe('unconfirmed');
+    expect(it.why).toContain('招呼语已写进聊天框');
     expect(r.sh.clicked).toEqual(['立即沟通']);
-    const apps = bossApps();
-    expect(apps).toHaveLength(1);
-    expect(apps[0]).toMatchObject({ channel: 'chat', greeting: null, gesture: 'auto-apply:direct' });
-    expect(apps[0]!.note).toContain('招呼语为 BOSS 上的设置');
+    expect(inputOf(r, it.tabId!)).toBe(GREETING);
+    expect(bossApps()).toHaveLength(0);
+    const v = ucAutoApply.markAutoApplySent(db, r.v.runId, id);
+    expect(v.items[0]).toMatchObject({ status: 'submitted', why: '你确认招呼语已发送' });
+    const [a] = bossApps();
+    expect(a).toMatchObject({ channel: 'chat', gesture: 'auto-apply:checked' });
+    expect(a!.note).toContain('由你在页面上发送');
+    expect(a!.note).toContain('你改过的招呼语');
+    expect(applicationSnapshot(db, db.prepare('SELECT id FROM applications').pluck().get() as string).greeting).toBe(GREETING);
+  });
+
+  it('直接提交：确认过的那一句写进去、按「发送」，聊天记录里出现这一句才记投递；开页和打招呼各记一笔账', async () => {
+    addJob('b1', '丙公司', BOSS);
+    const r = await runBoss('direct', chatSite(), GREETING);
+    expect(r.v.items[0]).toMatchObject({ status: 'submitted', why: '已发送招呼语' });
+    // 只点了这两颗：「立即沟通」和「发送」
+    expect(r.sh.clicked).toEqual(['立即沟通', '发送']);
+    const [a] = bossApps();
+    expect(a).toMatchObject({ channel: 'chat', gesture: 'auto-apply:confirm' });
+    expect(a!.greeting).not.toBeNull();
     const ev = db.prepare(`SELECT stage, action FROM platform_access_events WHERE platform = 'boss' ORDER BY id`).all();
     expect(ev).toEqual([{ stage: 'detail', action: 'view' }, { stage: 'detail', action: 'greet' }]);
   });
 
-  it('审核后提交：开到岗位页就停，一下都不点；你点「打招呼」才点，授权写明是你确认的', async () => {
-    const id = addJob('b1', '丙公司', BOSS);
-    const r = await runAll('review', bossSite());
-    expect(r.v.items[0]).toMatchObject({ status: 'review', why: null });
-    expect(r.sh.clicked).toEqual([]);
-    expect(greets()).toBe(0);
-    const v = await ucAutoApply.confirmAutoApplyItem(db, r.v.runId, id, r.deps);
-    expect(v.items[0]!.status).toBe('submitted');
-    expect(r.sh.clicked).toEqual(['立即沟通']);
-    expect(bossApps()[0]!.gesture).toBe('auto-apply:confirm');
+  it('按了「发送」聊天记录里没出现这一句：记「未确认」，不按第二次', async () => {
+    addJob('b1', '丙公司', BOSS);
+    const r = await runBoss('direct', { ...chatSite(chatHtml({ sendTo: `${CHAT}&nothing` })), [`${CHAT}&nothing`]: chatHtml() }, GREETING);
+    expect(r.v.items[0]!.why).toContain('聊天记录里没有看到这句');
+    expect(r.v.items[0]!.status).toBe('unconfirmed');
+    expect(r.sh.clicked).toEqual(['立即沟通', '发送']);
+    expect(bossApps()).toHaveLength(0);
   });
 
-  it('按钮变成「继续沟通」也算发出去了；已经是「继续沟通」的（聊过的）不点、不记', async () => {
+  it('BOSS 已经替你发了（弹「已向 BOSS 发送消息」，或聊天页里已经有你发的一条）：这一句不写、不发，记投递并说要先关掉自动招呼语', async () => {
     addJob('b1', '丙公司', BOSS);
-    const r = await runAll('direct', bossSite(BOSS, bossPage({ chat: '继续沟通' })));
-    expect(r.v.items[0]!.status).toBe('submitted');
-    expect(r.v.items[0]!.why).toBe('已打招呼');
+    let r = await runBoss('direct', bossSite(), GREETING);
+    expect(r.v.items[0]).toMatchObject({ status: 'submitted' });
+    expect(r.v.items[0]!.why).toContain('关闭自动招呼语');
+    expect(r.sh.clicked).toEqual(['立即沟通']);
+    expect(bossApps()[0]).toMatchObject({ greeting: null, gesture: 'auto-apply:confirm' });
+    expect(bossApps()[0]!.note).toContain('招呼语为 BOSS 上的设置');
+
+    db.prepare('DELETE FROM applications').run();
+    ucAutoApply.resetAutoApplyRuns();
+    r = await runBoss('direct', chatSite(chatHtml({ mine: ['你好，我对这个岗位很感兴趣'], sendTo: `${CHAT}&sent` })), GREETING);
+    expect(r.v.items[0]!.why).toContain('关闭自动招呼语');
+    expect(r.sh.clicked).toEqual(['立即沟通']);
+    expect(inputOf(r, r.v.items[0]!.tabId!)).toBe('');
+  });
+
+  it('聊天页上开着的对话对不上这个岗位、或者找不到输入框：不写、不发', async () => {
+    addJob('b1', '丙公司', BOSS);
+    let r = await runBoss('direct', chatSite(chatHtml({ header: '戊公司 · 前端开发', sendTo: `${CHAT}&sent` })), GREETING);
+    expect(r.v.items[0]!.status).toBe('unconfirmed');
+    expect(r.v.items[0]!.why).toContain('对不上这个岗位');
+    expect(r.sh.clicked).toEqual(['立即沟通']);
+    expect(inputOf(r, r.v.items[0]!.tabId!)).toBe('');
 
     ucAutoApply.resetAutoApplyRuns();
+    r = await runBoss('direct', chatSite(chatHtml({ input: '', sendTo: `${CHAT}&sent` })), GREETING);
+    expect(r.v.items[0]!.why).toContain('没有找到输入框');
+    expect(r.sh.clicked).toEqual(['立即沟通']);
+    expect(bossApps()).toHaveLength(0);
+  });
+
+  it('写不进去（超过输入框的字数上限）：不按「发送」，说清没写进去', async () => {
+    addJob('b1', '丙公司', BOSS);
+    const short = '<textarea class="chat-input" maxlength="10" data-rect="300,600,500,80"></textarea>';
+    const r = await runBoss('direct', chatSite(chatHtml({ input: short, sendTo: `${CHAT}&sent` })), GREETING);
+    expect(r.v.items[0]!.status).toBe('unconfirmed');
+    expect(r.v.items[0]!.why).toContain('没有写进输入框');
+    expect(r.sh.clicked).toEqual(['立即沟通']);
+  });
+
+  it('输入框是可编辑区（不是 textarea）也写得进去、读得回来', async () => {
+    addJob('b1', '丙公司', BOSS);
+    const editable = '<div class="chat-input" contenteditable="true" data-rect="300,600,500,80"></div>';
+    const r = await runBoss('review', chatSite(chatHtml({ input: editable })), GREETING);
+    expect(r.v.items[0]!.why).toContain('招呼语已写进聊天框');
+  });
+
+  it('按钮变成「继续沟通」：指向聊天页就照着地址开（先记一笔开页的账）再写；没指向就说没进聊天页。已经是「继续沟通」的（聊过的）不点、不记', async () => {
+    addJob('b1', '丙公司', BOSS);
+    const cont = bossPage({ chat: '继续沟通', href: CHAT });
+    let r = await runBoss('direct', { ...chatSite(), [BOSS]: bossPage({ swap: `${BOSS}?after` }), [`${BOSS}?after`]: cont }, GREETING);
+    expect(r.v.items[0]).toMatchObject({ status: 'submitted', why: '已发送招呼语' });
+    expect(r.sh.f.opened).toContain(CHAT);
+    const ev = db.prepare(`SELECT action FROM platform_access_events WHERE platform = 'boss' ORDER BY id`).pluck().all();
+    expect(ev).toEqual(['view', 'greet', 'view']);
+
     db.prepare('DELETE FROM applications').run();
+    ucAutoApply.resetAutoApplyRuns();
+    r = await runBoss('direct', bossSite(BOSS, bossPage({ chat: '继续沟通' })), GREETING);
+    expect(r.v.items[0]!.status).toBe('unconfirmed');
+    expect(r.v.items[0]!.why).toContain('没有进入聊天页');
+
+    ucAutoApply.resetAutoApplyRuns();
     const r2 = await runAll('direct', { [BOSS]: bossPage({ chat: '继续沟通' }) });
     expect(r2.v.items[0]!.status).toBe('skipped');
     expect(r2.v.items[0]!.why).toContain('已和对方沟通过');
     expect(r2.sh.clicked).toEqual([]);
-    expect(bossApps()).toHaveLength(0);
   });
 
   it('首次采集没确认、暂停着、今天的次数到了：一页不开、一下不点', async () => {
@@ -496,35 +616,35 @@ describe('自动投递 · BOSS：只点「立即沟通」，发的是你在 BOSS
     expect(r.sh.clicked).toEqual([]);
   });
 
-  it('BOSS 说今天的沟通次数用完了：这一轮后面的 BOSS 岗位不再开，官网的照跑', async () => {
+  it('BOSS 说今天的沟通次数用完了：后面的 BOSS 岗位你再确认也不点，官网的照跑', async () => {
     addJob('b1', '丙公司', BOSS);
     addJob('b2', '丁公司', BOSS2);
     addJob('1', '甲公司');
     const full = bossPage({ extra: '<div class="boss-toast" data-rect="300,100,300,40">今日沟通人数已达上限，明天再来吧</div>' });
-    const r = await runAll('direct', { ...site(), ...bossSite(BOSS, full), ...bossSite(BOSS2) });
+    const r = await runBoss('direct', { ...site(), ...bossSite(BOSS, full), ...bossSite(BOSS2) }, GREETING);
     const [a, b, c] = r.v.items;
     expect(a).toMatchObject({ status: 'skipped' });
     expect(a!.why).toContain('沟通次数已用完');
     expect(b!.status).toBe('skipped');
-    expect(r.sh.f.opened.filter((u) => u === BOSS2)).toEqual([]);
+    expect(b!.why).toContain('沟通次数已用完');
+    expect(r.sh.clicked.filter((t) => t === '立即沟通')).toHaveLength(1);
     expect(c).toMatchObject({ channel: 'portal', status: 'submitted' });
   });
 
-  it('点了之后弹出登录：整轮停下等你登录，不上锁；登录好了「继续」接着打招呼', async () => {
-    addJob('b1', '丙公司', BOSS);
+  it('点了之后弹出登录：这一行等你登录，不上锁；登录好了再点「打招呼」', async () => {
+    const id = addJob('b1', '丙公司', BOSS);
     const login = bossPage({ extra: '<div class="boss-popup__wrapper" data-rect="300,100,400,300"><div>扫码登录</div><div>验证码登录</div><div>密码登录</div></div>' });
-    const r = await runAll('direct', bossSite(BOSS, login));
-    expect(r.v.stop).toBe('login');
+    const r = await runBoss('direct', bossSite(BOSS, login), GREETING);
+    expect(r.v.items[0]).toMatchObject({ status: 'review' });
+    expect(r.v.items[0]!.why).toContain('需要登录 BOSS');
     expect(effectiveLock(db, 'boss')).toBeNull();
-    // 你登录好了，网站把你送回岗位页；这回点完弹的是发送成功
-    const routes: Route = { ...bossSite(), [`${BOSS}?ok`]: bossPage({ extra: SHOWN_GREET }) };
+    // 你登录好了，网站把你送回岗位页；这回点完跳进聊天页
     const tab = r.v.items[0]!.tabId!;
-    r.sh.f.pages.set(tab, Object.assign(stubPage(bossPage({ swap: `${BOSS}?ok` }), BOSS), { url: BOSS }));
-    let v = ucAutoApply.resumeAutoApply(r.v.runId);
-    expect(v.items[0]!.status).toBe('opening');
+    const routes = chatSite();
+    r.sh.f.pages.set(tab, Object.assign(stubPage(routes[BOSS]!, BOSS), { url: BOSS }));
     const deps = { ...r.deps, bridge: new HostBrowserBridge(shellWith(r.sh, routes), 0) };
-    for (let i = 0; i < 20 && !v.done; i++) v = await ucAutoApply.stepAutoApply(db, v.runId, deps);
-    expect(r.sh.clicked).toEqual(['立即沟通', '立即沟通']);
+    const v = await ucAutoApply.confirmAutoApplyItem(db, r.v.runId, id, deps, GREETING);
+    expect(r.sh.clicked).toEqual(['立即沟通', '立即沟通', '发送']);
     expect(v.items[0]!.status).toBe('submitted');
   });
 
@@ -545,15 +665,15 @@ describe('自动投递 · BOSS：只点「立即沟通」，发的是你在 BOSS
     expect(r.sh.clicked).toEqual([]);
   });
 
-  it('页面上本来就写着的字不算结果：一直挂着「超过上限明天再来」的提示条，点完按钮变成「继续沟通」，就是发出去了', async () => {
+  it('页面上本来就写着的字不算结果：一直挂着「超过上限明天再来」的提示条，点完不当成次数用完', async () => {
     addJob('b1', '丙公司', BOSS);
     const TIP = '<div class="chat-tip" data-rect="10,400,300,20">每天最多主动沟通 150 位，超过上限需明天再来</div>';
     const routes: Route = {
-      [BOSS]: bossPage({ swap: `${BOSS}?after`, extra: TIP }),
-      [`${BOSS}?after`]: bossPage({ chat: '继续沟通', extra: TIP }),
+      ...chatSite(),
+      [BOSS]: bossPage({ extra: TIP }).replace('data-rect="10,300,120,30"', `data-rect="10,300,120,30" data-go="${CHAT}"`),
     };
-    const r = await runAll('direct', routes);
-    expect(r.v.items[0]).toMatchObject({ status: 'submitted', why: '已打招呼' });
+    const r = await runBoss('direct', routes, GREETING);
+    expect(r.v.items[0]).toMatchObject({ status: 'submitted', why: '已发送招呼语' });
   });
 
   it('开页就是验证页：整轮停下、BOSS 上锁；「继续」之后 BOSS 的不再开，官网的照跑', async () => {
@@ -571,38 +691,33 @@ describe('自动投递 · BOSS：只点「立即沟通」，发的是你在 BOSS
     expect(v.items[1]).toMatchObject({ channel: 'portal', status: 'submitted' });
   });
 
-  it('点完撞上验证：记「未确认」、上锁；「继续」不会再点第二次', async () => {
-    addJob('b1', '丙公司', BOSS);
+  it('点完撞上验证：记「未确认」、上锁；再点「打招呼」也不会点第二次', async () => {
+    const id = addJob('b1', '丙公司', BOSS);
     const verify = bossPage({ extra: '<div class="verify-wrap" data-rect="300,100,400,300">请完成安全验证，向右滑动滑块</div>' });
-    const r = await runAll('direct', bossSite(BOSS, verify));
-    expect(r.v.stop).toBe('risk');
+    const r = await runBoss('direct', bossSite(BOSS, verify), GREETING);
     expect(r.v.items[0]!.status).toBe('unconfirmed');
-    // 你过了验证、恢复了 BOSS，页面回到岗位页：按钮还是「立即沟通」（不知道刚才那句发没发出去）
+    expect(effectiveLock(db, 'boss')).not.toBeNull();
     db.prepare(`UPDATE platform_safety_state SET locked = 0 WHERE platform = 'boss'`).run();
-    const tab = r.v.items[0]!.tabId!;
-    r.sh.f.pages.set(tab, Object.assign(stubPage(bossPage({ swap: `${BOSS}?after` }), BOSS), { url: BOSS }));
-    let v = ucAutoApply.resumeAutoApply(r.v.runId);
-    for (let i = 0; i < 20 && !v.done; i++) v = await ucAutoApply.stepAutoApply(db, v.runId, r.deps);
+    const v = await ucAutoApply.confirmAutoApplyItem(db, r.v.runId, id, r.deps, GREETING);
     expect(r.sh.clicked).toEqual(['立即沟通']);
     expect(v.items[0]!.status).toBe('unconfirmed');
     expect(bossApps()).toHaveLength(0);
   });
 
-  it('跳进聊天页却没看到发送提示：记「未确认」，不拿聊天记录碰风控关键字', async () => {
+  it('跳进聊天页却认不出对话（没有输入框）：记「未确认」，不拿聊天记录碰风控关键字', async () => {
     addJob('b1', '丙公司', BOSS);
-    const chat = 'https://www.zhipin.com/web/geek/chat?id=1';
     const routes: Route = {
-      [BOSS]: bossPage().replace('data-rect="10,300,120,30"', `data-rect="10,300,120,30" data-go="${chat}"`),
-      [chat]: '<html><head><title>BOSS直聘</title></head><body><div class="chat-message">对方：入职前需要验证一下学历</div></body></html>',
+      [BOSS]: bossPage().replace('data-rect="10,300,120,30"', `data-rect="10,300,120,30" data-go="${CHAT}"`),
+      [CHAT]: '<html><head><title>BOSS直聘</title></head><body><div class="chat-message">对方：入职前需要验证一下学历</div></body></html>',
     };
-    const r = await runAll('direct', routes);
+    const r = await runBoss('direct', routes, GREETING);
     expect(r.v.items[0]!.status).toBe('unconfirmed');
     expect(r.v.items[0]!.why).toContain('聊天页');
     expect(effectiveLock(db, 'boss')).toBeNull();
     expect(bossApps()).toHaveLength(0);
   });
 
-  it('BOSS 的投递记录只存采用的通用版：只有为别的岗位定制的版本时不替你打招呼，退回给你', async () => {
+  it('BOSS 的投递记录只存采用的通用版：只有为别的岗位定制的版本时照样停下等你，说清记不了投递', async () => {
     const id = addJob('b1', '丙公司', BOSS);
     const adopt = (vid: string, jobId: string | null, ago: number): void => {
       const art = putArtifact(db, 'resume_render', 'resume.pdf', Buffer.from(`%PDF-1.4 ${vid} ${'x'.repeat(40)}`));
@@ -610,7 +725,7 @@ describe('自动投递 · BOSS：只点「立即沟通」，发的是你在 BOSS
         .run(vid, vid, art.sha256, `-${ago} minutes`, jobId);
     };
     adopt('rv_job', id, 5);
-    const sh = shell(bossSite());
+    const sh = shell(chatSite());
     const deps: ucAutoApply.AutoApplyDeps = { bridge: new HostBrowserBridge(sh.host, 0), ...filler().opts, settleMs: 0, gapMs: 0, sleep: async () => undefined };
     let v = ucAutoApply.startAutoApply(db, { mode: 'direct', profile: SAMPLE_PROFILE });
     for (let i = 0; i < 20 && !v.done; i++) v = await ucAutoApply.stepAutoApply(db, v.runId, deps);
@@ -620,9 +735,11 @@ describe('自动投递 · BOSS：只点「立即沟通」，发的是你在 BOSS
 
     adopt('rv_general', null, 30);
     ucAutoApply.resetAutoApplyRuns();
-    const sh2 = shell(bossSite());
+    const sh2 = shell(chatSite());
+    const deps2 = { ...deps, bridge: new HostBrowserBridge(sh2.host, 0) };
     v = ucAutoApply.startAutoApply(db, { mode: 'direct', profile: SAMPLE_PROFILE });
-    for (let i = 0; i < 20 && !v.done; i++) v = await ucAutoApply.stepAutoApply(db, v.runId, { ...deps, bridge: new HostBrowserBridge(sh2.host, 0) });
+    for (let i = 0; i < 20 && !v.done; i++) v = await ucAutoApply.stepAutoApply(db, v.runId, deps2);
+    v = await ucAutoApply.confirmAutoApplyItem(db, v.runId, id, deps2, GREETING);
     expect(v.items[0]!.status).toBe('submitted');
     expect(bossApps()[0]!.v).toBe('rv_general');
   });
@@ -679,5 +796,13 @@ describe('点击意图：落点处的字必须正好是那一类按钮', () => {
     expect(intentVeto(b('立即沟通'), 'submit')).not.toBeNull();
     expect(intentVeto(b('提交申请'), 'chat')).not.toBeNull();
     expect(clickVeto(b('立即沟通'))).not.toBeNull();
+  });
+
+  it('聊天页上只认「发送」两个字：发送简历、发送附件、交换微信都不是；浏览时不点', () => {
+    expect(intentVeto(b('发送'), 'send')).toBeNull();
+    for (const t of ['发送简历', '发送附件', '发送图片', '交换微信', '立即沟通', '提交', '确定']) expect(intentVeto(b(t), 'send')).not.toBeNull();
+    expect(intentVeto(b('发送'), 'chat')).not.toBeNull();
+    expect(intentVeto(b('发送'), 'submit')).not.toBeNull();
+    expect(clickVeto(b('发送'))).not.toBeNull();
   });
 });
