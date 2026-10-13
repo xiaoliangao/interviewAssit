@@ -1,7 +1,19 @@
-import { ResponsibilityLevel } from '@assit/contract';
+import { Claim, ResponsibilityLevel, Visibility } from '@assit/contract';
 import type { Db } from '../db/index.js';
-import { setClaimField, undoClaimEvent, type ClaimFieldChange } from '../facts/claims-write.js';
+import { setClaimField, setClaimFields, undoClaimEvent, type ClaimFieldChange } from '../facts/claims-write.js';
+import { allocateClaimIds, writeNewClaims } from '../facts/claims-create.js';
+import { readProfileDraft } from '../facts/edit.js';
+import {
+  extractFromResume,
+  importFromResume,
+  type ResumeExtract,
+  type ResumeImportPick,
+  type ResumeImportResult,
+} from '../facts/resume-import.js';
 import { allReadiness, readinessOf, type ClaimReadiness } from '../interview/readiness.js';
+import type { RouterOptions } from '../models/router.js';
+import { BOUNDARY_TODO_RE, overreachTerm } from '../resume/guard.js';
+import { todayLocal } from '../util/paths.js';
 
 /**
  * 主张确认工作台（DESIGN §5.2 / plan-v2 A1）。
@@ -25,6 +37,10 @@ export interface ClaimRow {
   level: string;
   status: string;
   boundary: string;
+  /** 个人贡献还是待填模板（【…】）。正式版见到它就拦 */
+  boundaryTodo: boolean;
+  /** 归属：个人资料里的哪段工作 / 实习 / 项目。简历按它把这条挂到那段经历下面 */
+  section: string | null;
   visibility: string;
   lastVerified: string | null;
   tags: string[];
@@ -99,6 +115,7 @@ export function listClaims(db: Db): ClaimRow[] {
     .all() as Record<string, any>[];
   // 一次算完：每行查一次就是 N+1
   const ready = allReadiness(db);
+  const sectionNames = profileSectionNames(db);
 
   return rows.map((r) => {
     const ev = parse<Record<string, any> | null>(r.code_evidence, null);
@@ -111,6 +128,8 @@ export function listClaims(db: Db): ClaimRow[] {
       level: String(r.responsibility_level),
       status: String(r.verification_status),
       boundary: String(r.boundary ?? ''),
+      boundaryTodo: BOUNDARY_TODO_RE.test(String(r.boundary ?? '')),
+      section: parse<string[]>(r.tags, []).find((t) => sectionNames.has(t)) ?? null,
       visibility: String(r.visibility),
       lastVerified: (r.last_verified as string) ?? null,
       tags: parse<string[]>(r.tags, []),
@@ -163,10 +182,16 @@ export function setStatus(db: Db, claimId: string, status: ClaimStatus, note?: s
   if (!(CLAIM_STATUSES as readonly string[]).includes(status)) {
     throw new Error(`状态只能是 ${CLAIM_STATUSES.join(' / ')}`);
   }
-  return setClaimField(db, claimId, 'verification_status', status, {
+  // 「确认」就是一次核实，核实日期和状态一起写、同一次提交。
+  // 2026-10-13 之前只改状态：「已确认却没有核实日期」是事实库校验错误，
+  // 于是在界面里确认第一条要点之后，所有简历都生成不了 —— 报错还叫人去跑命令行
+  const changes: Partial<Record<'verification_status' | 'last_verified', string>> = { verification_status: status };
+  if (status === '已确认') changes.last_verified = todayLocal();
+  const out = setClaimFields(db, claimId, changes, {
     source: 'manual',
     note: note?.trim() || `人工改为「${status}」`,
   });
+  return out.find((c) => c.field === 'verification_status') ?? out[0] ?? null;
 }
 
 /**
@@ -183,6 +208,147 @@ export function setWording(db: Db, claimId: string, wording: string): ClaimField
     source: 'manual',
     note: '改了简历措辞',
   });
+}
+
+/**
+ * 改个人贡献：团队做了什么、你自己做了什么。
+ *
+ * propose 和旧简历导入写进去的是待填模板，正式版见到模板就拦 —— 这里是补上它的唯一一条路。
+ * 不查越级用词：这一栏本来就要写「团队负责整体，我负责……」，不会印在简历上
+ */
+export function setBoundary(db: Db, claimId: string, text: string): ClaimFieldChange | null {
+  const v = text.trim();
+  if (!v) throw new Error('无法保存：个人贡献不能为空。');
+  return setClaimField(db, claimId, 'boundary', v, { source: 'manual', note: '修改了个人贡献' });
+}
+
+export interface ClaimDetailsInput {
+  decision?: string | null;
+  difficulty?: string | null;
+  verification?: string | null;
+  result?: string | null;
+}
+
+/**
+ * 改核对清单（决策 / 难点 / 验证 / 结果）。只有你知道的那四项，面试追问的正是它们。
+ * 空的那几项不写进文件，和从没填过一样
+ */
+export function setDetails(db: Db, claimId: string, d: ClaimDetailsInput): ClaimFieldChange | null {
+  const out: Record<string, string> = {};
+  for (const [k] of DETAIL_LABELS) {
+    const v = (d as Record<string, string | null | undefined>)[k]?.trim();
+    if (v) out[k] = v;
+  }
+  return setClaimField(db, claimId, 'interview_details', JSON.stringify(out), {
+    source: 'manual',
+    note: '修改了核对清单',
+  });
+}
+
+export interface ClaimSection {
+  /** 写进要点标签里的名字：个人资料里的公司全称或项目名 */
+  name: string;
+  kind: 'work' | 'intern' | 'project';
+}
+
+/** 归属的候选。简历按工作 / 实习的公司名把要点挂到那段经历下面；项目和「其他」排进项目经历 */
+export function claimSections(): ClaimSection[] {
+  const r = readProfileDraft().records;
+  const out: ClaimSection[] = [];
+  for (const e of r.employment) {
+    const name = String(e.company ?? '').trim();
+    if (name && !out.some((o) => o.name === name)) {
+      out.push({ name, kind: e.kind === '实习' ? 'intern' : 'work' });
+    }
+  }
+  for (const p of r.project) {
+    const name = String(p.name ?? '').trim();
+    if (name && !out.some((o) => o.name === name)) out.push({ name, kind: 'project' });
+  }
+  return out;
+}
+
+/** 库里的个人资料：哪些名字算归属。listClaims 只读库，不为这一栏去读文件 */
+function profileSectionNames(db: Db): Set<string> {
+  const rows = db
+    .prepare("SELECT payload FROM profile_records WHERE kind IN ('employment', 'project')")
+    .all() as { payload: string }[];
+  const out = new Set<string>();
+  for (const r of rows) {
+    const p = parse<Record<string, unknown>>(r.payload, {});
+    const n = String(p.company ?? p.name ?? '').trim();
+    if (n) out.add(n);
+  }
+  return out;
+}
+
+export interface ClaimDraftInput {
+  /** 做了什么：原始事实，照实写 */
+  sourceFact: string;
+  /** 简历上怎么写；空着就用原始事实 */
+  wording?: string | null;
+  /** 个人贡献 */
+  boundary: string;
+  level: ResponsibilityLevel;
+  /** 归属：`claimSections()` 里的一个名字；空 = 排进项目经历 */
+  section?: string | null;
+  /** 技术栈、关键词。按岗位挑要点时会用到 */
+  tags?: string[];
+  visibility?: Visibility;
+}
+
+/**
+ * 手写一条要点。新建的一律「待确认」，确认是另一次动作 ——
+ * 和从仓库、从旧简历来的要点走同一道门，不因为是你亲手写的就跳过。
+ *
+ * 越级用词在这里就拦：简历上的那句话写着「负责」，参与程度却选了「参与」，
+ * 等到生成正式版时才报错，人早忘了这条是怎么写的
+ */
+export function createClaim(db: Db, d: ClaimDraftInput): { id: string } {
+  const fact = d.sourceFact?.trim() ?? '';
+  const wording = d.wording?.trim() || null;
+  const boundary = d.boundary?.trim() ?? '';
+  if (!fact) throw new Error('无法保存：请填写经历内容。');
+  if (!boundary) throw new Error('无法保存：请填写个人贡献。');
+  if (!LEVELS.includes(d.level)) throw new Error(`参与程度只能是 ${LEVELS.join(' / ')}`);
+  const hit = overreachTerm(wording ?? fact, d.level);
+  if (hit) {
+    throw new Error(`无法保存：${wording ? '简历措辞' : '经历内容'}中的「${hit}」超出了参与程度「${d.level}」。请调高参与程度，或修改措辞。`);
+  }
+  const section = d.section?.trim() || null;
+  if (section && !claimSections().some((s) => s.name === section)) {
+    throw new Error('无法保存：归属不在个人资料中。请先在「个人资料」中添加这段经历。');
+  }
+  const tags = [...new Set([...(section ? [section] : []), ...(d.tags ?? []).map((t) => t.trim()).filter(Boolean)])]
+    .filter((t) => t.length <= 40)
+    .slice(0, 13);
+  const vis = Visibility.safeParse(d.visibility ?? 'private');
+  if (!vis.success) throw new Error('可见范围只能是公开、私有或保密。');
+
+  const [id] = allocateClaimIds(db, 'manual', 1);
+  const claim = Claim.parse({
+    id,
+    source_fact: fact,
+    ...(wording ? { candidate_wording: wording } : {}),
+    responsibility_level: d.level,
+    verification_status: '待确认',
+    boundary,
+    visibility: vis.data,
+    tags,
+    last_verified: null,
+  });
+  writeNewClaims(db, [claim], '手动添加');
+  return { id: claim.id };
+}
+
+/** 从旧简历识别经历。只读，不落盘 */
+export function extractResume(db: Db, text: string, opts: RouterOptions = {}): Promise<ResumeExtract> {
+  return extractFromResume(db, text, opts);
+}
+
+/** 把勾中的写成要点（待确认、个人贡献待填） */
+export function importResume(db: Db, input: { text: string; items: ResumeImportPick[] }): ResumeImportResult {
+  return importFromResume(db, input);
 }
 
 const LEVELS = ResponsibilityLevel.options;

@@ -466,6 +466,16 @@ export function validateRubricFile(): Finding[] {
   return out;
 }
 
+/** 报错里说「哪一份」用界面上的名字，不用文件路径 */
+function findingOwner(file: string): string {
+  const m = /^facts\/claims\/(.+?)\.(?:json|ya?ml)$/.exec(file);
+  if (m) return `经历要点 ${m[1]}`;
+  if (file.startsWith('facts/claims')) return '经历要点';
+  if (file.startsWith('facts/repos')) return '代码仓库';
+  if (file.startsWith('facts/rubric')) return '求职偏好';
+  return '个人资料';
+}
+
 export function loadFactsOrThrow(opts?: ValidateOptions): FactBase {
   const r = validateFacts(opts);
   // 只看 facts：rubric 的问题不该拦住简历生成
@@ -473,9 +483,10 @@ export function loadFactsOrThrow(opts?: ValidateOptions): FactBase {
     const errs = r.findings.filter(
       (f) => f.severity === 'error' && !f.file.startsWith('facts/rubric'),
     );
+    // 这句会原样上屏（生成简历、网申、BOSS 文案都从这里读）：不提命令、不提文件路径
     throw new Error(
-      `事实库校验未通过（${errs.length} 个错误）。先跑 \`assit validate\` 修掉：\n` +
-        errs.slice(0, 5).map((e) => `  ${e.file} ${e.where ?? ''}: ${e.message}`).join('\n'),
+      `无法读取个人资料：有 ${errs.length} 处需要修改。\n` +
+        errs.slice(0, 5).map((e) => `  ${findingOwner(e.file)}${e.where ? `（${e.where}）` : ''}：${e.message}`).join('\n'),
     );
   }
   return r.facts;

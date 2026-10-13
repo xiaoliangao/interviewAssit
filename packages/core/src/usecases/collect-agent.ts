@@ -693,7 +693,7 @@ function addCandidate(run: AgentRun, c: NewCandidate): Candidate | null {
 }
 
 /**
- * BOSS 的首轮闸门要人亲手跑、亲眼看过才放行（CLAUDE.md「自动采集」三条硬线之一）。
+ * BOSS 的首轮闸门要人亲手跑、亲眼看过才放行（docs/notes/pool.md「自动采集」三条硬线之一）。
  * 助手是人点的，但它挑词、挑页是模型在挑 —— 首轮要验证的恰恰是「拿回来的是不是你想要的」，
  * 交给模型跑等于没验。所以没放行就整站不碰，连那 1 页的额度都不替你用掉
  */

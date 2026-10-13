@@ -121,7 +121,7 @@ pnpm exec vitest run -t "同一场永远是同一个 UID"
 
 ```bash
 pnpm exec tsx docs/review/reproduce.ts   # R01–R12：observed: true 表示缺陷仍存在
-pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，23 项，要本机 Chrome
+pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，25 项，要本机 Chrome
 ```
 
 `s1-exit.ts` 的关键是**先改再读**：改掉 JD 和 claim、重启之后回头看，才分得清「真冻住了」和「每次都去读当前值，恰好还没人改过」。
@@ -154,6 +154,7 @@ pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，23 项，要本机 
 | `apps/macos/` 的其余部分、打包、图标、原生绑定 | [notes/macos-shell.md](docs/notes/macos-shell.md) |
 | `audio/`、`cv-transcribe`、模拟面试的语音对话 | [notes/audio.md](docs/notes/audio.md) |
 | 自检开关、`docs/review/` 的脚本 | [notes/self-checks.md](docs/notes/self-checks.md) |
+| `facts/claims-*.ts`、`facts/resume-import.ts`、`usecases/claims.ts`、经历要点面板 | [notes/claims.md](docs/notes/claims.md) |
 | 数据放哪、谁是真源（全表） | [notes/data.md](docs/notes/data.md) |
 | 守门测试各自断言了什么 | [notes/tests.md](docs/notes/tests.md) |
 | 边界的来龙去脉 | [notes/boundaries.md](docs/notes/boundaries.md) |
@@ -168,10 +169,10 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。219 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/sidecar/        领域进程。225 个 handler，唯一打开数据库的进程，不认识任何外壳
 apps/macos/          SwiftUI 外壳（唯一的图形外壳）+ cv-transcribe（本机转写的命令行小工具）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
-tests/               88 个测试文件，全部在根 tests/ 下，不与源码同目录
+tests/               90 个测试文件，全部在根 tests/ 下，不与源码同目录
 docs/                DESIGN / plan / code-review / review / spike / archive
                      notes/ 是从 CLAUDE.md 搬出去的按功能施工细节，见上面那张表
                      plan-v2.md 是墓碑（正文只有一句「已合并到 plan.md」）；resource.md 只是来源索引
@@ -190,7 +191,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（225 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（13 项反向能力：前六条是 PDF / 对话框 / 重启，后七条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（231 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（13 项反向能力：前六条是 PDF / 对话框 / 重启，后七条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 
@@ -323,6 +324,15 @@ better-sqlite3 + WAL。连接初始化必须 `PRAGMA foreign_keys = ON`（SQLite
 
 四个维度是独立的，不要互相顶替：`verification_status`（事实核没核过）/ `responsibility_level`（历史责任）/ `readiness`（备战状态）/ `visibility`（可披露范围）。答不上来只降 readiness，不改历史责任。
 
+### 经历要点从哪来（细节见 [notes/claims.md](docs/notes/claims.md)）
+
+三个来源：代码仓库生成（`repomap:propose`）、手写（`claims:create`）、旧简历导入（`claims:extract-resume` → `claims:import-resume`，2026-10-13）。
+
+- **三条都只建「待确认」**，亲手写的也一样。新建走 `facts/claims-create.ts` 的 `writeNewClaims`（同一套 file-ops 协议，`before_sha` 为 null），不走「写文件再 sync」
+- **导入时模型只切分、不改写**：每条必须是原文子串；参与程度由原文用词推（`impliedLevel`），只能沿用或调低；个人贡献写成待填模板，正式版见到就拦；联系方式在发给模型之前删掉
+- **确认 = 核实一次**：`setStatus('已确认')` 同一次提交写 `last_verified`。只改状态的话，`loadFactsOrThrow` 校验失败，所有简历都生成不了
+- 个人贡献、核对清单在界面里能改（`WRITABLE_CLAIM_FIELDS` 加了 `boundary` / `interview_details`），参与程度仍只走 `setLevel`、原因必填
+
 ### 第三方文本是数据，不是指令
 
 抓回来的 JD、爬来的面经、上传的 PDF 里会有针对 AI 的注入。边界声明本身挡不住注入，真正起作用的是：强制 schema 输出、`evidence` 必须是 JD 原文子串、注入词扫描**只打标不改分**。
@@ -380,8 +390,8 @@ vitest，`environment: node`，`testTimeout: 20000`，只收 `tests/**/*.test.ts
 | `find-site` / `collect-agent` | 找官网不替人订阅；采集助手给不出网址、BOSS 首轮不碰、只收页面上有的公司名 |
 | `form-fill` / `form-agent` / `auto-apply` | 网申三类字段与快照；模型写不进值、紧急联系人不填本人；自动投递那条窄路 |
 | `kb-folder` / `kb` / `daily` / `kb-practice` | **App 不往知识库文件夹写一个字节**；读取；每日一组；按知识库出题 |
-
-§12.3 还规定了一组纪律测试（路由表里的任务必须有调用方、CLI 声明的 option 必须被 action 读、正文不得出现「还没做 / 暂不支持」、源码不得出现 `.submit(`）—— **这几条仍然只有 DESIGN 里的规定，没有对应测试文件**，`--ui-check` 只覆盖了路径泄漏那一条。`tests/protocol.test.ts` 是这一类里第一个落地的，但它管的是调用契约，不是上面那四条。别把它们当成已有的防线。
+| `claims-create` | 新建、导入的要点一律待确认；越级用词当场拦；导入只收原文、参与程度不往上抬、联系方式不进提示词；确认写核实日期 |
+| `discipline` | DESIGN §12.3 四条纪律（读语法树）：路由表里的任务都有调用方；CLI 的 option 都被读到；字符串里没有「还没做 / 暂不支持」；没有提交表单的写法 |
 
 **改闸门时要用变异验它会变红。** 一个不会变红的闸门比没有闸门更糟（这在本仓库真实发生过两次）。
 

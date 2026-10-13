@@ -117,6 +117,8 @@ function fieldLabel(field: string): string {
       verification_status: '核实状态',
       candidate_wording: '简历措辞',
       boundary: '个人贡献',
+      interview_details: '核对清单',
+      last_verified: '核实日期',
       visibility: '可见范围',
       metrics: '指标',
     }[field] ?? field

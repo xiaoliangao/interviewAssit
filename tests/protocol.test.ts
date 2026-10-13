@@ -152,8 +152,12 @@ describe('外壳调用契约', () => {
    */
   it('改责任等级只有一条路，而且要说理由', () => {
     const writers = CHANNELS.filter((c) => c.startsWith('claims:') && /set-|undo|review-/.test(c)).sort();
+    // set-boundary / set-details（2026-10-13）各自只写一栏，claims-workbench.test.ts 断言它们碰不到参与程度。
+    // create / import-resume 只给**新建**的要点定初值，改不了已有的那条
     expect(writers, '主张的写通道变了，确认责任等级仍然只有 set-level 一条路能设').toEqual([
       'claims:review-auto-edit',
+      'claims:set-boundary',
+      'claims:set-details',
       'claims:set-level',
       'claims:set-status',
       'claims:set-wording',

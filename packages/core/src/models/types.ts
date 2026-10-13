@@ -37,7 +37,9 @@ export type Task =
   /** 给公司名找招聘官网（usecases/find-site.ts）。载荷只有公司名和公开网页，按 public 走 */
   | 'site_finder'
   /** 网申助手（usecases/form-agent.ts）：只说「这一格填哪条资料」，值由程序照原样写。载荷有姓名、学校，按 private 走 */
-  | 'form_fill';
+  | 'form_fill'
+  /** 把旧简历切成一条条经历（facts/resume-import.ts）。每条必须是原文子串，参与程度不问模型。载荷 private */
+  | 'claim_extract';
 
 /**
  * 任务在界面上的说法。下面两种错误的文案会原样上屏，「kb_quiz 这一步」是一个标识符，
@@ -56,12 +58,14 @@ export const TASK_LABEL: Record<Task, string> = {
   collect_agent: '助手搜索',
   site_finder: '查找招聘官网',
   form_fill: '网申填写',
+  claim_extract: '识别旧简历',
 };
 
 export const ALL_TASKS: Task[] = [
   'code_analysis', 'code_map', 'resume_rewrite',
   'interview_chat', 'question_answer', 'transcript_extract',
   'kb_quiz', 'practice_digest', 'md_extract', 'collect_agent', 'site_finder', 'form_fill',
+  'claim_extract',
 ];
 
 /**

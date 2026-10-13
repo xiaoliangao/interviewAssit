@@ -26,9 +26,9 @@ import {
   openDb, ingestPosting, pastedPosting, scoreAllJobs, reparseJobs,
   generateResume, loadFactsOrThrow, setClaimField, recordApplication,
   pipeline, applicationSnapshot, provenance, adoptVersion, versionBullets,
-  createBackup, restoreBackup, findChrome,
+  createBackup, restoreBackup, findChrome, ucClaims,
 } from '@assit/core';
-import { seedClaimFile, seedProfileFile } from '../../tests/helpers.js';
+import { seedProfileFile } from '../../tests/helpers.js';
 
 type Check = { step: string; what: string; ok: boolean; detail: string };
 const checks: Check[] = [];
@@ -54,27 +54,33 @@ try {
   }
 
   // ── ① 确认事实 ────────────────────────────────────────────────────────
+  // 走界面那条路：添加（一律待确认）→ 确认。2026-10-13 之前这里用测试夹具直接写好
+  // 「已确认 + 核实日期 + 个人贡献」的文件 —— 界面里没有新建要点的入口、确认不写核实日期，
+  // 这条剧本一项都看不见
   seedProfileFile(dataDir);
-  const c1 = seedClaimFile(db, dataDir, {
-    id: 'claim-trade-001',
-    source_fact: '重构订单状态机，把散在 7 个服务里的状态判断收进单一真源',
-    candidate_wording: '重构订单状态机，将 7 个服务的状态判断收敛至单一真源',
-    responsibility_level: '主导方案或交付',
-    verification_status: '已确认',
+  const c1 = ucClaims.createClaim(db, {
+    sourceFact: '重构订单状态机，把散在 7 个服务里的状态判断收进单一真源',
+    wording: '重构订单状态机，将 7 个服务的状态判断收敛至单一真源',
+    level: '主导方案或交付',
     boundary: '状态机与迁移是我；压测由 QA 执行',
+    section: '杭州盈通网络科技有限公司',
     visibility: 'public',
   });
-  const c2 = seedClaimFile(db, dataDir, {
-    id: 'claim-regr-002',
-    source_fact: '把发布前回归从人工点检改成可重放的流量录制',
-    candidate_wording: '将发布前回归改造为可重放的流量录制',
-    responsibility_level: '参与',
-    verification_status: '已确认',
+  const c2 = ucClaims.createClaim(db, {
+    sourceFact: '把发布前回归从人工点检改成可重放的流量录制',
+    wording: '将发布前回归改造为可重放的流量录制',
+    level: '参与',
     boundary: '录制回放框架是我；用例筛选由测试同学定',
     visibility: 'public',
   });
+  const created = ucClaims.listClaims(db);
+  check('①确认事实', '新添加的经历要点是待确认', created.every((c) => c.status === '待确认'), created.map((c) => c.status));
+  for (const c of [c1, c2]) ucClaims.setStatus(db, c.id, '已确认', 'S1 出口：核对过');
   const facts = loadFactsOrThrow();
-  check('①确认事实', '两条已确认主张进了事实库', facts.claims.length >= 2, `${facts.claims.length} 条`);
+  check('①确认事实', '两条确认过的经历要点进了事实库（校验通过）', facts.claims.length >= 2, `${facts.claims.length} 条`);
+  check('①确认事实', '确认时写了核实日期',
+    facts.claims.every((c) => c.verification_status === '已确认' && Boolean(c.last_verified)),
+    facts.claims.map((c) => c.last_verified));
 
   // ── ② 指定 JD ─────────────────────────────────────────────────────────
   // JD 要和上面两条主张有 token 交集，否则 selectClaims 一条都挑不出来

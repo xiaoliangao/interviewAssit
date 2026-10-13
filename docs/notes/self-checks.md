@@ -10,7 +10,7 @@
 
 ```bash
 pnpm exec tsx docs/review/reproduce.ts   # R01–R12：observed: true 表示缺陷仍存在
-pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，23 项，要本机 Chrome
+pnpm exec tsx docs/review/s1-exit.ts     # S1 出口剧本，25 项，要本机 Chrome
 ```
 
 `s1-exit.ts` 是 plan §S1 出口条款的可执行版本：在临时目录里走完

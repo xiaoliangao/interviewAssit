@@ -7,6 +7,8 @@ export * from './local-fields.js';
 export * from './requests.js';
 export * from './templates.js';
 export * from './claims-write.js';
+export * from './claims-create.js';
+export * from './resume-import.js';
 export * from './repos-write.js';
 export * from './regions.js';
 export * from './github.js';

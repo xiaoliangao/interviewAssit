@@ -1728,14 +1728,28 @@ func runUICheck() async -> Int32 {
         let before = c.status
         let target = before == "已确认" ? "待确认" : "已确认"
         await model.setStatus(c.id, target, "ui-check 写路径验证")
-        let after = await model.claims.first?.status
+        // 按 id 找回来：列表把待确认排在前面，确认之后 first 就换成了另一条
+        let after = await model.claims.first { $0.id == c.id }?.status
         out.append("写路径        \(before) → \(after ?? "?")"
-            + (after == target ? "  ✓" : "  ✗ 没写进去"))
+            + (after == target ? "  ✓" : "  ✗ 没写进去" + ((await model.failure).map { "：\($0)" } ?? "")))
         // 账本只增不改：改一次要留下一条事件
-        out.append("账本事件      \(await model.claims.first?.events.count ?? 0) 条")
+        out.append("账本事件      \(await model.claims.first { $0.id == c.id }?.events.count ?? 0) 条")
+        // 确认 = 核实一次。没有核实日期的「已确认」会让事实库校验失败、所有简历都生成不了（2026-10-13 修）
+        var verifiedOk = true
+        if target == "已确认" {
+            let v = await model.claims.first { $0.id == c.id }?.lastVerified
+            verifiedOk = v != nil
+            out.append("核实日期      \(v ?? "空")" + (verifiedOk ? "  ✓" : "  ✗ 确认时没写"))
+        }
+        // 个人贡献：写进去、读回来、再写回原样
+        let probe = "ui-check 个人贡献 \(Int(Date().timeIntervalSince1970))"
+        await model.setBoundary(c.id, probe)
+        let gotBoundary = await model.claims.first { $0.id == c.id }?.boundary
+        out.append("个人贡献      " + (gotBoundary == probe ? "写入 ✓" : "✗ 没写进去"))
+        if !c.boundary.isEmpty { await model.setBoundary(c.id, c.boundary) }
         // 改回去，别把临时目录留在半路状态
         await model.setStatus(c.id, before, "ui-check 复原")
-        if after != target { return done(1) }
+        if after != target || !verifiedOk || gotBoundary != probe { return done(1) }
     }
 
     if ProcessInfo.processInfo.environment["CV_WRITE_CHECK"] == "1" {
@@ -1886,6 +1900,14 @@ func runShot(to path: String, panel: Panel, subTab: String = "") async -> Int32 
     }
     // 投递管线：展开第一条，时间线那块（含备战包那一行）才画得出来
     if panel == .apply, let a = model.pipeline.first { await model.openApplication(a.id) }
+    // 经历要点的两张 sheet：`claims.create` 拍添加那张，`claims.import` 拍识别结果（写死的示例，不进库）
+    if panel == .claims, subTab == "create" {
+        return await shoot(NewClaimSheet(model: model) {}.background(D.paper), size: shotSize(), to: path, model: model)
+    }
+    if panel == .claims, subTab == "import" {
+        return await shoot(ImportResumeSheet(model: model, sample: .shotSample) {}.background(D.paper),
+                           size: shotSize(), to: path, model: model)
+    }
     // 导入 Markdown 是 sheet：`practice.import` 把它（让模型认题那一栏）直接摆出来拍
     if panel == .practice, subTab == "sources" { await model.loadPracticeSources() }
     if panel == .practice, subTab == "import" {

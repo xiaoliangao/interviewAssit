@@ -9,6 +9,7 @@ import {
   verifyBackup,
   ucApply,
   ucClaims,
+  type ResumeImportPick,
   ucRepomap,
   ucResume,
   ucWeb,
@@ -985,6 +986,15 @@ export function registerHandlers(): void {
   on('claims:set-wording', (id: string, wording: string) =>
     ucClaims.setWording(getDb(), id, wording),
   );
+  on('claims:set-boundary', (id: string, text: string) => ucClaims.setBoundary(getDb(), id, text));
+  on('claims:set-details', (id: string, details: ucClaims.ClaimDetailsInput) =>
+    ucClaims.setDetails(getDb(), id, details));
+  // 要点的另外两个来源（2026-10-13）：手写一条、从旧简历导入。都只建「待确认」
+  on('claims:sections', () => ucClaims.claimSections());
+  on('claims:create', (draft: ucClaims.ClaimDraftInput) => ucClaims.createClaim(getDb(), draft));
+  on('claims:extract-resume', (text: string) => ucClaims.extractResume(getDb(), text));
+  on('claims:import-resume', (input: { text: string; items: ResumeImportPick[] }) =>
+    ucClaims.importResume(getDb(), input));
   on('claims:undo', (eventId: number, note?: string) => ucClaims.undo(getDb(), eventId, note));
   // 改责任等级只有这一条路。空理由由 setLevel 自己挡 —— 挡在 core 里，换外壳也绕不开
   on('claims:set-level', (id: string, level: ResponsibilityLevel, note: string) =>

@@ -1,5 +1,6 @@
 import {
   LEVEL_FORBIDDEN_TERMS,
+  ResponsibilityLevel,
   type Claim,
   type Metric,
   type Profile,
@@ -173,11 +174,7 @@ export function unsupportedNumbers(text: string, sources: string[]): string[] {
  * 如果 HR 打电话给前雇主核实，这个说法还站得住吗。
  */
 export function checkLevelOverreach(text: string, claim: Claim): Violation | null {
-  const forbidden = LEVEL_FORBIDDEN_TERMS[claim.responsibility_level] ?? [];
-  const lower = text.toLowerCase();
-  const hit = forbidden.find((term) =>
-    /[a-z]/.test(term) ? lower.includes(term.toLowerCase()) : text.includes(term),
-  );
+  const hit = overreachTerm(text, claim.responsibility_level);
   if (!hit) return null;
   return {
     kind: 'level_overreach',
@@ -185,6 +182,33 @@ export function checkLevelOverreach(text: string, claim: Claim): Violation | nul
     message: `「${hit}」超出了该经历要点的参与程度（${claim.responsibility_level}）`,
     detail: text,
   };
+}
+
+/** 这段文字里第一个超出该参与程度的词；没有就是 null */
+export function overreachTerm(text: string, level: ResponsibilityLevel): string | null {
+  const forbidden = LEVEL_FORBIDDEN_TERMS[level] ?? [];
+  const lower = text.toLowerCase();
+  return (
+    forbidden.find((term) => (/[a-z]/.test(term) ? lower.includes(term.toLowerCase()) : text.includes(term))) ??
+    null
+  );
+}
+
+/**
+ * 一段文字自己声称的参与程度：从「参与」往上找，第一档不越级的就是它。
+ * 「负责订单系统」声称的是「负责模块」，「主导重构」声称的是「主导方案或交付」。
+ *
+ * 从旧简历导入时用它定默认值和上限：沿用原文说过的，不往上抬。
+ * `word` 是把它推上去的那个词，界面上照着说「原文写的是『负责』」
+ */
+export function impliedLevel(text: string): { level: ResponsibilityLevel; word: string | null } {
+  let word: string | null = null;
+  for (const level of ResponsibilityLevel.options) {
+    const hit = overreachTerm(text, level);
+    if (!hit) return { level, word };
+    word = hit;
+  }
+  return { level: '项目负责人', word };
 }
 
 export interface BulletDraft {

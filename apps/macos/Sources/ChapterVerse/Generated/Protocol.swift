@@ -708,6 +708,55 @@ public struct ChooseKbFolderResult: Codable, Sendable {
     }
 }
 
+public struct ClaimDetailsInput: Codable, Sendable {
+    public let decision: String?
+    public let difficulty: String?
+    public let verification: String?
+    public let result: String?
+
+    public init(decision: String? = nil, difficulty: String? = nil, verification: String? = nil, result: String? = nil) {
+        self.decision = decision
+        self.difficulty = difficulty
+        self.verification = verification
+        self.result = result
+    }
+}
+
+public struct ClaimDraftInput: Codable, Sendable {
+    public let sourceFact: String
+    public let wording: String?
+    public let boundary: String
+    public let level: ClaimDraftInput_level
+    public let section: String?
+    public let tags: [String]?
+    public let visibility: ClaimDraftInput_visibility?
+
+    public init(sourceFact: String, wording: String? = nil, boundary: String, level: ClaimDraftInput_level, section: String? = nil, tags: [String]? = nil, visibility: ClaimDraftInput_visibility? = nil) {
+        self.sourceFact = sourceFact
+        self.wording = wording
+        self.boundary = boundary
+        self.level = level
+        self.section = section
+        self.tags = tags
+        self.visibility = visibility
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ClaimDraftInput_level: String, Codable, Sendable, CaseIterable {
+    case 参与 = "参与"
+    case 负责模块 = "负责模块"
+    case 主导方案或交付 = "主导方案或交付"
+    case 项目负责人 = "项目负责人"
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ClaimDraftInput_visibility: String, Codable, Sendable, CaseIterable {
+    case `public` = "public"
+    case `private` = "private"
+    case nda = "nda"
+}
+
 public struct ClaimDrillStat: Codable, Sendable {
     public let claimId: String
     public let fact: String
@@ -798,6 +847,8 @@ public enum ClaimFieldChange_field: String, Codable, Sendable, CaseIterable {
     case verification_status = "verification_status"
     case last_verified = "last_verified"
     case candidate_wording = "candidate_wording"
+    case boundary = "boundary"
+    case interview_details = "interview_details"
 }
 
 public struct ClaimReadiness: Codable, Sendable {
@@ -844,6 +895,8 @@ public struct ClaimRow: Codable, Sendable {
     public let level: String
     public let status: String
     public let boundary: String
+    public let boundaryTodo: Bool
+    public let section: String?
     public let visibility: String
     public let lastVerified: String?
     public let tags: [String]
@@ -855,13 +908,15 @@ public struct ClaimRow: Codable, Sendable {
     public let events: [ClaimEventRow]
     public let readiness: ClaimReadiness
 
-    public init(id: String, sourceFact: String, wording: String? = nil, level: String, status: String, boundary: String, visibility: String, lastVerified: String? = nil, tags: [String], riskNotes: String? = nil, evidence: ClaimRow_evidence? = nil, details: [ClaimRow_detailsItem], pendingMetrics: [String], sourcePath: String? = nil, events: [ClaimEventRow], readiness: ClaimReadiness) {
+    public init(id: String, sourceFact: String, wording: String? = nil, level: String, status: String, boundary: String, boundaryTodo: Bool, section: String? = nil, visibility: String, lastVerified: String? = nil, tags: [String], riskNotes: String? = nil, evidence: ClaimRow_evidence? = nil, details: [ClaimRow_detailsItem], pendingMetrics: [String], sourcePath: String? = nil, events: [ClaimEventRow], readiness: ClaimReadiness) {
         self.id = id
         self.sourceFact = sourceFact
         self.wording = wording
         self.level = level
         self.status = status
         self.boundary = boundary
+        self.boundaryTodo = boundaryTodo
+        self.section = section
         self.visibility = visibility
         self.lastVerified = lastVerified
         self.tags = tags
@@ -902,6 +957,41 @@ public struct ClaimRow_evidence: Codable, Sendable {
         self.commits = commits
         self.filesTouched = filesTouched
         self.authorShare = authorShare
+    }
+}
+
+public struct ClaimsCreateResult: Codable, Sendable {
+    public let id: String
+
+    public init(id: String) {
+        self.id = id
+    }
+}
+
+public struct ClaimSection: Codable, Sendable {
+    public let name: String
+    public let kind: ClaimSection_kind
+
+    public init(name: String, kind: ClaimSection_kind) {
+        self.name = name
+        self.kind = kind
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ClaimSection_kind: String, Codable, Sendable, CaseIterable {
+    case project = "project"
+    case work = "work"
+    case intern = "intern"
+}
+
+public struct ClaimsImportResumeArg0: Codable, Sendable {
+    public let text: String
+    public let items: [ResumeImportPick]
+
+    public init(text: String, items: [ResumeImportPick]) {
+        self.text = text
+        self.items = items
     }
 }
 
@@ -4150,6 +4240,7 @@ public enum ModelGate_task: String, Codable, Sendable, CaseIterable {
     case collect_agent = "collect_agent"
     case site_finder = "site_finder"
     case form_fill = "form_fill"
+    case claim_extract = "claim_extract"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -4750,6 +4841,7 @@ public enum ProvidersGateArg0: String, Codable, Sendable, CaseIterable {
     case collect_agent = "collect_agent"
     case site_finder = "site_finder"
     case form_fill = "form_fill"
+    case claim_extract = "claim_extract"
 }
 
 /// 取值来自 core，改了这里就编译不过
@@ -5181,6 +5273,30 @@ public enum RepoStatus_visibility: String, Codable, Sendable, CaseIterable {
     case nda = "nda"
 }
 
+public struct ResumeExtract: Codable, Sendable {
+    public let items: [ResumeItem]
+    public let dropped: [ResumeExtract_droppedItem]
+    public let removed: [String]
+    public let provider: String
+
+    public init(items: [ResumeItem], dropped: [ResumeExtract_droppedItem], removed: [String], provider: String) {
+        self.items = items
+        self.dropped = dropped
+        self.removed = removed
+        self.provider = provider
+    }
+}
+
+public struct ResumeExtract_droppedItem: Codable, Sendable {
+    public let reason: String
+    public let text: String
+
+    public init(reason: String, text: String) {
+        self.reason = reason
+        self.text = text
+    }
+}
+
 public struct ResumeGenerateArg0: Codable, Sendable {
     public let jobId: String?
     public let jdText: String?
@@ -5205,6 +5321,70 @@ public struct ResumeGenerateArg0: Codable, Sendable {
 public enum ResumeGenerateArg0_mode: String, Codable, Sendable, CaseIterable {
     case draft = "draft"
     case final = "final"
+}
+
+public struct ResumeImportPick: Codable, Sendable {
+    public let quote: String
+    public let section: String?
+    public let tags: [String]?
+    public let level: ResumeImportPick_level
+
+    public init(quote: String, section: String? = nil, tags: [String]? = nil, level: ResumeImportPick_level) {
+        self.quote = quote
+        self.section = section
+        self.tags = tags
+        self.level = level
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ResumeImportPick_level: String, Codable, Sendable, CaseIterable {
+    case 参与 = "参与"
+    case 负责模块 = "负责模块"
+    case 主导方案或交付 = "主导方案或交付"
+    case 项目负责人 = "项目负责人"
+}
+
+public struct ResumeImportResult: Codable, Sendable {
+    public let created: [String]
+    public let rejected: Double
+    public let skipped: Double
+
+    public init(created: [String], rejected: Double, skipped: Double) {
+        self.created = created
+        self.rejected = rejected
+        self.skipped = skipped
+    }
+}
+
+public struct ResumeItem: Codable, Sendable {
+    public let id: String
+    public let quote: String
+    public let section: String?
+    public let sectionInProfile: Bool
+    public let tags: [String]
+    public let level: ResumeItem_level
+    public let levelWord: String?
+    public let duplicate: Bool
+
+    public init(id: String, quote: String, section: String? = nil, sectionInProfile: Bool, tags: [String], level: ResumeItem_level, levelWord: String? = nil, duplicate: Bool) {
+        self.id = id
+        self.quote = quote
+        self.section = section
+        self.sectionInProfile = sectionInProfile
+        self.tags = tags
+        self.level = level
+        self.levelWord = levelWord
+        self.duplicate = duplicate
+    }
+}
+
+/// 取值来自 core，改了这里就编译不过
+public enum ResumeItem_level: String, Codable, Sendable, CaseIterable {
+    case 参与 = "参与"
+    case 负责模块 = "负责模块"
+    case 主导方案或交付 = "主导方案或交付"
+    case 项目负责人 = "项目负责人"
 }
 
 public struct ResumeTemplate: Codable, Sendable {
@@ -6999,6 +7179,27 @@ public extension SidecarClient {
         return try await call("claims:auto-edits", args)
     }
 
+    /// `claims:create`
+    public func claimsCreate(_ a0: ClaimDraftInput) async throws -> ClaimsCreateResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("claims:create", args)
+    }
+
+    /// `claims:extract-resume`
+    public func claimsExtractResume(_ a0: String) async throws -> ResumeExtract {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("claims:extract-resume", args)
+    }
+
+    /// `claims:import-resume`
+    public func claimsImportResume(_ a0: ClaimsImportResumeArg0) async throws -> ResumeImportResult {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        return try await call("claims:import-resume", args)
+    }
+
     /// `claims:list`
     public func claimsList() async throws -> [ClaimRow] {
         let args: [JSONValue] = []
@@ -7021,6 +7222,28 @@ public extension SidecarClient {
         args.append(try JSONValue(a1))
         args.append(try JSONValue(a2))
         return try await call("claims:revise-readiness", args)
+    }
+
+    /// `claims:sections`
+    public func claimsSections() async throws -> [ClaimSection] {
+        let args: [JSONValue] = []
+        return try await call("claims:sections", args)
+    }
+
+    /// `claims:set-boundary`
+    public func claimsSetBoundary(_ a0: String, _ a1: String) async throws -> ClaimFieldChange? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("claims:set-boundary", args)
+    }
+
+    /// `claims:set-details`
+    public func claimsSetDetails(_ a0: String, _ a1: ClaimDetailsInput) async throws -> ClaimFieldChange? {
+        var args: [JSONValue] = []
+        args.append(try JSONValue(a0))
+        args.append(try JSONValue(a1))
+        return try await call("claims:set-details", args)
     }
 
     /// `claims:set-level`

@@ -38,7 +38,10 @@ import type { ManualAddResult } from '../usecases/jobs.js';
 // 裸名字在 core 根上取不到 —— 直接连源模块，省掉一层限定名噪音。
 import type { IgnoreReason, ResponsibilityLevel, Visibility } from '@assit/contract';
 import type { RubricReview } from '../scoring/review.js';
-import type { AutoEditRow, ClaimRow, ClaimStats } from '../usecases/claims.js';
+import type {
+  AutoEditRow, ClaimDetailsInput, ClaimDraftInput, ClaimRow, ClaimSection, ClaimStats,
+} from '../usecases/claims.js';
+import type { ResumeExtract, ResumeImportPick, ResumeImportResult } from '../facts/resume-import.js';
 import type { ExplainRow, MapPreview, MapView, ProposeView, ScanView } from '../usecases/repomap.js';
 // 简历生成的返回形状就是 usecase 的返回形状 —— preload 曾手抄一份叫 ResumeResult，
 // 里面的 bullet 又和 core 的 ResumeBullet 同名不同义。不再留第二份。
@@ -105,7 +108,19 @@ export interface IpcProtocol {
   // ── claims ──────────────────────────────────────────────────
   /** 训练在 2026-09-30 之前自动改过的账本记录，逐条等人复核。没有「全部撤销」 */
   'claims:auto-edits': { params: []; result: AutoEditRow[] };
+  /** 手写一条要点。新建的一律待确认；措辞越级当场拦 */
+  'claims:create': { params: [draft: ClaimDraftInput]; result: { id: string } };
+  /** 让模型把粘贴的旧简历切成一条条。只读不落盘；每条必须是原文子串，参与程度由原文用词推出 */
+  'claims:extract-resume': { params: [text: string]; result: ResumeExtract };
+  /** 把勾中的写成要点（待确认、个人贡献待填）。逐条重新对原文，参与程度只能沿用或调低 */
+  'claims:import-resume': { params: [input: { text: string; items: ResumeImportPick[] }]; result: ResumeImportResult };
   'claims:list': { params: []; result: ClaimRow[] };
+  /** 归属的候选：个人资料里的工作、实习、项目 */
+  'claims:sections': { params: []; result: ClaimSection[] };
+  /** 改个人贡献。propose 和旧简历导入写的是待填模板，这是补上它的唯一一条路 */
+  'claims:set-boundary': { params: [id: string, text: string]; result: ClaimFieldChange | null };
+  /** 改核对清单（决策 / 难点 / 验证 / 结果），空的不写 */
+  'claims:set-details': { params: [id: string, details: ClaimDetailsInput]; result: ClaimFieldChange | null };
   /**
    * 人对准备度的补偿事件：「事实没错，只是没讲好」「我复习过了」。理由必填。
    * 只动准备度（claim_readiness_events），不碰账本 —— 所以它不在「主张的写通道」里
@@ -650,9 +665,15 @@ export const CHANNELS = [
   'backup:restore',
   'boss:copy',
   'claims:auto-edits',
+  'claims:create',
+  'claims:extract-resume',
+  'claims:import-resume',
   'claims:list',
   'claims:review-auto-edit',
   'claims:revise-readiness',
+  'claims:sections',
+  'claims:set-boundary',
+  'claims:set-details',
   'claims:set-level',
   'claims:set-status',
   'claims:set-wording',

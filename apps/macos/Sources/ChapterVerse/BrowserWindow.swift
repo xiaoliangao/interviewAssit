@@ -1098,7 +1098,7 @@ func runWebCheck() async -> Int32 {
                   + (o.failed.isEmpty ? "" : " · 未能填写 " + o.failed.map(\.label).joined(separator: "、")))
         } catch {
             let msg = error.localizedDescription
-            if msg.contains("事实库校验未通过") { out.append("  网申  –  个人资料未通过校验，没法验") }
+            if msg.contains("无法读取个人资料") { out.append("  网申  –  个人资料未通过校验，没法验") }
             else { check("网申", false, msg) }
         }
         WebHost.shared.close(ftab)
@@ -1140,7 +1140,7 @@ func runWebCheck() async -> Int32 {
         + "<div id='side' style='position:sticky;top:0;height:100vh;background:#ece8df'>吸顶栏</div><div style='height:3200px'></div></body></html>")
     try? await Task.sleep(nanoseconds: 2_600_000_000)
     // 实际缩放 = 网页视图宽 ÷ 页面自己看到的视口宽（和点击的换算同一个口径）。工具条上的百分比只跟着当前页更新、
-    // magnification 有时报 1.0（CLAUDE.md 里记过），都不可信
+    // magnification 有时报 1.0（docs/notes/browser.md 里记过），都不可信
     var vvw = 0.0
     if case .number(let n)? = try? await WebHost.shared.eval(sticky, "window.visualViewport ? visualViewport.width : innerWidth") { vvw = n }
     let z2 = vvw > 0 ? Double(WebHost.shared.current?.frame.width ?? 0) / vvw : 0

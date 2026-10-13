@@ -27,7 +27,8 @@ const CLAIM_JSON_COLS = [
   'metrics', 'allowed_uses', 'tags',
 ] as const;
 
-function claimRow(c: Claim, sourcePath: string) {
+/** 文件里的一条主张在库里长什么样。新建要点时直接插这一行，和 sync 读出来的一字不差 */
+export function claimRow(c: Claim, sourcePath: string) {
   return {
     id: c.id,
     source_fact: c.source_fact,

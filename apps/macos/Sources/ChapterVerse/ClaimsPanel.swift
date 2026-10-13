@@ -19,9 +19,18 @@ struct ClaimsPanel: View {
     @State private var levelPick: [String: String] = [:]
     /// 训练自动改过的记录，每条自己的理由
     @State private var autoNotes: [Double: String] = [:]
+    @State private var boundaryDrafts: [String: String] = [:]
+    /// 核对清单的草稿：要点 id → 那一项的 key → 字
+    @State private var detailDrafts: [String: [String: String]] = [:]
+    /// 账本里改参与程度：选到哪一档，按要点分开记
+    @State private var levelTo: [String: String] = [:]
+    @State private var sheet: ClaimSheet?
 
-    /// 从低到高。「降」只列比现在低的几档
-    private static let levels = ["参与", "负责模块", "主导方案或交付", "项目负责人"]
+    enum ClaimSheet: String, Identifiable {
+        case create, importResume
+        var id: String { rawValue }
+    }
+
 
     /// 界面上说人话，不印枚举值。含义写进 help，鼠标停一下就能看到
     private static let visLabel = ["public": "公开", "private": "私有", "nda": "保密"]
@@ -37,10 +46,13 @@ struct ClaimsPanel: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: D.between) {
-                PanelHeader(title: "经历要点", summary: summary)
+                PanelHeader(title: "经历要点", summary: summary) {
+                    Button("导入简历…") { sheet = .importResume }
+                    Button("添加…") { sheet = .create }
+                }
 
                 if model.claims.isEmpty {
-                    Empty(text: "暂无经历要点。添加代码仓库并扫描后，可在这里确认候选要点。")
+                    Empty(text: "暂无经历要点。可以逐条添加、从旧简历导入，或在「代码仓库」中扫描生成。")
                 } else {
                     if !pending.isEmpty { group("待确认", pending) }
                     if !rest.isEmpty { group("其他", rest) }
@@ -52,6 +64,12 @@ struct ClaimsPanel: View {
             .panelSurface()
         }
         .background(D.paper)
+        .paperSheet(item: $sheet) { which in
+            switch which {
+            case .create: NewClaimSheet(model: model) { sheet = nil }
+            case .importResume: ImportResumeSheet(model: model) { sheet = nil }
+            }
+        }
     }
 
     private var summary: String {
@@ -96,11 +114,18 @@ struct ClaimsPanel: View {
                     // 历史责任。灰字不是弱化，是「这里改不了」
                     Text(c.level).font(D.small).foregroundStyle(D.quiet)
                         .help("参与程度")
+                    if let s = c.section {
+                        Text(s).font(D.small).foregroundStyle(D.quiet).lineLimit(1)
+                            .help("简历中排在这段经历下")
+                    }
                     Text(Self.visLabel[c.visibility] ?? c.visibility)
                         .font(D.small).foregroundStyle(D.quiet)
                         .help(Self.visHint[c.visibility] ?? "")
                     if c.evidence != nil {
                         Text("有代码证据").font(D.small).foregroundStyle(D.faint)
+                    }
+                    if c.boundary.isEmpty || c.boundaryTodo {
+                        StateWord(text: "个人贡献未填写", owed: true)
                     }
                     let blank = c.details.filter { ($0.value ?? "").isEmpty }.count
                     if blank > 0 {
@@ -126,11 +151,11 @@ struct ClaimsPanel: View {
         VStack(alignment: .leading, spacing: D.group) {
             field("简历措辞", hint: "只能修改措辞，不能改变参与程度") {
                 VStack(alignment: .leading, spacing: 6) {
-                    TextEditor(text: Binding(
+                    // 手写的要点常常不填措辞：简历上用的是经历内容，空框要说出来
+                    ClaimEditor(text: Binding(
                         get: { drafts[c.id] ?? c.wording ?? "" },
-                        set: { drafts[c.id] = $0 }))
-                        .font(D.body).frame(maxWidth: D.proseWidth, minHeight: 56)
-                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(D.rule))
+                        set: { drafts[c.id] = $0 }),
+                        placeholder: "未填写时使用经历内容")
                     HStack(spacing: D.inline) {
                         Button("保存措辞") { Task { await model.setWording(c.id, drafts[c.id] ?? "") } }
                             .controlSize(.small)
@@ -139,33 +164,9 @@ struct ClaimsPanel: View {
                 }
             }
 
-            field("个人贡献", hint: "团队成果中属于你的部分") {
-                if c.boundary.isEmpty {
-                    Text("未填写。面试中常会追问你具体负责的部分。")
-                        .font(D.small).foregroundStyle(D.vermilion)
-                } else {
-                    Prose(text: c.boundary, font: D.small)
-                }
-            }
+            boundaryField(c)
 
-            if !c.details.isEmpty {
-                field("核对清单", hint: nil) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(c.details, id: \.key) { d in
-                            HStack(alignment: .firstTextBaseline, spacing: D.inline) {
-                                Text(d.label).font(D.small).foregroundStyle(D.quiet)
-                                    .frame(width: 104, alignment: .leading)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                if let v = d.value, !v.isEmpty {
-                                    Prose(text: v, font: D.small)
-                                } else {
-                                    Text("未填写").font(D.small).foregroundStyle(D.vermilion)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            if !c.details.isEmpty { detailsField(c) }
 
             if !c.pendingMetrics.isEmpty {
                 Text("待补充的数据：\(c.pendingMetrics.joined(separator: "、"))。请核实后填写，AI 不会自动补全。")
@@ -175,6 +176,8 @@ struct ClaimsPanel: View {
             if let r = c.riskNotes, !r.isEmpty {
                 field("风险备注", hint: nil) { Prose(text: r, font: D.small) }
             }
+
+            levelField(c)
 
             HStack(spacing: D.inline) {
                 TextField("备注", text: $note)
@@ -202,11 +205,14 @@ struct ClaimsPanel: View {
                             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                                 Text(String(e.occurredAt.prefix(16)).replacingOccurrences(of: "T", with: " "))
                                     .font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
-                                Text("\(e.from ?? "空") → \(e.to ?? "")").font(D.small)
+                                Text(eventText(e)).font(D.small).lineLimit(2)
                                 Text(e.note ?? "").font(D.tiny).foregroundStyle(D.faint)
                                 Spacer(minLength: D.inline)
-                                Button("撤销") { Task { await model.undo(e.id) } }
-                                    .controlSize(.small)
+                                // 新建那一条没有「改动前」，撤销不了：不要的改成不采用
+                                if e.from != nil {
+                                    Button("撤销") { Task { await model.undo(e.id) } }
+                                        .controlSize(.small)
+                                }
                             }
                         }
                     }
@@ -214,6 +220,114 @@ struct ClaimsPanel: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    // MARK: 个人贡献、核对清单、参与程度
+
+    /// 从仓库生成、从旧简历导入的要点，这一栏是待填模板，正式版见到它就拦
+    @ViewBuilder private func boundaryField(_ c: ClaimRow) -> some View {
+        let todo = c.boundary.isEmpty || c.boundaryTodo
+        let text = boundaryDrafts[c.id] ?? (c.boundaryTodo ? "" : c.boundary)
+        field("个人贡献", hint: "团队做了什么，你自己做了什么") {
+            VStack(alignment: .leading, spacing: 6) {
+                if todo {
+                    Text("未填写。填写后才能用于正式版简历。")
+                        .font(D.small).foregroundStyle(D.vermilion)
+                }
+                ClaimEditor(text: Binding(get: { text }, set: { boundaryDrafts[c.id] = $0 }),
+                            placeholder: "例：团队负责订单系统整体；库存扣减和对账是我写的")
+                Button("保存") {
+                    Task {
+                        await model.setBoundary(c.id, text)
+                        boundaryDrafts[c.id] = nil
+                    }
+                }
+                .controlSize(.small)
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                          || text.trimmingCharacters(in: .whitespacesAndNewlines) == c.boundary)
+            }
+        }
+    }
+
+    /// 决策 / 难点 / 验证 / 结果。只有你知道的那四项，面试追问的正是它们
+    @ViewBuilder private func detailsField(_ c: ClaimRow) -> some View {
+        let saved = Dictionary(uniqueKeysWithValues: c.details.map { ($0.key, $0.value ?? "") })
+        let draft = detailDrafts[c.id] ?? saved
+        field("核对清单", hint: "面试追问时要讲清的四件事") {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(c.details, id: \.key) { d in
+                    HStack(alignment: .firstTextBaseline, spacing: D.inline) {
+                        Text(d.label).font(D.small)
+                            .foregroundStyle((draft[d.key] ?? "").isEmpty ? D.vermilion : D.quiet)
+                            .frame(width: 104, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        TextField("未填写", text: Binding(
+                            get: { draft[d.key] ?? "" },
+                            set: { v in
+                                var m = detailDrafts[c.id] ?? saved
+                                m[d.key] = v
+                                detailDrafts[c.id] = m
+                            }), axis: .vertical)
+                            .textFieldStyle(.paper).lineLimit(1...4)
+                            .frame(maxWidth: D.proseWidth - 112)
+                    }
+                }
+                Button("保存") {
+                    let v = { (k: String) -> String? in
+                        let t = (draft[k] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        return t.isEmpty ? nil : t
+                    }
+                    Task {
+                        await model.setDetails(c.id, ClaimDetailsInput(
+                            decision: v("decision"), difficulty: v("difficulty"),
+                            verification: v("verification"), result: v("result")))
+                        detailDrafts[c.id] = nil
+                    }
+                }
+                .controlSize(.small)
+                .disabled(draft == saved)
+            }
+        }
+    }
+
+    /// 账本上的参与程度。改要写原因（用下面那个备注框）：一个不要理由的下拉框会让它退化成随手调的标签
+    @ViewBuilder private func levelField(_ c: ClaimRow) -> some View {
+        let to = levelTo[c.id] ?? c.level
+        let why = note.trimmingCharacters(in: .whitespaces)
+        field("参与程度", hint: "简历措辞不能超过它。修改需在备注中写明原因") {
+            HStack(spacing: D.inline) {
+                Picker("", selection: Binding(get: { to }, set: { levelTo[c.id] = $0 })) {
+                    ForEach(claimLevels, id: \.self) { Text($0).tag($0) }
+                }
+                .labelsHidden().frame(width: 150)
+                Button("修改") {
+                    if let lv = ClaimsSetLevelArg1(rawValue: to) {
+                        Task {
+                            await model.setLevel(c.id, lv, why)
+                            levelTo[c.id] = nil
+                        }
+                    }
+                }
+                .controlSize(.small).disabled(to == c.level || why.isEmpty)
+            }
+        }
+    }
+
+    private static let fieldWord = [
+        "verification_status": "状态", "responsibility_level": "参与程度", "candidate_wording": "简历措辞",
+        "boundary": "个人贡献", "interview_details": "核对清单", "last_verified": "核实日期",
+    ]
+
+    /// 修改记录一行：核对清单是一段 JSON，不印原文
+    private func eventText(_ e: ClaimEventRow) -> String {
+        let name = Self.fieldWord[e.field] ?? e.field
+        if e.from == nil { return "添加 · \(e.to ?? "")" }
+        if e.field == "interview_details" { return "\(name)已修改" }
+        let short = { (s: String?) -> String in
+            let v = (s ?? "").isEmpty ? "空" : s!
+            return v.count > 24 ? String(v.prefix(24)) + "…" : v
+        }
+        return "\(name)：\(short(e.from)) → \(short(e.to))"
     }
 
     // MARK: 训练自动改过的记录
@@ -304,7 +418,7 @@ struct ClaimsPanel: View {
                             Task { await model.reviseReadiness(c.id, .failed, why) }
                         }
                         .controlSize(.small).disabled(why.isEmpty)
-                        let lower = Array(Self.levels.prefix(while: { $0 != c.level }))
+                        let lower = Array(claimLevels.prefix(while: { $0 != c.level }))
                         if !lower.isEmpty {
                             Picker("", selection: Binding(
                                 get: { levelPick[c.id] ?? lower.last! },
