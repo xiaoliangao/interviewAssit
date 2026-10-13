@@ -105,7 +105,16 @@ export async function collect(db: Db, opts: CollectOptions = {}): Promise<Source
   if (all.length === 0) {
     throw new Error('没有启用的岗位来源。请在「找岗位」→「岗位来源」中添加。');
   }
-  return runAll(db, all, opts);
+  const ran = await runAll(db, all, opts);
+  // 和自动采集一样，收进来就评分。以前手动采完详情页写着「尚未按当前规则评分」，要再去点一次评分
+  if (ran.some((r) => r.ingested > 0)) {
+    try {
+      scoreAll(db);
+    } catch {
+      // rubric 读不了就不打分 —— 岗位已经进池子了，打分在你下次手动点的时候补
+    }
+  }
+  return ran;
 }
 
 // ── 采集目标与自动采集 ────────────────────────────────────────────────────

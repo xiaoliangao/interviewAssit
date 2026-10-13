@@ -178,6 +178,14 @@ describe('首轮闸门', () => {
     }
   });
 
+  it('详情页单算：列表 1 页之外还能开 1 页详情，第二页详情照样拦下；不写 stage 的按列表算', () => {
+    reserve(db, P, { stage: 'list' });
+    expect(() => reserve(db, P, { stage: 'detail' })).not.toThrow();
+    expect(() => reserve(db, P, { stage: 'detail' })).toThrow(/首次采集待确认/);
+    expect(() => reserve(db, P)).toThrow(/首次采集待确认/);
+    expect(firstRunState(db, P).attempts).toBe(2);
+  });
+
   it('跑成功也不会自动放行 —— 那样它就只是个计数器', () => {
     reserve(db, P, { stage: 'list' });
     record(db, P, 'ok', '1 条');

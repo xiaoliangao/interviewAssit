@@ -11,6 +11,8 @@ final class AppModel: ObservableObject {
     @Published var context: AppContext?
     @Published var today: TodaySummary?
     @Published var jobs: [JobRow] = []
+    /// 岗位池和两栏上的数，按全库数。`jobs` 只是前 200 个，拿它数会漏掉排在后面的（刚采来、没评分的）
+    @Published var jobCounts: JobCounts?
     /// 岗位池当前那一栏按公司分的堆。分组在 core 里算（排序规则只该有一处实现），外壳只负责展开收起
     @Published var jobGroups: [JobGroup] = []
     /// 岗位池的两栏：网申（官网、飞书招聘、贴进来的）和 BOSS。按挂牌分，同一个岗位两边都挂着就两栏都有。
@@ -349,6 +351,7 @@ final class AppModel: ObservableObject {
         context = try await client.appContext()
         today = try await client.todayGet(nil)
         jobs = try await client.jobsQuery(JobFilter(limit: 200))
+        jobCounts = try await client.jobsCounts()
         // 两栏底下那一行要看源：订阅了几家官网、BOSS 那个源能不能跑
         sources = try await client.sourcesList()
         jobGroups = try await client.jobsGrouped(JobFilter(limit: 200, source: poolSource), .company)
@@ -760,7 +763,7 @@ struct SidebarView: View {
             // 分组照文档的分法：按你在哪个阶段用它，不按功能相似度
             Section("投递") {
                 // 内置浏览器不单独占一行（2026-10-04）：它收在岗位池 BOSS 那一栏里
-                row(.jobs, count: model.jobs.count)
+                row(.jobs, count: model.poolTotal)
                 row(.apply, count: model.pipeline.count,
                     owed: model.pipeline.reduce(0) { $0 + Int($1.unconfirmedEvents) })
                 row(.facts, count: nil)
@@ -938,7 +941,7 @@ struct JobsColumn: View {
                 Spacer(minLength: D.inline)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text("岗位池").font(D.bodyEmph)
-                    Text("\(model.jobs.count)").font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
+                    Text("\(model.poolTotal)").font(D.tiny).monospacedDigit().foregroundStyle(D.faint)
                 }
             }
             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
@@ -988,7 +991,7 @@ struct JobsColumn: View {
             HStack(alignment: .firstTextBaseline, spacing: D.inline) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("岗位池").font(D.sectionTitle)
-                    Text("\(model.jobs.count)").font(D.small).monospacedDigit().foregroundStyle(D.faint)
+                    Text("\(model.poolTotal)").font(D.small).monospacedDigit().foregroundStyle(D.faint)
                 }
                 Spacer(minLength: D.inline)
                 if let a = model.agent, !a.done {

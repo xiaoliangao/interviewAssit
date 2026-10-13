@@ -110,9 +110,14 @@ export function effectiveLock(db: Db, platform: string): LockState | null {
 // ── 首轮闸门 ──────────────────────────────────────────────────────────
 //
 // 一个平台的第一次采集是最容易出事的一次：城市码对不对、matcher 认不认得
-// 这版响应、风控会不会直接弹 —— 全是未验证的。所以第一次只开一页、只收一条。
+// 这版响应、风控会不会直接弹 —— 全是未验证的。所以第一次只开一页列表、只收一条，
+// 再开那一条的详情页。
+//
+// 详情页那一页是 2026-10-13 加的（用户：「信息不够全」）：以前首轮只开列表，收进来的只有卡片上的摘要
+// （职位名、「4天/周」「本科」），薪资、JD 全文都没有 —— 你要确认的是「采回来的东西长什么样」，
+// 而读详情页那一段在确认之前从没跑过。所以按页的种类数：列表 1 页、详情 1 页。
 
-/** 首轮只准开这么多页 / 收这么多条。是 1，不是「少一点」。 */
+/** 首轮每一种页（列表、详情）只准开这么多 / 只收这么多条。是 1，不是「少一点」。 */
 export const FIRST_RUN_PAGES = 1;
 export const FIRST_RUN_POSTINGS = 1;
 
@@ -148,7 +153,7 @@ export class FirstRunNotReviewed extends Error {
   constructor(readonly platform: string) {
     super(
       `${platform} 尚未进行首次采集，暂无可确认的结果。\n` +
-        '  请先采集一次（只打开 1 页、收录 1 条），查看结果后再确认。',
+        '  请先采集一次（只打开 1 页列表、收录 1 条并读取它的详情页），查看结果后再确认。',
     );
     this.name = 'FirstRunNotReviewed';
   }
@@ -181,11 +186,19 @@ export function revokeFirstRun(db: Db, platform: string): void {
   ).run(platform);
 }
 
-/** 这个平台此刻还能开几页。首轮时是「1 减去已经开过的」，可能是 0。 */
-export function firstRunPagesLeft(db: Db, platform: string): number {
+/**
+ * 这个平台此刻还能开几页这一种页。首轮时是「1 减去这一种已经开过的」，可能是 0。
+ * 详情页单算；别的（列表、没写 stage 的）都按列表算 —— 不写 stage 不是多开一页的口子
+ */
+export function firstRunPagesLeft(db: Db, platform: string, stage?: string): number {
   const st = firstRunState(db, platform);
   if (!st.pending) return Number.POSITIVE_INFINITY;
-  return Math.max(0, FIRST_RUN_PAGES - st.attempts);
+  const detail = stage === 'detail';
+  const used = (db.prepare(
+    `SELECT COUNT(*) n FROM platform_access_events
+      WHERE platform = ? AND outcome IS NOT 'login' AND ${detail ? "stage = 'detail'" : "stage IS NOT 'detail'"}`,
+  ).get(platform) as { n: number }).n;
+  return Math.max(0, FIRST_RUN_PAGES - used);
 }
 
 export function usedToday(db: Db, platform: string, stage?: string): number {
@@ -233,7 +246,7 @@ export function reserve(db: Db, platform: string, input: ReserveInput = {}): voi
 
   // 首轮闸门排在预算前面：它比「今天开了几页」更强，而且要给出完全不同的话。
   // 「达到上限」你会想明天再来；「首轮没放行」你要做的是去看那一条。
-  if (!input.skipFirstRun && platform !== GLOBAL && firstRunPagesLeft(db, platform) <= 0) {
+  if (!input.skipFirstRun && platform !== GLOBAL && firstRunPagesLeft(db, platform, input.stage) <= 0) {
     throw new GuardBlocked(
       platform,
       `${platform} 首次采集待确认。\n` +

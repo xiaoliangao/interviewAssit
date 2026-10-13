@@ -106,7 +106,7 @@ export async function collectViaCdp(
   const limit = firstRun ? FIRST_RUN_POSTINGS : (opts.limit ?? 200);
   if (firstRun) {
     opts.onProgress?.(
-      `${source.site} 首次采集：只打开 1 页、收录 ${FIRST_RUN_POSTINGS} 条。确认结果后恢复正常采集。`,
+      `${source.site} 首次采集：只打开 1 页列表、收录 ${FIRST_RUN_POSTINGS} 条。确认结果后恢复正常采集。`,
     );
   }
 
@@ -211,7 +211,7 @@ function matchHint(m: SiteMatcher): string {
 // ── 读页面模式（DESIGN §4.2 ⑤）──────────────────────────────────────────────
 //
 // 内置浏览器的 WebKit 没有旁听通道，于是让真实页面自己翻列表、工具读渲染结果。
-// 闸门一条不少：先记账再开页、首轮只开 1 页收 1 条不滚动、命中风控立刻上锁不重试。
+// 闸门一条不少：先记账再开页、首轮只开 1 页列表收 1 条不滚动（再开这一条的详情页）、命中风控立刻上锁不重试。
 // 和旁听模式不同的只有「结果从哪儿读」—— 一个读响应，一个读 DOM。
 
 interface DomRunContext {
@@ -319,8 +319,8 @@ async function collectViaDom(
     }
   }
 
-  // 首轮不开详情：首轮闸门是 1 页，而详情页是另一页
-  if (firstRun || postings.length === 0) return { postings, rejected, fetched };
+  // 首轮也开那一条的详情页：你要确认的是采回来的东西长什么样，只有卡片摘要等于没看到 JD 那一段
+  if (postings.length === 0) return { postings, rejected, fetched };
   return { postings: await fillDetails(db, source, m, dom, bridge, ctx, postings, rejected), rejected, fetched };
 }
 

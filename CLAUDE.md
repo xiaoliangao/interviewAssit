@@ -170,7 +170,7 @@ packages/core/       全部领域逻辑，零 UI 依赖。main 直接指向 src/
   └ src/protocol/    外壳 ⟷ core 的调用契约：通道表、反向能力表、stdio 帧格式
   └ src/web/         内置浏览器：页面里跑的 JS 片段（两个平台共用一份）、HostBrowserBridge、自检
 apps/cli/            assit 命令（commander）
-apps/sidecar/        领域进程。226 个 handler，唯一打开数据库的进程，不认识任何外壳
+apps/sidecar/        领域进程。227 个 handler，唯一打开数据库的进程，不认识任何外壳
 apps/macos/          SwiftUI 外壳（唯一的图形外壳）+ cv-transcribe（本机转写的命令行小工具）。.build/ 已 gitignore
 vendor/              第三方数据与许可登记（employer-registry、boss-city-codes）
 tests/               90 个测试文件，全部在根 tests/ 下，不与源码同目录
@@ -192,7 +192,7 @@ data/                gitignore，见下
 
 `packages/core/src/protocol/` 是**唯一真源**：
 
-- `index.ts` —— `IpcProtocol`（232 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（13 项反向能力：前六条是 PDF / 对话框 / 重启，后七条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
+- `index.ts` —— `IpcProtocol`（233 个通道的参数与返回类型；**加通道要改三处**：这张表、底下的 `CHANNELS`、`package.json` 里 `gen:swift` 那串参数，少一处生成物里就没有它）、`HostProtocol`（13 项反向能力：前六条是 PDF / 对话框 / 重启，后七条是内置浏览器的 `host:web-*`）、`SHELL_ONLY`（6 个不进 sidecar 的纯外壳通道）、`ONE_WAY`（不等回执的单向通道）
 - `types.ts` —— 只存在于调用面上的 DTO（领域层没有对应概念的视图形状）
 - `wire.ts` —— stdio 上一行一个 JSON 的帧格式
 

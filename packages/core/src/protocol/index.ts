@@ -32,6 +32,7 @@ import type { FormAgentView, FormCheckReport } from '../usecases/form-agent.js';
 import type { AutoApplyView } from '../usecases/auto-apply.js';
 import type { FormFixtureView } from '../forms/fixtures.js';
 import type { DeleteJobsResult } from '../jobs/manage.js';
+import type { JobCounts } from '../jobs/query.js';
 import type { ManualJob } from '../jobs/manual.js';
 import type { ManualAddResult } from '../usecases/jobs.js';
 // usecases/index.ts 用的是 `export * as ucClaims` 命名空间导出，
@@ -191,6 +192,8 @@ export interface IpcProtocol {
   'iv:writeup': { params: [sessionId: string, publicOnly: boolean]; result: SavedWriteup };
 
   // ── jobs ────────────────────────────────────────────────────
+  /** 岗位池和两栏上的数，按全库数（列表只取前 200 个） */
+  'jobs:counts': { params: []; result: JobCounts };
   'jobs:detail': { params: [jobId: string]; result: JobDetail | null };
   'jobs:facets': { params: []; result: Facets };
   'jobs:grouped': { params: [filter: JobFilter, by?: GroupBy]; result: JobGroup[] };
@@ -720,6 +723,7 @@ export const CHANNELS = [
   'iv:turns',
   'iv:unmark-public',
   'iv:writeup',
+  'jobs:counts',
   'jobs:detail',
   'jobs:facets',
   'jobs:grouped',

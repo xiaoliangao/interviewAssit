@@ -323,15 +323,23 @@ describe('读页面模式的内核', () => {
     expect(f.pages.size).toBe(0);
   });
 
-  it('首轮闸门照旧：只开 1 页、只收 1 条、不滚动、不开详情', async () => {
+  it('首轮闸门：只开 1 页列表、只收 1 条、不滚动，再开这一条的详情页 —— 你要确认的是采回来的全貌，不是卡片摘要', async () => {
     db.prepare("DELETE FROM platform_safety_state WHERE platform = 'boss'").run();
     const f = site();
-    const r = await collectViaCdp(db, src(), { bridge: new HostBrowserBridge(f.host), sleepImpl: noSleep, scrolls: 3 });
+    const r = await collectViaCdp(db, src({ keywords: ['后端', '前端'] }), {
+      bridge: new HostBrowserBridge(f.host), sleepImpl: noSleep, scrolls: 3,
+    });
     expect(r.postings).toHaveLength(1);
+    expect(r.postings[0]!.collected_by).toBe('boss-dom@1+detail');
+    expect(r.postings[0]!.jd_text).toContain('负责订单系统的设计与开发');
     expect(f.scrolls()).toBe(0);
-    expect(f.opened).toHaveLength(1);
-    // 只有首次采集那一句：详情页是压根没去试，不是试了被闸门拦下
+    expect(f.opened).toEqual([expect.stringContaining('/web/geek/job'), BOSS_DETAIL_URL]);
+    expect(accessCount('list')).toBe(1);
+    expect(accessCount('detail')).toBe(1);
     expect(r.rejected.map((x) => x.reason)).toEqual([expect.stringContaining('首次采集')]);
+    // 没确认之前，再采一次列表、再开详情都被拦下
+    expect(() => reserve(db, 'boss', { stage: 'list' })).toThrow(/首次采集待确认/);
+    expect(() => reserve(db, 'boss', { stage: 'detail' })).toThrow(/首次采集待确认/);
   });
 
   it('首次采集撞上没登录：不上锁、整轮停下；那一页照算今天的页数，但不算首次采集 —— 登录后再采还有那 1 页', async () => {
@@ -349,7 +357,7 @@ describe('读页面模式的内核', () => {
     const f = site();
     const r = await collectViaCdp(db, src(), { bridge: new HostBrowserBridge(f.host), sleepImpl: noSleep });
     expect(r.postings).toHaveLength(1);
-    expect(firstRunState(db, 'boss').attempts).toBe(1);
+    expect(firstRunState(db, 'boss').attempts).toBe(2);
   });
 
   it('列表读得到、详情页要登录：不上锁，后面的详情页不再开，收摘要并说出来', async () => {

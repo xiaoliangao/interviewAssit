@@ -362,6 +362,25 @@ export function todaySummary(
   };
 }
 
+export interface JobCounts { total: number; portal: number; boss: number }
+
+/**
+ * 岗位池和两栏上的数，按全库数。以前在外壳里拿列表那一页（前 200 个）数：池子过了 200 个，
+ * 刚采来、还没评分的排在最后、不在那一页里 —— BOSS 栏里明明有一条，栏上写着「BOSS 0」（2026-10-13 真碰上）。
+ * 口径和 queryJobs 的默认一样：不算忽略的、不算下架的；两栏按还挂着的挂牌算
+ */
+export function countJobs(db: Db): JobCounts {
+  const on = (op: 'IN' | 'NOT IN') =>
+    `EXISTS (SELECT 1 FROM postings p WHERE p.job_id = j.id AND p.is_active = 1 AND p.platform ${op} (${BOSS_IN}))`;
+  const r = db.prepare(
+    `SELECT COUNT(*) total, COALESCE(SUM(${on('NOT IN')}), 0) portal, COALESCE(SUM(${on('IN')}), 0) boss
+       FROM jobs j LEFT JOIN jobs_ignored i ON i.job_id = j.id
+      WHERE i.job_id IS NULL
+        AND EXISTS (SELECT 1 FROM postings pa WHERE pa.job_id = j.id AND pa.is_active = 1)`,
+  ).get() as JobCounts;
+  return { total: r.total, portal: r.portal, boss: r.boss };
+}
+
 /** 筛选器要用的可选值。空的选项不该出现在下拉里。 */
 export function facets(db: Db): { roleFamilies: string[]; platforms: string[]; cities: string[] } {
   const col = (sql: string) => (db.prepare(sql).all() as any[]).map((r) => r.v).filter(Boolean);

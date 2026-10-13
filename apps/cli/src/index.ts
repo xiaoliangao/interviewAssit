@@ -1683,7 +1683,7 @@ program
       console.log(C.dim('  锁是按平台的：BOSS 被限流说明不了 51job 的任何事。'));
       console.log(C.dim('  解锁要人来做，不会自动恢复 —— 平台刚告诉过你它注意到你了。'));
       console.log(
-        C.dim('  首轮闸门：一个平台第一次只开 1 页、只收 1 条。看过那一条再 `assit guard bless <平台>`。'),
+        C.dim('  首轮闸门：一个平台第一次只开 1 页列表、只收 1 条（读页面模式再开它的详情页）。看过那一条再 `assit guard bless <平台>`。'),
       );
     } finally {
       db.close();

@@ -52,7 +52,7 @@ struct PoolHome: View {
     }
 
     private var summary: String {
-        let n = model.jobs.count
+        let n = model.poolTotal
         return n == 0
             ? "岗位池为空，可通过以下方式添加岗位。"
             : "岗位池共 \(n) 个岗位 · 网申 \(model.poolCount(.portal)) · BOSS \(model.poolCount(.boss))"

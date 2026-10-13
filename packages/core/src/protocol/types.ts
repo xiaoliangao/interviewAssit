@@ -76,7 +76,7 @@ export interface GuardRow {
   lockReason: string | null;
   usedToday: number;
   dailyLimit: number;
-  /** 还在首轮闸门里：这个平台只跑过 1 页、只收了 1 条 */
+  /** 还在首轮闸门里：这个平台只跑过 1 页列表、只收了 1 条（和它的详情页） */
   firstRunPending: boolean;
   firstRunAttempts: number;
   firstRunClearedAt: string | null;

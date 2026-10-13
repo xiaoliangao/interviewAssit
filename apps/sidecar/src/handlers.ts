@@ -95,6 +95,7 @@ import {
   dueToday,
   localInferenceStatus,
   useLocalModel,
+  countJobs,
   facets,
   funnel,
   groupJobs,
@@ -368,6 +369,7 @@ export function registerHandlers(): void {
   on('jobs:query', (filter: JobFilter) => queryJobs(getDb(), versions(), filter ?? {}));
   on('jobs:detail', (jobId: string) => jobDetail(getDb(), versions(), jobId));
   on('jobs:facets', () => facets(getDb()));
+  on('jobs:counts', () => countJobs(getDb()));
   on('jobs:grouped', (filter: JobFilter, by?: 'company' | 'channel') =>
     groupJobs(getDb(), versions(), filter ?? {}, by ?? 'company'));
 

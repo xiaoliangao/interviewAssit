@@ -207,7 +207,7 @@ struct TodayPanel: View {
         AgendaItem(symbol: "eye", owed: true, title: "\(g.platform) 首次采集待确认") {
             // 系统已经替你把第一次压到 1 条了，接下来只有你能判断那一条对不对。
             // 放在今日而不是设置里：一个躺在设置页里的待办等于没有待办
-            Prose(text: "首次采集只收录 1 个岗位。请在岗位池中检查城市、岗位类型是否符合预期，确认后才会正常采集。",
+            Prose(text: "首次采集只收录 1 个岗位。请在岗位池中检查城市、岗位类型和职位描述是否符合预期，确认后才会正常采集。",
                   font: D.small).foregroundStyle(D.quiet)
             TextField("备注（选填）",
                       text: Binding(

@@ -12,15 +12,16 @@ extension AppModel {
 
     var bossSource: SourceRow? { sources.first { $0.platform == .cdp && $0.site == "boss" } }
 
-    /// 栏上的数。和侧栏那个数同一批（岗位池前 200 个），按挂牌算：同一个岗位两边都挂着就两边都数
+    /// 栏上的数，core 按全库数（`jobs:counts`），按挂牌算：同一个岗位两边都挂着就两边都数。
+    /// 以前拿 `jobs`（前 200 个）数：池子过了 200，刚采来、没评分的排在最后，BOSS 栏里有一条、栏上写着 0
     func poolCount(_ s: JobFilter_source) -> Int {
-        jobs.filter { j in
-            switch s {
-            case .boss: return j.platforms.contains(where: Self.isBoss)
-            case .portal: return j.platforms.contains(where: { !Self.isBoss($0) })
-            }
-        }.count
+        switch s {
+        case .boss: return Int(jobCounts?.boss ?? 0)
+        case .portal: return Int(jobCounts?.portal ?? 0)
+        }
     }
+
+    var poolTotal: Int { Int(jobCounts?.total ?? Double(jobs.count)) }
 
     /// 和 core 的 BOSS_PLATFORMS 一致：采集来的是 boss，贴进来的带链接时是那个链接的域名
     nonisolated static func isBoss(_ platform: String) -> Bool { platform == "boss" || platform == "zhipin.com" }

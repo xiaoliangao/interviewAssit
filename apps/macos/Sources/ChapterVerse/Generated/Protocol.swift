@@ -3024,6 +3024,18 @@ public struct IvStartArg0: Codable, Sendable {
     }
 }
 
+public struct JobCounts: Codable, Sendable {
+    public let total: Double
+    public let portal: Double
+    public let boss: Double
+
+    public init(total: Double, portal: Double, boss: Double) {
+        self.total = total
+        self.portal = portal
+        self.boss = boss
+    }
+}
+
 public struct JobDetail: Codable, Sendable {
     public let postingId: String?
     public let applyChannel: String?
@@ -7614,6 +7626,12 @@ public extension SidecarClient {
         var args: [JSONValue] = []
         args.append(try JSONValue(a0))
         return try await call("jobs:add-manual", args)
+    }
+
+    /// `jobs:counts`
+    public func jobsCounts() async throws -> JobCounts {
+        let args: [JSONValue] = []
+        return try await call("jobs:counts", args)
     }
 
     /// `jobs:delete`
