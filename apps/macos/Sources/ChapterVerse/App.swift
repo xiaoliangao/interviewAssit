@@ -1559,6 +1559,12 @@ func runUICheck() async -> Int32 {
     }
     let jobs = await model.jobs
     out.append("岗位池        \(jobs.count) 行")
+    // 栏上的数不拿这一页数（它只有前 200 个），而是全库另问一次 —— 两个对不上才是常态
+    if let c = await model.jobCounts {
+        out.append("              全库 \(Int(c.total)) 个 · 网申 \(Int(c.portal)) · BOSS \(Int(c.boss))")
+    } else {
+        out.append("              ✗ 全库的数没读到")
+    }
     for j in jobs.prefix(3) {
         out.append("              \(j.finalScore.map { String(Int($0)) } ?? "—")  \(j.company) · \(j.title)")
     }
