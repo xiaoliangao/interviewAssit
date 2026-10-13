@@ -11,15 +11,19 @@ import type { Visibility } from '@assit/contract';
  */
 export type ProviderKind = 'api' | 'local';
 
-/** 调模型的场景。路由按任务走，不是全局选一个模型（DESIGN §10.2）。 */
+/**
+ * 调模型的场景。路由按任务走，不是全局选一个模型（DESIGN §10.2）。
+ *
+ * **每个任务都要有调用方**（DESIGN §12.3，`tests/discipline.test.ts` 拦）。`jd_extract`、`email_classify`
+ * 曾经列在这里而 core 里没有一处调用：前者打分不调模型，后者邮件分类还是纯规则 ——
+ * 它们照样印在 `assit providers` 的路由表里，像是有一步正在走模型。要用的那天连调用方一起加回来。
+ */
 export type Task =
   | 'code_analysis'
   | 'code_map'
   | 'resume_rewrite'
-  | 'jd_extract'
   | 'interview_chat'
   | 'question_answer'
-  | 'email_classify'
   /** 把人审过的脱敏转写稿切成问答（interview/from-transcript.ts）。载荷是 private，不是 nda */
   | 'transcript_extract'
   /** 按知识库页面出练习题（drill/daily.ts）。每道题必须指回一页、带一句页面原文 */
@@ -43,10 +47,8 @@ export const TASK_LABEL: Record<Task, string> = {
   code_analysis: '代码解析',
   code_map: '代码结构图',
   resume_rewrite: '简历改写',
-  jd_extract: '岗位解析',
   interview_chat: '模拟面试',
   question_answer: '题库扩展与学习路线',
-  email_classify: '邮件分类',
   transcript_extract: '录音提取问答',
   kb_quiz: '知识库出题',
   practice_digest: '练习小结',
@@ -57,8 +59,8 @@ export const TASK_LABEL: Record<Task, string> = {
 };
 
 export const ALL_TASKS: Task[] = [
-  'code_analysis', 'code_map', 'resume_rewrite', 'jd_extract',
-  'interview_chat', 'question_answer', 'email_classify', 'transcript_extract',
+  'code_analysis', 'code_map', 'resume_rewrite',
+  'interview_chat', 'question_answer', 'transcript_extract',
   'kb_quiz', 'practice_digest', 'md_extract', 'collect_agent', 'site_finder', 'form_fill',
 ];
 

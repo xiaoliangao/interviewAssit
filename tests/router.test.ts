@@ -128,9 +128,9 @@ describe('路由守门：visibility 是闸门，不是提示', () => {
 
   it('public 载荷正常走首选，不会被无谓地推到本地模型', async () => {
     const registry = registryOf(API, API2, LOCAL);
-    const d = await route('jd_extract', 'public', {
+    const d = await route('site_finder', 'public', {
       registry,
-      routes: { jd_extract: { provider: 'api:anthropic', fallback: ['local:ollama'] } },
+      routes: { site_finder: { provider: 'api:anthropic', fallback: ['local:ollama'] } },
     });
     expect(d.provider.spec.id).toBe('api:anthropic');
     expect(d.skippedForPrivacy).toEqual([]);
@@ -138,9 +138,9 @@ describe('路由守门：visibility 是闸门，不是提示', () => {
 
   it('不可用的 provider 顺着降级链往下走', async () => {
     const registry = registryOf({ ...API, available: false }, API2);
-    const d = await route('jd_extract', 'public', {
+    const d = await route('site_finder', 'public', {
       registry,
-      routes: { jd_extract: { provider: 'api:anthropic', fallback: ['api:other'] } },
+      routes: { site_finder: { provider: 'api:anthropic', fallback: ['api:other'] } },
     });
     expect(d.provider.spec.id).toBe('api:other');
     expect(d.skippedForAvailability).toEqual(['api:anthropic']);
@@ -150,9 +150,9 @@ describe('路由守门：visibility 是闸门，不是提示', () => {
     // 混成一个错误的话，你分不清该装 ollama 还是该填 API key
     const empty = registryOf({ ...API, available: false });
     await expect(
-      route('jd_extract', 'public', {
+      route('site_finder', 'public', {
         registry: empty,
-        routes: { jd_extract: { provider: 'api:anthropic', fallback: [] } },
+        routes: { site_finder: { provider: 'api:anthropic', fallback: [] } },
       }),
     ).rejects.toBeInstanceOf(NoProviderAvailable);
   });

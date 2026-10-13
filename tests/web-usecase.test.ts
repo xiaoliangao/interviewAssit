@@ -181,12 +181,12 @@ describe('列表页右边嵌着详情（新版 BOSS，地址里没有岗位 id�
 });
 
 describe('采集源「缺什么」按内置浏览器说', () => {
-  it('BOSS 要先在内置浏览器里登录；没有读页面模式的平台明说现在采不了', () => {
+  it('BOSS 要先在内置浏览器里登录；没有读页面模式的平台明说采不了', () => {
     const file = path.join(dir, 'facts', 'sources.yaml');
     saveSource({ id: 'boss', platform: 'cdp', site: 'boss', enabled: true }, file);
     saveSource({ id: 'qc', platform: 'cdp', site: '51job', enabled: true }, file);
     const rows = listSources(db);
     expect(rows.find((r) => r.id === 'boss')!.needs).toContain('内置浏览器中登录 BOSS 直聘');
-    expect(rows.find((r) => r.id === 'qc')!.needs).toContain('暂不支持采集前程无忧');
+    expect(rows.find((r) => r.id === 'qc')!.needs).toContain('内置浏览器无法采集前程无忧');
   });
 });

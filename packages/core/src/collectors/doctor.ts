@@ -83,7 +83,7 @@ async function probeCollect(e: EmployerEntry, opts: DoctorOptions): Promise<Prob
         : null;
       if (!r) {
         return { ...base, kind: 'reachability', ok: false, status: null, ms: Date.now() - t0,
-          detail: `暂不支持 ${e.ats.kind}` };
+          detail: `无法检查：不支持 ${e.ats.kind} 招聘系统` };
       }
       count = r.postings.length;
     } else {

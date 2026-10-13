@@ -74,8 +74,8 @@ export interface RouteTable {
   [task: string]: Route;
 }
 
-/** 这几个任务的载荷天然可能是私有代码或私人邮件，本机接入点优先。 */
-const LOCAL_FIRST: Task[] = ['code_analysis', 'code_map', 'email_classify'];
+/** 这几个任务的载荷天然可能是私有代码，本机接入点优先。邮件分类哪天接上模型，也该排进来 */
+const LOCAL_FIRST: Task[] = ['code_analysis', 'code_map'];
 
 /**
  * 从用户配置算出路由表。降级链里不满足 visibility 的会被路由层**跳过**，

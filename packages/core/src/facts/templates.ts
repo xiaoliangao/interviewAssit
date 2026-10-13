@@ -141,12 +141,12 @@ repos: []
 const SOURCES = `# 岗位采集源。三类，风险递增。
 #
 #   ATS（greenhouse / lever / ashby / jsonld）  公开无登录，零风险
-#   api                                        大厂自建招聘站的公开接口，零风险
+#   api / feishu                               大厂自建站、飞书招聘官网的公开接口，零风险
 #   cdp                                        要登录的平台（BOSS / 51job / 猎聘 / 智联）
-#                                              接管你自己的浏览器被动旁听。**有平台风险，默认关**
+#                                              应用里用内置浏览器读页面（目前只有 BOSS），
+#                                              命令行接管你自己的浏览器被动旁听。**有平台风险，默认关**
 #
-# 别急着配 cdp：通道 B 还没实现，而 \`assit ingest\` 手动粘一份 JD
-# 走的是**完全一样**的下游处理。
+# 不想碰要登录的平台：\`assit ingest\` 手动粘一份 JD，走的是**完全一样**的下游处理。
 #
 # 哪家公司走哪条路：assit registry
 # 直接生成下面的片段：  assit registry --emit-sources --keywords "后端,Go"

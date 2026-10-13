@@ -276,11 +276,14 @@ function closed(system: string, homepage: string, why: string, company?: string)
   };
 }
 
-/** 认得出、但工作台还没接这家系统的采集。没核过它的接口，所以不说它加密 */
+/**
+ * 认得出、但工作台还没接这家系统的采集。没核过它的接口，所以不说它加密。
+ * 界面上不写「暂不支持」（DESIGN §12.3）：那句话许了一个没排期的将来，说眼下订阅不了就够了
+ */
 function notYet(system: string, homepage: string): DetectResult {
   return {
     verdict: 'unsupported', system, company: null, homepage, draft: null,
-    explain: `该公司使用 ${system} 招聘系统，暂不支持订阅。可在 BOSS 直聘上查找该公司的岗位，投递时再到官网填写。`,
+    explain: `该公司使用 ${system} 招聘系统，无法订阅。可在 BOSS 直聘上查找该公司的岗位，投递时再到官网填写。`,
   };
 }
 

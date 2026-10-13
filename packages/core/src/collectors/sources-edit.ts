@@ -192,7 +192,7 @@ function needsOf(d: SourceDraft): string {
     // 内置浏览器旁听不了网络，所以没有读页面模式的平台在这里采不了 —— 要在点之前说
     const m = SITE_MATCHERS[d.site as CdpSite];
     if (!m?.dom) {
-      return `暂不支持采集${m?.label ?? d.site ?? '该平台'}，可手动录入该平台的岗位。`;
+      return `内置浏览器无法采集${m?.label ?? d.site ?? '该平台'}，可手动录入该平台的岗位。`;
     }
     return `需先在内置浏览器中登录 ${m.label}（「找岗位」→「打开 BOSS」）。`;
   }

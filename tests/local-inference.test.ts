@@ -283,7 +283,7 @@ describe('路由：选了就能处理保密级；没有时报错指向本机推�
     expect(err.message).toContain('Ollama');
     expect(err.message).toContain('只能由本地模型处理');
     // 公开级的同一种错误说的是另一条出路
-    const pub = await route('jd_extract', 'public', { registry: new Map(), routes: {} }).catch((e) => e);
+    const pub = await route('site_finder', 'public', { registry: new Map(), routes: {} }).catch((e) => e);
     expect(pub).toBeInstanceOf(NoProviderAvailable);
     expect(pub.message).not.toContain('保密');
     expect(pub.message).toContain('添加模型服务');
