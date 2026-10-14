@@ -552,6 +552,11 @@ const numberOf = (s: string): number | null => {
 
 /** 括号里的补充说明不算：「浙江大学(985)」和「浙江大学」是同一所 */
 const bare = (s: string): string => s.replace(/[(（][^)）]*[)）]/g, '');
+/** 选项头上或尾巴上的国家区号：「中国+86」「China (+86)」「+86 中国」→ +86 */
+const dialOf = (s: string): string | null => {
+  const m = /^\(?(\+\d{1,4})\)?|\(?(\+\d{1,4})\)?$/.exec(bare(s)) ?? /\((\+\d{1,4})\)$/.exec(s);
+  return m ? (m[1] ?? m[2] ?? null) : null;
+};
 /** 再去掉国家区号（「China +86」）。只给别名和模型点名用 —— 「English (ENG)」「China +86」 */
 const noted = (s: string): string => bare(s).replace(/^\(?\+\d{1,4}\)?|\(?\+\d{1,4}\)?$/g, '');
 
@@ -569,6 +574,8 @@ export function sameAnswer(value: string, option: string, opts: { bool?: boolean
   // 选项带着补充说明也认别名：「English (ENG)」是英语（Lever），「China +86」是中国（手机号的国家区号）
   const b2 = noted(b);
   if (ALIAS_OF.get(a)?.has(b) || (b2 && ALIAS_OF.get(a)?.has(b2))) return true;
+  // 资料是区号「+86」、选项把国家写在前面「中国+86」（2026-10-14 腾讯校招）：区号一字不差才算，+86 不是 +886
+  if (/^\+\d{1,4}$/.test(a) && dialOf(b) === a) return true;
   if (opts.bool) return false;
   if (placeCore(a) && placeCore(a) === placeCore(b) && placeCore(a).length >= 2) return true;
   if (samePlaceEn(value, option)) return true;

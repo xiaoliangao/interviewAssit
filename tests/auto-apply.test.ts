@@ -177,25 +177,49 @@ describe('自动投递：只跑待投队列，提交只走那条窄路', () => {
     expect(r.m.prompts.some((p) => /（不能点）提交申请/.test(p))).toBe(true);
   });
 
-  it('直接提交但有必填项填不上：退回审核、一下都不点；你点「提交」才提交，授权写明是你确认的', async () => {
+  it('直接提交但有必填项填不上：退回审核、只勾了「同意」不点提交；你点「提交」才提交，授权写明是你确认的', async () => {
     const extra = '<div class="item"><label for="idno">身份证号</label><input id="idno" name="idno" required></div>';
     addJob('1', '甲公司');
     const r = await runAll('direct', site({ '/apply/1': form('1', { extra }) }));
     const it = r.v.items[0]!;
     expect(it.status).toBe('review');
     expect(it.why).toContain('必填项未填：身份证号');
-    expect(r.sh.clicked).toEqual(['投递简历']);
+    expect(r.sh.clicked).toEqual(['投递简历', '我已阅读并同意《候选人隐私政策》']);
     expect(r.apps()).toHaveLength(0);
     const v2 = await ucAutoApply.confirmAutoApplyItem(db, r.v.runId, it.jobId, r.deps);
     expect(v2.items[0]!.status).toBe('submitted');
+    // 已经勾上的不再点一次（再点就是取消勾选）
+    expect(r.sh.clicked).toEqual(['投递简历', '我已阅读并同意《候选人隐私政策》', '提交申请']);
+    expect(v2.items[0]!.consented).toEqual(['我已阅读并同意《候选人隐私政策》']);
     expect(r.apps()[0]!.gesture).toBe('auto-apply:confirm');
   });
 
-  it('审核后提交：填完整了也不点提交，等你确认', async () => {
+  it('没填完（模型回的不成格式）：退回审核，「同意」也不勾 —— 停下的那一页不一定是最后一页', async () => {
+    addJob('1', '甲公司');
+    const sh = shell(site());
+    const bad: Provider = {
+      spec: { id: 'api:mine', kind: 'api', max_visibility: 'private', model: 'm' },
+      isAvailable: () => true,
+      async complete() { return { text: '不是 JSON' }; },
+    };
+    const deps: ucAutoApply.AutoApplyDeps = {
+      bridge: new HostBrowserBridge(sh.host, 0), settleMs: 0, gapMs: 25_000, sleep: async () => {},
+      registry: new Map([['api:mine', bad]]), routes: { form_fill: { provider: 'api:mine', fallback: [] } }, availability: () => true,
+    };
+    let v = ucAutoApply.startAutoApply(db, { mode: 'review', resumePath: resume, profile: SAMPLE_PROFILE });
+    for (let i = 0; i < 80 && !v.done; i++) v = await ucAutoApply.stepAutoApply(db, v.runId, deps);
+    expect(v.items[0]!.status).toBe('review');
+    expect(v.items[0]!.form?.stop).toBe('invalid');
+    expect(v.items[0]!.consented).toEqual([]);
+    expect(sh.clicked).toEqual(['投递简历']);
+  });
+
+  it('审核后提交：填完整了也不点提交，只把「同意」勾上，等你确认', async () => {
     addJob('1', '甲公司');
     const r = await runAll('review', site());
     expect(r.v.items[0]!.status).toBe('review');
-    expect(r.sh.clicked).toEqual(['投递简历']);
+    expect(r.v.items[0]!.consented).toEqual(['我已阅读并同意《候选人隐私政策》']);
+    expect(r.sh.clicked).toEqual(['投递简历', '我已阅读并同意《候选人隐私政策》']);
     expect(r.apps()).toHaveLength(0);
     // 「已投递」只给点过之后没看到结果的那一种：待审核的还没提交，记不了
     ucAutoApply.markAutoApplySent(db, r.v.runId, r.v.items[0]!.jobId);
@@ -387,7 +411,7 @@ describe('自动投递：只跑待投队列，提交只走那条窄路', () => {
     for (let i = 0; i < 40 && !v.done; i++) v = await ucAutoApply.stepAutoApply(db, v.runId, deps);
     expect(v.items[0]!.status).toBe('review');
     expect(v.items[0]!.why).toContain('没有可用的简历');
-    expect(sh.clicked).toEqual(['投递简历']);
+    expect(sh.clicked).toEqual(['投递简历', '我已阅读并同意《候选人隐私政策》']);
   });
 });
 

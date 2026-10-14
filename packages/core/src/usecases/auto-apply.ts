@@ -384,6 +384,9 @@ export async function stepAutoApply(db: Db, runId: string, deps: AutoApplyDeps):
           it.status = 'submitting';
           return view(run);
         }
+        // 填完了就把「同意 / 承诺」勾上，审核时只剩「提交」那一下（2026-10-14 用户看着腾讯表底那一格：「这种最好可以自己解决」）。
+        // 和直接提交勾的是同一类、同一条规则；没填完的那一页可能还不是最后一页，不勾
+        if (v.stop === 'done') await consent(bridge, it.tabId!, it);
         it.status = 'review';
         it.why = v.stop !== 'done' ? (v.message ?? '填写没有完成') : gaps.length ? gaps.join('；') : '待你审核后提交';
         return next();
@@ -565,6 +568,15 @@ async function click(bridge: BrowserBridge, tabId: string, c: Clickable, intent:
   await bridge.click!(tabId, c.ref, c.text, { intent });
 }
 
+/** 勾上「同意 / 已阅读 / 承诺」这一类还没勾的（订阅资讯之类不是这一类，`intentVeto` 拦） */
+async function consent(bridge: BrowserBridge, tab: string, it: Item): Promise<void> {
+  for (const c of await listClickables(bridge, tab)) {
+    if (!c.toggle || c.checked || intentVeto(c, 'consent') !== null) continue;
+    await click(bridge, tab, c, 'consent');
+    it.consented.push(c.text.slice(0, 60));
+  }
+}
+
 /**
  * 勾上同意 / 承诺 → 点提交 → 有「确认投递吗」就点确认 → 看有没有成功提示。
  * 成功和报错都拿点之前那一份比：页面头上本来就有的「已投递 3 个」不算
@@ -576,11 +588,7 @@ async function submit(db: Db, run: Run, it: Item, deps: AutoApplyDeps, gesture: 
   const before = await pageState(bridge, tab);
   if (before.captcha) { it.status = 'review'; it.why = '页面出现了验证，未提交'; return; }
 
-  for (const c of await listClickables(bridge, tab)) {
-    if (!c.toggle || c.checked || intentVeto(c, 'consent') !== null) continue;
-    await click(bridge, tab, c, 'consent');
-    it.consented.push(c.text.slice(0, 60));
-  }
+  await consent(bridge, tab, it);
   const all = await listClickables(bridge, tab);
   const cands = all.filter((c) => !c.toggle && !c.dialog && intentVeto(c, 'submit') === null);
   // 同时有「投递」和「提交」时取「提交」那一类；同类里取最后一颗（表单底部那颗）

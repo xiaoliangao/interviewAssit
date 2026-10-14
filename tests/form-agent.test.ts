@@ -953,6 +953,15 @@ describe('资料库与选项匹配（确定性的那一半）', () => {
     expect(matchOption('台州', ['Taizhou, Jiangsu, China'])).toHaveProperty('error');
     expect(matchOption('上海', ['Shanghai, AL, USA'])).toHaveProperty('error');
     expect(matchOption('中国', ['China +86', 'Hong Kong SAR China +852', 'Macao SAR China +853'])).toEqual({ index: 0 });
+    // 资料只有区号、选项把国家写在前面（腾讯校招）：区号一字不差才算，+86 不认 +886 / +852
+    const tencent = ['中国+86', '中国香港+852', '中国澳门+853', '中国台湾+886', '美国+1', '安圭拉+1264'];
+    expect(matchOption('+86', tencent)).toEqual({ index: 0 });
+    expect(matchOption('+86', tencent, { hint: '中国+86' })).toEqual({ index: 0 });
+    expect(matchOption('+86', ['China (+86)', 'Taiwan (+886)'])).toEqual({ index: 0 });
+    expect(matchOption('+1', tencent)).toEqual({ index: 4 });
+    expect(matchOption('+1264', tencent)).toEqual({ index: 5 });
+    expect('error' in matchOption('+86', ['中国台湾+886', '中国香港+852'])).toBe(true);
+    expect('error' in matchOption('+86', tencent, { hint: '中国台湾+886' })).toBe(true);
     expect(matchOption('英语', ['English (ENG)', 'Spanish (SPA)'])).toEqual({ index: 0 });
   });
 
