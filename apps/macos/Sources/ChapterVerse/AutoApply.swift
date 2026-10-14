@@ -317,11 +317,11 @@ func runGreetCheck(_ args: [String]) async -> Int32 {
 
     _ = BrowserPanel.show(model, source: nil)
     guard let tab = WebHost.shared.userOpen("https://www.zhipin.com/web/geek/chat", newTab: true) else { return 2 }
-    print("聊天页已打开：请在窗口里点开一个已有的对话（挑没有未读的）。最多等 3 分钟，不会发出任何东西")
+    print("聊天页已打开：请在窗口里点开一个已有的对话（挑没有未读的）。最多等 10 分钟，不会发出任何东西")
     let probe = "测试写入，不会发送"
     var seen = ""
     var picked = false
-    for _ in 0..<90 {
+    for _ in 0..<300 {
         try? await Task.sleep(nanoseconds: 2_000_000_000)
         guard let r = try? await model.client.webChatCheck(tab, probe) else { continue }
         // 认不出输入框时只打卡在哪一步（对话区、没选中那一屏、顶上几个字），不打页面上的字

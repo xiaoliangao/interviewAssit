@@ -6,9 +6,14 @@ import SwiftUI
 ///
 /// 应用开着才跑：采集借的是应用里登录的会话，应用关了就没有会话可借。
 extension AppModel {
+    /// 自检开关跑在复制出来的数据目录上，借的却是你真的登录态：那份副本里的首次采集确认过、
+    /// 一天的页数另算，自检一跑过一分半就会替副本翻 BOSS，和真实那份的页数叠在一起。
+    /// 2026-10-14 `--greet-check` 等人点对话的那几分钟里真翻了 9 页
+    static let selfCheck = CommandLine.arguments.contains { $0 == "--shot" || ($0.hasPrefix("--") && $0.hasSuffix("-check")) }
+
     /// 启动后先等一会儿再敲第一下 —— 刚打开的那一分钟是你在看东西，不是它在翻页
     func startAutoCollect() {
-        guard autoTask == nil else { return }
+        guard autoTask == nil, !Self.selfCheck else { return }
         autoTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(90))
             while !Task.isCancelled {
