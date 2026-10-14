@@ -588,7 +588,7 @@ export async function stepFormAgent(db: Db, runId: string, deps: FormAgentDeps):
   let progressed = false;
   let doneSummary: string | null = null;
   let cut = false;
-  for (const a of parsed.value.actions) {
+  for (const a of platformFirst(parsed.value.actions)) {
     if (run.done) break;
     const tag = a.do === 'fill' ? `fill ${a.ref} ${a.key}` : a.do === 'done' ? 'done' : `${a.do} ${a.ref}`;
     if (cut) {
@@ -620,6 +620,29 @@ export async function stepFormAgent(db: Db, runId: string, deps: FormAgentDeps):
 /** `quiet`：模型自己的错（编号不存在、动作用错）—— 告诉模型，不记成「没填上」给你看 */
 /** final：这条资料在这一格上换几次都不会成（只写到月、页面要到日），下一步不再试 */
 type ActResult = { ok: boolean; text: string; note?: string; cut?: boolean; progress?: boolean; quiet?: boolean; final?: boolean };
+
+/** 页面上有没有「社交平台」这一格（下拉框外壳是 @k、原生下拉是 @e，都看字段名） */
+const hasPlatformField = (obs: Obs): boolean =>
+  [...obs.fields.keys(), ...obs.clicks.keys()].some((r) => /社交平台|社交账号类型|^平台$|platform/i.test(fieldName(obs, r)));
+
+/**
+ * 同一步里先选社交平台、再填这一行的链接：模型常按页面上从左到右给，也有先给链接的。
+ * 两条中间隔着点击（「添加」）的不挪 —— 点完页面就变了，后面那条本来也不执行
+ */
+function platformFirst(acts: Act[]): Act[] {
+  const out = [...acts];
+  for (let i = 0; i < out.length; i++) {
+    const a = out[i]!;
+    const m = a.do === 'fill' ? /^social(\d+)\.url$/.exec(a.key) : null;
+    if (!m) continue;
+    const j = out.findIndex((b, k) => k > i && b.do === 'fill' && b.key === `social${m[1]}.platform`);
+    if (j > i && out.slice(i, j).every((b) => b.do !== 'click')) {
+      out.splice(i, 0, out.splice(j, 1)[0]!);
+      i++;
+    }
+  }
+  return out;
+}
 
 const fieldName = (obs: Obs, ref: string): string => {
   const e = obs.fields.get(ref);
@@ -712,6 +735,16 @@ async function act(run: Run, obs: Obs, a: Exclude<Act, { do: 'done' }>, deps: Fo
   if (it.others && !asksForEmergencyContact(context)) return fail('此项不是紧急联系人，不使用紧急联系人的资料');
   const fmt = a.format && (DATE_FORMATS as readonly string[]).includes(a.format) ? (a.format as DateFmt) : undefined;
   if (a.format && !fmt) return { ok: false, text: '未执行', note: `format 只能是 ${DATE_FORMATS.join(' / ')}` };
+  // 社交账号一行是「平台 + 链接」一对（字节：「社交平台」下拉框 + 「URL / ID」）。页面上有社交平台这一格时，
+  // 平台选上了才填这一行的链接；平台里没有（字节没有「个人网站」）链接也不填 —— 填进去就是一行没有平台的网址（2026-10-14 字节校招）
+  const pair = /^social(\d+)\.url$/.exec(a.key);
+  if (pair && hasPlatformField(obs) && !run.filled.some((f) => f.key === `social${pair[1]}.platform`)) {
+    const platform = run.byKey.get(`social${pair[1]}.platform`)?.value ?? '';
+    const missed = [...run.misses.keys()].some((t) => t.endsWith(`|social${pair[1]}.platform`));
+    return missed
+      ? { ok: false, text: `未填写「${field}」：社交平台中没有「${platform}」，这一行的链接不单独填`, note: '平台选不上，这一行的链接也不填；不要再为这个账号添加一行', quiet: true }
+      : { ok: false, text: '未执行', note: `先在同一行选社交平台（social${pair[1]}.platform），选上了再填链接`, quiet: true };
+  }
   // 同一格、同一条资料、同一个原因没填进去：不再开面板重试。2026-10-05 真跑腾讯：教育的四个起止时间（要选到日，
   // 资料只写到月）模型隔一步就重试一遍，每遍都要点开四个日期面板再关上
   const tag = `${a.ref}|${a.key}`;
@@ -992,20 +1025,25 @@ async function dropdown(
       }
     }
     if ('error' in m && i === 0 && !o.options.some((x) => !before.has(x.sig))) await probe(run, bridge, `下拉框 ${trigger.ref}「${fieldName(obs, trigger.ref)}」刚展开（打字之前），没有新冒出来的选项`);
-    if ('error' in m && o.typing && i === 0 && !hint) {
+    // 模型点了名也照样搜：只有搜了才出选项的框（字节的证书名称），点开时一项都没有，模型点名的那一项更不可能在里面。
+    // 先搜它点的名字，再搜资料原文和别名；对上仍然拿资料比（2026-10-14 字节：点名「大学英语六级」，一下没搜就说「展开后没有出现选项」）
+    if ('error' in m && o.typing && i === 0) {
       // 选项多的（民族、学校）只画出前十几项：在搜索框里打字，让它自己筛。
       // 学校、专业这类是边打边去服务端查的：结果要过一会儿才回来，等几轮再说没有
       // （2026-10-05 腾讯校招：打完字半秒去看，什么都没有；下一步再填，上一回的结果才冒出来）。
       // 英文表的地点、国家搜中文什么都不出（Greenhouse 打「上海」空着、打「Shanghai」出「Shanghai, China」）：
       // 再用英文搜一次；字段名是英文的就先搜英文。对不对上仍然拿资料原文比（samePlaceEn、别名）
-      for (const q of typeQueries(part, fieldName(obs, trigger.ref))) {
+      const queries = typeQueries(part, fieldName(obs, trigger.ref));
+      for (const q of hint && !queries.includes(hint) ? [hint, ...queries] : queries) {
         await bridge.exec(run.tabId, TYPE_FOCUSED_JS(q));
         for (let k = 0; k < 6; k++) {
           await sleep(settle + 150 + k * 250);
           o = await readOptions(bridge, run.tabId);
           pool = poolOf(o);
           list = pool.filter((x) => !x.off);
-          m = matchOption(part, list.map((x) => x.text), { bool: it.bool });
+          const texts = list.map((x) => x.text);
+          m = matchOption(part, texts, { bool: it.bool, hint });
+          if ('error' in m && hint) m = matchOption(part, texts, { bool: it.bool });
           if (!('error' in m)) break;
         }
         if (!('error' in m)) break;

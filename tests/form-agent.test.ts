@@ -625,6 +625,72 @@ describe('网申助手：模型只挑「哪一格填哪条」，值由程序照�
     expect(h.text('#cert')).toContain('大学英语六级');
   });
 
+  it('证书框只有搜了才有选项：模型点名了选项（「大学英语六级」「CET-6」）也照样打字搜，不因为点了名就不搜（2026-10-14 字节）', async () => {
+    const page = `<html><body><form>
+<div class="item"><span>证书名称</span><div class="ud__select" id="cert" data-popup="#cert-empty"><span></span><input class="ud__select__selector__search__input" role="combobox" data-rect="10,70,200,24" data-suggest="#cert-pop" data-suggest-q="^大学英语六级$"></div></div>
+</form>
+<div class="ud__select__dropdown" id="cert-empty" style="display:none;position:absolute" data-rect="300,140,200,30"><div class="ud__select__list__empty">没有找到相关结果</div></div>
+<div class="ud__select__dropdown" id="cert-pop" style="display:none;position:absolute" data-rect="300,170,200,40"><div class="ud__select__list">
+  <div class="ud__select__list__item" data-rect="300,170,200,20" data-pick="#cert">大学英语六级</div>
+</div></div></body></html>`;
+    for (const option of ['大学英语六级', 'CET-6']) {
+      ucFormAgent.resetFormAgentRuns();
+      const h = await harness([(p) => ({ thought: '', actions: [
+        { do: 'fill', ref: ref(p, '证书名称'), key: 'lang1.exam', option },
+        { do: 'done', summary: '' },
+      ] })], 'private', page);
+      const v = await h.run();
+      expect(v.steps[0]!.lines.map((l) => l.text)).toEqual(['已选择「证书名称」：大学英语六级']);
+      expect(h.text('#cert')).toContain('大学英语六级');
+    }
+  });
+
+  it('社交账号「平台 + 链接」成对：平台里没有「个人网站」，这一行的链接也不填；先给了链接的，同一步里先选平台（2026-10-14 字节）', async () => {
+    const opts = (id: string, y: number) => ['微信', 'QQ', 'Github', '知乎'].map((o, k) =>
+      `<li class="x-select-option" data-rect="300,${y + k * 20},200,20" data-pick="#${id}">${o}</li>`).join('');
+    const page = `<html><body><form>
+<div class="item"><span>社交平台</span><div class="x-select" id="p1" style="cursor:pointer" data-rect="10,40,200,24" data-popup="#p1-pop"><span>请选择</span></div></div>
+<div class="item"><label for="u1">URL / ID</label><input id="u1" name="u1"></div>
+<div class="item"><span>社交平台</span><div class="x-select" id="p2" style="cursor:pointer" data-rect="10,100,200,24" data-popup="#p2-pop"><span>请选择</span></div></div>
+<div class="item"><label for="u2">URL / ID</label><input id="u2" name="u2"></div>
+</form>
+<ul class="x-select-dropdown" id="p1-pop" style="display:none">${opts('p1', 40)}</ul>
+<ul class="x-select-dropdown" id="p2-pop" style="display:none">${opts('p2', 200)}</ul></body></html>`;
+    const profile: Profile = { ...PROFILE, fields: { ...PROFILE.fields, github: 'https://github.com/x', website: 'https://x.example.com/' } };
+    const h = await harness([(p) => ({ thought: '', actions: [
+      { do: 'fill', ref: ref(p, 'URL / ID'), key: 'social1.url' },
+      { do: 'fill', ref: ref(p, '社交平台'), key: 'social1.platform' },
+      { do: 'fill', ref: ref(p, '社交平台', 1), key: 'social2.platform' },
+      { do: 'fill', ref: ref(p, 'URL / ID', 1), key: 'social2.url' },
+      { do: 'done', summary: '' },
+    ] })], 'private', page, profile);
+    const v = await h.run();
+    expect(v.steps[0]!.lines.map((l) => l.text)).toEqual([
+      '已选择「社交平台」：Github',
+      '已填写「URL / ID」：https://github.com/x',
+      '无法填写「社交平台」：选项中没有与「个人网站」对应的项（可选：微信 / QQ / Github / 知乎）',
+      '未填写「URL / ID」：社交平台中没有「个人网站」，这一行的链接不单独填',
+    ]);
+    expect(h.val('u1')).toBe('https://github.com/x');
+    expect(h.val('u2')).toBe('');
+  });
+
+  it('社交账号：先给链接、平台还没选（下一步才选）：链接这一步不填，等平台选上', async () => {
+    const page = `<html><body><form>
+<div class="item"><span>社交平台</span><div class="x-select" id="p1" style="cursor:pointer" data-rect="10,40,200,24" data-popup="#p1-pop"><span>请选择</span></div></div>
+<div class="item"><label for="u1">URL / ID</label><input id="u1" name="u1"></div>
+</form>
+<ul class="x-select-dropdown" id="p1-pop" style="display:none"><li class="x-select-option" data-rect="300,40,200,20" data-pick="#p1">Github</li></ul></body></html>`;
+    const profile: Profile = { ...PROFILE, fields: { ...PROFILE.fields, github: 'https://github.com/x' } };
+    const h = await harness([
+      (p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, 'URL / ID'), key: 'social1.url' }] }),
+      (p) => ({ thought: '', actions: [{ do: 'fill', ref: ref(p, '社交平台'), key: 'social1.platform' }, { do: 'fill', ref: ref(p, 'URL / ID'), key: 'social1.url' }, { do: 'done', summary: '' }] }),
+    ], 'private', page, profile);
+    const v = await h.run();
+    expect(v.steps[0]!.lines.map((l) => l.text)).toEqual(['未执行']);
+    expect(v.steps[1]!.lines.map((l) => l.text)).toEqual(['已选择「社交平台」：Github', '已填写「URL / ID」：https://github.com/x']);
+  });
+
   it('树形选择里勾过的、禁用的节点：标成已选、不可选', async () => {
     const page = `<html><body><form><input name="x"></form>
 <div style="position:absolute"><div class="ud__tree">
@@ -960,6 +1026,15 @@ describe('资料库与选项匹配（确定性的那一半）', () => {
     expect(matchOption('+86', ['China (+86)', 'Taiwan (+886)'])).toEqual({ index: 0 });
     expect(matchOption('+1', tencent)).toEqual({ index: 4 });
     expect(matchOption('+1264', tencent)).toEqual({ index: 5 });
+    // 字节「学历类型」把统招和学习形式并成一格：两项都写了才有这一条，缺一项不猜
+    const edu = (x: Partial<Profile['records']['education'][number]>) => buildLibrary({ ...SAMPLE_PROFILE, records: { ...SAMPLE_PROFILE.records,
+      education: [{ ...SAMPLE_PROFILE.records.education[0]!, ...x }] } }).find((i) => i.key === 'edu1.enroll_type')?.value;
+    expect(edu({ is_statutory: true, study_mode: '全日制' })).toBe('统招全日制');
+    expect(edu({ is_statutory: true, study_mode: '非全日制' })).toBe('统招非全日制');
+    expect(edu({ is_statutory: true, study_mode: undefined })).toBeUndefined();
+    expect(edu({ is_statutory: undefined, study_mode: '全日制' })).toBeUndefined();
+    const bd = ['海外及港澳台', '统招全日制', '统招非全日制', '自考', '其他'];
+    expect(matchOption('统招全日制', bd)).toEqual({ index: 1 });
     expect('error' in matchOption('+86', ['中国台湾+886', '中国香港+852'])).toBe(true);
     expect('error' in matchOption('+86', tencent, { hint: '中国台湾+886' })).toBe(true);
     expect(matchOption('英语', ['English (ENG)', 'Spanish (SPA)'])).toEqual({ index: 0 });

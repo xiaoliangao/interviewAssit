@@ -165,6 +165,11 @@ export function buildLibrary(profile: Profile, opts: { cities?: string[]; now?: 
     if (e.end_at) add({ key: k('end'), group, label: '毕业时间', value: e.end_at, kind: 'edu', date: true });
     if (e.is_statutory !== undefined) add({ key: k('statutory'), group, label: '是否统招', value: yes(e.is_statutory), kind: 'edu', bool: true });
     if (e.study_mode) add({ key: k('study_mode'), group, label: '学习形式', value: e.study_mode, kind: 'edu' });
+    // 字节的「学历类型」把两项并成一格（海外及港澳台 / 统招全日制 / 统招非全日制 / 自考 / 其他，2026-10-14）：
+    // 两项都写了才拼，缺一项就是不知道，不猜
+    if (e.is_statutory !== undefined && e.study_mode) {
+      add({ key: k('enroll_type'), group, label: '学历类型', value: `${e.is_statutory ? '统招' : '非统招'}${e.study_mode}`, kind: 'edu' });
+    }
     if (e.gpa) add({ key: k('gpa'), group, label: 'GPA', value: e.gpa, kind: 'edu' });
     // 「3.6/4.0」拆成成绩和满分：腾讯校招是两格（GPA、GPA 基准）
     const gpa = e.gpa ? /^\s*(\d+(?:\.\d+)?)\s*[/／]\s*(\d+(?:\.\d+)?)\s*$/.exec(e.gpa) : null;
