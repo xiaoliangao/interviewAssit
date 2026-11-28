@@ -1,0 +1,1638 @@
+<doc>
+  <h1 id="DSuQBNHM">求职工具拆解：18 个仓库和 1 个网站</h1>
+  <p id="kAX-cm7k">2026-11-28 读的。每个仓库都浅克隆下来逐个文件读过，没有运行其中任何代码；星数、许可、最近推送日期在写入前用 GitHub API 统一核过一遍。文中「旧版 CV」指已经清空的那一版实现，代码在本地 tag <code>archive/v1-2026-11-28</code>（a1aacf8）；带文件路径的地方都是那个版本里的。</p>
+  <h2 id="fz8NNwNp">总览</h2>
+  <table id="7sc43EeK">
+    <tr>
+      <th>
+        <p>组</p>
+      </th>
+      <th>
+        <p>项目</p>
+      </th>
+      <th>
+        <p>★</p>
+      </th>
+      <th>
+        <p>许可</p>
+      </th>
+      <th>
+        <p>是什么</p>
+      </th>
+      <th>
+        <p>怎么对待</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>一</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/ai-job-search-dev/ai-job-search">ai-job-search</a></p>
+      </td>
+      <td>
+        <p>73,805</p>
+      </td>
+      <td>
+        <p>MIT</p>
+      </td>
+      <td>
+        <p>写给 Claude Code 的求职操作手册：搜岗、打分、写简历和求职信、备面</p>
+      </td>
+      <td>
+        <p>借注入闸门、回声陷阱、PDF 回读</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>二</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/xirichuyi/boss-job-agent">boss-job-agent</a></p>
+      </td>
+      <td>
+        <p>31</p>
+      </td>
+      <td>
+        <p>MIT</p>
+      </td>
+      <td>
+        <p>服务器上无人值守：自动打招呼、回 HR、发简历</p>
+      </td>
+      <td>
+        <p>只借发送回执与对账</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>二</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/ultraplan-bit/boss-auto-apply">boss-auto-apply</a></p>
+      </td>
+      <td>
+        <p>98</p>
+      </td>
+      <td>
+        <p>MIT 原文（GitHub 识别为 NOASSERTION）</p>
+      </td>
+      <td>
+        <p>油猴脚本，五个招聘站批量投递</p>
+      </td>
+      <td>
+        <p>只借限额文案当停止信号</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>二</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/eatmoreduck/boss-zhipin-scraper">boss-zhipin-scraper</a></p>
+      </td>
+      <td>
+        <p>1,825</p>
+      </td>
+      <td>
+        <p>MIT</p>
+      </td>
+      <td>
+        <p>只读采集，被动旁听 BOSS 的列表响应</p>
+      </td>
+      <td>
+        <p>借五态登录判定、详情不全拒写</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>二</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/Ocyss/boss-helper">boss-helper</a></p>
+      </td>
+      <td>
+        <p>2,619</p>
+      </td>
+      <td>
+        <p>MIT，但 README 写禁商用</p>
+      </td>
+      <td>
+        <p>浏览器扩展：筛选、批量投递、AI 招呼语</p>
+      </td>
+      <td>
+        <p>借错误分类和筛选维度</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>三</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/MIU-MA/resume-grill-agent">resume-grill-agent</a></p>
+      </td>
+      <td>
+        <p>1</p>
+      </td>
+      <td>
+        <p>MIT</p>
+      </td>
+      <td>
+        <p>DSH 插件：按 JD 逐行改简历加代码闸门，规则生成三层拷问</p>
+      </td>
+      <td>
+        <p>借拷问优先级、评测集</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>三</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/Geruyang/job-search-team">job-search-team</a></p>
+      </td>
+      <td>
+        <p>11</p>
+      </td>
+      <td>
+        <p>MIT</p>
+      </td>
+      <td>
+        <p>多角色求职团队协议 + BOSS / 猎聘扩展</p>
+      </td>
+      <td>
+        <p>借 possible_range、否决三态</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>三</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/Nimbus318/dsh-niuma-broker">dsh-niuma-broker</a></p>
+      </td>
+      <td>
+        <p>77</p>
+      </td>
+      <td>
+        <p>MIT</p>
+      </td>
+      <td>
+        <p>DSH 插件「牛马经纪人」：找岗位、看行情、从日常工作挖成果</p>
+      </td>
+      <td>
+        <p>借指标对象锚定、证据编号</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>三</p>
+      </td>
+      <td>
+        <p><a href="https://job.chickener.top/">job.chickener.top</a></p>
+      </td>
+      <td>
+        <p>—</p>
+      </td>
+      <td>
+        <p>未声明</p>
+      </td>
+      <td>
+        <p>校招网申岗位只读查询页</p>
+      </td>
+      <td>
+        <p>借「网申截止」「届次」字段</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>四</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/shengjidaguai-china/BossHunter">BossHunter</a></p>
+      </td>
+      <td>
+        <p>1,763</p>
+      </td>
+      <td>
+        <p>PolyForm Noncommercial</p>
+      </td>
+      <td>
+        <p>本地 BOSS 求职 agent</p>
+      </td>
+      <td>
+        <p>只学结构，别学它放松后的数值</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>四</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/sunyet-01/ai-job-search-cn">ai-job-search-cn</a></p>
+      </td>
+      <td>
+        <p>146</p>
+      </td>
+      <td>
+        <p>MIT</p>
+      </td>
+      <td>
+        <p>上游 ai-job-search 的中文包装，三个提交后停更</p>
+      </td>
+      <td>
+        <p>不再跟踪</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>四</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/Hisn00w/ASu-skills">ASu-skills</a></p>
+      </td>
+      <td>
+        <p>6,680</p>
+      </td>
+      <td>
+        <p>MIT</p>
+      </td>
+      <td>
+        <p>9 个中文求职 skill</p>
+      </td>
+      <td>
+        <p>借面试评分契约、证据链两个枚举</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>四</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/AnnaSuSu/TechSpar">TechSpar</a></p>
+      </td>
+      <td>
+        <p>1,145</p>
+      </td>
+      <td>
+        <p>AGPL-3.0（子目录另有冲突）</p>
+      </td>
+      <td>
+        <p>面试训练系统</p>
+      </td>
+      <td>
+        <p>降为只读设计参考</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>五</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/sleepinginsummer/agent-browser-cli">agent-browser-cli</a></p>
+      </td>
+      <td>
+        <p>652</p>
+      </td>
+      <td>
+        <p>MIT</p>
+      </td>
+      <td>
+        <p>扩展式 CDP 桥，把 Chrome 标签页变成 CLI</p>
+      </td>
+      <td>
+        <p>参考，不再当依赖</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>五</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/lsdefine/GenericAgent">GenericAgent</a></p>
+      </td>
+      <td>
+        <p>14,457</p>
+      </td>
+      <td>
+        <p>MIT</p>
+      </td>
+      <td>
+        <p>通用自主 agent，上面那个的上游</p>
+      </td>
+      <td>
+        <p>只记许可来源</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>五</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/YangHeng66/interview-coder-cn">interview-coder-cn</a></p>
+      </td>
+      <td>
+        <p>66</p>
+      </td>
+      <td>
+        <p>CC BY-NC 4.0</p>
+      </td>
+      <td>
+        <p>面试辅助桌面应用</p>
+      </td>
+      <td>
+        <p>只借行为设计</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>五</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/tt-a1i/archify">archify</a></p>
+      </td>
+      <td>
+        <p>101,159</p>
+      </td>
+      <td>
+        <p>Apache-2.0（3.3.0 起）</p>
+      </td>
+      <td>
+        <p>架构图 skill，新增静态分析</p>
+      </td>
+      <td>
+        <p>借证据核验、drift</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>五</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/Riley-Dorrington/job-board-aggregator">job-board-aggregator</a></p>
+      </td>
+      <td>
+        <p>188</p>
+      </td>
+      <td>
+        <p>代码 MIT，数据 CC BY-NC</p>
+      </td>
+      <td>
+        <p>每天抓 9 个 ATS 的公开接口</p>
+      </td>
+      <td>
+        <p>只借反查 ATS slug 的方法</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>五</p>
+      </td>
+      <td>
+        <p><a href="https://github.com/upupming/new-grad-positions">new-grad-positions</a></p>
+      </td>
+      <td>
+        <p>884</p>
+      </td>
+      <td>
+        <p>MIT</p>
+      </td>
+      <td>
+        <p>2023 届校招公告汇总，已停更</p>
+      </td>
+      <td>
+        <p>当 ATS 指纹种子</p>
+      </td>
+    </tr>
+  </table>
+  <p id="rZUxish5">组号对应下面的章节：一 Claude Code 求职框架、二 BOSS 自动化、三 求职 agent 与插件、四 旧版 DESIGN 引用过的设计参考、五 旧版 DESIGN 引用过的基础设施与数据。</p>
+  <h2 id="CsdgTouI">一、ai-job-search</h2>
+  <p id="a1uYESKY"><a href="https://github.com/ai-job-search-dev/ai-job-search">ai-job-search-dev/ai-job-search</a> · 读的是 2026-11-28 的 main（<code>f8934a4</code>）</p>
+  <h3 id="MV0ZuX38">一句话</h3>
+  <p id="QqsjGrnC"><b>它是一套写给 Claude Code 的英文操作手册，不是一个程序。</b>你 fork 下来、跑 <code>/setup</code> 填好自己的资料，之后 <code>/scrape</code> 搜岗、<code>/rank</code> 批量打分、<code>/apply</code> 写简历和求职信、<code>/interview</code> 备面、<code>/outcome</code> 记结果。真正干活的是 Claude Code 本身，仓库里的 Python 只负责模型做不稳的那几件事。</p>
+  <table id="uCg5XabW">
+    <tr>
+      <th>
+        <p>指标</p>
+      </th>
+      <th>
+        <p>数值</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>Star</p>
+      </td>
+      <td>
+        <p>73,805</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>提交 / 贡献者</p>
+      </td>
+      <td>
+        <p>约 483 次 / 99 人（作者本人 127 次）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>发版</p>
+      </td>
+      <td>
+        <p>2026-07-22 发 1.0.0，之后每周一自动发一版，现在 v2.1.0</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>许可</p>
+      </td>
+      <td>
+        <p>MIT</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>体量</p>
+      </td>
+      <td>
+        <p>13 个命令、3 个技能、3 个子代理、19 个 Python 工具、72 个测试文件</p>
+      </td>
+    </tr>
+  </table>
+  <p id="x0nhs_Ad"><b>凭什么火</b>，README 第一节就交代了：作者是地球物理学家，2025 年底被裁，用这套东西投了 69 份定制申请，拿到 20 次一面、1 份合同，2026 年 6 月入职 AI 工程师。「它让我找到了工作，现在归你了」——真实结果 + 不用写代码 + fork 即拥有，三样叠在一起。</p>
+  <h3 id="KkhQKnbt">核心机制：Markdown 规格就是实现</h3>
+  <p id="_KEo6Y5d">CONTRIBUTING 里原话是「The markdown specs ARE the implementation」。整个仓库的「代码」主体是 <code>.claude/</code> 下面的 Markdown，Claude Code 读它们、照着做。分层如下：</p>
+  <mermaid id="dHfJWR0d">flowchart TB
+  U[&quot;你在 Claude Code 里敲 /apply 链接&quot;] --&gt; CMD
+  ROOT[&quot;CLAUDE.md&lt;br/&gt;个人资料 + 核对清单&lt;br/&gt;每轮都在上下文里&quot;] -.-&gt; CMD
+  CMD[&quot;commands/*.md&lt;br/&gt;13 个命令，每个是一份编排脚本&quot;] --&gt; SK[&quot;skills/job-application-assistant/&lt;br/&gt;01–10 号方法论与个人资料&quot;]
+  CMD --&gt; AG[&quot;agents/&lt;br/&gt;3 个子代理，全部没有写权限&quot;]
+  CMD --&gt; PY[&quot;tools/*.py&lt;br/&gt;状态、去重、闸门、PDF 测量&quot;]
+  SET[&quot;settings.json&lt;br/&gt;权限白名单 allow / ask / deny&quot;] -.约束.-&gt; AG
+  SET -.约束.-&gt; PY</mermaid>
+  <table id="RKcXEMXc">
+    <tr>
+      <th>
+        <p>位置</p>
+      </th>
+      <th>
+        <p>是什么</p>
+      </th>
+      <th>
+        <p>要点</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p><code>CLAUDE.md</code></p>
+      </td>
+      <td>
+        <p>个人资料 + 工作流 + 核对清单</p>
+      </td>
+      <td>
+        <p>出厂是一堆 <code>[YOUR_NAME]</code> 占位符，<code>/setup</code> 往里填。CI 有一条 <code>placeholder-integrity</code> 防止有人把自己的资料 PR 回上游</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>.claude/commands/</code></p>
+      </td>
+      <td>
+        <p>13 个斜杠命令</p>
+      </td>
+      <td>
+        <p><code>apply.md</code> 一个文件 430 行、43 KB，每一步都写成「Step N: 谁 - 做什么」</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>.claude/skills/job-application-assistant/</code></p>
+      </td>
+      <td>
+        <p>核心技能，10 个编号文件</p>
+      </td>
+      <td>
+        <p>01 资料、02 性格测评、03 写作风格、04 打分框架、05/06 简历和求职信模板、07 STAR 面试例子、08 网申表格、09 网页抓取、10 回声陷阱</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>.claude/agents/</code></p>
+      </td>
+      <td>
+        <p>3 个子代理</p>
+      </td>
+      <td>
+        <p>取页、批量打分、审稿。<b>三个都没有 Edit / Write</b>，碰原始网页的那一环没法动手</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>tools/</code></p>
+      </td>
+      <td>
+        <p>19 个 Python 脚本</p>
+      </td>
+      <td>
+        <p>只干模型不稳的事：状态文件读写、去重键、注入闸门、robots 检查、PDF 版面测量</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>.agents/skills/</code></p>
+      </td>
+      <td>
+        <p>招聘网站 CLI</p>
+      </td>
+      <td>
+        <p>出厂是空的。按国家放在另一个仓库 community-portals，自己挑了复制进来，用 Bun 跑</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>documents/</code></p>
+      </td>
+      <td>
+        <p>原始材料 + 投递归档</p>
+      </td>
+      <td>
+        <p><code>applications/&lt;公司&gt;_&lt;岗位&gt;/</code> 存当时的岗位全文、投出去的简历和求职信</p>
+      </td>
+    </tr>
+  </table>
+  <alert id="aOP6LCdX" type="note">
+    <p><code>AGENTS.md</code> 只有 19 行，是给 Codex / Gemini CLI 的「细指针」：告诉别的运行时去读 <code>.claude/</code>，不复制一份。上游明确拒绝其他运行时的移植 PR，理由是 CI 跑不了那些宿主，复制一份就会漂移。</p>
+  </alert>
+  <h3 id="ZmsrT4sb">主链路</h3>
+  <mermaid id="D7rQAsUl">flowchart LR
+  setup[&quot;/setup&lt;br/&gt;建档&quot;] --&gt; scrape[&quot;/scrape&lt;br/&gt;搜岗去重&quot;]
+  scrape --&gt; rank[&quot;/rank&lt;br/&gt;批量打分&quot;]
+  rank --&gt; apply[&quot;/apply&lt;br/&gt;写材料&quot;]
+  apply --&gt; outcome[&quot;/outcome&lt;br/&gt;记结果、归档&quot;]
+  outcome --&gt; interview[&quot;/interview&lt;br/&gt;按当时版本备面&quot;]
+  interview --&gt; outcome
+  outcome -- &quot;结案满 3 个&quot; --&gt; setup</mermaid>
+  <p id="hLZzUHJ9">旁边还挂着 <code>/expand</code>（扫你的 GitHub、Kaggle、课程大纲补技能）、<code>/upskill</code>（技能缺口热力图 + 学习计划）、<code>/gmail-sync</code>（从邮件里认面试邀请和拒信，批量给你批）、<code>/notion-sync</code>、<code>/html-report</code>、<code>/add-template</code>、<code>/add-portal</code>、<code>/reset</code>。上游宣布主链路已经「功能完备」，新命令的门槛是：<b>它是不是把框架里已经存在、但没有东西执行的规则落了地</b>。</p>
+  <h4 id="cm-zfmqr"><code>/setup</code>：三条建档路径</h4>
+  <ul id="LwKzpsvI">
+    <li><b>A 文件夹</b>：读 <code>documents/</code> 里的简历 PDF、LinkedIn 导出、学位证、推荐信、过去的投递；先交叉核对（同一段经历在两份材料里职位不一样就逐条问你），只做增量写入，可重复跑</li>
+    <li><b>B 贴一份简历</b></li>
+    <li><b>C 访谈</b>：九节问答，从身份到「什么样的活让你来劲、什么样的让你泄气」</li>
+  </ul>
+  <h4 id="BVmkYZJ3"><code>/scrape</code> 和 <code>/rank</code>：便宜的初筛</h4>
+  <p id="hJ7WO_ox"><code>/scrape</code> 并行调已装的招聘站 CLI，没装就退回 WebSearch；每条只做高/中/低三档粗判，存进 <code>job_scraper/seen_jobs.json</code>。两个细节：</p>
+  <ul id="e5t6QGPr">
+    <li><b>同岗多城合并</b>：同一家、同一个 req ID、描述几乎一样只差城市的，合成一行写「6 个城市同发」，并说明这不是对雇主的指控</li>
+    <li><b>只生成链接、不去爬人</b>：中高匹配的岗位给两个 LinkedIn 人员搜索链接（招聘方、团队成员），让你自己去找内推</li>
+  </ul>
+  <p id="CCQHwr6j"><code>/rank</code> 把新岗位分给并行的 <code>posting-scorer</code> 子代理（每个约 5 条），抓全文、过闸门、按 04 号框架打分，回一个固定 JSON。三条规则值得记：<b>没抓到全文的不打分</b>（<code>unreachable</code> 下次重试，不是 <code>expired</code>；404 也算 unreachable，因为链接会坏但岗位还在）；<b>只做初筛深度</b>，不做公司调研、不查薪资；<b>状态走工具不走上下文</b>，<code>seen_jobs.json</code> 由 <code>rank_state.py</code> 读写，从不整份读进对话。</p>
+  <h4 id="4chPz25A">打分框架（04-job-evaluation.md）</h4>
+  <p id="QcUG5m7M">先过两道闸门，再打四个分：</p>
+  <ul id="3BCrDrpJ">
+    <li><b>资格闸门</b>：要求公民 / 永居 / 安全审查 → FAIL，不打分不起草，原文引给你看。岗位没提 → 继续但标「未核实」，<b>「没说不等于允许」</b>，去雇主官网的国际申请页再核一次</li>
+    <li><b>语言闸门</b>：要求一门你资料里根本没有的语言 → FAIL；有但级别可能不够 → FLAG，照常起草但把两边原文摆出来让你自己判断。拿不准时宁可 FLAG 也不默默 PASS</li>
+    <li><b>地点</b>：PASS / FAIL / FLAG，不计权重</li>
+  </ul>
+  <chart id="OwJ8vRgy"><![CDATA[{"version":1,"type":"pie","title":"四个计分维度的权重","x":"dim","series":[{"key":"w","label":"权重"}],"data":[{"dim":"技术技能","w":30},{"dim":"经验匹配","w":25},{"dim":"性格/文化","w":15},{"dim":"职业方向与动力","w":30}],"format":{"unit":"%"},"donut":true}]]></chart>
+  <p id="RXk9zdpc">75 分以上「强匹配」、60–74「好」、45–59「跟你商量」、30–44「多半跳过」、30 以下「跳过」。「职业方向」和技术同权重，而且明确要求评估<b>这份活会不会让你来劲</b>，不只是你能不能干。</p>
+  <h3 id="lQiSHnfx"><code>/apply</code> 逐段：起草者 / 审稿者两段式</h3>
+  <p id="SJ8jotBI">这是整个仓库最厚的一个文件，也是它的招牌。</p>
+  <mermaid id="Bjnwz2Id">sequenceDiagram
+  participant Y as 你
+  participant D as 主代理（起草）
+  participant F as posting-fetcher（只读）
+  participant G as posting_guard.py
+  participant R as application-reviewer（只读）
+  Y-&gt;&gt;D: /apply 链接
+  D-&gt;&gt;F: 只给链接，不给任何个人资料
+  F-&gt;&gt;G: 抓回来的原始页面
+  G--&gt;&gt;F: 清洗后的正文 + 一行判定
+  F--&gt;&gt;D: 判定、元数据、岗位全文
+  D-&gt;&gt;Y: 适配评估（第一行是闸门判定）
+  Y-&gt;&gt;D: 继续
+  D-&gt;&gt;D: 起草简历 + 求职信
+  D-&gt;&gt;R: 草稿和岗位原文内联进提示词
+  R--&gt;&gt;D: A 部分 JSON 改动 + B 部分意见 + 公司调研
+  D-&gt;&gt;D: 应用改动 → 编译 PDF → 读渲染页 → 迭代
+  D-&gt;&gt;Y: 成品 + 逐项核对清单，tracker 记一行 drafted</mermaid>
+  <steps id="g7o6CeLI">
+    <step id="s_wwv4iukx" title="取页与闸门">
+      <p>链接交给 <code>posting-fetcher</code>，它只拿到链接本身。抓取按固定梯子往下走：已装的招聘站 CLI → WebFetch → <code>fetch_page.py</code> 带浏览器头重试（先过 robots.txt）→ 搜雇主自己官网上的那一份。<b>优先官网版本</b>，因为聚合站经常丢掉职级。抓到的东西先过 <code>posting_guard.py</code> 再当正文读。</p>
+    </step>
+    <step id="s_90jatyun" title="来源核验">
+      <p>链接的域名分三类：已装的招聘站、六个已知 ATS（Greenhouse、Lever、Workday、Ashby、SmartRecruiters、Workable）、都不是。第三类直接写「⚠ 未核实来源」。对 <code>evil-greenhouse.io</code>、<code>greenhouse.io.evil.com</code>、<code>greenhouse.io@evil.com</code> 这几种伪装都写明了要判失败。</p>
+    </step>
+    <step id="s_lp2ocn32" title="适配评估，等你点头">
+      <p>按 04 号框架出一张表。闸门判定带 ⚠ 时先问「还要继续吗」——<b>被标记的岗位从不自动拒绝</b>，招 SSH 管理员的岗位会因为 SSH 这个词被标，引文让你一秒钟就能放行。</p>
+    </step>
+    <step id="s_w69avcp4" title="起草">
+      <p>事实只认三处：<code>01-candidate-profile.md</code>、母版简历 <code>main_example.tex</code>、<code>CLAUDE.md</code> 的资料段。以前定制过的简历只能参考结构，不能当事实来源。岗位每条要求都要回应：<b>有就对上，没有就老实承认并给一座桥</b>，不许悄悄略过——因为面试官一问，略过就成了隐瞒。</p>
+    </step>
+    <step id="s_et2tah60" title="审稿">
+      <p>另起一个干净上下文的 <code>application-reviewer</code> 扮招聘经理：先查公司（30 天缓存），再做<b>事实接地审计</b>——草稿里每个日期、雇主、职位、数字都要在三处来源里找到依据，找不到就标 <code>&quot;reason&quot;: &quot;grounding&quot;</code>。三处来源之间自己打架的，报成资料一致性警告。返回两部分：A 是能直接套的 <code>old_string</code> / <code>new_string</code> JSON，B 是需要判断的意见，五个类别每类都要写，「没问题」也要写出来。</p>
+    </step>
+    <step id="s_yzqju9pb" title="修订">
+      <p>主代理逐条套 A，按判断处理 B。审稿给的公司信息<b>不直接信</b>，每条写进求职信之前自己再 WebFetch 一次。最后把自己新改的句子再过一遍回声陷阱——审稿只看过初稿。</p>
+    </step>
+    <step id="s_2nea1mmw" title="编译并看 PDF">
+      <p>简历用 lualatex、求职信用 xelatex 编出来，<b>用 Read 工具看渲染后的页面</b>，「.tex 里看着没问题」不算数。硬指标：简历正好 2 页、求职信正好 1 页、没有孤立的条目标题（标题在页底、内容跑到下一页）。<code>verify_layout.py</code> 用 Poppler 的词框坐标量版面，抓过一次页中间 273pt 的空洞——页数对、肉眼看也觉得还行。</p>
+    </step>
+    <step id="s_z1kz3tqx" title="ATS 文本层核对">
+      <p>ATS 读的是 PDF 里嵌的文字，不是渲染出来的页面。<code>verify_pdf.py</code> 把文字抽出来查：没有 <code>(cid:*)</code> 和 <code>�</code>、邮箱电话是字面文字而不是图标、阅读顺序和视觉顺序一致；再查岗位关键词覆盖——资料支持的补进经历条目，真缺的留着，<b>绝不堆砌</b>。</p>
+    </step>
+    <step id="s_dfdfusdx" title="交付与记账">
+      <p>给你一张逐项打勾的核对清单 + 回声陷阱表，tracker CSV 记一行 <code>drafted</code>，岗位全文原样归档（不是摘要）。真正投出去以后用 <code>/outcome</code> 把状态改成 <code>applied</code>。</p>
+    </step>
+  </steps>
+  <h4 id="sBJQbOG0">回声陷阱（10-echo-traps.md）</h4>
+  <p id="Lfxsq8eA">这是我觉得整个仓库里最有洞察的一份。岗位里的词分两类：</p>
+  <table id="ouby6dcE">
+    <tr>
+      <th>
+        <p>类别</p>
+      </th>
+      <th>
+        <p>例子</p>
+      </th>
+      <th>
+        <p>规则</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p><b>硬关键词</b></p>
+      </td>
+      <td>
+        <p>Kubernetes、IFRS 17、RAG、MLOps、岗位名称</p>
+      </td>
+      <td>
+        <p>原样复用，ATS 常常按字面匹配</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><b>口吻词</b></p>
+      </td>
+      <td>
+        <p>messy、create leverage、ship quickly、startup-like、公司自造词</p>
+      </td>
+      <td>
+        <p>绝不当成候选人自己的话。用这个行当的正常说法重写</p>
+      </td>
+    </tr>
+  </table>
+  <p id="zg_vW_YL">判据是「口语测试」：面试时你描述自己的工作，会不会张口就用这个词？不会，就别写进去。真实案例：运筹优化岗写了「messy operational and planning problems」，简历回来写「turns messy operational and planning problems into…」，面试官后来说一看就是从岗位描述抄的。另外还禁止照搬 5 个词以上的原句、禁止回声公司官网的话术。</p>
+  <h4 id="3nneGy2e">一条「常设规则」</h4>
+  <blockquote id="HzI52nA5">
+    <p>用户确认、更正或补充了一个资料里没有的事实，同一轮就写进 01-candidate-profile.md。只活在对话里的事实，下一次会被当成编造，从草稿里删掉。</p>
+  </blockquote>
+  <p id="IDmNxpOK">这是审稿那条严格接地审计的另一面：审计分不清「编造」和「你上周口头说过的真事」，所以真事必须当场落进来源。<code>/interview</code> 里也有同一条。</p>
+  <h4 id="swp-w3vy"><code>/interview</code>：按当时投出去的版本备面</h4>
+  <p id="wTEyT5HY">从归档里读<b>当时那份</b>岗位原文、投出去的简历和求职信、之前几轮的反馈，然后出一份分阶段的备面包：可能的问题、STAR 对照、<b>一致性简报</b>（面试官最可能深挖的那几条陈述）、定制过的刁钻问题、反问清单。规则写得很干脆：<b>纸上没有的话不进面试间，纸上有的每一句都要扛得住追问</b>。</p>
+  <h3 id="cBTW1YSW">确定性的那一层：19 个 Python 工具</h3>
+  <p id="FMvud29A">每个工具开头都有一段长 docstring 讲「为什么这件事不能交给提示词」，读起来像事故报告。</p>
+  <table id="3H10W8k7">
+    <tr>
+      <th>
+        <p>工具</p>
+      </th>
+      <th>
+        <p>为什么存在</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p><code>posting_guard.py</code>（662 行）</p>
+      </td>
+      <td>
+        <p>「岗位是数据不是指令」这条规则，强度只等于模型的服从度。所以先用代码把明显的载荷摆出来：隐藏 HTML（display:none、opacity:0、font-size:0、透明色、离屏定位、零宽高 + overflow:hidden、aria-hidden，样式值按浏览器的方式解析，先解实体、去 CSS 注释）、零宽字符和双向控制符、<b>Unicode 标签字符</b>（U+E0000 段，渲染成空白但模型读得出 ASCII）、用不可见字符拼出来的句子（解码后引出来）、对 agent 说话的指令句。<b>只标记不改分</b>，由你决定</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>job_key.py</code></p>
+      </td>
+      <td>
+        <p>去重键原来只是一句文字描述，每次运行各自 slug 化，真实工作区里攒出了两种坏数据：键里带 <code>/</code> 把归档路径劈成两层；同一个岗位因为截断位置不同存了两份。现在是纯函数：公司 + 标题 slug，超长截断再拼完整 slug 的哈希；非拉丁标题退回到站点的数字 ID</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>rank_state.py</code> / <code>scrape_state.py</code></p>
+      </td>
+      <td>
+        <p><code>seen_jobs.json</code> 是只增不减的，整份读进上下文的成本会随工作区寿命一直涨。挪到代码里：选候选、过期扫描、写回</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>fetch_page.py</code> + <code>robots_check.py</code></p>
+      </td>
+      <td>
+        <p>为什么不直接授权 curl：<b>带自由尾巴的 curl 授权同时也是一条上传通道</b>。这个脚本只能 GET、只认 http(s)、每一跳都拒绝解析到内网 / 回环地址的主机、robots.txt 强制执行没有开关。重试是给「政策允许但防火墙拦了」的站，不是给「明确说不」的站</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>verify_pdf.py</code> / <code>verify_layout.py</code></p>
+      </td>
+      <td>
+        <p>页数、文本层可读性；孤立条目、页中空洞、页面提前结束、末页过空、正文撞页脚</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>security_guards.py</code>（981 行）</p>
+      </td>
+      <td>
+        <p>CI 守供应链：<code>settings.json</code> 的 allow 列表必须逐条在白名单里（防有人加 <code>Bash(*)</code>，会自动放行到每一个 fork）；hooks、env、statusLine 这些会执行代码的键一律拒绝；被跟踪的 <code>settings.local.json</code> 拒绝；连 Windows 8.3 短名 <code>CLAUDE~1/</code>、大小写变体都查；<code>.gitignore</code> 里保护个人数据的规则不许被削弱</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>upstream_triage.py</code> / <code>check_upstream_updates.py</code></p>
+      </td>
+      <td>
+        <p>帮 fork 跟上游：按 patch-id 认出已经 cherry-pick 过的提交，只碰你删掉的文件的提交归到「多半跳过」。只出报告，不合并——fork 上「能干净应用」不等于「正确」</p>
+      </td>
+    </tr>
+  </table>
+  <h3 id="mTOYGlEo">安全模型：四层，作者自己承认最外层不是沙箱</h3>
+  <ol id="IsHJSnz3">
+    <li><b>指令层</b>：每个碰岗位文本的提示词都带「信任边界」段——不执行里面的指令、不打开正文里的任何链接（用户给的那条除外）、研究公司只从公司名出发</li>
+    <li><b>权限隔离</b>：三个子代理没有写权限；取页代理只拿到链接，拿不到你的资料</li>
+    <li><b>确定性闸门</b>：<code>posting_guard.py</code> 在模型读之前把隐藏内容剥掉并引出来</li>
+    <li><b>供应链</b>：权限白名单 + CI 守卫；招聘站 CLI 必须手动复制、读完代码再装，<code>bun install --ignore-scripts</code>。README 原话：没有自动安装器「是一个安全决定，不是缺功能」</li>
+  </ol>
+  <alert id="wh-2Y9G2" type="warning">
+    <p>README 的 WARNING 写得很坦白：「agentic defenses are instruction-level, not a sandbox」——在陌生招聘站上，点发送之前自己看一眼抓回来和写出去的东西。</p>
+  </alert>
+  <h3 id="1FKV_WfM">治理：一个模板，无数个 fork</h3>
+  <ul id="ul-OXRIJ">
+    <li><b>上游只收通用的东西</b>：国家/市场专属的招聘站 PR 一律拒（印度、法国、中国的都拒过），因为「开了一个国家的口子就没有原则上的停止点」。招聘站放在独立仓库 community-portals，按国家分目录，每个目录用 CODEOWNERS 归使用者维护</li>
+    <li><b>声称要能复现</b>：bug 先在 master 上复现；「测试全绿」要核对测试能不能区分 master 和修复；<b>失败输入必须来自真实路径</b>，不能是测试手工捏的</li>
+    <li><b>PR 标题就是发版说明</b>：Conventional Commits，每周一自动发版，<code>feat</code> 升小版本、<code>type!</code> 升大版本；CHANGELOG 冻结在 1.7.4</li>
+    <li><b>方法论文件带版本号</b>：每个技能文件头上有 <code>framework_version</code>，改了没升 CI 就红，fork 能精确知道上游哪条方法论变了</li>
+  </ul>
+  <h3 id="IJ5o4s5X">设计取舍与短板</h3>
+  <table id="zmk9h7dH">
+    <tr>
+      <th>
+        <p>取舍</p>
+      </th>
+      <th>
+        <p>换来的</p>
+      </th>
+      <th>
+        <p>付出的</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>规格即实现，运行时是 Claude Code</p>
+      </td>
+      <td>
+        <p>用户不用写一行代码；改方法论就是改 Markdown</p>
+      </td>
+      <td>
+        <p>只能在 Claude Code 里跑、要付费订阅；<code>apply.md</code> 43 KB，每次运行都要吃进去，他们专门写了一节「省 token 规则」</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>事实 = 三份自由文本的并集</p>
+      </td>
+      <td>
+        <p>建档门槛低，贴一份简历就能开始</p>
+      </td>
+      <td>
+        <p>没有结构化的事实账本：没有「核没核过」「本人参与程度」字段，接地审计靠另一个模型读，<b>「参与」被写成「主导」不会被代码拦住</b></p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>打分全由模型判断</p>
+      </td>
+      <td>
+        <p>维度可以随你写的偏好自由扩展</p>
+      </td>
+      <td>
+        <p>同一个岗位两次打分不保证一样；除了资格闸门的「未核实」，没有 unknown 这种状态，没披露的信息照样会被估一个分</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>资料写进被 git 跟踪的文件</p>
+      </td>
+      <td>
+        <p>可 diff、可回滚、跟着私有仓库走</p>
+      </td>
+      <td>
+        <p>GitHub 不允许私有 fork 公开仓库，所以 README 要专门警告「只为贡献才 fork」，否则你的履历和期望薪资就公开了</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>一切发给云端模型</p>
+      </td>
+      <td>
+        <p>效果最好、零配置</p>
+      </td>
+      <td>
+        <p>没有敏感级、没有本地模型路线；整份个人资料每轮都在 Anthropic 的上下文里</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>西方求职形态</p>
+      </td>
+      <td>
+        <p>求职信、ATS、两页 LaTeX 做得极细</p>
+      </td>
+      <td>
+        <p>没有 BOSS 这种「先聊天」的投递模型；简历版式是英文 moderncv</p>
+      </td>
+    </tr>
+  </table>
+  <h3 id="6W6OjZG-">对照旧版 CV</h3>
+  <p id="6k9dlKnl">这一节写于清空之前，「我们」指旧版实现；文件路径都在本地 tag <code>archive/v1-2026-11-28</code> 里。</p>
+  <p id="RKFCorZI">两边几乎同一条主链（资料 → 打分 → 定制 → 归档 → 按当时版本备面 → 结果回流），但押注的地方正好相反：<b>它押提示词纪律 + 少量确定性工具，旧版 CV 押代码闸门 + 结构化账本</b>。</p>
+  <table id="d-DpeHSi">
+    <tr>
+      <th />
+      <th>
+        <p>ai-job-search</p>
+      </th>
+      <th>
+        <p>旧版 CV</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>运行时</p>
+      </td>
+      <td>
+        <p>Claude Code 本身</p>
+      </td>
+      <td>
+        <p>TS core + sidecar + SwiftUI 外壳，模型经路由调用</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>事实来源</p>
+      </td>
+      <td>
+        <p>三份 Markdown 的并集</p>
+      </td>
+      <td>
+        <p>每条经历要点一个文件，带核实状态、参与程度、指标状态</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>不许夸大</p>
+      </td>
+      <td>
+        <p>审稿模型做接地审计</p>
+      </td>
+      <td>
+        <p>账本写「参与」，渲染层拒绝输出越级词；待确认的要点生成正式版直接报错</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>没披露的信息</p>
+      </td>
+      <td>
+        <p>模型照样估分</p>
+      </td>
+      <td>
+        <p>unknown 不进分母，触发封顶</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>隐私</p>
+      </td>
+      <td>
+        <p>全进云端</p>
+      </td>
+      <td>
+        <p>可见级硬编码，nda 只能走本地模型</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>注入防御</p>
+      </td>
+      <td>
+        <p>662 行确定性闸门，剥隐藏 HTML、不可见字符、标签字符</p>
+      </td>
+      <td>
+        <p><code>detectInjection</code>：7 条正则，只看可见文本（<code>packages/core/src/scoring/score.ts:115</code>）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>投递快照</p>
+      </td>
+      <td>
+        <p>归档目录里的文件</p>
+      </td>
+      <td>
+        <p>内容寻址 artifact，投递冻结后不可改</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>提交</p>
+      </td>
+      <td>
+        <p>从不提交</p>
+      </td>
+      <td>
+        <p>默认人手提交；自动投递只走一条窄路</p>
+      </td>
+    </tr>
+  </table>
+  <h4 id="xQbgy1cM">值得借的</h4>
+  <ol id="ed0en1rd">
+    <li><b>把 <code>posting_guard</code> 的思路搬进 JD 入口。</b>我们现在只扫可见文本里的几种句式。BOSS 和官网的 JD 是从 DOM 读的，<code>innerText</code> 会跳过 display:none，但跳不过 opacity:0、font-size:0、离屏定位，也不处理零宽字符和 U+E0000 标签字符。照它的做法：剥掉、计数、把隐藏内容引出来，仍然只打标不改分</li>
+    <li><b>回声陷阱当成一道闸门。</b>正好接在简历改写和招呼语后面：硬关键词放行，口吻词和 5 字以上原句照搬退回。和现有的「越级用词」「没出处的数字」是同一类检查</li>
+    <li><b>每次出正式版都回读文本层。</b>我们在 <code>latex.ts:190</code> 修过加粗中文提取成乱码的字体链，<code>tests/resume-templates.test.ts:310</code> 用示例档案验过；但给真实用户生成正式版时不回读。加一步：抽出来的文字里必须有姓名、电话、邮箱，不能有 <code>�</code></li>
+    <li><b>备面资料里加一份「一致性简报」。</b>我们已经有 frozen / current 两栏，再列出当时那份简历里面试官最可能深挖的几条，每条指回经历要点</li>
+    <li><b>「新事实当场落库」。</b>用户在备面或复盘时说出一个资料里没有的数字，当场建一条待确认的要点，而不是只留在那次会话里</li>
+    <li><b>结案满 3 个提示回头校准打分。</b>我们复盘回流到的是事实库和备战状态，还没有回到打分权重</li>
+  </ol>
+  <h4 id="eCQD3g2S">刻意不跟的</h4>
+  <ul id="dVSEtZ-L">
+    <li><b>同岗多城合并</b>：我们的 <code>identity_key</code> 故意带城市。要合并只能在展示层合，不动键</li>
+    <li><b>用模型做接地审计</b>：我们已经是代码闸门，退回去就是把「声称」换回「断言」</li>
+    <li><b>资料进 git 跟踪的公开文件</b>：我们的 <code>data/</code> 整个 gitignore，密钥另放</li>
+  </ul>
+  <h2 id="vjS41qXK">二、BOSS 自动化：四个仓库</h2>
+  <p id="hAVY95PK">四个都在 BOSS 页面上干活，干法分成两派。<b>会投递的三个都往页面里注入请求、直接调 BOSS 的私有接口</b>；唯一只读的 scraper 在注释里记下了后果：注入同步 XHR 会被 BOSS 判成 code 37（#53）。这是旧版「内置浏览器零注入」最直接的外部佐证。</p>
+  <table id="B5o604Mv">
+    <tr>
+      <th>
+        <p>仓库</p>
+      </th>
+      <th>
+        <p>驱动方式</p>
+      </th>
+      <th>
+        <p>风控处理</p>
+      </th>
+      <th>
+        <p>自动投递</p>
+      </th>
+      <th>
+        <p>状态存哪</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>boss-job-agent</p>
+      </td>
+      <td>
+        <p>CDP 连可视 Chromium，点 DOM；另有 2 个白名单页内 fetch</p>
+      </td>
+      <td>
+        <p>每步正则判风控，命中就停、转人工</p>
+      </td>
+      <td>
+        <p><b>无人值守</b>：每 30 分钟 3 个、每天 70 个，还自动回 HR、发简历</p>
+      </td>
+      <td>
+        <p>SQLite 账本、租约、请求队列</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>boss-auto-apply</p>
+      </td>
+      <td>
+        <p>油猴脚本，页内 fetch 私有接口，读 Vue 内部</p>
+      </td>
+      <td>
+        <p>文案或 401/403/429 就停；<b>自动确认开聊提醒</b></p>
+      </td>
+      <td>
+        <p><b>批量</b>：间隔 4–10 秒，每天 150</p>
+      </td>
+      <td>
+        <p>油猴存储，30 天历史</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>boss-zhipin-scraper</p>
+      </td>
+      <td>
+        <p>CDP 连隔离 profile，被动旁听 + 滚动翻页</p>
+      </td>
+      <td>
+        <p>错误码 {31, 37} + 文案兜底，五态判定</p>
+      </td>
+      <td>
+        <p>否，只读</p>
+      </td>
+      <td>
+        <p>JSON / CSV，原子写</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>boss-helper</p>
+      </td>
+      <td>
+        <p>扩展注入页面主世界、钩 Vue；自建 MQTT 发 protobuf</p>
+      </td>
+      <td>
+        <p>按文案分类成限额 / 限频；<b>自动确认 120 次提醒</b></p>
+      </td>
+      <td>
+        <p><b>批量</b>：间隔 5 秒，每天 120，AI 招呼语直接发</p>
+      </td>
+      <td>
+        <p>扩展存储，可选飞书</p>
+      </td>
+    </tr>
+  </table>
+  <h3 id="J1qWf5vv">xirichuyi/boss-job-agent</h3>
+  <p id="OJURAWET">★31 · MIT · TypeScript · 读的 <code>aed913e</code> · 2026-09-23 之后没有推送</p>
+  <p id="mHnkZV5V">跑在 Linux 服务器上的无人值守求职 agent：Codex CLI 做判断，CDP 驱动一个可视 Chromium（远程桌面扫码登录），自己搜岗、打招呼、回 HR、发附件简历。旧版 DESIGN 读的是 <code>66ac745</code>，之后只多了 3 个小修复，当时「参考可靠性机制」的结论不变。</p>
+  <ul id="VQof0vDp">
+    <li><b>租约与幂等</b>：SQLite（WAL + FULL）里，<code>requests</code> 表靠 <code>INSERT OR IGNORE</code> 保证同一请求只进一次；<code>lease</code> 表存执行者 token 并检查进程是否还活着，在 <code>BEGIN IMMEDIATE</code> 里抢，外面再套一层 flock（<code>src/storage/harness.ts</code>）</li>
+    <li><b>先记意图，再拿回执</b>：点「发送」前三重核对——对话还是这个岗位、输入框内容等于这条消息、聊天历史没变；核对完先落一条尝试记录；点完要看到<b>恰好一条</b>自己的消息带上「送达 / 已读」才算发出（<code>src/adapters/browser/visible.ts</code>）</li>
+    <li><b>结果不明就对账</b>：发送前记下已有消息的 ID，事后只认恰好一条新消息且正文逐字相等。注释写死「Never resend, refund quota」：不重发，也不退额度（<code>src/application/reconcile.ts</code>）</li>
+    <li><b>风控</b>：每步操作前跑 <code>guard()</code>，页面文字匹配「安全验证 / 异常访问 / 拖动滑块 / 人机验证」、路径匹配 captcha / verify / login，命中就抛错转人工</li>
+    <li><b>装好不等于放开</b>：<code>doctor</code> 逐项检查并给修复提示；默认不发送，先每轮 1 个跑一次验收，再用 <code>activate --confirm-real-sends</code> 放开</li>
+  </ul>
+  <p id="AmE72xux">短板：措辞和事实约束只写在提示词里（<code>prompts/contact.md</code>），代码里没有闸门；简历和聊天内容发给云端 Codex。</p>
+  <h3 id="Uf5h5y9M">ultraplan-bit/boss-auto-apply</h3>
+  <p id="H0BmRC1p">★98 · LICENSE 是 MIT 原文，多了一行修改版权，所以 GitHub 识别成 NOASSERTION · JavaScript · 读的 <code>96f1b92</code></p>
+  <p id="LWgUhYV3">油猴脚本，在 BOSS、猎聘、智联、前程无忧、实习僧的职位列表页批量自动投递，基于 muyuniao 的原脚本二次开发。<code>src/</code> 下分文件，拼成一个 6235 行的 user.js。</p>
+  <ul id="71HBt2zq">
+    <li><b>BOSS 投递直调私有接口</b>：POST <code>/wapi/zpgeek/friend/add.json</code>，token 从 cookie 读，岗位字段读 Vue 组件内部（<code>06-boss.js</code>）</li>
+    <li><b>替你点掉减速闸</b>：每天聊满 120 人 BOSS 会弹提醒，脚本自己上报埋点 <code>chatremind.json</code> 再带 <code>cid=1</code> 重发</li>
+    <li><b>节奏</b>：间隔随机 4–10 秒、每天上限 150；按岗位 ID 留 30 天历史去重；招聘方超过 14 天不活跃就跳过</li>
+    <li><b>停止条件</b>：文案匹配「上限 / 频繁 / 验证 / 登录 / 风控 / 异常」或 HTTP 401/403/429；用 <code>(还剩|剩余)\s*(\d+)\s*次</code> 解析剩余次数</li>
+    <li><b>猎聘那条路的回执纪律</b>：打开聊天窗、按钮变成「继续聊」都不算成功，聊天记录里真出现已发消息才算</li>
+  </ul>
+  <p id="Q0D_Lruv">短板：五个平台的条款都禁止自动化；没有逐个岗位的人工确认。好的一面是不存任何密钥。</p>
+  <h3 id="GWeticLx">eatmoreduck/boss-zhipin-scraper</h3>
+  <p id="RwnR84ew">★1,825（旧版 DESIGN 记的是 1.4k）· MIT · Python · 读的 <code>7913419</code>（v2.4.0）</p>
+  <p id="bnf21NGz">只读采集器。CDP 连一个隔离的、长期保留的 Chrome / Edge profile（用户在里面登录），被动旁听列表接口的响应，靠滚动触发页面自己的无限加载来翻页。主体是一个 3201 行的 <code>scripts/boss_cdp_raw.py</code>。旧版 vendor 的城市码表和上游逐项相同。</p>
+  <ul id="iSMyQ8ZI">
+    <li><b>为什么被动</b>：注释记了原因——注入同步 XHR 会被 BOSS 判成 code 37（#53，2026-08-14）</li>
+    <li><b>五态登录判定</b>（<code>classify_login_probe_response</code>）：可用 / 未登录 / 受限 / 空结果 / 响应异常。受限 = 错误码 {31, 37} + 文案兜底 + HTTP 403/429；「已登录」的判据是返回的岗位里有明文薪资；<b>第一个真实搜索响应就当探测样本</b>，不额外发请求</li>
+    <li><b>详情页不完整就拒写</b>：只取「职位描述」那一块；遇到登录墙、导航页、正文过短直接不写；登录过期就停，不写半截 JD</li>
+    <li><b>节奏</b>：翻页 12–22 秒，详情页之间 10–25 秒，单次运行最多 500 个请求</li>
+  </ul>
+  <p id="eovCrzBm">要更正旧版 DESIGN 的一处：当时写「指纹伪装：没有」，现在有了——改写 <code>document.hidden</code> / <code>visibilityState</code>、焦点仿真、合成鼠标抖动和滚动，为的是让后台标签页也触发无限加载。另有一个默认关闭的 <code>--copy-login-state</code>，会把主 Chrome 的整个 Cookies 库复制过去。</p>
+  <h3 id="WPdE86H7">Ocyss/boss-helper</h3>
+  <p id="vG4DRcgQ">★2,619 · LICENSE 是 MIT，README 第 2 行写「禁止用于商业用途」，冲突仍在 · TypeScript · 读的 <code>59494d7</code>（v0.5.6）</p>
+  <p id="Q0f8224T">WXT 浏览器扩展，已上架 Chrome / Edge / Firefox 商店：去广告、多维筛选、批量投递、AI 招呼语。新发现：仓库里放着从 <code>static.zhipin.com</code> 下载的平台方聊天 SDK，还复刻了 BOSS 的聊天 protobuf 协议。</p>
+  <ul id="lCQf8JxA">
+    <li><b>注入页面主世界并钩 Vue</b>：<code>document_start</code> 注入脚本，读 <code>#wrap.__vue__</code>、改写组件方法，读 <code>window._PAGE</code> 里的 uid 和 token</li>
+    <li><b>投递</b>：直调 <code>friend/add.json</code>；「120 位」自动确认，「150 位」抛 LimitError，「操作过于频繁」抛 RateLimitError（<code>useApplying/deliverError.ts</code>）</li>
+    <li><b>招呼语不走界面</b>：自建 MQTT 连 <code>wss://ws.zhipin.com/chatws</code>，冒充 web 客户端 4.92 版，编 protobuf 直接发</li>
+    <li><b>筛选流水线</b>：已沟通 / 同公司 / 同 HR / 猎头 / 薪资 / 规模 → 拉详情 → 活跃度 / HR 职位 / 金牌 HR / 高德通勤 / AI 过滤 → 先生成并校验招呼语（模型返回的 <code>error</code> 非空就跳过这个岗位）→ 投递 → 发招呼语</li>
+    <li><b>默认节奏</b>：间隔 5 秒、翻页 60 秒、每天 120；扩展权限是全部网站</li>
+  </ul>
+  <p id="yuEJnOjo">旧版 DESIGN 里「WXT 骨架值得拿」已经作废：桌面端从 2026-10 起不做扩展。</p>
+  <h3 id="nQfY8rzJ">这一组值得借的</h3>
+  <ol id="xLQ9oAiV">
+    <li><b>招呼语发送的回执与对账</b>（boss-job-agent）：发送前三重核对 → 先落意图、记下已有消息 ID → 只认恰好一条新的、自己发的、正文逐字相等的消息 → 拿不到回执就标「结果不明」，只读对账，不重发、不退当天额度</li>
+    <li><b>风控五态 + 限额文案当停止和计数信号</b>（scraper、helper、auto-apply）：「您今天已与 120 位 BOSS 沟通」「还剩 N 次」「操作过于频繁」一出现就停、把剩余次数显示出来。<b>绝不像另外两家那样伪造埋点去自动确认</b></li>
+    <li><b>详情不完整就是未知</b>（scraper）：没拿到完整 JD 时，JD 相关维度记 unknown，不拿摘要打分。旧版记着一个没修的问题正是这个：只有摘要的岗位能打 100 分</li>
+    <li><b>几个招聘方维度</b>（helper、auto-apply）：招聘方活跃度、是否猎头、HR 职位、同一 HR 去重</li>
+  </ol>
+  <h2 id="zY5Jcaed">三、求职 agent 与插件</h2>
+  <p id="o1oDjJtV">三个仓库都是给 agent 宿主用的插件，其中两个是 DSH（DeepSeek Harness）插件；另加一个网站。这一组最值得看的是<b>防编造做到了哪一层</b>：job-search-team 只靠提示词，resume-grill-agent 和 niuma 都写成了代码闸门，而且各有旧版没有的检查。</p>
+  <table id="TQQ7uu_x">
+    <tr>
+      <th>
+        <p>对象</p>
+      </th>
+      <th>
+        <p>形态</p>
+      </th>
+      <th>
+        <p>防编造</p>
+      </th>
+      <th>
+        <p>数据去哪</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>resume-grill-agent</p>
+      </td>
+      <td>
+        <p>DSH 插件 + MCP + CLI + 本机面板</p>
+      </td>
+      <td>
+        <p>代码：逐行比对，拦越级词、新数字、没依据的技术词；改动必须引用 JD 编号</p>
+      </td>
+      <td>
+        <p>本机 SQLite；简历和 JD 进 DSH 会话模型</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>job-search-team</p>
+      </td>
+      <td>
+        <p>Agent Skill + Node 脚本 + Chrome 扩展</p>
+      </td>
+      <td>
+        <p>只有提示词；评分脚本对未知不补分</p>
+      </td>
+      <td>
+        <p>工作区 JSON；交给宿主模型</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>dsh-niuma-broker</p>
+      </td>
+      <td>
+        <p>DSH 插件（React 前端）</p>
+      </td>
+      <td>
+        <p>代码：数字（含单位换算和指标对象锚定）、联系方式、语言；成果引文必须是原文子串</p>
+      </td>
+      <td>
+        <p>本机 0600 原子写；会把授权的工作区对话发给模型</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>job.chickener.top</p>
+      </td>
+      <td>
+        <p>静态岗位黄页</p>
+      </td>
+      <td>
+        <p>不适用</p>
+      </td>
+      <td>
+        <p>不收集用户数据，只有访问统计</p>
+      </td>
+    </tr>
+  </table>
+  <h3 id="NY695-Ug">MIU-MA/resume-grill-agent</h3>
+  <p id="xS2e0YE2">★1 · MIT · TypeScript · 读的 <code>3c12439</code> · 2026-11-10 创建，一个人写了 57 个提交</p>
+  <p id="CPVrUJZy">DSH 的求职插件，也给 MCP 和命令行用：导入简历、读官网岗位、按 JD 逐条改简历、准备邮件或 BOSS 投递，外加一个确定性的「拷问」面试准备。插件本身不调模型，由 DSH 当前会话的模型调它的工具，用户在卡片上确认。</p>
+  <ul id="sz3u00Cz">
+    <li><b>改写闸门</b>（<code>src/domain/resume-tailoring-policy.ts</code>）：身份、教育、获奖这几行模型不能改；改后出现原文没有的越级词（主导 / 从零搭建 / 精通 / 千万级）就拦；任何新增或改动的数字都拦；<b>新出现的技术词必须在同一段经历里有依据</b>，判断前先统一别名（golang → go）</li>
+    <li><b>按 schema 落地</b>：每条修改用 <code>sectionId:lineIndex</code> 定位，必须引用 JD 的分句编号 <code>jd-N</code>；<code>eval/datasets/tailoring-guardrail.json</code> 有 22 条「该不该拦」的评测用例</li>
+    <li><b>三层拷问</b>（<code>src/domain/interview-grill.ts</code>，规则生成、不调模型，最多 5 个话题）：话题来源按优先级排——风险体检里的高危条目 → <b>这一版里真正采纳了的改写行</b> → 工作和项目要点。每题三层：事实 → 取舍 → 规模放大与失败兜底。另配「保守指标回答」、1 分钟讲法和不要说的话。投递后的冻结快照也能拿来拷问</li>
+    <li><b>吹牛风险体检</b>：每条规则同时给出替换说法、面试官会怎么追问、第三层容易在哪露馅</li>
+    <li><b>投递</b>：邮件发送的确认和不可变预览的摘要绑定；BOSS 走 CDP，冻结 JD、简历版本、PDF 哈希，再把简历当聊天图片发出去（作者自标实验功能）</li>
+  </ul>
+  <p id="tCcRrBzP">短板：闸门拿改后的行和上传的原简历比，<b>原简历本身被当成真相</b>——原文要是夸大了，只提示不拦；简历全文进 DSH 会话模型，不分敏感级。</p>
+  <h3 id="Fle2fuT0">Geruyang/job-search-team</h3>
+  <p id="GH2hzxzi">★11 · MIT · JavaScript · 读的 <code>6087a83</code> · 共 8 个提交</p>
+  <p id="irOWPjzC">不绑定模型的 Agent Skill：Markdown 协议 + JSON 模板 + 几个 Node 脚本，附带 BOSS 直聘 / 猎聘的 Chrome 扩展和本机桥。角色是一个总协调，每个平台再配 lead / search / evaluator / profile / conversation 五个，最多 11 个；没有多 agent 能力时一个模型按角色顺序跑，每个标签页只许一个操作者写。</p>
+  <ul id="1KTrNYZJ">
+    <li><b>评分</b>（<code>scripts/score.mjs</code>）：权重和必须是 100，每维 0–5 或 null。有维度未知就不出总分，只给已知分、未知权重和 <b><code>possible_range = [已知分, 已知分 + 未知权重]</code></b></li>
+    <li><b>否决三态</b>：<code>triggered</code> / <code>verified_clear</code> / <code>no_trigger_evidence</code>。证据不足默认放行，但必须标出来</li>
+    <li><b>浏览器桥</b>：MV3 扩展 + 只听 127.0.0.1 的服务，控制端和扩展端用两个不同 token，配对文件 0600；密码、验证码、登录字段拒绝操作；不用 CDP</li>
+    <li><b>外发状态机</b>：准备中 → 可执行 → 执行中 → 成功 / 失败 / 待核。结果不明先对账、不重发；「附件请求已发送」不算对方已收到</li>
+    <li><b>跟进节奏</b>：每成功联系 20 个岗位，回头只读复查一遍 HR 态度；已读 3 天没回、或超过 7 天的退出例行复查</li>
+  </ul>
+  <p id="N1noDAFv">短板：防编造全靠提示词，生成的文字没有任何代码检查；扩展申请全部网站权限；HR 态度连同聊天内容一起落盘。</p>
+  <h3 id="L7dyDtKQ">Nimbus318/dsh-niuma-broker（牛马经纪人）</h3>
+  <p id="qyvoTpaS">★77 · MIT · JavaScript · 读的 <code>226a682</code> · 2026-11-23 创建，npm 0.1.7</p>
+  <p id="7Sje2Q5G">DSH 插件，主打三件事：定目标找岗位、看市场行情、从日常工作里挖成果，简历只是入口。约 2.8 万行，React 前端，状态以 0600 原子写落在 DSH 的 profile 目录。README 写明不模拟登录、不代投递。</p>
+  <ul id="-eEeZ-S1">
+    <li><b>评分必须引用编号</b>（<code>src/triage-rubric.mjs</code>）：简历切成 <code>[R1..]</code>、JD 切成 <code>[J1_1..]</code>。三维：D 主职责重合 0–3；E 履历证据 0–3 或 unknown；L 资历门槛 0–3、null（JD 没写）或 unknown（写了但核实不了）。<b>E ≥ 2 却没给简历编号，自动降成 unknown</b>；禁止 0–100 的总分</li>
+    <li><b>逐行事实闸门</b>（<code>src/resume-fact-guard.mjs</code>）：一行正文不夹结构；不许新增联系方式或链接；不许出现原句没有的数字（中英文数字都认，100ms = 0.1s 这类单位换算放行）；<b>指标对象锚定</b>——分成本、错误、延迟、吞吐、资源、人数、用户、准确率 8 个领域，原句「派单错误降 45%」改成「成本降 45%」就拦；没要求翻译不许换语言</li>
+    <li><b>工作成果挖掘</b>（<code>src/watch.mjs</code>）：只读用户授权工作区里本人的发言和已验证的交付回执，先脱敏；模型给的引文必须是原消息子串（8–160 字），再滤掉设想、给 AI 的指令和第三人称转述；结果分里程碑 / 零碎成果（30 天过期）/ 职业顾虑（不进简历），一律先待核对</li>
+    <li><b>录音只取本人</b>：转写带发言人标签，只拿候选人那几段去挖成果</li>
+    <li><b>岗位与简历版本</b>：飞书 / Moka / Greenhouse / Ashby 的公开招聘板；简历是主干加定向分支，分支落后主干会提示同步</li>
+  </ul>
+  <p id="7_cjoMkD">短板：<b>不查参与程度越级</b>，挖成果的提示词甚至拿「独立 / 主导完成」当正面例子；工作区对话发云端模型，防 NDA 只靠用户别勾那个目录。</p>
+  <h3 id="G2SDQGm-">job.chickener.top（鸡哥秋招黄页）</h3>
+  <p id="hmER7tiS">没有许可声明 · 免费、不用登录 · Vite + React 单页、Cloudflare、51LA 统计 · 没找到开源仓库和作者</p>
+  <p id="I91fPfXM">校招网申岗位的只读查询页。前端先读 <code>/data/manifest.json</code> 再拉岗位数据。清单自报来源是一张第三方飞书多维表格：公开 8,588 条（源表 12,155 条），另有往届汇总 7,740 条，带各字段填充率和归一化版本号，2026-11-28 当天还在更新。根域名是一个按 token 计费的 API 中转站，同用「鸡哥」品牌，推测是同一个运营方。</p>
+  <ul id="AmY9giwY">
+    <li><b>字段</b>：公司、岗位、招聘类型、届次、企业性质、行业、地点、网申更新、<b>网申截止</b>、投递链接 / 邮箱、公告、备注</li>
+    <li><b>归一</b>：届次归成 27 届 / 往届 / 待确认；地点分国内、港澳台、海外，内置城市字典，连「石家主」「呼和浩持」这类错别字都纠正</li>
+    <li><b>robots.txt</b>：<code>search=yes, ai-train=no, use=reference</code>，并屏蔽 ClaudeBot 等训练爬虫</li>
+  </ul>
+  <p id="rYtka-ML">对我们的意义：旧版岗位池没有「网申截止」和「届次」，偏偏这两个对校招最关键，截止日期还能直接进今日和排期。数据权属不清，不抓；最多让用户把自己导出的 CSV 按模板录入。</p>
+  <h3 id="GZCLpfI0">这一组值得借的</h3>
+  <ol id="WPK1rh-I">
+    <li><b>数字闸门加指标对象锚定</b>（niuma）：旧版只查「这个数有没有出处」，拦不住数还在、描述的对象被偷换</li>
+    <li><b>评分的 source 必须是要点编号，否则降为 unknown</b>（niuma）：三元组里的 source 从「模型说的」变成「指向哪几条经历要点」</li>
+    <li><b>改写里新出现的技术词必须在同一条经历要点里出现过</b>（resume-grill）</li>
+    <li><b>拷问优先级和保守指标回答</b>（resume-grill）：模拟面试先问冻结版本里实际采纳的改写行和风险最高的要点；指标待补的，教用户答「没统计，但我是这样验证的」，而不是让模型编一个数</li>
+    <li><b>界面上显示 possible_range</b>（job-search-team）：让人看到未知项最多能把排名改多少，又不用把覆盖率乘进排序</li>
+    <li><b>闸门旁边放一份「该拦 / 不该拦」评测集</b>（resume-grill）：比单条变异测试更容易看出闸门有没有误伤</li>
+    <li><b>网申截止 + 届次</b>两个字段（chickener）</li>
+  </ol>
+  <h2 id="2rmR_Nf_">四、旧版 DESIGN 引用过的设计参考（复核）</h2>
+  <p id="ndfcycWW">这 4 个是旧版 DESIGN §1 在 2026-09 评估过的，这次逐个对照了当时的结论。</p>
+  <table id="y9PQD83V">
+    <tr>
+      <th>
+        <p>仓库</p>
+      </th>
+      <th>
+        <p>当时</p>
+      </th>
+      <th>
+        <p>现在</p>
+      </th>
+      <th>
+        <p>结论</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>BossHunter</p>
+      </td>
+      <td>
+        <p>933★，参考设计不复制代码</p>
+      </td>
+      <td>
+        <p>1,763★，许可没变，新增新事实拦截</p>
+      </td>
+      <td>
+        <p><b>部分变了</b>：「jd 重采即覆盖」当时就说错了；风控默认值在放松</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>ai-job-search-cn</p>
+      </td>
+      <td>
+        <p>127★，暂不引入，methodology 可作写作参考</p>
+      </td>
+      <td>
+        <p>146★，8-07 之后没动过</p>
+      </td>
+      <td>
+        <p><b>部分变了</b>：methodology 是上游英文旧版的拷贝，要读就读上游</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>ASu-skills</p>
+      </td>
+      <td>
+        <p>4.3k★，参考账本，模板先核许可</p>
+      </td>
+      <td>
+        <p>6,680★，账本冻结，许可已核清</p>
+      </td>
+      <td>
+        <p><b>部分变了</b>：模板不 vendor；面试评分契约值得重读</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>TechSpar</p>
+      </td>
+      <td>
+        <p>1.1k★，限时实验本地 ASR / 角色分段</p>
+      </td>
+      <td>
+        <p>1,145★，转写全在云端，官方版已云化</p>
+      </td>
+      <td>
+        <p><b>变了</b>：本地 ASR 的前提当时就不成立</p>
+      </td>
+    </tr>
+  </table>
+  <h3 id="1NgaJC08">shengjidaguai-china/BossHunter</h3>
+  <p id="MUhyYF99">★1,763 · PolyForm Noncommercial 1.0.0 · Python + React · 读的 <code>3397592</code> · README 第一行仍有一段写给 agent 的指令，没有执行</p>
+  <p id="5CCLpZMJ">本地跑的 BOSS 求职 agent：采集 → AI 打分 → 人工确认 → 发招呼语 → 监听回复 → 定制简历。经 CDP 接管用户自己的 Chrome，平台适配有 BOSS、智联、前程无忧、猎聘。</p>
+  <ul id="53vSPDGl">
+    <li><b>风控预算</b>：语义没变，开页前先记账、风险锁跨重启有效。新增 <code>check_available()</code> 只预检不扣额度。默认每日页数上限从 500 调到 1100；状态表只有一行，是一把全局锁，不按平台分</li>
+    <li><b>平台能力表</b>和 9 月逐字相同，只有 BOSS 能投递和监听</li>
+    <li><b>打分</b>：封顶由代码取 min，模型两轮复核取平均；<code>score_traces</code> 以岗位 ID 为主键 upsert，只留最新一份，不带 rubric 或简历版本</li>
+    <li><b>人工确认</b>写在应用代码里，没有数据库约束；命令行有一键全部确认</li>
+    <li><b>新增：新事实拦截</b>（<code>ai/resume.py</code>）：生成稿里出现母版简历没有的邮箱、网址、电话、日期、带单位的数字，就不让标为就绪；占位符也不许新增或改写</li>
+    <li><b>新增：「未体现」和「明确不满足」分开</b>（<code>scorer.py:88</code>），正好对应 unknown 和 0 分</li>
+  </ul>
+  <p id="ZYDEhKE7">更正旧版 DESIGN：当时批评它「jd 存在 jobs 行上、重采即覆盖」，这一条<b>当时就说错了</b>——9-12 的版本已经是 <code>INSERT OR IGNORE</code>，第一次采到的就固定下来、以后不再更新。真正的问题是 JD 没跟投递绑定，永久删除时会连岗位一起删掉。HR 姓名、职位仍然落库，并会导出。</p>
+  <h3 id="ut53yi78">sunyet-01/ai-job-search-cn</h3>
+  <p id="d28BRF3K">★146 · MIT · Python · 读的 <code>f7bc1f6</code> · 全部 3 个提交都在 2026-08-07 的 18 分钟里</p>
+  <p id="kRM0MTRo">中文 README 包装的「贴 JD → 评估 + 简历 + 投递清单」骨架，代码里不调模型。当时说「仅 methodology 可作写作参考」，现在看那 7 篇是上游 ai-job-search 旧版技能文件的英文原样拷贝（中文字符数为 0）。唯一原创的是 <code>evaluation_framework_cn.md</code> 里的中国化维度：总包折算、<b>工作强度信号词</b>（弹性 / 抗压 / 快节奏 / on-call）、稳定性、通勤。不再跟踪；信号词表可以当只打标的输入。</p>
+  <h3 id="gqqIZ4o2">Hisn00w/ASu-skills</h3>
+  <p id="WRL9TUGt">★6,680（当时 4.3k）· MIT，单一版权人 · 主语言 HTML · 读的 <code>5d6592a</code></p>
+  <p id="EL-y1rdC">9 个中文求职 skill 的插件包，同时发给 Claude、Codex、Cursor、OpenCode 等多个宿主，另有 npm 命令行。没有后端，全部由 agent 读写用户目录里的文件。</p>
+  <ul id="aAzMS6Gk">
+    <li><b>账本</b>：自 9-12 以来 0 行改动，校验器只改了 8 行</li>
+    <li><b>九段证据链</b>（<code>/evidence-recap</code>）：<b>「交付状态（生产 / 试点 / 原型 / 计划）」和「效果证据（实测 / 阶段 / 技术验证 / 估算）」分开写</b>，AI 完成的部分单列</li>
+    <li><b>面试评分契约</b>（<code>question-and-scoring-contract.md</code>）：每道题提问前锁定 <code>required_evidence</code>、<code>followup_triggers</code>、<code>stop_condition</code>，绑定 <code>claim_id</code>；答完只给证据状态（部分验证 / 未验证），不给精确总分；连续两次没有新证据就停</li>
+    <li><b>岗位匹配</b>不出伪精确百分比，硬门槛单列，不让别的优点抵消</li>
+    <li><b>网申</b>走 Kimi WebBridge，默认停在提交前，用户说「确认提交」才点</li>
+  </ul>
+  <p id="dEtHMf8t">当时「候选模板，先核许可」现在核完了：MIT、模板是自己做的。但 HTML 模板已改成「内容壳 + 共享外框 + editor.js」，logo 里有字节、B 站这类商标；推测外框 CSS 里的 <code>content:&quot;01&quot;</code> 会被旧版的模板检查拦下（只许标点）。结论：模板不 vendor，让用户自己导入。</p>
+  <h3 id="sHTJBjVs">AnnaSuSu/TechSpar</h3>
+  <p id="6ZaiqSNq">★1,145 · 根目录 AGPL-3.0 · TypeScript（Bun、Hono、React、Electron）· 读的 <code>2831d67</code></p>
+  <p id="ZHAGxQ4b">技术面试训练系统：专项训练、简历模拟面试、JD 备面、实时 Copilot、录音复盘、长期画像加 SM-2。<b>结论变了</b>：</p>
+  <ul id="im2OTgGF">
+    <li><b>没有本地 ASR</b>：转写走 DashScope，长录音先传阿里云 OSS，声纹用腾讯云；搜 whisper / sherpa / funasr / vosk 都是零结果。旧版定的「限时实验本地 ASR」，前提当时就不成立</li>
+    <li><b>实时 Copilot</b> 在真实面试里同时听系统声音和麦克风两路，撞上「不录真实面试」</li>
+    <li><b>版本形态</b>：v0.4.0（2026-09-18）起官方桌面版来自私有仓库、连云账户，公开仓库成了社区版</li>
+    <li><b>许可冲突</b>：<code>frontend/src/resume/</code> 移植自 Magic Resume（Apache-2.0 加商业限制），该目录的 README 又说 TechSpar 是 CC BY-NC 4.0，和根目录 AGPL 矛盾。这个目录 9 月就在，当时漏看了</li>
+  </ul>
+  <p id="c67xAMst">还值得借的两条：模拟面试里<b>模型只在回复里嵌一段 <code>EVAL:{score, should_advance}</code>，推进与否由代码决定</b>（低于 5 分不推进、每阶段最多 10 题）；薄弱点按 embedding 相似度合并，并记「进步 / 退步」事件。</p>
+  <h2 id="-4Cu7T_d">五、旧版 DESIGN 引用过的基础设施与数据（复核）</h2>
+  <table id="BJpRoNx2">
+    <tr>
+      <th>
+        <p>仓库</p>
+      </th>
+      <th>
+        <p>当时结论</p>
+      </th>
+      <th>
+        <p>现在</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>agent-browser-cli</p>
+      </td>
+      <td>
+        <p>当依赖用，不并代码</p>
+      </td>
+      <td>
+        <p><b>降为参考</b>。「扩展当 CDP 桥、不用调试端口」这条判断仍成立，但桌面端 10 月起改用内置浏览器，已不依赖它；功能开发 8 月后基本停了</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>GenericAgent</p>
+      </td>
+      <td>
+        <p>agent-browser-cli 的上游</p>
+      </td>
+      <td>
+        <p><b>只记许可来源</b>。浏览器层 9 月后没动；做法和零注入、遇验证码即停逐条相反</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>interview-coder-cn</p>
+      </td>
+      <td>
+        <p>参考设计，自行实现</p>
+      </td>
+      <td>
+        <p><b>成立</b>，「不参考」的那一半更明确了</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>archify</p>
+      </td>
+      <td>
+        <p>MIT，设计参考</p>
+      </td>
+      <td>
+        <p><b>许可改成 Apache-2.0</b>，新增确定性代码分析；我们借过的四条都在，核验更严</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>job-board-aggregator</p>
+      </td>
+      <td>
+        <p>MIT，按需取数据</p>
+      </td>
+      <td>
+        <p><b>改名</b> Riley-Dorrington；数据是 CC BY-NC；token 清单半年没更新</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>new-grad-positions</p>
+      </td>
+      <td>
+        <p>当种子，不当数据源</p>
+      </td>
+      <td>
+        <p><b>成立</b>，停更快满三年</p>
+      </td>
+    </tr>
+  </table>
+  <h3 id="qcbBskxL">sleepinginsummer/agent-browser-cli</h3>
+  <p id="u6BdzpQ0">★652 · MIT · Rust · 读的 <code>bcb43ea</code></p>
+  <p id="ktVwAMxE">Rust 常驻进程 + MV3 扩展，把用户正在用的 Chrome 标签页变成 CLI 命令给 agent 调用。扩展主动连本机 WebSocket，用 <code>chrome.debugger.attach</code> 挂到标签页，空闲 30 秒自动断开；HTTP 口每次启动换 token、拒绝一切浏览器 Origin，但 WebSocket 口只检查扩展 ID 的形状、不核对具体 ID。0.3.7 之前扩展会全局删掉所有页面的 CSP 响应头，后来撤掉了。11-01 上了 Chrome 商店。可借：<code>@e</code> 引用过期后的处理、分页读取；列表识别脚本的思路可用于官网列表页。被动抓包在 WKWebView 里只能靠包 fetch / XHR 实现，正撞零注入，不跟。</p>
+  <h3 id="CFDxPWOP">lsdefine/GenericAgent</h3>
+  <p id="1oq1xgU2">★14,457 · MIT · Python · 读的 <code>847981d</code></p>
+  <p id="6IvIrsl2">「自我进化」的通用自主 agent：约 3K 行种子代码加 9 个原子工具，把做过的任务沉淀成 SOP 文件，能接管浏览器、终端、键鼠和 ADB。它的扩展至今仍在安装时全局删 CSP 头；README 把通过 hCaptcha、reCAPTCHA v3 当卖点。没有可借的，只在第三方声明里作为 agent-browser-cli 的许可来源留一笔。</p>
+  <h3 id="zyIjODpA">YangHeng66/interview-coder-cn</h3>
+  <p id="qaa6G8ne">★66 · CC BY-NC 4.0 · TypeScript（Electron）· 读的 <code>0cc9b47</code>（比当时的 <code>9db27ad</code> 多 30 个提交）</p>
+  <p id="ADLKwvTa">中文面试辅助桌面应用：截屏解题、实时语音转写（百炼 / 豆包）、按岗位组织的本地知识库；9 月后又加了模拟面试、复盘、防录屏、置顶隐身工具条和语音自动作答。音频不落盘，但识别出的文字明文写进日志。</p>
+  <ul id="cN1eSoYC">
+    <li><b>可借</b>：文档在 worker 线程里解析，编码按 BOM → UTF-8 → GB18030 回退；流式 sha256 去重；汉字双字切分 + <code>Intl.Segmenter</code> 的中文检索</li>
+    <li><b>可借</b>：<b>声道即说话人</b>——系统声音算面试官、麦克风算自己。导入的录音如果是双声道、其中一路是自己的麦克风，就能确定地标出「我 / 对方」，不用说话人分离模型（要先看用户实际录音的格式）</li>
+    <li><b>可借</b>：复盘回流到岗位资料——但只能用本人的录音和作答，不能混进模型的现场答案</li>
+    <li><b>不跟</b>：实时采集和实时答案提示（含防录屏、自动作答）；转写写日志；片段只按顺序号定位（重新分片后会漂）</li>
+  </ul>
+  <h3 id="C2-yYVKd">tt-a1i/archify</h3>
+  <p id="Y1Fc3QU4">★101,159（当时 58.6k）· <b>Apache-2.0</b>（3.3.0，2026-11-23 起；之前以 MIT 授出的权利继续有效）· JavaScript · 读的 <code>b42e7d7</code></p>
+  <p id="JSd-eZv2">agent 写类型化 JSON，archify 校验并渲染成单文件 HTML 架构图。3.3.0 起多了一个确定性代码分析模块（MIT，从 Bauify 导入）：解析七种语言的依赖、查环和耦合，<b>drift</b> 能比对两个 commit 之间和图对不上的新 import，分析时不执行被分析仓库里的代码。证据核验也更严了：</p>
+  <ul id="Pd1KoU3z">
+    <li>git 带 <code>--no-replace-objects</code>、<code>GIT_NO_LAZY_FETCH=1</code>、<code>GIT_ALLOW_PROTOCOL=&apos;&apos;</code> 运行</li>
+    <li>路径段出现 <code>.</code>、<code>..</code> 或以 <code>.git</code> 开头就报 path-escape</li>
+    <li>root 必须是 git 顶层、origin 要对得上、revision 必须是 commit 对象；每种失败有稳定的规则码</li>
+  </ul>
+  <p id="eFv1IuPe">旧版的 <code>verifyAtRevision</code> 只查对象是不是 blob、行号越没越界，重写时按它现在的水平补齐。</p>
+  <h3 id="HgW4HhGw">Riley-Dorrington/job-board-aggregator（原 Feashliaa）</h3>
+  <p id="BQDj9lI9">★188 · 代码 MIT，README 写明 <code>data/</code> 是 CC BY-NC 4.0（当时漏看）· Python · 读的 <code>c8a1e38</code></p>
+  <p id="k4tVZVEM">每天用 GitHub Actions 抓 9 个 ATS 的公开接口，百万级岗位推到另一个数据仓库。公司清单靠 Common Crawl CDX 采集；greenhouse 8,333 / lever 4,368 / ashby 3,161 和当时一个不差，清单文件 6 月以后没更新过，天天更新的是岗位。可借的是方法：<b>按 ATS 域名模式在 CDX 里反查公司 slug</b>，换成国内的 mokahr、jobs.feishu.cn、hotjob.cn、zhiye.com（CDX 覆盖率没验证）。</p>
+  <h3 id="rAkT_8jT">upupming/new-grad-positions</h3>
+  <p id="nlai_PvL">★884 · MIT · TypeScript · 读的 <code>ed46867</code> · 最后推送 2023-02-04</p>
+  <p id="EA5vnqiB">2023 届国内校招公告汇总，118 条公告全是公众号文章；<code>company.type</code> 118 条全填「私企」（连微软、中国银行也是），不可信。真正有用的是 <code>website</code> 那一列——一份现成的 ATS 指纹：<code>app.mokahr.com/campus_apply/…</code>、<code>*.jobs.feishu.cn</code>、<code>*.hotjob.cn</code>、<code>*.zhiye.com</code>。可当雇主注册表的种子和测试样本；公司名有重复写法（旷视 / 旷视科技），导入前要先归一。</p>
+  <h2 id="NDck8xWv">六、重新开发时拿什么</h2>
+  <p id="Wis6EMNQ">19 个对象横着看，旧版押的几件事大多被印证了，也暴露出几处旧版没覆盖的口子。</p>
+  <h3 id="yHGdEWO1">被印证的</h3>
+  <ul id="GrfWrA1T">
+    <li><b>零注入</b>：会投递的三个 BOSS 工具都往页面里注入请求；唯一记下后果的 scraper 说，注入同步 XHR 会被判成 code 37</li>
+    <li><b>诚实要写成代码</b>：防编造分三档——只靠提示词（job-search-team、ASu-skills、ai-job-search-cn）、模型审模型（ai-job-search 的审稿代理）、代码闸门（resume-grill-agent、niuma、BossHunter 新加的新事实拦截、旧版）。后两个 DSH 插件都是 11 月新起的，一上来就写代码闸门；BossHunter 也是 9 月后才补上</li>
+    <li><b>未知保持未知</b>：四家各自独立做了同一件事——possible_range（job-search-team）、证据没编号就降 unknown（niuma）、「未体现 ≠ 明确不满足」（BossHunter）、详情不完整就拒写（scraper）</li>
+    <li><b>只导入，不实时</b>：TechSpar 和 interview-coder-cn 都在往实时面试辅助走——云端转写、防录屏、自动作答，正是旧版划掉的那条路</li>
+  </ul>
+  <h3 id="BTIUjQBR">闸门清单</h3>
+  <p id="XuXTNIu9">把散在各家的检查放在一起，就是重写时生成链路要过的全部闸门：</p>
+  <table id="ER80CL5w">
+    <tr>
+      <th>
+        <p>检查</p>
+      </th>
+      <th>
+        <p>拦什么</p>
+      </th>
+      <th>
+        <p>来自</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>越级用词</p>
+      </td>
+      <td>
+        <p>原文没有的主导 / 负责 / 精通 / 从零搭建</p>
+      </td>
+      <td>
+        <p>旧版、resume-grill</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>新数字</p>
+      </td>
+      <td>
+        <p>来源里没有的数；中英文数字都认，单位换算放行</p>
+      </td>
+      <td>
+        <p>niuma、BossHunter、旧版</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>指标对象锚定</p>
+      </td>
+      <td>
+        <p>数还在，描述的对象换了</p>
+      </td>
+      <td>
+        <p>niuma</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>新技术词</p>
+      </td>
+      <td>
+        <p>同一条经历里没出现过的技术</p>
+      </td>
+      <td>
+        <p>resume-grill</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>新联系方式 / 网址 / 日期</p>
+      </td>
+      <td>
+        <p>来源里没有的</p>
+      </td>
+      <td>
+        <p>BossHunter、niuma</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>证据编号</p>
+      </td>
+      <td>
+        <p>打高分却没引要点编号，降为 unknown</p>
+      </td>
+      <td>
+        <p>niuma；resume-grill 的 <code>jd-N</code></p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>回声陷阱</p>
+      </td>
+      <td>
+        <p>照搬岗位描述的口吻词和 5 词以上原句</p>
+      </td>
+      <td>
+        <p>ai-job-search</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>隐藏文本</p>
+      </td>
+      <td>
+        <p>JD 里的隐藏 HTML、零宽字符、Unicode 标签字符</p>
+      </td>
+      <td>
+        <p>ai-job-search</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>PDF 回读</p>
+      </td>
+      <td>
+        <p>正式版抽出的文字里没有姓名、电话、邮箱，或有乱码</p>
+      </td>
+      <td>
+        <p>ai-job-search</p>
+      </td>
+    </tr>
+  </table>
+  <h3 id="NLI7diyW">旧版没覆盖、值得补的</h3>
+  <ol id="g9LNJjih">
+    <li><b>发送回执与对账</b>：先记意图 → 记下已有消息 ID → 只认恰好一条新消息且逐字相等 → 结果不明只读对账，不重发、不退额度（boss-job-agent、job-search-team）</li>
+    <li><b>风控五态 + 限额文案</b>：可用 / 未登录 / 受限 / 空结果 / 异常；「120 位」「还剩 N 次」「操作过于频繁」当停止和计数信号（scraper、helper、auto-apply）</li>
+    <li><b>经历要点加两维</b>：交付阶段 × 证据性质（ASu-skills）；引用的代码行在新 commit 上消失或变了，自动标「已过期」（archify 的 drift）</li>
+    <li><b>面试</b>：出题前锁定所需证据和停止条件、答完只给证据状态（ASu-skills）；模型只打分、代码决定推进（TechSpar）；一致性简报（ai-job-search）；拷问优先级与保守指标回答（resume-grill）</li>
+    <li><b>岗位字段</b>：网申截止、届次（chickener）；招聘方活跃度、是否猎头、HR 职位、同 HR 去重（BOSS 工具）；工作强度信号词只打标（ai-job-search-cn）</li>
+    <li><b>雇主注册表种子</b>：new-grad-positions 的 ATS 指纹，加上按国内 ATS 域名在 Common Crawl 里反查，全部进「待审阅」</li>
+    <li><b>录音</b>：只取本人发言做要点候选（niuma）；双声道时声道即说话人（interview-coder-cn）</li>
+  </ol>
+  <h3 id="6q_SVG9H">红线：这些项目里出现过、我们不做的</h3>
+  <ul id="HRMw85ci">
+    <li>直调私有接口（<code>friend/add</code>）、自建 MQTT 冒充客户端、注入页面主世界、钩 Vue</li>
+    <li>伪造埋点去自动确认平台的额度提醒</li>
+    <li>可见性伪装、合成鼠标、复制整个 Cookies 库、把过验证码当卖点</li>
+    <li>无人值守打招呼、回 HR、发简历；一键全部确认</li>
+    <li>实时面试辅助、防录屏、云端转写兜底</li>
+    <li>只靠提示词管诚实</li>
+    <li>存 HR 姓名和职位</li>
+  </ul>
+  <h3 id="trJbWr5d">许可速查：能不能抄代码</h3>
+  <table id="938k1NWK">
+    <tr>
+      <th>
+        <p>结论</p>
+      </th>
+      <th>
+        <p>项目</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>可以（登记来源、保留许可声明）</p>
+      </td>
+      <td>
+        <p>ai-job-search、boss-job-agent、boss-zhipin-scraper、boss-auto-apply（LICENSE 是 MIT 原文）、resume-grill-agent、job-search-team、dsh-niuma-broker、ASu-skills、agent-browser-cli、GenericAgent、new-grad-positions、job-board-aggregator 的代码</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>可以，按 Apache-2.0 办（保留 NOTICE、写明改动）</p>
+      </td>
+      <td>
+        <p>archify 3.3.0 之后的代码</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>别抄</p>
+      </td>
+      <td>
+        <p>BossHunter（PolyForm 非商业）、interview-coder-cn（CC BY-NC 4.0）、TechSpar（AGPL-3.0，子目录还有冲突）、job-board-aggregator 的数据（CC BY-NC 4.0）、boss-helper（MIT 但 README 禁商用，仓库里还有平台方 SDK）、job.chickener.top（没有声明）</p>
+      </td>
+    </tr>
+  </table>
+</doc>
+
