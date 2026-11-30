@@ -1,0 +1,31 @@
+\documentclass[zh]{lwt-resume}
+\fileinfo{}
+\name{姓名}{}
+\tagline{后端开发工程师 · 2027 届校招}
+\profile{\mobile{138 0000 0000}\email{name@example.com}\github{username}}
+\begin{document}
+\cvdensity{0}
+\makeheader
+\sectionTitle{教育背景}{}
+\begin{educations}
+\education{2023.09}[2027.06]{北京邮电大学}{计算机科学与技术}{本科}{主修课程：数据结构、操作系统、计算机网络、数据库系统}
+\end{educations}
+\sectionTitle{实习经历}{}
+\begin{experiences}
+\experience[2025.07]{2025.10}{{\textbf{美团}} \textbullet{} 后端开发实习生}[\begin{itemize}\item 参与订单服务读写分离改造，实现读写路由与主从延迟下的读一致性兜底\item 用 Kafka 做下单削峰，高峰期下单接口不再超时\item 用 JMeter 阶梯压测下单接口，定位库存扣减的行锁竞争，QPS 从 1.2k 提到 4k\end{itemize}]
+\end{experiences}
+\sectionTitle{项目经历}{}
+\begin{experiences}
+\experience[2024.03]{2024.06}{{\textbf{校园二手交易平台}} \textbullet{} Go / Gin / MySQL / Redis}[\begin{itemize}\item 商品搜索与下单服务，Redis 缓存热门商品，服务日活 2000 的校园用户\item 为商品详情接入 Redis 缓存，p99 由 120ms 降至 15ms\end{itemize}]
+\separator{0.5ex}
+\experience[2024.09]{2024.12}{{\textbf{分布式 KV 存储}} \textbullet{} 课程设计 · Go / Raft}[\begin{itemize}\item 实现 Raft 选主与日志复制，三节点下任意宕一台不丢已提交的写\end{itemize}]
+\end{experiences}
+\sectionTitle{竞赛获奖}{}
+\begin{competences}
+\comptence{2023.11}{ACM-ICPC 区域赛，铜牌}
+\end{competences}
+\sectionTitle{技术能力}{}
+\begin{competences}
+\comptence{技能}{Go、MySQL、Redis、Kafka、Docker、Linux}
+\end{competences}
+\end{document}

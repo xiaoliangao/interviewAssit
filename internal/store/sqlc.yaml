@@ -1,0 +1,11 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema: migrations
+    queries: queries
+    gen:
+      go:
+        package: sqlitegen
+        out: sqlitegen
+        emit_empty_slices: true
+        omit_unused_structs: true

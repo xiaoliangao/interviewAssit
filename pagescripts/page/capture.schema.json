@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["html","formValues"],"properties":{"html":{"type":"string","maxLength":2000000},"formValues":{"type":"integer","minimum":0,"maximum":35000}}}

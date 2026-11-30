@@ -1,0 +1,157 @@
+package main
+
+// --demo-check <目录> <假模型地址>：第 3～7 步的端到端自检。用一次性数据目录，在真窗口里经前端绑定配好本机假模型，
+// 在助手面板里发消息、让助手提一张定时卡片、在对话里同意，每步截图，写 report.md，然后退出。
+// 假模型（scripts/fake-model.py）记下收到的每个请求；scripts/demo-check.sh 跑完扫一遍有没有明文的电话和邮箱。
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+)
+
+var demoCheckDir, demoModelURL string
+
+func runDemoCheck(win *mygo.Window) {
+	defer mygo.App.Quit()
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	defer cancel()
+	var report strings.Builder
+	note := func(format string, args ...any) {
+		fmt.Fprintf(&report, format+"\n", args...)
+		logf("demo-check: "+format, args...)
+	}
+	defer func() {
+		_ = os.WriteFile(filepath.Join(demoCheckDir, "report.md"), []byte(report.String()), 0o644)
+	}()
+	eval := func(script string) (any, error) { return win.Page().EvalContext(ctx, script) }
+	shoot := func(name string) {
+		png, err := win.CapturePage()
+		if err == nil {
+			err = os.WriteFile(filepath.Join(demoCheckDir, name+".png"), png, 0o644)
+		}
+		if err != nil {
+			note("截图 %s 失败：%v", name, err)
+		}
+	}
+	// 等页面上出现某段文字
+	waitText := func(text string, within time.Duration) bool {
+		deadline := time.Now().Add(within)
+		for time.Now().Before(deadline) {
+			ok, _ := mygo.EvalAs[bool](win.Page(), `return document.body.innerText.includes(`+strconv.Quote(text)+`)`)
+			if ok {
+				return true
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		return false
+	}
+	send := func(text string) error {
+		_, err := eval(`const ta = document.querySelector('textarea[placeholder="消息"]');
+const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+set.call(ta, ` + strconv.Quote(text) + `);
+ta.dispatchEvent(new Event("input", { bubbles: true }));
+await new Promise((r) => setTimeout(r, 100));
+document.querySelector('button[aria-label="发送"]').click();
+return true`)
+		return err
+	}
+
+	win.SetContentSize(1280, 800)
+	for range 50 {
+		if ok, _ := mygo.EvalAs[bool](win.Page(), `return !!document.querySelector("aside")`); ok {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	// 1. 经前端绑定配好假模型：服务商、两档、单价
+	if _, err := eval(`const call = globalThis.mygo.call;
+await call("ModelSettings.SaveProvider", { name: "fake", kind: "openai", base_url: ` + strconv.Quote(demoModelURL) + `, api_key: "sk-test-00001234" });
+await call("ModelSettings.SetTier", "strong", { provider: "fake", model: "fake-model" });
+await call("ModelSettings.SetTier", "fast", { provider: "fake", model: "fake-model" });
+await call("ModelSettings.SetPrice", { provider: "fake", model: "fake-model" }, { Currency: "CNY", InputMicroPerMillion: 2000000, OutputMicroPerMillion: 8000000, ReadMicroPerMillion: 500000, WriteMicroPerMillion: 2000000 });
+location.hash = "#/settings/models";
+await new Promise((r) => setTimeout(r, 800));
+return true`); err != nil {
+		note("配置假模型失败：%v", err)
+		return
+	}
+	// 第一次打开：三步（第 7 步）。做完才进 App，后面的步骤都在 App 里
+	if !runSetupDemo(ctx, demoTools{note: note, shoot: shoot, eval: eval, waitText: waitText}) {
+		return
+	}
+	_, _ = eval(`location.hash = "#/settings/models"; await new Promise((r) => setTimeout(r, 800)); return true`)
+	note("## 设置 · 模型\n已经前端绑定保存服务商 fake、快和强两档、单价。")
+	shoot("1-settings-models")
+
+	// 2. 打开助手面板，发一句带电话和邮箱的话
+	if _, err := eval(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", metaKey: true })); await new Promise((r) => setTimeout(r, 300)); return true`); err != nil {
+		note("打开面板失败：%v", err)
+		return
+	}
+	if err := send("你好，我的手机是 199 0000 0001，邮箱 canary@example.invalid。"); err != nil {
+		note("发送失败：%v", err)
+		return
+	}
+	ok := waitText("收到。你刚才说的是", 30*time.Second)
+	// 回答里的占位符在界面上要还原成原文
+	restored := waitText("199 0000 0001，邮箱 canary@example.invalid。", 5*time.Second)
+	note("## 第一轮\n回答出现：%v；占位符还原成原文：%v", ok, restored)
+	shoot("2-panel-reply")
+
+	// 3. 让助手提一张定时卡片
+	if err := send("以后每天 8 点帮我抓新岗位，建个定时任务。"); err != nil {
+		note("发送失败：%v", err)
+		return
+	}
+	card := waitText("每天 8 点采集岗位", 30*time.Second)
+	after := waitText("请在卡片上确认", 10*time.Second)
+	note("## 第二轮\n卡片出现在对话里：%v；提卡片后本轮停下、没有再请求模型：%v", card, !after)
+	shoot("3-panel-card")
+
+	// 同一张卡片也在「待处理」里
+	_, _ = eval(`location.hash = "#/inbox"; await new Promise((r) => setTimeout(r, 800)); return true`)
+	inInbox, _ := mygo.EvalAs[bool](win.Page(), `return [...document.querySelectorAll("main, section")].some((el) => el.innerText.includes("每天 8 点采集岗位"))`)
+	note("「待处理」里有这张卡片：%v", inInbox)
+	shoot("4-inbox")
+
+	// 4. 在对话里同意
+	_, err := eval(`const btn = [...document.querySelectorAll('aside[aria-label="助手"] button')].find((b) => b.innerText.trim() === "同意");
+if (!btn) return false;
+btn.click();
+await new Promise((r) => setTimeout(r, 1500));
+return true`)
+	done := waitText("已创建定时规则", 10*time.Second)
+	note("## 同意\n点了同意：%v；结果「已创建定时规则」显示：%v", err == nil, done)
+	shoot("5-approved")
+
+	// 收起再打开：还是这段对话
+	_, _ = eval(`document.querySelector('[aria-label="收起"]').click(); await new Promise((r) => setTimeout(r, 300));
+document.querySelector('[aria-label="打开助手"]').click(); await new Promise((r) => setTimeout(r, 300)); return true`)
+	kept := waitText("每天 8 点采集岗位", 3*time.Second)
+	note("## 收起再打开\n对话还在：%v", kept)
+
+	// 窄窗口下浮窗照样在右下角
+	win.SetContentSize(820, 800)
+	time.Sleep(400 * time.Millisecond)
+	shoot("6-narrow")
+
+	// 5. 记忆（第 5 步）
+	tools := demoTools{note: note, shoot: shoot, eval: eval, waitText: waitText}
+	runMemoryDemo(ctx, win, tools)
+
+	// 6. 浏览器层（第 6 步）
+	win.SetContentSize(1280, 800)
+	runBrowserDemo(ctx, win, tools)
+
+	// 7. 资料（第 7 步）
+	win.SetContentSize(1280, 800)
+	runProfileDemo(ctx, tools)
+}

@@ -1,0 +1,10 @@
+const entry = target();
+if (!entry || disabled(entry.el)) return "unavailable";
+const file = fileInput(entry.el);
+if (!file || disabled(file)) return "unsupported";
+const bytes = Uint8Array.from(atob(args.base64), char => char.charCodeAt(0));
+const transfer = new DataTransfer();
+transfer.items.add(new File([bytes], args.name, {type: "application/pdf"}));
+file.files = transfer.files;
+emitValue(file);
+return "uploaded";

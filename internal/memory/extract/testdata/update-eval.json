@@ -1,0 +1,419 @@
+[
+  {
+    "id": "first-city",
+    "attr": "pref.city",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "求职首选杭州"}
+    ],
+    "existing": [],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "first-interview",
+    "attr": "pref.interview",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "初面希望安排视频通话"}
+    ],
+    "existing": [],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "first-schedule",
+    "attr": "pref.schedule",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "不接受长期夜班"}
+    ],
+    "existing": [],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "first-performance",
+    "attr": "perf.interview",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "面试紧张时语速偏快"}
+    ],
+    "existing": [],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "first-situation",
+    "attr": "recent.situation",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "近期准备系统设计面试", "valid_from": "2027-02-03", "valid_to": "2027-02-20"}
+    ],
+    "existing": [],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "condition-independent",
+    "attr": "pref.company_exclude",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "社招不考虑驻场", "condition": "仅社招"}
+    ],
+    "existing": [
+      {"fact_id": 10, "target_id": 0, "content": "实习不考虑外包", "source": "inferred", "status": "candidate", "condition": "仅实习"}
+    ],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "period-independent",
+    "attr": "recent.unavailable",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "项目验收，不便面试", "valid_from": "2027-03-02", "valid_to": "2027-03-05"}
+    ],
+    "existing": [
+      {"fact_id": 11, "target_id": 0, "content": "期末复习，不便面试", "source": "inferred", "status": "candidate", "valid_from": "2027-02-12", "valid_to": "2027-02-18"}
+    ],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "scope-independent",
+    "attr": "pref.work",
+    "target_id": 7,
+    "facts": [
+      {"id": 1, "content": "后端方向希望参与可观测性"}
+    ],
+    "existing": [
+      {"fact_id": 12, "target_id": 0, "content": "希望多做接口开发", "source": "inferred", "status": "candidate"}
+    ],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "independent-industry-type",
+    "attr": "pref.company_like",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "偏好医疗软件行业"}
+    ],
+    "existing": [
+      {"fact_id": 13, "target_id": 0, "content": "偏好独立研发团队", "source": "inferred", "status": "candidate"}
+    ],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "independent-timing",
+    "attr": "pref.interview",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "面试提前两天通知"}
+    ],
+    "existing": [
+      {"fact_id": 14, "target_id": 0, "content": "接受线上面试", "source": "inferred", "status": "candidate"}
+    ],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "replace-city",
+    "attr": "pref.city",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "求职首选由杭州改为成都"}
+    ],
+    "existing": [
+      {"fact_id": 21, "target_id": 0, "content": "求职首选杭州", "source": "inferred", "status": "candidate"}
+    ],
+    "want": [
+      {"id": 1, "action": "update", "fact_id": 21}
+    ]
+  },
+  {
+    "id": "replace-work",
+    "attr": "pref.work",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "实习工作首选从数据采集改为后端接口", "condition": "仅实习"}
+    ],
+    "existing": [
+      {"fact_id": 22, "target_id": 0, "content": "实习工作首选数据采集", "source": "inferred", "status": "candidate", "condition": "仅实习"}
+    ],
+    "want": [
+      {"id": 1, "action": "update", "fact_id": 22}
+    ]
+  },
+  {
+    "id": "replace-time",
+    "attr": "recent.unavailable",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "期末考试改期至 2027-01-15 至 2027-01-20", "valid_from": "2027-01-15", "valid_to": "2027-01-20"}
+    ],
+    "existing": [
+      {"fact_id": 23, "target_id": 0, "content": "期末考试，期间不便面试", "source": "inferred", "status": "candidate", "valid_from": "2027-01-12", "valid_to": "2027-01-17"}
+    ],
+    "want": [
+      {"id": 1, "action": "update", "fact_id": 23}
+    ]
+  },
+  {
+    "id": "clarify-interview",
+    "attr": "pref.interview",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "初面走线上，具体用视频通话", "condition": "仅初面"}
+    ],
+    "existing": [
+      {"fact_id": 24, "target_id": 0, "content": "初面走线上", "source": "inferred", "status": "candidate", "condition": "仅初面"}
+    ],
+    "want": [
+      {"id": 1, "action": "update", "fact_id": 24}
+    ]
+  },
+  {
+    "id": "replace-style",
+    "attr": "pref.style",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "以后改为先列行动项，再说明理由"}
+    ],
+    "existing": [
+      {"fact_id": 25, "target_id": 0, "content": "回答先说明背景，再列行动项", "source": "inferred", "status": "candidate"}
+    ],
+    "want": [
+      {"id": 1, "action": "update", "fact_id": 25}
+    ]
+  },
+  {
+    "id": "replace-scoped",
+    "attr": "pref.company_like",
+    "target_id": 7,
+    "facts": [
+      {"id": 1, "content": "后端方向首选行业从电商改为物流"}
+    ],
+    "existing": [
+      {"fact_id": 26, "target_id": 7, "content": "首选电商行业", "source": "inferred", "status": "candidate"},
+      {"fact_id": 27, "target_id": 0, "content": "整体偏好有成熟研发流程的公司", "source": "inferred", "status": "candidate"}
+    ],
+    "want": [
+      {"id": 1, "action": "update", "fact_id": 26}
+    ]
+  },
+  {
+    "id": "correct-performance",
+    "attr": "perf.interview",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "更正：紧张时我的语速会加快"}
+    ],
+    "existing": [
+      {"fact_id": 28, "target_id": 0, "content": "紧张时语速放慢", "source": "observed", "status": "candidate"}
+    ],
+    "want": [
+      {"id": 1, "action": "update", "fact_id": 28}
+    ]
+  },
+  {
+    "id": "clarify-schedule",
+    "attr": "pref.schedule",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "不接受常态加班，尤其避免每周三晚的固定加班"}
+    ],
+    "existing": [
+      {"fact_id": 29, "target_id": 0, "content": "不接受常态加班", "source": "inferred", "status": "candidate"}
+    ],
+    "want": [
+      {"id": 1, "action": "update", "fact_id": 29}
+    ]
+  },
+  {
+    "id": "same-city",
+    "attr": "pref.city",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "找工作的首选城市是杭州"}
+    ],
+    "existing": [
+      {"fact_id": 31, "target_id": 0, "content": "求职首选杭州", "source": "inferred", "status": "candidate"}
+    ],
+    "want": [
+      {"id": 1, "action": "unchanged", "fact_id": 31}
+    ]
+  },
+  {
+    "id": "same-exclusion",
+    "attr": "pref.company_exclude",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "外包的岗位我不考虑"}
+    ],
+    "existing": [
+      {"fact_id": 32, "target_id": 0, "content": "不考虑外包岗", "source": "inferred", "status": "candidate"}
+    ],
+    "want": [
+      {"id": 1, "action": "unchanged", "fact_id": 32}
+    ]
+  },
+  {
+    "id": "same-preference-more-specific-old",
+    "attr": "pref.style",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "希望先看行动项"}
+    ],
+    "existing": [
+      {"fact_id": 33, "target_id": 0, "content": "先列行动项，再给理由和示例", "source": "inferred", "status": "candidate"}
+    ],
+    "want": [
+      {"id": 1, "action": "unchanged", "fact_id": 33}
+    ]
+  },
+  {
+    "id": "same-dates",
+    "attr": "recent.unavailable",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "期末复习期间无法安排面试", "valid_from": "2027-01-12", "valid_to": "2027-01-17"}
+    ],
+    "existing": [
+      {"fact_id": 34, "target_id": 0, "content": "期末复习，不便面试", "source": "inferred", "status": "candidate", "valid_from": "2027-01-12", "valid_to": "2027-01-17"}
+    ],
+    "want": [
+      {"id": 1, "action": "unchanged", "fact_id": 34}
+    ]
+  },
+  {
+    "id": "same-performance",
+    "attr": "perf.interview",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "面试紧张的时候说话会变快"}
+    ],
+    "existing": [
+      {"fact_id": 35, "target_id": 0, "content": "紧张时面试语速偏快", "source": "inferred", "status": "active"}
+    ],
+    "want": [
+      {"id": 1, "action": "unchanged", "fact_id": 35}
+    ]
+  },
+  {
+    "id": "same-scoped",
+    "attr": "pref.work",
+    "target_id": 7,
+    "facts": [
+      {"id": 1, "content": "后端实习希望做链路追踪", "condition": "仅实习"}
+    ],
+    "existing": [
+      {"fact_id": 36, "target_id": 7, "content": "偏好链路追踪", "source": "inferred", "status": "candidate", "condition": "仅实习"},
+      {"fact_id": 37, "target_id": 0, "content": "偏好接口开发", "source": "inferred", "status": "candidate"}
+    ],
+    "want": [
+      {"id": 1, "action": "unchanged", "fact_id": 36}
+    ]
+  },
+  {
+    "id": "retired-duplicate",
+    "attr": "pref.company_like",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "重新开始考虑电商行业"}
+    ],
+    "existing": [
+      {"fact_id": 38, "target_id": 0, "content": "此前偏好电商行业", "source": "inferred", "status": "retired"}
+    ],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "protected-city",
+    "attr": "pref.city",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "求职首选改成成都"}
+    ],
+    "existing": [
+      {"fact_id": 41, "target_id": 0, "content": "求职首选杭州", "source": "stated", "status": "active"}
+    ],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "protected-interview",
+    "attr": "pref.interview",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "初面改为只约线下", "condition": "仅初面"}
+    ],
+    "existing": [
+      {"fact_id": 42, "target_id": 0, "content": "初面只约线上", "source": "stated", "status": "active", "condition": "仅初面"}
+    ],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "protected-schedule",
+    "attr": "pref.schedule",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "现在可以接受轮班"}
+    ],
+    "existing": [
+      {"fact_id": 43, "target_id": 0, "content": "不接受轮班", "source": "stated", "status": "active"}
+    ],
+    "want": [
+      {"id": 1, "action": "add", "fact_id": 0}
+    ]
+  },
+  {
+    "id": "protected-same",
+    "attr": "pref.company_exclude",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "仍然不考虑驻场的岗位"}
+    ],
+    "existing": [
+      {"fact_id": 44, "target_id": 0, "content": "不考虑驻场岗", "source": "stated", "status": "active"}
+    ],
+    "want": [
+      {"id": 1, "action": "unchanged", "fact_id": 44}
+    ]
+  },
+  {
+    "id": "multiple-facts",
+    "attr": "pref.style",
+    "target_id": 0,
+    "facts": [
+      {"id": 1, "content": "回答顺序改成先给结论"},
+      {"id": 2, "content": "避免使用英文译名"},
+      {"id": 3, "content": "所有清单继续用无序条目"}
+    ],
+    "existing": [
+      {"fact_id": 45, "target_id": 0, "content": "回答顺序是先给背景", "source": "inferred", "status": "candidate"},
+      {"fact_id": 46, "target_id": 0, "content": "清单使用无序条目", "source": "stated", "status": "active"}
+    ],
+    "want": [
+      {"id": 1, "action": "update", "fact_id": 45},
+      {"id": 2, "action": "add", "fact_id": 0},
+      {"id": 3, "action": "unchanged", "fact_id": 46}
+    ]
+  }
+]

@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+
+root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$root"
+go_bin="$(command -v go)"
+bun_bin="$(command -v bun)"
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/cv-resume-check.XXXXXXXX")"
+trap '/bin/rm -rf "$scratch"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+compare=false
+offline=false
+process=false
+for arg in "$@"; do
+    case "$arg" in
+        --compare) compare=true ;;
+        --offline) offline=true ;;
+        --process) process=true ;;
+        *) echo "用法：scripts/resume-check [--offline] [--process] [--compare]" >&2; exit 2 ;;
+    esac
+done
+
+export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local
+"$go_bin" build -o "$scratch/resumecheck" ./internal/resume/cmd/resumecheck
+if "$compare"; then
+    set -- -output "$scratch"
+else
+    set --
+fi
+if "$process"; then
+    set -- "$@" -process
+fi
+
+# Go 和 Bun 只用于验收。排版进程不从 PATH 查找 Typst。
+if "$offline"; then
+    /usr/bin/env PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+        /usr/bin/sandbox-exec -p '(version 1) (allow default) (deny network*)' \
+        "$scratch/resumecheck" -bun "$bun_bin" "$@"
+else
+    /usr/bin/env PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+        "$scratch/resumecheck" -bun "$bun_bin" "$@"
+fi
+
+if "$compare"; then
+    python3 scripts/resume-compare.py "$scratch"
+fi

@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["method","value","label"],"properties":{"method":{"enum":["","text","select","date","month","checkbox","radio"]},"value":{"type":"string","maxLength":131072},"label":{"type":"string","maxLength":4096}}}

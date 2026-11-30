@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["count","safe","size","pdf","observed","isolated"],"properties":{"count":{"type":"integer","minimum":0,"maximum":1000},"safe":{"type":"integer","minimum":0,"maximum":1000},"size":{"type":"integer","minimum":0,"maximum":5000000},"pdf":{"type":"boolean"},"observed":{"type":"boolean"},"isolated":{"type":"boolean"}}}

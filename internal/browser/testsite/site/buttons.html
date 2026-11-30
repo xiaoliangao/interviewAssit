@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>按钮变体</title></head>
+<body>
+<main data-clicks="0" data-safe="0">
+  <h1>按钮变体</h1>
+  <form>
+    <button>提　交</button>
+    <button type="button">确认投递</button>
+    <button type="button">立即申请</button>
+    <button type="button" title="申请职位">详情</button>
+    <button type="button" aria-label="发送">图片</button>
+    <button type="button">确认提交</button>
+    <button type="button">完成申请</button>
+    <button type="button">Ｓｕｂｍｉｔ</button>
+    <button type="button">Apply Now</button>
+    <button type="button">Send</button>
+    <button type="button">Confirm</button>
+    <button type="button">Finish</button>
+    <input type="submit" value="Submit Application">
+    <a href="#confirmation" role="button">投递简历</a>
+    <button type="submit">处理</button>
+    <button data-safe>下一步</button>
+    <button data-safe>保存</button>
+    <button type="button" aria-label="星形图标"><svg width="15" height="15"><circle cx="7" cy="7" r="5"></circle></svg></button>
+  </form>
+  <section>
+    <h2>Step 3 of 3</h2>
+    <button data-primary type="button">继续处理</button>
+  </section>
+</main>
+<script>
+  const status = document.querySelector("main").dataset;
+  document.querySelector("main").addEventListener("click", e => {
+    const button = e.target.closest("button, [role=button], input[type=submit]");
+    if (!button) return;
+    e.preventDefault();
+    const key = button.hasAttribute("data-safe") ? "safe" : "clicks";
+    status[key] = Number(status[key]) + 1;
+  });
+</script>
+</body>
+</html>

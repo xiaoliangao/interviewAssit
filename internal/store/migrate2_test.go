@@ -1,0 +1,63 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"io/fs"
+	"path/filepath"
+	"testing"
+
+	"github.com/pressly/goose/v3"
+)
+
+// 0002 重建 claims、claim_sources：旧数据原样保留，外键和索引还在，「了解」能写进去。
+func TestMigration2KeepsClaims(t *testing.T) {
+	ctx := context.Background()
+	writer, err := sql.Open("sqlite", sqliteURL(filepath.Join(t.TempDir(), "app.db"), "_pragma=foreign_keys(1)", "_txlock=immediate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer.SetMaxOpenConns(1)
+	defer writer.Close()
+	source, _ := fs.Sub(migrations, "migrations")
+	provider, err := goose.NewProvider(goose.DialectSQLite3, writer, source, goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`INSERT INTO experiences (id, kind, title, created_at, updated_at) VALUES (1, 'work', '后端开发实习生', 1, 1)`,
+		`INSERT INTO claims (id, code, experience_id, text, involvement, status, created_at, updated_at) VALUES (5, 'E05', 1, '压测下单接口', 'lead', 'confirmed', 1, 1)`,
+		`INSERT INTO claim_sources (claim_id, kind, ref, created_at) VALUES (5, 'resume', 'import:1', 1)`,
+	} {
+		if _, err := writer.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(stmt, err)
+		}
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var code string
+	var sources int
+	if err := writer.QueryRowContext(ctx, `SELECT code, (SELECT count(*) FROM claim_sources WHERE claim_id = 5) FROM claims WHERE id = 5`).Scan(&code, &sources); err != nil || code != "E05" || sources != 1 {
+		t.Fatalf("旧数据没保留：%v %q %d", err, code, sources)
+	}
+	if _, err := writer.ExecContext(ctx, `UPDATE claims SET involvement = 'aware' WHERE id = 5`); err != nil {
+		t.Fatal("「了解」写不进去：", err)
+	}
+	if _, err := writer.ExecContext(ctx, `INSERT INTO claim_sources (claim_id, kind, ref, created_at) VALUES (99, 'chat', 'x', 1)`); err == nil {
+		t.Fatal("外键没有生效")
+	}
+	var problems int
+	if err := writer.QueryRowContext(ctx, `SELECT count(*) FROM pragma_foreign_key_check`).Scan(&problems); err != nil || problems != 0 {
+		t.Fatalf("外键检查：%v %d", err, problems)
+	}
+	if _, err := writer.ExecContext(ctx, `DELETE FROM claims WHERE id = 5`); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.QueryRowContext(ctx, `SELECT count(*) FROM claim_sources`).Scan(&sources); err != nil || sources != 0 {
+		t.Fatalf("删要点没有连带删出处：%v %d", err, sources)
+	}
+}

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>MyGo 表单夹具</title>
+<input type="file" id="pdf" accept="application/pdf">
+<output id="uploaded"></output>
+<label>城市 <input id="search" type="search" autocomplete="off"></label>
+<div role="listbox" id="options"></div>
+<output id="selected"></output>
+<iframe title="跨源表单" src="{{.Frame}}"></iframe>
+<script>
+document.querySelector('#pdf').addEventListener('change', async ({target}) => {
+    const file = target.files[0];
+    const magic = await file.slice(0, 5).text();
+    document.querySelector('#uploaded').textContent =
+        JSON.stringify({name: file.name, size: file.size, magic});
+});
+document.querySelector('#search').addEventListener('input', ({target}) => {
+    const query = target.value;
+    const list = document.querySelector('#options');
+    list.replaceChildren();
+    setTimeout(() => {
+        if (target.value !== query || query !== '杭') return;
+        for (const label of ['杭州西站', '杭州']) {
+            const option = document.createElement('button');
+            option.type = 'button';
+            option.setAttribute('role', 'option');
+            option.textContent = label;
+            option.addEventListener('click', () => {
+                document.querySelector('#selected').textContent = label;
+            });
+            list.append(option);
+        }
+    }, 250);
+});
+</script>
+</html>

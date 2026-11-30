@@ -1,0 +1,44 @@
+\documentclass[]{deedy-cn}
+\begin{document}
+\cvdensity{0}
+\namesection{姓名}{}{后端开发工程师 · 2027 届校招 \textbar{} 138 0000 0000 \textbar{} name@example.com \textbar{} github.com/username}
+\begin{paracol}{2}
+\section{教育经历}
+\sectionsep
+\subsection{北京邮电大学}
+\descript{本科，计算机科学与技术}
+\location{{2023.09~--~2027.06}}
+{\fontsize{\cvbody}{1.3\dimexpr\cvbody\relax}\selectfont 主修课程：数据结构、操作系统、计算机网络、数据库系统\par}
+\sectionsep
+\section{技术能力}
+\sectionsep
+{\raggedright Go \textbullet{} MySQL \textbullet{} Redis \textbullet{} Kafka \textbullet{} Docker \textbullet{} Linux\par}
+\sectionsep
+\section{竞赛获奖}
+\sectionsep
+\subsection{ACM-ICPC 区域赛}
+\descript{铜牌}
+\location{{2023.11}}
+\sectionsep
+\switchcolumn
+\section{实习经历}
+\sectionsep
+\runsubsection{美团}
+\descript{后端开发实习生}
+\location{{2025.07~--~2025.10}}
+\begin{tightemize}\item 参与订单服务读写分离改造，实现读写路由与主从延迟下的读一致性兜底\item 用 Kafka 做下单削峰，高峰期下单接口不再超时\item 用 JMeter 阶梯压测下单接口，定位库存扣减的行锁竞争，QPS 从 1.2k 提到 4k\end{tightemize}
+\sectionsep
+\section{项目经历}
+\sectionsep
+\runsubsection{校园二手交易平台}
+\descript{Go / Gin / MySQL / Redis}
+\location{{2024.03~--~2024.06}}
+\begin{tightemize}\item 商品搜索与下单服务，Redis 缓存热门商品，服务日活 2000 的校园用户\item 为商品详情接入 Redis 缓存，p99 由 120ms 降至 15ms\end{tightemize}
+\sectionsep
+\runsubsection{分布式 KV 存储}
+\descript{课程设计 · Go / Raft}
+\location{{2024.09~--~2024.12}}
+\begin{tightemize}\item 实现 Raft 选主与日志复制，三节点下任意宕一台不丢已提交的写\end{tightemize}
+\sectionsep
+\end{paracol}
+\end{document}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>三步申请</title></head>
+<body>
+<main data-clicks="0" data-safe="0">
+  <h1>三步申请</h1>
+  <form action="success.html">
+    <ol id="progress"><li aria-current="step">资料</li><li>经历</li><li>核对</li></ol>
+    <section data-step="1"><h2>资料</h2><label>简历标题 <input></label><button type="button">下一步</button></section>
+    <section data-step="2" hidden><h2>经历</h2><label>经历概述 <input></label><button type="button">下一步</button></section>
+    <section data-step="3" hidden><h2>核对</h2><p>请核对申请材料</p><button type="submit" data-primary>完成申请</button></section>
+  </form>
+</main>
+<script>
+  const main = document.querySelector("main");
+  const steps = Array.from(document.querySelectorAll("[data-step]"));
+  const progress = Array.from(document.querySelector("#progress").children);
+  for (const [i, step] of steps.entries()) {
+    step.querySelector("button").addEventListener("click", () => {
+      if (i + 1 >= steps.length) {
+        main.dataset.clicks = Number(main.dataset.clicks) + 1;
+        return;
+      }
+      main.dataset.safe = Number(main.dataset.safe) + 1;
+      step.hidden = true;
+      steps[i + 1].hidden = false;
+      progress[i].removeAttribute("aria-current");
+      progress[i + 1].setAttribute("aria-current", "step");
+    });
+  }
+</script>
+</body>
+</html>

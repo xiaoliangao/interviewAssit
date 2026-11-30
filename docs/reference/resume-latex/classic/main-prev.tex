@@ -1,0 +1,30 @@
+\documentclass{resume}
+\usepackage{xeCJK}
+\setCJKmainfont{Songti.ttc}[Path=/System/Library/Fonts/Supplemental/,UprightFeatures={FontIndex=6},BoldFont=../Hiragino Sans GB.ttc,BoldFeatures={FontIndex=2},ItalicFont=Songti.ttc,ItalicFeatures={FontIndex=6},BoldItalicFont=../Hiragino Sans GB.ttc,BoldItalicFeatures={FontIndex=2}]
+\setCJKsansfont{Hiragino Sans GB.ttc}[Path=/System/Library/Fonts/,UprightFeatures={FontIndex=0},BoldFont=Hiragino Sans GB.ttc,BoldFeatures={FontIndex=2},ItalicFont=Hiragino Sans GB.ttc,ItalicFeatures={FontIndex=0},BoldItalicFont=Hiragino Sans GB.ttc,BoldItalicFeatures={FontIndex=2}]
+\setCJKfamilyfont{zhsong}{Songti.ttc}[Path=/System/Library/Fonts/Supplemental/,UprightFeatures={FontIndex=6},BoldFont=Songti.ttc,BoldFeatures={FontIndex=1},ItalicFont=Songti.ttc,ItalicFeatures={FontIndex=6},BoldItalicFont=Songti.ttc,BoldItalicFeatures={FontIndex=1}]
+\setCJKfamilyfont{zhhei}{Hiragino Sans GB.ttc}[Path=/System/Library/Fonts/,UprightFeatures={FontIndex=0},BoldFont=Hiragino Sans GB.ttc,BoldFeatures={FontIndex=2},ItalicFont=Hiragino Sans GB.ttc,ItalicFeatures={FontIndex=0},BoldItalicFont=Hiragino Sans GB.ttc,BoldItalicFeatures={FontIndex=2}]
+\def\songti{\CJKfamily{zhsong}}\def\heiti{\CJKfamily{zhhei}}\def\kaishu{\CJKfamily{zhsong}}\def\fangsong{\CJKfamily{zhsong}}
+\usepackage{linespacing_fix}
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+
+\pagenumbering{gobble}
+\name{姓名}
+\contactInfo{138 0000 0000}{name@example.com}{后端开发工程师 · 2027 届校招}{github.com/username}
+\section{教育背景}
+\datedsubsection{\textbf{北京邮电大学}，计算机科学与技术，\textit{本科}}{2023.09~--~2027.06}
+主修课程：数据结构、操作系统、计算机网络、数据库系统
+\section{实习经历}
+\datedsubsection{\textbf{美团}，后端开发实习生}{2025.07~--~2025.10}
+\begin{itemize}\item \href{cv://item/E01/0}{参与订单服务读写分离改造，实现读写路由与主从延迟下的读一致性兜底}\item \href{cv://item/E02/0}{用 Kafka 做下单削峰，高峰期下单接口不再超时}\item \href{cv://item/E03/0}{用 JMeter 阶梯压测下单接口，定位库存扣减的行锁竞争，}\href{cv://claim/C01}{QPS 从 1.2k 提到 4k}\end{itemize}
+\section{项目经历}
+\datedsubsection{\textbf{校园二手交易平台}，Go / Gin / MySQL / Redis}{2024.03~--~2024.06}
+\begin{itemize}\item \href{cv://item/E04/0}{商品搜索与下单服务，Redis 缓存热门商品，服务日活 2000 的校园用户}\item \href{cv://item/E05/0}{为商品详情接入 Redis 缓存，p99 由 120ms 降至 15ms}\end{itemize}
+\datedsubsection{\textbf{分布式 KV 存储}，课程设计 · Go / Raft}{2024.09~--~2024.12}
+\begin{itemize}\item \href{cv://item/E06/0}{实现 Raft 选主与日志复制，三节点下任意宕一台不丢已提交的写}\end{itemize}
+\section{竞赛获奖}
+\datedline{ACM-ICPC 区域赛，铜牌}{2023.11}
+\section{技术能力}
+\href{cv://item/S01}{Go}、\href{cv://item/S02}{MySQL}、\href{cv://item/S03}{Redis}、\href{cv://item/S04}{Kafka}、\href{cv://item/S05}{Docker}、\href{cv://item/S06}{Linux}
+\end{document}

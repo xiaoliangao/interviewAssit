@@ -1,0 +1,47 @@
+{
+  "name": "cv",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run prepare:res && mygo dev",
+    "dev:ios": "mygo dev -platform ios",
+    "dev:android": "mygo dev -platform android",
+    "build": "bun run prepare:res && mygo build -sign -",
+    "generate": "mygo generate",
+    "dev:web": "vite web",
+    "build:web": "tsc --noEmit && vite build web",
+    "typecheck": "tsc --noEmit",
+    "prepare:res": "bash scripts/prepare-res.sh",
+    "check:design": "bun scripts/check-design.ts",
+    "check:demo": "bash scripts/demo-check.sh"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
+    "@tanstack/react-query": "^5.108.4",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cn": "^0.5.2",
+    "lucide-react": "^1.84.0",
+    "mygo-runtime": "^0.10.0",
+    "pdfjs-dist": "^6.5.438",
+    "radix-ui": "^1.8.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.3",
+    "tailwind-merge": "^3.7.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "mygo-cli": "^0.10.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7",
+    "vite": "^8",
+    "vitest": "^5.1.2"
+  }
+}

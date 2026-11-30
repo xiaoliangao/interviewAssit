@@ -1,0 +1,12 @@
+node_modules/
+/dist/
+/build/
+/.mygo/
+mygo_windows_*.syso
+/web/dist/
+.DS_Store
+.playwright-mcp/
+/third_party/typst/*/
+/docs/spec/
+/.codex/
+/.res/

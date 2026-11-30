@@ -1,0 +1,154 @@
+{
+  "name": "姓名",
+  "phone": "138 0000 0000",
+  "email": "name@example.com",
+  "github": "github.com/username",
+  "intent": "后端开发工程师 · 2027 届校招",
+  "education": [
+    {
+      "title": "北京邮电大学",
+      "detail": "计算机科学与技术",
+      "degree": "本科",
+      "note": "主修课程：数据结构、操作系统、计算机网络、数据库系统",
+      "start": "2023.09",
+      "end": "2027.06"
+    }
+  ],
+  "work": [
+    {
+      "title": "美团",
+      "detail": "后端开发实习生",
+      "items": [
+        {
+          "id": "E01",
+          "parts": [
+            {
+              "text": "参与订单服务读写分离改造，实现读写路由与主从延迟下的读一致性兜底"
+            }
+          ]
+        },
+        {
+          "id": "E02",
+          "parts": [
+            {
+              "text": "用 Kafka 做下单削峰，高峰期下单接口不再超时"
+            }
+          ]
+        },
+        {
+          "id": "E03",
+          "parts": [
+            {
+              "text": "用 JMeter 阶梯压测下单接口，定位库存扣减的行锁竞争，"
+            },
+            {
+              "text": "QPS 从 1.2k 提到 4k",
+              "claimId": "C01"
+            }
+          ]
+        }
+      ],
+      "start": "2025.07",
+      "end": "2025.10"
+    }
+  ],
+  "projects": [
+    {
+      "title": "校园二手交易平台",
+      "detail": "Go / Gin / MySQL / Redis",
+      "items": [
+        {
+          "id": "E04",
+          "parts": [
+            {
+              "text": "商品搜索与下单服务，Redis 缓存热门商品，服务日活 2000 的校园用户"
+            }
+          ]
+        },
+        {
+          "id": "E05",
+          "parts": [
+            {
+              "text": "为商品详情接入 Redis 缓存，p99 由 120ms 降至 15ms"
+            }
+          ]
+        }
+      ],
+      "start": "2024.03",
+      "end": "2024.06"
+    },
+    {
+      "title": "分布式 KV 存储",
+      "detail": "课程设计 · Go / Raft",
+      "items": [
+        {
+          "id": "E06",
+          "parts": [
+            {
+              "text": "实现 Raft 选主与日志复制，三节点下任意宕一台不丢已提交的写"
+            }
+          ]
+        }
+      ],
+      "start": "2024.09",
+      "end": "2024.12"
+    }
+  ],
+  "awards": [
+    {
+      "title": "ACM-ICPC 区域赛",
+      "detail": "铜牌",
+      "start": "2023.11"
+    }
+  ],
+  "skills": [
+    {
+      "id": "S01",
+      "parts": [
+        {
+          "text": "Go"
+        }
+      ]
+    },
+    {
+      "id": "S02",
+      "parts": [
+        {
+          "text": "MySQL"
+        }
+      ]
+    },
+    {
+      "id": "S03",
+      "parts": [
+        {
+          "text": "Redis"
+        }
+      ]
+    },
+    {
+      "id": "S04",
+      "parts": [
+        {
+          "text": "Kafka"
+        }
+      ]
+    },
+    {
+      "id": "S05",
+      "parts": [
+        {
+          "text": "Docker"
+        }
+      ]
+    },
+    {
+      "id": "S06",
+      "parts": [
+        {
+          "text": "Linux"
+        }
+      ]
+    }
+  ]
+}

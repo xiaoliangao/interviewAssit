@@ -1,0 +1,255 @@
+package intake_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"cv/internal/core/llmcall"
+	"cv/internal/intake"
+	"cv/internal/llm"
+	"cv/internal/llm/faux"
+	"cv/internal/llm/redact"
+	"cv/internal/profile"
+	"cv/internal/resume"
+	"cv/internal/secrets"
+	"cv/internal/store"
+	"cv/internal/tasks"
+)
+
+type modelStub struct {
+	db      *store.DB
+	sealer  *secrets.Sealer
+	gateway llm.Gateway
+}
+
+func (m modelStub) Session(ctx context.Context, scope redact.Scope) (*redact.Session, error) {
+	return redact.Open(ctx, scope, m.db, m.db.Registry(m.sealer), m.sealer, redact.Options{})
+}
+
+func (m modelStub) Call(ctx context.Context, req llmcall.Request) (llmcall.Result, error) {
+	session, err := m.Session(ctx, req.Scope)
+	if err != nil {
+		return llmcall.Result{}, err
+	}
+	req.Call.Restorer = session
+	out, err := m.gateway.Call(ctx, req.Call)
+	if err != nil {
+		return llmcall.Result{}, err
+	}
+	result := llmcall.Result{Masked: out.Message, Model: out.Model, Usage: out.Usage, StopReason: out.StopReason}
+	if req.Gate == nil {
+		return result, nil
+	}
+	restored, err := session.Restore(string(out.JSON))
+	if err != nil {
+		return llmcall.Result{}, err
+	}
+	return result, req.Gate(ctx, restored)
+}
+
+func newFixture(t *testing.T, steps ...faux.Step) (*store.DB, *tasks.Queue, modelStub, *faux.Provider) {
+	t.Helper()
+	db, err := store.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	sealer, err := secrets.NewSealer(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := faux.New(steps...)
+	model := llm.ModelRef{Provider: "faux", Model: "test"}
+	gateway := llm.Gateway{
+		Routing:   llm.Routing{Tiers: map[llm.Tier]llm.ModelRef{llm.TierFast: model, llm.TierStrong: model}},
+		Providers: map[string]llm.Provider{"faux": provider},
+	}
+	q := tasks.New(db, tasks.Options{Now: fixedTime})
+	return db, q, modelStub{db: db, sealer: sealer, gateway: gateway}, provider
+}
+
+func fixedTime() time.Time { return time.Date(2026, 11, 30, 14, 5, 0, 0, time.UTC) }
+
+func runTask(t *testing.T, q *tasks.Queue) {
+	t.Helper()
+	ran, err := q.RunOne(t.Context())
+	if err != nil || !ran {
+		t.Fatalf("运行任务：ran=%t err=%v", ran, err)
+	}
+}
+
+func TestPasteFlow(t *testing.T) {
+	const source = "金丝雀甲\n199 0000 0001\ncanary@example.invalid\nhttps://example.invalid/username\n后端实习\n某公司\n2025.07\n• 降低延迟４０％。\n• 迭代查询工具\n• 完成迁移验证\n项目甲\n• 编写说明\n某大学\n软件工程"
+	const answer = `{"experiences":[
+		{"kind":"work","title":"后端实习","org":"某公司","period":"2025.07","claims":[
+			{"label":"延迟","text":"降低延迟40%.","involvement":"lead"},
+			{"label":"查询","text":"迭代查询工具"},
+			{"label":"迁移","text":"完成迁移验证"},
+			{"label":"改写","text":"重构了全套查询"}]},
+		{"kind":"project","title":"项目甲","claims":[{"label":"说明","text":"编写说明"}]}],
+		"registry":[{"key":"profile.name","value":"⟦NAME_2⟧"},{"key":"edu[0].school","value":"某大学"},{"key":"edu[0].major","value":"软件工程"}]}`
+	db, q, model, provider := newFixture(t, faux.Step{Deltas: []string{answer}})
+	ctx := t.Context()
+	registry := db.Registry(model.sealer)
+	if err := registry.Put(ctx, "profile.name", "姓名", "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Put(ctx, "edu[0].school", "原有学校", "manual"); err != nil {
+		t.Fatal(err)
+	}
+	err := db.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+		_, err := tx.ExecContext(ctx, "INSERT INTO experiences (kind, title, org, created_at, updated_at) VALUES ('work', '后端实习', '某公司', 1, 1)")
+		return nil, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := intake.New(intake.Deps{DB: db, Registry: registry, Queue: q, Caller: model, Now: fixedTime})
+	pending, err := s.Paste(ctx, source)
+	if err != nil || pending.Status != "reading" || pending.NameUnmasked {
+		t.Fatalf("贴文草稿 = %+v, %v", pending, err)
+	}
+	path := filepath.Join(db.Layout.Imports, fmt.Sprintf("%d.txt", pending.ID))
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("原文文件权限错误：%v, %v", info, err)
+	}
+	runTask(t, q)
+	requests := provider.Requests()
+	if len(requests) != 1 {
+		t.Fatalf("切分模型调用 %d 次", len(requests))
+	}
+	req := requests[0]
+	sent := req.Messages[0].Parts[0].Text
+	for _, secret := range []string{"金丝雀甲", "199 0000 0001", "canary@example.invalid", "https://example.invalid/username"} {
+		if strings.Contains(sent, secret) {
+			t.Fatalf("身份信息发送给了模型：%q", secret)
+		}
+	}
+	for _, token := range []string{"⟦NAME_2⟧", "⟦PHONE_1⟧", "⟦EMAIL_1⟧", "⟦ACCOUNT_1⟧"} {
+		if !strings.Contains(sent, token) {
+			t.Fatalf("缺少身份占位符 %q", token)
+		}
+	}
+	view, err := s.Get(ctx, pending.ID)
+	if err != nil || view.Status != "draft" || view.Dropped != 1 || view.Text != source ||
+		len(view.Draft.Experiences) != 2 || len(view.Draft.Experiences[0].Claims) != 3 || len(view.Draft.Registry) != 5 {
+		t.Fatalf("切分草稿 = %+v, %v", view, err)
+	}
+	displays := make(map[string]string)
+	for _, field := range view.Draft.Registry {
+		displays[field.Key] = field.Display
+	}
+	if displays["profile.name"] != "•••" || displays["profile.phone"] != "199 **** 0001" || displays["profile.email"] != "****@example.invalid" {
+		t.Fatalf("登记预览打码失败：%+v", displays)
+	}
+	assertCount(t, db, "claims", 0)
+	skip, involvement := true, profile.Aware
+	x := view.Draft.Experiences
+	if err := s.Update(ctx, pending.ID, []intake.Edit{
+		{Ref: x[0].Claims[1].Ref, Skip: &skip}, {Ref: x[0].Claims[0].Ref, Involvement: &involvement},
+		{Ref: x[1].Ref, Skip: &skip},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	confirmed, err := s.Confirm(ctx, pending.ID)
+	want := intake.Confirmed{Reused: 1, Claims: 2, Sources: 2, Registry: 4, Conflicts: 1}
+	if err != nil || confirmed != want {
+		t.Fatalf("确认 = %+v, %v，期望 %+v", confirmed, err, want)
+	}
+	if repeated, err := s.Confirm(ctx, pending.ID); err != nil || repeated != confirmed {
+		t.Fatalf("重复确认 = %+v, %v", repeated, err)
+	}
+	assertCount(t, db, "experiences", 1)
+	assertCount(t, db, "claims", 2)
+	values, err := registry.Values(ctx)
+	if err != nil || values["profile.name"] != "姓名" || values["profile.phone"] != "199 0000 0001" ||
+		values["profile.email"] != "canary@example.invalid" || values["edu[0].school"] != "原有学校" ||
+		values["edu[1].school"] != "某大学" || values["edu[1].major"] != "软件工程" {
+		t.Fatalf("登记库内容不符：%v", err)
+	}
+	err = db.ReadTx(ctx, func(tx *sql.Tx) error {
+		var code, title, text, involvement, status, kind, ref, excerpt string
+		var metric int
+		err := tx.QueryRowContext(ctx, `SELECT c.code, c.title, c.text, c.involvement, c.status, c.has_metric, s.kind, s.ref, s.excerpt
+			FROM claims c JOIN claim_sources s ON s.claim_id = c.id ORDER BY c.id LIMIT 1`).
+			Scan(&code, &title, &text, &involvement, &status, &metric, &kind, &ref, &excerpt)
+		if err == nil && (code != "E01" || title != "延迟" || text != "降低延迟４０％。" || status != "confirmed" || metric != 1 ||
+			involvement != "aware" || kind != "paste" || ref != fmt.Sprintf("import:%d", pending.ID) || excerpt != text) {
+			t.Fatalf("要点或出处有误：%s %s %s %s %d %s %s %s", code, title, involvement, status, metric, kind, ref, excerpt)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Imports(ctx)
+	if err != nil || len(list) != 0 {
+		t.Fatalf("确认后草稿仍在待处理列表：%+v, %v", list, err)
+	}
+}
+
+func TestImportFileAndRejectRewrites(t *testing.T) {
+	const answer = `{"experiences":[{"kind":"project","title":"开发工具与测试","claims":[{"label":"改写甲","text":"分布式调度"},{"label":"改写乙","text":"集群部署"}]}],"registry":[]}`
+	db, q, model, _ := newFixture(t, faux.Step{Deltas: []string{answer}})
+	path := filepath.Join(t.TempDir(), "示例.pdf")
+	if err := os.WriteFile(path, []byte("模拟文件"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	save := func(ctx context.Context, path, kind, title string) (id int64, err error) {
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != "模拟文件" || kind != "resume" || title != "示例.pdf" {
+			return 0, errors.New("归档参数错误")
+		}
+		err = db.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+			err := tx.QueryRowContext(ctx, "INSERT INTO attachments (kind, title, path, sha256, size, created_at) VALUES (?, ?, 'example', 'example', ?, 1) RETURNING id",
+				kind, title, len(data)).Scan(&id)
+			return nil, err
+		})
+		return id, err
+	}
+	registry := db.Registry(model.sealer)
+	s := intake.New(intake.Deps{DB: db, Registry: registry, Queue: q, Caller: model, Now: fixedTime, SaveAttachment: save,
+		ReadPDF: func(context.Context, []byte) (resume.PDFReadback, error) {
+			return resume.PDFReadback{Pages: []resume.PDFPage{{Text: "开发工具与测试\n整理日志"}}}, nil
+		},
+	})
+	file, err := s.ImportFile(t.Context(), path)
+	if err != nil || file.Status != "reading" || file.AttachmentID == 0 || file.Kind != "resume" || file.Title != "示例.pdf" {
+		t.Fatalf("简历导入 = %+v, %v", file, err)
+	}
+	runTask(t, q)
+	view, err := s.Get(t.Context(), file.ID)
+	if err != nil || view.Status != "failed" || view.Error != "切分结果和原文对不上" || view.Dropped != 2 {
+		t.Fatalf("改写超过一半后的状态 = %+v, %v", view, err)
+	}
+	if err := s.Discard(t.Context(), file.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(db.Layout.Imports, fmt.Sprintf("%d.txt", file.ID))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("丢弃后原文仍在：%v", err)
+	}
+	assertCount(t, db, "attachments", 1)
+}
+
+func assertCount(t *testing.T, db *store.DB, table string, want int) {
+	t.Helper()
+	err := db.ReadTx(t.Context(), func(tx *sql.Tx) error {
+		var got int
+		err := tx.QueryRowContext(t.Context(), "SELECT count(*) FROM "+table).Scan(&got)
+		if err == nil && got != want {
+			t.Fatalf("%s 有 %d 条，期望 %d", table, got, want)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

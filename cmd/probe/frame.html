@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>跨源表单</title>
+<label>姓名 <input id="name" value="姓名"></label>
+<output id="readback"></output>
+<script>
+document.querySelector('#name').addEventListener('input', ({target}) => {
+    document.querySelector('#readback').value = target.value;
+});
+</script>
+</html>

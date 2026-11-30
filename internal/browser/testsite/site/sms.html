@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>短信验证弹层</title></head>
+<body><main><h1>继续申请</h1>
+<button type="button" id="verify">打开登录验证</button>
+<dialog open aria-label="登录验证"><h2>登录验证</h2>
+<label>短信验证码 <input autocomplete="one-time-code"></label><button type="button">获取验证码</button>
+</dialog>
+<script>
+  if (new URLSearchParams(location.search).has("closed")) document.querySelector("dialog").close();
+  document.querySelector("#verify").onclick = () => document.querySelector("dialog").showModal();
+</script>
+</main></body>
+</html>

@@ -1,0 +1,415 @@
+package host
+
+import (
+	"context"
+	"errors"
+	"math"
+	"slices"
+	"sync"
+
+	"cv/internal/browser"
+	"cv/internal/store"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+type Deps struct {
+	Sessions browser.Sessions
+	Yielder  browser.Yielder
+	DB       *store.DB
+	Registry *store.Registry
+	TestMode bool
+	Log      func(string, ...any)
+}
+
+type Rect struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+func (r Rect) valid() bool {
+	for _, n := range []float64{r.X, r.Y, r.Width, r.Height} {
+		if math.IsNaN(n) || math.IsInf(n, 0) || math.Abs(n) > math.MaxInt32 {
+			return false
+		}
+	}
+	return r.Width >= 0 && r.Height >= 0
+}
+
+func (r Rect) visible() bool { return r.Width > 0 && r.Height > 0 }
+
+type State struct {
+	SiteID     string `json:"site_id"`
+	URL        string `json:"url"`
+	Title      string `json:"title"`
+	Loading    bool   `json:"loading"`
+	CanBack    bool   `json:"can_back"`
+	CanForward bool   `json:"can_forward"`
+}
+
+type tab struct {
+	view    *mygo.WebView
+	page    browser.Page
+	title   string
+	loading bool
+}
+
+type Host struct {
+	deps Deps
+
+	// 窗口、站点列表和设置值统一在主线程访问。
+	win       *mygo.Window
+	chrome    *mygo.WebView
+	tabs      map[string]*tab
+	slot      Rect
+	active    string
+	sites     []Site
+	engine    string
+	dragSlots []fileDrag
+	lastState State
+
+	listenMu sync.Mutex
+	next     uint64
+	listen   map[uint64]func(State)
+}
+
+var errNoWindow = errors.New("浏览器窗口未打开")
+var errNoSite = errors.New("找不到该站点")
+
+func New(deps Deps) *Host {
+	h := &Host{deps: deps, engine: "duckduckgo"}
+	h.loadSettings()
+	return h
+}
+
+func (h *Host) Show() error {
+	err := browser.ErrPageClosed
+	mygo.RunOnMain(func() {
+		err = h.show()
+	})
+	return err
+}
+
+func (h *Host) show() error {
+	if h.win != nil {
+		h.win.Show()
+		h.win.Focus()
+		return nil
+	}
+	win := mygo.NewWindow(mygo.WindowOptions{
+		Title: "浏览器", Width: 1200, Height: 800, Hidden: true,
+		MinWidth: 680, MinHeight: 420,
+		TitleBarStyle: mygo.TitleBarHidden, TrafficLightPosition: &mygo.Point{X: 20, Y: 22},
+		Transparent: true, Vibrancy: mygo.VibrancySidebar,
+		Content: ui.View(h.content),
+	})
+	chrome, err := win.NewWebView(mygo.WebViewOptions{Transparent: true, URL: "/?vibrancy#/browser"})
+	if err != nil {
+		win.Destroy()
+		return errors.New("无法创建浏览器界面")
+	}
+	h.win, h.chrome, h.tabs = win, chrome, make(map[string]*tab)
+	win.OnClosed(func() {
+		for _, t := range h.tabs {
+			browser.CloseSiteView(t.view, t.page)
+		}
+		h.win, h.chrome, h.tabs = nil, nil, nil
+		h.active, h.slot, h.dragSlots = "", Rect{}, nil
+		h.changed()
+	})
+	win.Show()
+	win.Focus()
+	win.Invalidate()
+	return nil
+}
+
+func (h *Host) content(c *ui.Context) {
+	ui.Box(c).Fill().Children(func() {
+		if h.chrome == nil {
+			return
+		}
+		ui.WebView(c, h.chrome).Absolute().Fill()
+		scale := float32(h.chrome.Page().ZoomFactor())
+		if t := h.tabs[h.active]; t != nil && h.slot.visible() {
+			r := h.slot
+			ui.WebView(c, t.view).Absolute().Left(float32(r.X)*scale).Top(float32(r.Y)*scale).
+				Size(float32(r.Width)*scale, float32(r.Height)*scale).Radius(12)
+		}
+		for _, drag := range h.dragSlots {
+			r := drag.rect
+			c.Key(drag.id)
+			ui.Box(c).Absolute().Left(float32(r.X)*scale).Top(float32(r.Y)*scale).
+				Size(float32(r.Width)*scale, float32(r.Height)*scale).DragData(drag.data)
+		}
+	})
+}
+
+func (h *Host) SetSlot(rect Rect) error {
+	if !rect.valid() {
+		return errors.New("站点视图位置无效")
+	}
+	err := errNoWindow
+	mygo.RunOnMain(func() {
+		if h.win != nil {
+			h.slot = rect
+			if t := h.tabs[h.active]; t != nil {
+				h.fit(t)
+			}
+			h.win.Invalidate()
+			err = nil
+		}
+	})
+	return err
+}
+
+func (h *Host) ActivePage() browser.Page {
+	var page browser.Page
+	mygo.RunOnMain(func() {
+		if t := h.tabs[h.active]; t != nil {
+			page = t.page
+		}
+	})
+	return page
+}
+
+func (h *Host) OpenHidden(ctx context.Context, kind browser.SessionKind, rawURL string) (browser.Page, func(), error) {
+	return h.deps.Sessions.OpenHidden(ctx, kind, rawURL, h.deps.TestMode)
+}
+
+func (h *Host) ClearSession(kind browser.SessionKind) error {
+	return h.deps.Sessions.ClearSession(kind)
+}
+
+func (h *Host) State() State {
+	var state State
+	mygo.RunOnMain(func() { state = h.state() })
+	return state
+}
+
+func (h *Host) state() State {
+	t := h.tabs[h.active]
+	if t == nil || t.view.IsDestroyed() {
+		return State{}
+	}
+	p := t.view.Page()
+	return State{
+		SiteID: h.active, URL: p.URL(), Title: t.title,
+		Loading: t.loading || p.IsLoading(), CanBack: p.CanGoBack(), CanForward: p.CanGoForward(),
+	}
+}
+
+func (h *Host) OnState(fn func(State)) (off func()) {
+	h.listenMu.Lock()
+	if h.listen == nil {
+		h.listen = make(map[uint64]func(State))
+	}
+	h.next++
+	id := h.next
+	h.listen[id] = fn
+	h.listenMu.Unlock()
+	return func() {
+		h.listenMu.Lock()
+		delete(h.listen, id)
+		h.listenMu.Unlock()
+	}
+}
+
+func (h *Host) changed() {
+	state := h.state()
+	if h.lastState == state {
+		return
+	}
+	h.lastState = state
+	h.listenMu.Lock()
+	listeners := make([]func(State), 0, len(h.listen))
+	for _, fn := range h.listen {
+		listeners = append(listeners, fn)
+	}
+	h.listenMu.Unlock()
+	for _, fn := range listeners {
+		fn(state)
+	}
+}
+
+func (h *Host) open(site Site, address string) error {
+	if err := h.show(); err != nil {
+		return err
+	}
+	t := h.tabs[site.ID]
+	created := t == nil
+	if created {
+		view, page, err := h.deps.Sessions.NewSiteView(h.win, site.Session, h.deps.TestMode, func(page browser.Page) {
+			if h.deps.Yielder != nil && h.active == site.ID && h.tabs[site.ID] != nil && h.tabs[site.ID].page == page {
+				if platform := page.Platform(); platform != "" {
+					h.deps.Yielder.Yield(platform, browser.YieldFor)
+				}
+			}
+		})
+		if err != nil {
+			return err
+		}
+		t = &tab{view: view, page: page}
+		h.tabs[site.ID] = t
+		p := view.Page()
+		p.OnPageTitleUpdated(func(event *mygo.TitleEvent) {
+			t.title = event.Title
+			h.changed()
+		})
+		p.OnWillNavigate(func(event *mygo.NavigateEvent) {
+			if browser.ValidateURL(event.URL, h.deps.TestMode) == nil {
+				t.loading = true
+				h.changed()
+			}
+		})
+		p.OnDidNavigate(func(string) { h.changed() })
+		finished := func() {
+			t.loading = false
+			h.changed()
+		}
+		p.OnDidFinishLoad(finished)
+		p.OnDidFailLoad(func(*mygo.LoadError) { finished() })
+		if address == "" {
+			address = site.URL
+		}
+	}
+	if err := h.remember(site); err != nil {
+		if created {
+			delete(h.tabs, site.ID)
+			browser.CloseSiteView(t.view, t.page)
+		}
+		return err
+	}
+	h.active = site.ID
+	h.fit(t)
+	h.win.Invalidate()
+	if address == "" {
+		h.changed()
+		return nil
+	}
+	return h.load(t, address)
+}
+
+func (h *Host) load(t *tab, address string) error {
+	t.title, t.loading = "", true
+	err := t.view.Page().LoadURL(address)
+	if err != nil {
+		t.loading = false
+		h.changed()
+		return errors.New("无法打开网页")
+	}
+	h.changed()
+	return nil
+}
+
+func (h *Host) Back()    { h.control((*mygo.Page).GoBack) }
+func (h *Host) Forward() { h.control((*mygo.Page).GoForward) }
+func (h *Host) Reload()  { h.control((*mygo.Page).Reload) }
+func (h *Host) Stop() {
+	mygo.RunOnMain(func() {
+		if t := h.tabs[h.active]; t != nil {
+			t.loading = false
+			t.view.Page().Stop()
+			h.changed()
+		}
+	})
+}
+
+func (h *Host) control(action func(*mygo.Page)) {
+	mygo.RunOnMain(func() {
+		if t := h.tabs[h.active]; t != nil {
+			action(t.view.Page())
+			h.changed()
+		}
+	})
+}
+
+func (h *Host) Sites() []Site {
+	var sites []Site
+	mygo.RunOnMain(func() {
+		sites = append([]Site{bossSite}, h.sites...)
+		sites = append(sites, normalSite)
+	})
+	return sites
+}
+
+func (h *Host) Open(siteID string) error {
+	err := errNoSite
+	mygo.RunOnMain(func() {
+		site, ok := h.findSite(siteID)
+		if !ok {
+			return
+		}
+		err = h.open(site, "")
+	})
+	return err
+}
+
+func (h *Host) RemoveSite(id string) error {
+	err := errNoSite
+	mygo.RunOnMain(func() {
+		if id == bossSite.ID || id == normalSite.ID {
+			err = errors.New("固定站点不可移除")
+			return
+		}
+		i := slices.IndexFunc(h.sites, func(site Site) bool { return site.ID == id })
+		if i < 0 {
+			return
+		}
+		sites := slices.Delete(slices.Clone(h.sites), i, i+1)
+		if err = h.saveSites(sites); err != nil {
+			return
+		}
+		if t := h.tabs[id]; t != nil {
+			delete(h.tabs, id)
+			browser.CloseSiteView(t.view, t.page)
+		}
+		if h.active == id {
+			h.active = ""
+		}
+		if h.win != nil {
+			h.win.Invalidate()
+		}
+		h.changed()
+	})
+	return err
+}
+
+// DebugViews 只给 App 的自检用：浏览器界面本身、当前站点视图和站点区域（CSS 像素）。
+// 窗口截图只画原生层，自检要分别截两个视图再拼起来。窗口没开时都是空。
+func (h *Host) DebugViews() (chrome, site *mygo.WebView, slot Rect) {
+	mygo.RunOnMain(func() {
+		chrome, slot = h.chrome, h.slot
+		if t := h.tabs[h.active]; t != nil {
+			site = t.view
+		}
+	})
+	return chrome, site, slot
+}
+
+// 站点页面按站点区域的宽度等比缩小：大多数招聘网站按 1080 左右的桌面宽度排版，区域窄了（开着填表面板、
+// 窗口拉小）右边会被切掉，又不好横着滚。窄于 fitWidth 时缩到刚好放下，最小 60%，再小字就看不清了。
+// 用的是网页视图自己的缩放（和 Safari 的 ⌘−一样），不动页面里的任何东西。
+const (
+	fitWidth = 1080.0
+	minZoom  = 0.6
+)
+
+func fitZoom(slotWidth float64) float64 {
+	if slotWidth <= 0 || slotWidth >= fitWidth {
+		return 1
+	}
+	return max(minZoom, math.Round(slotWidth/fitWidth*100)/100)
+}
+
+// fit 在主线程调用：按当前站点区域给这个站点视图定缩放，没变就不动。
+func (h *Host) fit(t *tab) {
+	if t == nil || t.view == nil || t.view.IsDestroyed() || !h.slot.visible() {
+		return
+	}
+	want := fitZoom(h.slot.Width)
+	if page := t.view.Page(); math.Abs(page.ZoomFactor()-want) > 0.005 {
+		page.SetZoomFactor(want)
+	}
+}

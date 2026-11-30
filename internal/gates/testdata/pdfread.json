@@ -1,0 +1,17 @@
+{
+  "pageCount": 1,
+  "pages": [
+    {
+      "width": 595.28,
+      "height": 841.89,
+      "text": "姓名\n138 0000 0000 name@example.com\n项目 Go / Redis\n支持🫠多租户\nGo",
+      "baselines": [61, 84, 118, 136, 152]
+    }
+  ],
+  "fonts": [
+    { "name": "ABCDEF+STSongti-SC-Regular", "embedded": true },
+    { "name": "ABCDEF+TimesNewRomanPSMT", "embedded": true }
+  ],
+  "fontsEmbedded": true,
+  "missingGlyphs": []
+}

@@ -1,0 +1,51 @@
+\documentclass[zh]{lwt-resume}
+\fileinfo{}
+\name{姓名}{}
+\tagline{后端开发工程师 · 2027 届校招}
+\profile{\mobile{138 0000 0000}\email{name@example.com}\github{username}}
+\begin{document}
+\cvdensity{0}
+\makeheader
+\sectionTitle{教育背景}{}
+\begin{educations}
+\education{2023.09}[2027.06]{北京邮电大学}{计算机科学与技术}{本科}{主修课程：数据结构、操作系统、计算机网络、数据库系统}
+\end{educations}
+\sectionTitle{实习经历}{}
+\begin{experiences}
+\experience[2025.07]{2025.10}{{\textbf{美团}} \textbullet{} 后端开发实习生}[\begin{itemize}\item 参与订单服务读写分离改造，实现读写路由与主从延迟下的读一致性兜底\item 用 Kafka 做下单削峰，高峰期下单接口不再超时\item 用 JMeter 阶梯压测下单接口，定位库存扣减的行锁竞争，QPS 从 1.2k 提到 4k\end{itemize}]
+\separator{0.5ex}
+\experience[2024.07]{2024.09}{{\textbf{字节跳动}} \textbullet{} 后端开发实习生}[\begin{itemize}\item 负责推荐服务的特征缓存，把热点特征从远程读取改为本地二级缓存，接口耗时下降约三成\item 给特征服务补齐熔断与降级，下游故障时推荐接口仍能返回兜底结果\item 整理特征服务的压测脚本和容量评估表，供大促前扩容参考\end{itemize}]
+\separator{0.5ex}
+\experience[2024.01]{2024.03}{{\textbf{小红书}} \textbullet{} 服务端开发实习生}[\begin{itemize}\item 参与评论服务的分库分表迁移，写了双写校验脚本，迁移期间没有丢数据\item 把评论计数从实时聚合改为异步更新，热点笔记的评论接口不再超时\item 补齐评论服务的单元测试，核心模块覆盖率从 40\% 提到 75\%\end{itemize}]
+\separator{0.5ex}
+\experience[2023.07]{2023.09}{{\textbf{快手}} \textbullet{} 后端开发实习生}[\begin{itemize}\item 参与直播礼物结算服务的对账改造，按小时生成对账单，差错从人工排查改为自动报警\item 给结算接口加幂等键，重复回调不再产生重复入账\item 把结算任务从定时脚本迁到任务队列，失败的任务自动重试并留下记录\end{itemize}]
+\separator{0.5ex}
+\experience[2022.09]{2023.06}{{\textbf{学院网络中心}} \textbullet{} 运维助理}[\begin{itemize}\item 维护学院机房的 40 台服务器，写了巡检脚本，每天自动汇总磁盘和内存告警\item 把实验课环境做成统一镜像，新学期装机时间从两天缩到半天\end{itemize}]
+\end{experiences}
+\sectionTitle{项目经历}{}
+\begin{experiences}
+\experience[2024.03]{2024.06}{{\textbf{校园二手交易平台}} \textbullet{} Go / Gin / MySQL / Redis}[\begin{itemize}\item 商品搜索与下单服务，Redis 缓存热门商品，服务日活 2000 的校园用户\item 为商品详情接入 Redis 缓存，p99 由 120ms 降至 15ms\end{itemize}]
+\separator{0.5ex}
+\experience[2024.09]{2024.12}{{\textbf{分布式 KV 存储}} \textbullet{} 课程设计 · Go / Raft}[\begin{itemize}\item 实现 Raft 选主与日志复制，三节点下任意宕一台不丢已提交的写\end{itemize}]
+\separator{0.5ex}
+\experience[2023.10]{2024.01}{{\textbf{在线评测系统}} \textbullet{} Go / Docker / Redis}[\begin{itemize}\item 用 Docker 隔离运行用户提交的代码，限制 CPU、内存和网络，单机并发评测 40 份\item 评测任务进 Redis 队列，评测机按负载领取，宕机的任务超时后重新入队\end{itemize}]
+\separator{0.5ex}
+\experience[2023.03]{2023.06}{{\textbf{日志检索服务}} \textbullet{} Go / Elasticsearch / Kafka}[\begin{itemize}\item 把各服务日志经 Kafka 汇入 Elasticsearch，按服务和请求号检索，排查线上问题从翻机器变成一次查询\item 按天滚动索引并设置冷热分层，保留 30 天日志的存储占用下降一半\end{itemize}]
+\separator{0.5ex}
+\experience[2022.10]{2022.12}{{\textbf{课程表小程序}} \textbullet{} 微信小程序 / Go / MySQL}[\begin{itemize}\item 从教务系统导入课表并按周展示，学期内服务了本院 800 多名同学\item 用 Redis 缓存课表查询结果，开学第一周的高峰期没有出现超时\item 整理了接口文档和部署脚本，交给下一届同学继续维护\end{itemize}]
+\separator{0.5ex}
+\experience[2022.03]{2022.06}{{\textbf{图书馆座位预约}} \textbullet{} Go / Redis / Vue}[\begin{itemize}\item 用 Redis 的原子操作做座位锁定，早八点抢座高峰没有出现一座多约\item 超时未签到的座位自动释放，释放记录可查，减少了占座投诉\item 写了压测脚本模拟 2000 人同时抢座，找出并修掉了两处慢查询\end{itemize}]
+\separator{0.5ex}
+\experience[2021.10]{2021.12}{{\textbf{校园失物招领平台}} \textbullet{} Go / MySQL / Vue}[\begin{itemize}\item 按物品类别和地点检索失物，配合图片相似度给出可能的匹配\item 上线一学期登记失物 600 多件，找回率约四成\item 给管理后台加了操作日志，认领纠纷可以按记录核对\end{itemize}]
+\end{experiences}
+\sectionTitle{竞赛获奖}{}
+\begin{competences}
+\comptence{2023.11}{ACM-ICPC 区域赛，铜牌}
+\comptence{2024.10}{国家励志奖学金}
+\comptence{2024.06}{校级优秀学生}
+\end{competences}
+\sectionTitle{技术能力}{}
+\begin{competences}
+\comptence{技能}{Go、MySQL、Redis、Kafka、Docker、Linux}
+\end{competences}
+\end{document}

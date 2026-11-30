@@ -1,0 +1,335 @@
+// 浏览器窗口里 App 自己的那一层（原型 r4-browser、r10-fill-capsule）：左边站点列表、上面地址栏、右边填表面板。
+// 中间的站点页面是另一个网页视图（各自的会话，H 的 internal/browser），按这里报上去的位置盖在「站点位置」上。
+// 这一层看不到站点页面里的任何内容；复制模式的真实值也不到这里，只有打码后的显示值。
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ClipboardList,
+  Globe,
+  PanelLeft,
+  RotateCw,
+  X,
+} from "lucide-react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Browser, events, type State as BrowserState, type Site } from "@/mygo";
+import { CopyPanel } from "./CopyPanel";
+
+const PANEL_KEY = "cv.browser.panel";
+const RAIL_KEY = "cv.browser.rail";
+
+export function BrowserWindow() {
+  const client = useQueryClient();
+  const sites = useQuery({
+    queryKey: ["browser", "sites"],
+    queryFn: () => Browser.sites(),
+    meta: { tables: ["settings"] },
+  });
+  const [state, setState] = useState<BrowserState>();
+  const [panel, setPanel] = useState(
+    () => localStorage.getItem(PANEL_KEY) === "1",
+  );
+
+  useEffect(() => {
+    void Browser.state().then(setState);
+    return events.browserState.on((s) => {
+      setState(s);
+      void client.invalidateQueries({ queryKey: ["browser", "sites"] });
+    });
+  }, [client]);
+
+  // 站点列表可以收成一列图标（56），记在本机
+  const [rail, setRail] = useState(
+    () => localStorage.getItem(RAIL_KEY) === "1",
+  );
+  const toggleRail = () =>
+    setRail((v) => {
+      localStorage.setItem(RAIL_KEY, v ? "0" : "1");
+      return !v;
+    });
+  const railButton = (
+    <Button
+      variant="icon"
+      className={cn("no-drag", !rail && "ml-[72px]")}
+      aria-label={rail ? "显示站点列表" : "收起站点列表"}
+      title={rail ? "显示站点列表" : "收起站点列表"}
+      onClick={toggleRail}
+    >
+      <PanelLeft />
+    </Button>
+  );
+
+  const togglePanel = () =>
+    setPanel((v) => {
+      localStorage.setItem(PANEL_KEY, v ? "0" : "1");
+      return !v;
+    });
+
+  // ⌘[ ⌘] 后退前进，⌘R 重新加载，⌘L 到地址栏
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!e.metaKey || e.altKey || e.ctrlKey) return;
+      const act = {
+        "[": Browser.back,
+        "]": Browser.forward,
+        r: Browser.reload,
+      }[e.key];
+      if (act) {
+        e.preventDefault();
+        void act();
+      } else if (e.key === "l") {
+        e.preventDefault();
+        document
+          .querySelector<HTMLInputElement>('input[aria-label="地址"]')
+          ?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const list = sites.data ?? [];
+  const current = list.find((s) => s.id === state?.site_id);
+  // 「常规浏览」固定在最下面，其余（BOSS 和各家网申平台）在上面
+  const fixed = list.filter((s) => s.session === "normal");
+  const others = list.filter((s) => s.session !== "normal");
+
+  return (
+    <div
+      className="grid h-full"
+      style={{
+        gridTemplateColumns: `${rail ? 56 : 240}px minmax(0, 1fr)${panel ? " 320px" : ""}`,
+      }}
+    >
+      <aside
+        className={cn(
+          "flex h-full min-w-0 flex-col bg-bg-side",
+          rail ? "px-2 pb-3" : "px-3 pb-3",
+        )}
+      >
+        {/* 顶上一行是窗口按钮；展开时「收起站点列表」在窗口按钮右边，收起后挪到工具栏最左 */}
+        <div className="drag flex h-14 flex-none items-center">
+          {!rail && railButton}
+        </div>
+        <nav className="flex flex-col gap-1">
+          {others.map((s) => (
+            <SiteRow
+              key={s.id}
+              site={s}
+              rail={rail}
+              active={s.id === state?.site_id}
+            />
+          ))}
+        </nav>
+        <nav className="mt-auto flex flex-col gap-1">
+          {fixed.map((s) => (
+            <SiteRow
+              key={s.id}
+              site={s}
+              rail={rail}
+              active={s.id === state?.site_id}
+            />
+          ))}
+        </nav>
+      </aside>
+      <main className="flex min-w-0 flex-col bg-bg-list px-3 pb-3">
+        <div
+          className={cn(
+            "drag flex h-14 flex-none items-center gap-1",
+            rail && "pl-4",
+          )}
+        >
+          {rail && railButton}
+          <Button
+            variant="icon"
+            className="no-drag"
+            aria-label="后退"
+            disabled={!state?.can_back}
+            onClick={() => Browser.back()}
+          >
+            <ArrowLeft />
+          </Button>
+          <Button
+            variant="icon"
+            className="no-drag"
+            aria-label="前进"
+            disabled={!state?.can_forward}
+            onClick={() => Browser.forward()}
+          >
+            <ArrowRight />
+          </Button>
+          <AddressBar state={state} siteTitle={current?.title} />
+          <Button
+            variant="icon"
+            className="no-drag"
+            aria-label={state?.loading ? "停止" : "重新加载"}
+            disabled={!state?.site_id}
+            onClick={() => (state?.loading ? Browser.stop() : Browser.reload())}
+          >
+            {state?.loading ? <X /> : <RotateCw />}
+          </Button>
+          <Button
+            variant="icon"
+            className="no-drag"
+            aria-label="复制资料"
+            aria-pressed={panel}
+            onClick={togglePanel}
+          >
+            <ClipboardList />
+          </Button>
+        </div>
+        <Slot />
+      </main>
+      {panel && <CopyPanel title={current?.title} onClose={togglePanel} />}
+    </div>
+  );
+}
+
+function SiteRow({
+  site,
+  active,
+  rail,
+}: {
+  site: Site;
+  active: boolean;
+  rail: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-current={active ? "page" : undefined}
+      aria-label={rail ? site.title : undefined}
+      title={rail ? site.title : undefined}
+      onClick={() => Browser.open(site.id)}
+      className={cn(
+        "no-drag flex h-9 w-full items-center gap-2 rounded-md text-left outline-none transition-colors duration-120 ease-ui focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-t1",
+        rail ? "justify-center" : "px-1.5",
+        active ? "bg-sel font-medium" : "hover:bg-hover",
+      )}
+    >
+      {site.session === "normal" ? (
+        rail ? (
+          <Globe className="size-[18px] text-t2" strokeWidth={1.5} />
+        ) : (
+          <span className="size-5" />
+        )
+      ) : (
+        <span className="grid size-5 flex-none place-items-center rounded-[5px] bg-raised text-[11px] leading-none font-semibold shadow-[0_0_0_0.5px_var(--edge)]">
+          {site.title.slice(0, 1)}
+        </span>
+      )}
+      {!rail && <span className="min-w-0 truncate">{site.title}</span>}
+    </button>
+  );
+}
+
+// 地址栏：平时显示「站点 · 页面标题」，点进去是地址，回车打开；不像网址的按设置里的搜索引擎搜
+function AddressBar({
+  state,
+  siteTitle,
+}: {
+  state?: BrowserState;
+  siteTitle?: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string>();
+  const shown = state?.site_id
+    ? [siteTitle, state.title].filter(Boolean).join(" · ")
+    : "";
+
+  const onKey = async (e: KeyboardEvent<HTMLInputElement>) => {
+    // 事件处理完 React 会清掉 currentTarget，await 之后要用先存下的输入框
+    const input = e.currentTarget;
+    if (e.key === "Escape") {
+      input.blur();
+      return;
+    }
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || !text.trim()) return;
+    setError(undefined);
+    try {
+      await Browser.navigate(text.trim());
+      input.blur();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <div className="no-drag relative mx-1 h-8 min-w-0 flex-1">
+      <input
+        aria-label="地址"
+        value={editing ? text : shown}
+        placeholder="搜索或输入网址"
+        onFocus={(e) => {
+          setEditing(true);
+          setText(state?.url ?? "");
+          requestAnimationFrame(() => e.target.select());
+        }}
+        onBlur={() => {
+          setEditing(false);
+          setError(undefined);
+        }}
+        onChange={(e) => {
+          setText(e.target.value);
+          setError(undefined);
+        }}
+        onKeyDown={onKey}
+        className={cn(
+          "h-8 w-full rounded-lg bg-fill px-3 text-center text-t2 outline-none placeholder:text-t2 focus:text-left focus:text-t1 focus-visible:outline-2 focus-visible:outline-t1",
+          error && "text-seal",
+        )}
+      />
+      {error && editing && (
+        <p className="absolute top-9 right-0 left-0 m-0 text-center text-xs text-seal">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// 站点页面盖在这一格上：把这一格在窗口里的位置（CSS 像素）报给后端，窗口变大变小、面板开合时跟着报
+function Slot() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let last = "";
+    const report = () => {
+      const r = el.getBoundingClientRect();
+      const rect = {
+        x: Math.round(r.left),
+        y: Math.round(r.top),
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+      };
+      const key = JSON.stringify(rect);
+      if (key === last) return;
+      last = key;
+      void Browser.setSlot(rect);
+    };
+    const observer = new ResizeObserver(report);
+    observer.observe(el);
+    window.addEventListener("resize", report);
+    report();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", report);
+    };
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className="min-h-0 flex-1 rounded-xl bg-bg shadow-[0_0_0_0.5px_var(--edge)]"
+    />
+  );
+}

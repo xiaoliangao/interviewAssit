@@ -1,0 +1,1035 @@
+{
+  "version": 1,
+  "threads": [
+    {
+      "id": "uhvScqBiQ2",
+      "anchor": {
+        "blockId": "Eezpaa50",
+        "quote": "",
+        "ask": "voice-stack",
+        "choice": null,
+        "answer": "这个我准备以acp的形式调用codex的实时语音"
+      },
+      "status": "open",
+      "statusAt": "2026-11-28T15:24:07.639Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "UkUtfMl2PL",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "这个我准备以acp的形式调用codex的实时语音",
+          "at": "2026-11-28T15:24:07.639Z"
+        }
+      ]
+    },
+    {
+      "id": "BPinfSMVwz",
+      "anchor": {
+        "blockId": "Eezpaa50",
+        "quote": "",
+        "ask": "voice-vendor",
+        "choice": null,
+        "answer": "OpenAI"
+      },
+      "status": "open",
+      "statusAt": "2026-11-28T15:24:21.204Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "e6-fA1np5B",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "OpenAI",
+          "at": "2026-11-28T15:24:21.204Z"
+        }
+      ]
+    },
+    {
+      "id": "VASnLdw_0i",
+      "anchor": {
+        "blockId": "Eezpaa50",
+        "quote": "",
+        "ask": "search-default",
+        "choice": "ddg",
+        "answer": null
+      },
+      "status": "open",
+      "statusAt": "2026-11-28T15:24:25.373Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "gVmpWkfO0S",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "ddg",
+          "at": "2026-11-28T15:24:25.373Z"
+        }
+      ]
+    },
+    {
+      "id": "Mxxycx8-3d",
+      "anchor": {
+        "blockId": "Eezpaa50",
+        "quote": "",
+        "ask": "app-name",
+        "choice": null,
+        "answer": "CV"
+      },
+      "status": "open",
+      "statusAt": "2026-11-28T15:24:38.803Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "JBKqYVcGBZ",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "CV",
+          "at": "2026-11-28T15:24:38.803Z"
+        }
+      ]
+    },
+    {
+      "id": "BHadu8SVcg",
+      "anchor": {
+        "blockId": "Eezpaa50",
+        "quote": "",
+        "ask": "app-name",
+        "choice": null,
+        "answer": "待定"
+      },
+      "status": "open",
+      "statusAt": "2026-11-28T15:25:53.136Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "TWavUnOr_2",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "待定",
+          "at": "2026-11-28T15:25:53.136Z"
+        }
+      ]
+    },
+    {
+      "id": "Dw9BYlOVXp",
+      "anchor": {
+        "blockId": "VSSV8qFT",
+        "quote": "",
+        "ask": "known-langs",
+        "choice": null,
+        "answer": "我正好学Go、Ts，就用Go+TS"
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T03:58:00.447Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "DuTkKUiwqY",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "我正好学Go、Ts，就用Go+TS",
+          "at": "2026-11-29T03:58:00.447Z"
+        }
+      ]
+    },
+    {
+      "id": "LJwSPNXZF4",
+      "anchor": {
+        "blockId": "*",
+        "quote": "",
+        "submit": true,
+        "asks": [
+          "known-langs",
+          "claims-source",
+          "query-layer",
+          "ui-kit",
+          "agent-loop",
+          "background",
+          "cli",
+          "dist-friends",
+          "test-devices",
+          "multi-direction",
+          "commercial",
+          "ui-lang",
+          "llm-provider",
+          "who-pays",
+          "per-task-model",
+          "budget-cap",
+          "redact-org",
+          "secrets-store",
+          "db-encrypt",
+          "backup",
+          "spike-now",
+          "framework-fallback",
+          "frontend",
+          "visual",
+          "voice-route"
+        ]
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T03:59:08.727Z",
+      "statusBy": "human",
+      "messages": [
+        {
+          "id": "eW5OC-wPxI",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "Submitted the answers",
+          "at": "2026-11-29T03:59:08.727Z"
+        }
+      ]
+    },
+    {
+      "id": "m3Q4fiU6f_",
+      "anchor": {
+        "blockId": "VSSV8qFT",
+        "quote": "",
+        "ask": "known-langs",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:17.713Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "Toibb1RL0O",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "写进已定的决定（语言：Go + TS），学习路线从第 1、4 步开始",
+          "at": "2026-11-29T04:02:17.713Z"
+        }
+      ]
+    },
+    {
+      "id": "k_Hx-Vai-d",
+      "anchor": {
+        "blockId": "VSSV8qFT",
+        "quote": "",
+        "ask": "claims-source",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:17.923Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "7TxKUpaLyU",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：数据库为唯一真源；数据与隐私表、工作项同步改了",
+          "at": "2026-11-29T04:02:17.923Z"
+        }
+      ]
+    },
+    {
+      "id": "kPdClMoNEQ",
+      "anchor": {
+        "blockId": "VSSV8qFT",
+        "quote": "",
+        "ask": "query-layer",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:18.162Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "CuLM6sX5xT",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：sqlc",
+          "at": "2026-11-29T04:02:18.162Z"
+        }
+      ]
+    },
+    {
+      "id": "t1xSyh57gu",
+      "anchor": {
+        "blockId": "VSSV8qFT",
+        "quote": "",
+        "ask": "ui-kit",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:18.359Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "4z3rrofZK_",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：shadcn/ui + Tailwind，技术栈表已更新",
+          "at": "2026-11-29T04:02:18.359Z"
+        }
+      ]
+    },
+    {
+      "id": "hP50egl2z9",
+      "anchor": {
+        "blockId": "VSSV8qFT",
+        "quote": "",
+        "ask": "agent-loop",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:18.563Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "M39FbYmpbc",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：自己写薄的一层，技术栈表去掉了 Eino 备选",
+          "at": "2026-11-29T04:02:18.563Z"
+        }
+      ]
+    },
+    {
+      "id": "DXJrmR04Gt",
+      "anchor": {
+        "blockId": "VSSV8qFT",
+        "quote": "",
+        "ask": "background",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:18.787Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "G8tDJY9D4F",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：关窗后留在托盘继续跑",
+          "at": "2026-11-29T04:02:18.787Z"
+        }
+      ]
+    },
+    {
+      "id": "ayGdUUVxxT",
+      "anchor": {
+        "blockId": "VSSV8qFT",
+        "quote": "",
+        "ask": "cli",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:19.025Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "uqW2r1kN71",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：要命令行；新增「命令行做什么、怎么工作」一节",
+          "at": "2026-11-29T04:02:19.025Z"
+        }
+      ]
+    },
+    {
+      "id": "xBb8BPTqLn",
+      "anchor": {
+        "blockId": "8mA5iWI1",
+        "quote": "",
+        "ask": "dist-friends",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:19.242Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "KUPLNBoQsx",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：ad hoc 签名安装包",
+          "at": "2026-11-29T04:02:19.242Z"
+        }
+      ]
+    },
+    {
+      "id": "OIaEnnyMvP",
+      "anchor": {
+        "blockId": "8mA5iWI1",
+        "quote": "",
+        "ask": "multi-direction",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:19.449Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "62QCaUj90N",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：支持多个求职方向",
+          "at": "2026-11-29T04:02:19.449Z"
+        }
+      ]
+    },
+    {
+      "id": "p0CF84nWxK",
+      "anchor": {
+        "blockId": "8mA5iWI1",
+        "quote": "",
+        "ask": "ui-lang",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:19.647Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "t7cbl2MtpJ",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：只做中文",
+          "at": "2026-11-29T04:02:19.647Z"
+        }
+      ]
+    },
+    {
+      "id": "61WgbNkYdZ",
+      "anchor": {
+        "blockId": "QU8EBXjd",
+        "quote": "",
+        "ask": "llm-provider",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:19.846Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "zPbJVxS8Pp",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：OpenAI 兼容 + Anthropic",
+          "at": "2026-11-29T04:02:19.846Z"
+        }
+      ]
+    },
+    {
+      "id": "f96EQp-VZS",
+      "anchor": {
+        "blockId": "QU8EBXjd",
+        "quote": "",
+        "ask": "who-pays",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:20.045Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "FKw-vKH4vI",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：每人自己的 key",
+          "at": "2026-11-29T04:02:20.045Z"
+        }
+      ]
+    },
+    {
+      "id": "7rZi7VBrO4",
+      "anchor": {
+        "blockId": "QU8EBXjd",
+        "quote": "",
+        "ask": "per-task-model",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:20.246Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "BBCrnPVyDR",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：按任务分模型",
+          "at": "2026-11-29T04:02:20.246Z"
+        }
+      ]
+    },
+    {
+      "id": "GhMSD4rgVl",
+      "anchor": {
+        "blockId": "QU8EBXjd",
+        "quote": "",
+        "ask": "budget-cap",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:20.446Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "JefMARTc6W",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：每月上限，到了就停",
+          "at": "2026-11-29T04:02:20.446Z"
+        }
+      ]
+    },
+    {
+      "id": "3syVVykzw_",
+      "anchor": {
+        "blockId": "QU8EBXjd",
+        "quote": "",
+        "ask": "redact-org",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:20.644Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "dMTuQJFGrK",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：默认原样发，可按条换代号",
+          "at": "2026-11-29T04:02:20.644Z"
+        }
+      ]
+    },
+    {
+      "id": "PJUk_fNTu2",
+      "anchor": {
+        "blockId": "x-YdE-Pl",
+        "quote": "",
+        "ask": "secrets-store",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:20.845Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "axnC5mVr4I",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：本机 0600 文件，不进钥匙串、不进备份；技术栈表已更新",
+          "at": "2026-11-29T04:02:20.845Z"
+        }
+      ]
+    },
+    {
+      "id": "9sb5czANGn",
+      "anchor": {
+        "blockId": "x-YdE-Pl",
+        "quote": "",
+        "ask": "db-encrypt",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:21.047Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "tS2HW0lt3Z",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：只加密敏感字段",
+          "at": "2026-11-29T04:02:21.047Z"
+        }
+      ]
+    },
+    {
+      "id": "HKMVoQ7Qxr",
+      "anchor": {
+        "blockId": "x-YdE-Pl",
+        "quote": "",
+        "ask": "backup",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:21.250Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "IG48PJVAUA",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：VACUUM INTO 定期备份到指定文件夹",
+          "at": "2026-11-29T04:02:21.250Z"
+        }
+      ]
+    },
+    {
+      "id": "VQFJoKxkVx",
+      "anchor": {
+        "blockId": "QlS-uRcd",
+        "quote": "",
+        "ask": "spike-now",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:21.450Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "XIMpWNLgaD",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：敲定期间先做 MyGo 验证（开工前先给说明，等你点头）",
+          "at": "2026-11-29T04:02:21.450Z"
+        }
+      ]
+    },
+    {
+      "id": "rZP4tsR079",
+      "anchor": {
+        "blockId": "QlS-uRcd",
+        "quote": "",
+        "ask": "framework-fallback",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:21.653Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "NDpPSsJTn6",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：先补 MyGo，补不了外接 Chrome / Edge",
+          "at": "2026-11-29T04:02:21.653Z"
+        }
+      ]
+    },
+    {
+      "id": "EvEA5kKvRm",
+      "anchor": {
+        "blockId": "QlS-uRcd",
+        "quote": "",
+        "ask": "frontend",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:21.854Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "dk-yXOtgQd",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：React",
+          "at": "2026-11-29T04:02:21.854Z"
+        }
+      ]
+    },
+    {
+      "id": "1r_oFpqnpe",
+      "anchor": {
+        "blockId": "QlS-uRcd",
+        "quote": "",
+        "ask": "visual",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:22.053Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "0kRiprAHTo",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：沿用旧版墨色 + 纸色 + 一处朱红",
+          "at": "2026-11-29T04:02:22.053Z"
+        }
+      ]
+    },
+    {
+      "id": "gJZtqkL-ZC",
+      "anchor": {
+        "blockId": "K2KqnoOt",
+        "quote": "",
+        "ask": "voice-route",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-29T04:02:22.253Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "5oXSnqAY8Q",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已定：分段拼；技术栈、interview 两处去掉了「待定」",
+          "at": "2026-11-29T04:02:22.253Z"
+        }
+      ]
+    },
+    {
+      "id": "P5g4nH2gho",
+      "anchor": {
+        "blockId": "IYT_RPUT",
+        "quote": ""
+      },
+      "status": "resolved",
+      "statusAt": "2026-11-29T16:28:46.826Z",
+      "statusBy": "agent",
+      "statusName": "Claude Code",
+      "messages": [
+        {
+          "id": "RwbHTZR4mN",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "mac测试，然后windows我也有可以测试，mac测试完Mygo打包一个windows",
+          "at": "2026-11-29T15:51:07.371Z"
+        },
+        {
+          "id": "XuvsHS5S5M",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已改：先在 Mac 上做和测，测完用 MyGo 打包 Windows 版，在你的 Windows 电脑上测。开发顺序加了第 14 步「Windows 版」，列出要换的：WebView2（会话要 1.0.1185 以上的运行时）、Windows 自带的简历字体并重跑回读闸门、截图识别换 Windows.Media.Ocr、密钥文件权限、%APPDATA%、托盘和录音实测、SmartScreen。验收规范加了第 14 步 WIN-01 到 WIN-10。",
+          "at": "2026-11-29T16:28:46.528Z"
+        }
+      ]
+    },
+    {
+      "id": "T_vSYx1nNy",
+      "anchor": {
+        "blockId": "MXrjlCwv",
+        "quote": ""
+      },
+      "status": "resolved",
+      "statusAt": "2026-11-29T16:28:47.358Z",
+      "statusBy": "agent",
+      "statusName": "Claude Code",
+      "messages": [
+        {
+          "id": "YMfAb8Ppul",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "建档入口可以；几个按你推荐的来",
+          "at": "2026-11-29T15:52:43.557Z"
+        },
+        {
+          "id": "auZzMn0hFR",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "收到。这一组之前已经都标了「11-29 定」，按推荐的记录在案，不用再改。",
+          "at": "2026-11-29T16:28:47.082Z"
+        }
+      ]
+    },
+    {
+      "id": "WZ4SKeaFaJ",
+      "anchor": {
+        "blockId": "ZmiBH4xw",
+        "quote": ""
+      },
+      "status": "resolved",
+      "statusAt": "2026-11-29T16:28:47.886Z",
+      "statusBy": "agent",
+      "statusName": "Claude Code",
+      "messages": [
+        {
+          "id": "lrM0ApRFT1",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "可以加一个收藏，就是重点关注的心仪目标",
+          "at": "2026-11-29T15:53:26.839Z"
+        },
+        {
+          "id": "GjNj5R7cFY",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已加「收藏」：岗位和公司都能加星。收藏的岗位不自动归档，过期检查每天都查；收藏的公司官网有新岗位、网申开放或截止临近时进「待处理」；岗位页有「收藏」筛选；限投提醒把收藏的岗位算进去；不改打分。表加了 starred_at，验收加了 JOB-23，原型「岗位 · 收藏」画了星标和筛选。原来那条「一键收藏」改叫「一键存进岗位库」，免得混。",
+          "at": "2026-11-29T16:28:47.667Z"
+        }
+      ]
+    },
+    {
+      "id": "s-KdlXmvrg",
+      "anchor": {
+        "blockId": "NBu9s1CB",
+        "quote": ""
+      },
+      "status": "resolved",
+      "statusAt": "2026-11-29T16:28:48.309Z",
+      "statusBy": "agent",
+      "statusName": "Claude Code",
+      "messages": [
+        {
+          "id": "tH102Mam2T",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "感觉这个网申不能像旧版本一样每个网站去兼容，得让Agent有自己处理的能力（对一个网站能找到简历投递入口，能自己填写正确信息，而不是要靠我去做每一个网站都兼容）",
+          "at": "2026-11-29T15:56:44.334Z"
+        },
+        {
+          "id": "-jELtTfE6e",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已改成网申助手，不再按网站写适配（只有 BOSS 是例外，它是聊天平台）。做法见「网申助手与站点经验」：助手从岗位链接或公司名出发找到投递入口，要登录时停下等你，上传简历、按段添加经历、填表、逐格读回，停在提交前。模型只看页面结构，看不到你的值；提交类按钮由代码拦，不靠模型自觉。跑通一次存成站点经验，同一网申系统的公司共用，下次先按经验走，对不上再交回助手；卡住了切复制模式。字节、Moka、北森、飞书招聘只当测试样本，另做一个本机假招聘网站放难填的控件。验收改了 APP-15、BRW-05，加了 APP-38、APP-39。",
+          "at": "2026-11-29T16:28:48.092Z"
+        }
+      ]
+    },
+    {
+      "id": "gvAu1LMk2a",
+      "anchor": {
+        "blockId": "IcOvSpO0",
+        "quote": ""
+      },
+      "status": "resolved",
+      "statusAt": "2026-11-29T16:28:48.778Z",
+      "statusBy": "agent",
+      "statusName": "Claude Code",
+      "messages": [
+        {
+          "id": "sDscN3iwrH",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "打招呼可以附带简历快照（图片）",
+          "at": "2026-11-29T15:57:36.420Z"
+        },
+        {
+          "id": "xzsFSduhA-",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已加：打招呼可以附这次定制简历第一页的图片，电话、邮箱默认打码（位置取预览版里的标记），跟招呼语一起按自动化级别发，发出的图片进快照。BOSS 在 HR 回复前让不让发图要在第 1 步实测，不让就等回复后再发。验收 APP-40、MYGO-15。",
+          "at": "2026-11-29T16:28:48.518Z"
+        }
+      ]
+    },
+    {
+      "id": "3NGBDD-qsR",
+      "anchor": {
+        "blockId": "K2KqnoOt",
+        "quote": ""
+      },
+      "status": "resolved",
+      "statusAt": "2026-11-29T16:28:49.261Z",
+      "statusBy": "agent",
+      "statusName": "Claude Code",
+      "messages": [
+        {
+          "id": "f1ZCvKyRRz",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "那可能需要调研一下实时语音对话的项目，可以慢一点，但是语音对话需要智能，不能太慢",
+          "at": "2026-11-29T15:58:41.915Z"
+        },
+        {
+          "id": "89zXxtNxAp",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "调研完了，结论写在「架构细节 · 实时语音面试」：分段拼（流式转写 → 脱敏 → 文本模型 → 逐句合成），不用框架、不带本地模型；目标是说完到出声中位数 1.5 秒、九成 2.5 秒，靠逐句合成、垫话、提前开跑把等待藏起来；聪明的推理放到后台异步做。按你说的亮点，实时语音进了第一版，文字追问保留。一个新问题：OpenAI 不支持在中国大陆调用，所以在「第四轮」重新问了默认语音服务商（推荐阿里云百炼）。第 1 步先做延迟原型（MYGO-18），验收加了 INT-20 到 INT-26。",
+          "at": "2026-11-29T16:28:49.027Z"
+        }
+      ]
+    },
+    {
+      "id": "8hmiXQyK65",
+      "anchor": {
+        "blockId": "S11DxazY",
+        "quote": ""
+      },
+      "status": "resolved",
+      "statusAt": "2026-11-29T16:28:49.684Z",
+      "statusBy": "agent",
+      "statusName": "Claude Code",
+      "messages": [
+        {
+          "id": "jtKfwwz1pd",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "可以通过web search收集简历相关的材料来进行问询，并根据用户的回答进行追问",
+          "at": "2026-11-29T16:00:17.734Z"
+        },
+        {
+          "id": "0W5hfGpzza",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已加「联网找材料来问」：开场前按简历里的技术和目标公司搜官方文档、技术文章、面经，整理成带出处的问题池，面试中按你的回答追问，可以引用这些材料。搜索词只用技术名词和公司名；搜索在开场前做完，面试中不等搜索，免得卡顿。验收 INT-19。",
+          "at": "2026-11-29T16:28:49.470Z"
+        }
+      ]
+    },
+    {
+      "id": "YqAaGdP1gc",
+      "anchor": {
+        "blockId": "dEg55CC_",
+        "quote": ""
+      },
+      "status": "resolved",
+      "statusAt": "2026-11-29T16:28:50.111Z",
+      "statusBy": "agent",
+      "statusName": "Claude Code",
+      "messages": [
+        {
+          "id": "t8lSisB13z",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "可以在APP中做一个日程看板",
+          "at": "2026-11-29T16:00:43.701Z"
+        },
+        {
+          "id": "Dm_X1stzfa",
+          "author": "human",
+          "name": "XiaoLiang",
+          "avatar": "/api/avatar/gravatar/dd78910995e1c7b245dc5de2e8e4fbcb60d8f45a61ab39bd38f06c39ec316c5c",
+          "text": "就不导入到 系统日历了",
+          "at": "2026-11-29T16:01:03.672Z"
+        },
+        {
+          "id": "TC9f92Q6IU",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已改：App 里单独做「日程」页，侧栏在「面试」和「进度」之间；按周看，也能切月；列网申截止、笔试 / 测评、面试、Offer 答复截止和你自己加的事项，每项能点开来源，提醒走 App 通知，面试护盾按它的时段开。不再导出 .ics。表加了 agenda_items，原型加了「日程看板」，验收 PRG-17 改了。",
+          "at": "2026-11-29T16:28:49.892Z"
+        }
+      ]
+    },
+    {
+      "id": "kq9hLMUeCP",
+      "anchor": {
+        "blockId": "K2KqnoOt",
+        "quote": "",
+        "ask": "voice-provider",
+        "choice": "bailian",
+        "answer": null
+      },
+      "status": "open",
+      "statusAt": "2026-11-30T08:58:36.836Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "itDRJNzybO",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "Answered voice-provider",
+          "at": "2026-11-30T08:58:36.836Z"
+        }
+      ]
+    },
+    {
+      "id": "vdKpZzHmcQ",
+      "anchor": {
+        "blockId": "K2KqnoOt",
+        "quote": "",
+        "ask": "voice-provider",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-30T08:58:39.275Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "4qo4xl4gd9",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "已写进「第四轮」和「架构细节 · 实时语音面试」：默认百炼，fun-asr-realtime 转写、cosyvoice-v3-flash 合成",
+          "at": "2026-11-30T08:58:39.275Z"
+        }
+      ]
+    },
+    {
+      "id": "sEOUm0HvMB",
+      "anchor": {
+        "blockId": "wEhwsm36",
+        "quote": "",
+        "ask": "tpl-engine",
+        "choice": "typst-all",
+        "answer": null
+      },
+      "status": "open",
+      "statusAt": "2026-11-30T09:03:02.938Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "d1iQVXdimD",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "Answered tpl-engine",
+          "at": "2026-11-30T09:03:02.938Z"
+        }
+      ]
+    },
+    {
+      "id": "36pGxXMB02",
+      "anchor": {
+        "blockId": "wEhwsm36",
+        "quote": "",
+        "ask": "tpl-concise-license",
+        "choice": "drop",
+        "answer": null
+      },
+      "status": "open",
+      "statusAt": "2026-11-30T09:03:03.171Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "BSwrt1CQp_",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "Answered tpl-concise-license",
+          "at": "2026-11-30T09:03:03.171Z"
+        }
+      ]
+    },
+    {
+      "id": "C9P18NVeVL",
+      "anchor": {
+        "blockId": "wEhwsm36",
+        "quote": "",
+        "ask": "tpl-engine",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-30T09:06:30.933Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "nH7DtE8ylV",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "只带 Typst：四套模板照原版的版式用 Typst 重写，和 LaTeX 原版的渲染图并排对照验收；Tectonic 从打包、轻量目标、SQL 注释和第 1 步里去掉",
+          "at": "2026-11-30T09:06:30.933Z"
+        }
+      ]
+    },
+    {
+      "id": "xQfaghsNh0",
+      "anchor": {
+        "blockId": "wEhwsm36",
+        "quote": "",
+        "ask": "tpl-concise-license",
+        "note": true
+      },
+      "status": "open",
+      "statusAt": "2026-11-30T09:06:31.146Z",
+      "statusBy": "agent",
+      "messages": [
+        {
+          "id": "60lEPsP-9r",
+          "author": "agent",
+          "name": "Claude Code",
+          "text": "简明不用：模板、SQL 的 CHECK、原型「版式」弹层都改成四套；「没选的」里记了原因",
+          "at": "2026-11-30T09:06:31.146Z"
+        }
+      ]
+    }
+  ]
+}

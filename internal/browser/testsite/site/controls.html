@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>特殊控件</title></head>
+<body>
+<main>
+  <h1>特殊控件</h1>
+  <section aria-label="教育资料">
+    <label for="college">学校</label>
+    <input id="college" role="combobox" aria-autocomplete="list" aria-controls="schools" aria-expanded="false">
+    <div id="schools" role="listbox" hidden></div>
+    <label for="date">毕业日期</label><input id="date" type="date">
+    <label for="degree">学历</label>
+    <select id="degree">
+      <option value="">请选择</option><option value="ba">本科</option><option value="ma">硕士</option>
+    </select>
+  </section>
+  <section aria-label="附件">
+    <div data-dropzone role="group" aria-label="拖放简历" aria-controls="resume">拖放简历</div>
+    <input id="resume" type="file" hidden accept="application/pdf">
+  </section>
+</main>
+<script>
+  const college = document.querySelector("#college");
+  const options = document.querySelector("#schools");
+  let timer;
+  college.addEventListener("input", () => {
+    clearTimeout(timer);
+    options.replaceChildren();
+    timer = setTimeout(() => {
+      if (!college.value.includes("北京")) return;
+      for (const name of ["北京大学医学部", "北京大学"]) {
+        const entry = document.createElement("div");
+        entry.setAttribute("role", "option");
+        entry.textContent = name;
+        entry.addEventListener("click", () => {
+          college.value = name;
+          college.setAttribute("aria-expanded", "false");
+          options.hidden = true;
+        });
+        options.append(entry);
+      }
+      options.hidden = false;
+      college.setAttribute("aria-expanded", "true");
+    }, 80);
+  });
+  document.querySelector("#resume").addEventListener("change", async e => {
+    const pdf = e.target.files[0];
+    const status = document.querySelector("main").dataset;
+    status.pdfType = pdf.type;
+    status.pdfHeader = await pdf.slice(0, 5).text();
+    status.pdfSize = String(pdf.size);
+  });
+</script>
+</body>
+</html>

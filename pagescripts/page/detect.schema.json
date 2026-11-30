@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["kind","detail"],"properties":{"kind":{"enum":["","captcha","slider","sms","quota"]},"detail":{"type":"string","maxLength":100}}}

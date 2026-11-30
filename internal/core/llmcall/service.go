@@ -1,0 +1,290 @@
+package llmcall
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"cv/internal/applog"
+	"cv/internal/core/proposals"
+	"cv/internal/llm"
+	"cv/internal/llm/redact"
+	"cv/internal/secrets"
+	"cv/internal/store"
+)
+
+type Withdrawer interface {
+	Withdraw(ctx context.Context, dedupeKey string) error
+}
+
+type Queue interface {
+	Resume(ctx context.Context, id int64) error
+}
+
+type ProviderFactory func(name string, config llm.ProviderConfig) (llm.Provider, error)
+
+type Deps struct {
+	DB         *store.DB
+	Secrets    *secrets.File
+	Sealer     redact.Sealer
+	Registry   redact.Registry
+	Proposals  proposals.Creator
+	Withdrawer Withdrawer
+	Queue      Queue
+	Log        *applog.Logger
+	Now        func() time.Time
+	Providers  ProviderFactory
+	RetryBase  time.Duration
+}
+
+type Service struct {
+	deps          Deps
+	mu            sync.Mutex
+	providerEpoch map[string]uint64
+
+	wake        chan struct{}
+	cancel      context.CancelFunc
+	unsubscribe func()
+	done        chan struct{}
+}
+
+var _ Caller = (*Service)(nil)
+
+func New(deps Deps) (*Service, error) {
+	if deps.DB == nil || deps.Secrets == nil || deps.Sealer == nil ||
+		deps.Proposals == nil || deps.Withdrawer == nil || deps.Queue == nil {
+		return nil, errors.New("模型调用需要数据库、密钥、加密器、卡片和队列")
+	}
+	if deps.Registry == nil {
+		deps.Registry = deps.DB.Registry(deps.Sealer)
+	}
+	if deps.Now == nil {
+		deps.Now = time.Now
+	}
+	if deps.Log == nil {
+		var err error
+		deps.Log, err = applog.New(deps.DB.Layout.Logs, redact.MaskForLog, deps.Now)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if deps.Providers == nil {
+		deps.Providers = func(name string, config llm.ProviderConfig) (llm.Provider, error) {
+			return llm.NewProvider(name, config, nil)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &Service{
+		deps: deps, providerEpoch: make(map[string]uint64),
+		wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{}),
+	}
+	s.unsubscribe = deps.DB.Subscribe(func(change store.Change) {
+		if change.Table == "tasks" {
+			s.wakeRecovery()
+		}
+	})
+	go s.runRecovery(ctx)
+	s.wakeRecovery()
+	return s, nil
+}
+
+func (s *Service) Close() {
+	s.unsubscribe()
+	s.cancel()
+	<-s.done
+}
+
+func (s *Service) Settings() *Settings { return &Settings{service: s} }
+
+func (s *Service) Session(ctx context.Context, scope redact.Scope) (*redact.Session, error) {
+	options, err := s.redactOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// 对照表按范围复用。重新打开才能读到最新的登记值和并行调用写入的编号。
+	return redact.Open(ctx, scope, s.deps.DB, s.deps.Registry, s.deps.Sealer, options)
+}
+
+func (s *Service) Call(ctx context.Context, req Request) (Result, error) {
+	return s.call(ctx, req, llm.ModelRef{})
+}
+
+const connectionTask llm.Task = "models.connection_test"
+
+type generateFunc func(context.Context, llm.ProviderRequest, func(string) error) (llm.ProviderResponse, error)
+
+func (fn generateFunc) Generate(ctx context.Context, in llm.ProviderRequest, emit func(string) error) (llm.ProviderResponse, error) {
+	return fn(ctx, in, emit)
+}
+
+func (s *Service) call(ctx context.Context, req Request, probe llm.ModelRef) (Result, error) {
+	call := req.Call
+	if strings.TrimSpace(call.TraceID) == "" {
+		call.TraceID = "llm-" + rand.Text()
+	}
+	budgetErr := s.checkBudget(ctx)
+	logMask, err := redact.NewLogMasker(context.WithoutCancel(ctx), s.deps.Registry, redact.Options{})
+	if err != nil {
+		return Result{}, errors.Join(budgetErr, err)
+	}
+	trace := func(msg string) error {
+		return s.deps.Log.Log(context.WithoutCancel(ctx), logMask(call.TraceID), slog.LevelInfo, logMask(msg))
+	}
+	if err := trace("查本月花费"); err != nil || budgetErr != nil {
+		return Result{}, errors.Join(budgetErr, err)
+	}
+
+	config, err := s.snapshot(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	probing := probe != (llm.ModelRef{})
+	if probing {
+		config.routing = llm.Routing{Tasks: map[llm.Task]llm.TaskRoute{connectionTask: {Model: probe}}}
+	}
+	primary, fallback, err := config.routing.Resolve(call.Task)
+	if err != nil {
+		return Result{}, err
+	}
+
+	if err := trace("脱敏"); err != nil {
+		return Result{}, err
+	}
+	session, err := s.Session(ctx, req.Scope)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := maskRequest(ctx, session, &call); err != nil {
+		return Result{}, err
+	}
+	call.Restorer = session
+
+	bill := callBill{known: true}
+	var sent, sentLogged bool
+	var probeErr error
+	var providerErr *llm.ProviderError
+	gateway := llm.Gateway{
+		Routing: config.routing, Prices: config.prices,
+		Providers: make(map[string]llm.Provider), RetryBase: s.deps.RetryBase,
+		Record: func(ctx context.Context, record llm.UsageRecord) error {
+			// 网关把适配器提前拒绝也视为一次尝试，账本只记真正发出的请求。
+			if !sent {
+				return nil
+			}
+			sent = false
+			return s.recordUsage(ctx, record, config.rates, &bill)
+		},
+	}
+	for _, model := range []llm.ModelRef{primary, fallback} {
+		name := model.Provider
+		if name == "" || gateway.Providers[name] != nil {
+			continue
+		}
+		var backend llm.Provider
+		providerConfig, configured := config.providers[name]
+		gateway.Providers[name] = generateFunc(func(ctx context.Context, in llm.ProviderRequest, emit func(string) error) (llm.ProviderResponse, error) {
+			providerErr = nil
+			if !probing {
+				if err := s.checkProvider(ctx, name, call.TaskID); err != nil {
+					return llm.ProviderResponse{}, err
+				}
+			}
+			if req.Background && !hasPrice(config.prices[in.Model]) {
+				return llm.ProviderResponse{}, ErrUnknownPrice
+			}
+			if !configured {
+				return llm.ProviderResponse{}, fmt.Errorf("模型服务商 %q 尚未配置", name)
+			}
+			if backend == nil {
+				var createErr error
+				backend, createErr = s.deps.Providers(name, providerConfig)
+				if createErr != nil {
+					errors.As(createErr, &providerErr)
+					return llm.ProviderResponse{}, createErr
+				}
+				if backend == nil {
+					return llm.ProviderResponse{}, errors.New("未能建立模型服务商连接")
+				}
+			}
+			if !sentLogged {
+				if err := trace("发送"); err != nil {
+					return llm.ProviderResponse{}, err
+				}
+				sentLogged = true
+			}
+			if err := ctx.Err(); err != nil {
+				return llm.ProviderResponse{}, err
+			}
+			sent = true
+			response, err := backend.Generate(ctx, in, emit)
+			errors.As(err, &providerErr)
+			if probing && err != nil {
+				var incomplete *llm.IncompleteOutputError
+				if errors.As(err, &incomplete) {
+					return response, nil // 一个 token 达到输出上限也能证明连接可用。
+				}
+				probeErr = err
+				return response, errors.New("连接测试失败") // 网关只发送这一次。
+			}
+			return response, err
+		})
+	}
+
+	answer, callErr := gateway.Call(ctx, call)
+	result := Result{
+		Masked: answer.Message, Model: answer.Model, ModelChange: answer.ModelChange,
+		PromptVersion: answer.PromptVersion, StopReason: answer.StopReason, Usage: answer.Usage,
+		CostMicroCNY: bill.cost(),
+	}
+	if providerErr != nil && isBlocking(providerErr.Kind) {
+		blockErr := s.blockProvider(context.WithoutCancel(ctx), answer.Model, config.providers[answer.Model.Provider], config.epochs[answer.Model.Provider], call.TaskID, providerErr)
+		callErr = errors.Join(blockErr, callErr)
+	}
+	if probeErr != nil {
+		callErr = errors.Join(probeErr, callErr)
+	}
+	if answer.Attempt == 0 || !sentLogged {
+		return result, callErr
+	}
+
+	var invalid *llm.StructuredOutputError
+	if callErr == nil || errors.As(callErr, &invalid) {
+		callErr = errors.Join(callErr, trace("校验结构"))
+	}
+	if callErr != nil && (len(call.OutputSchema) != 0 || answer.Text() == "") {
+		return result, callErr
+	}
+
+	restoreLogErr := trace("还原占位符")
+	var restoreErr error
+	if len(answer.JSON) > 0 {
+		result.JSON, restoreErr = restoreJSON(session, answer.JSON)
+		result.Text = string(result.JSON)
+	} else {
+		result.Text, restoreErr = session.Restore(answer.Text())
+	}
+	if err := errors.Join(callErr, restoreLogErr, restoreErr); err != nil {
+		return result, err
+	}
+	if req.Gate == nil {
+		if err := trace("过闸门（跳过）"); err != nil {
+			return result, err
+		}
+	} else {
+		if err := trace("过闸门"); err != nil {
+			return result, err
+		}
+		if err := req.Gate(ctx, result.Text); err != nil {
+			return result, &GateError{Err: err}
+		}
+	}
+	if probing {
+		return result, s.recoverProvider(ctx, probe.Provider, config.providers[probe.Provider], config.epochs[probe.Provider])
+	}
+	return result, nil
+}

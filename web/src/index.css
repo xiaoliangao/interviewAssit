@@ -1,0 +1,287 @@
+/* 颜色、字号、间距、圆角见仓库根目录的 DESIGN.md；这里只出现那份表里的颜色值。 */
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --t1: #181818;
+  --t2: #6a6a6a;
+  --bg: #ffffff;
+  --bg-list: #fafafa;
+  --bg-side: rgba(238, 238, 238, 0.86);
+  --fill: #f2f2f2;
+  --fill-hover: #e9e9e9;
+  --hover: rgba(0, 0, 0, 0.025);
+  --sel: rgba(0, 0, 0, 0.06);
+  --seal: #c23b22;
+  --on-ink: #ffffff;
+  --ink-press: #000000;
+  --raised: #ffffff;
+  --edge: rgba(0, 0, 0, 0.06);
+  --shade: rgba(0, 0, 0, 0.08);
+  --scroll: rgba(0, 0, 0, 0.22);
+  --mark: rgba(0, 0, 0, 0.14);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --sans: "Geist Variable", "PingFang SC", -apple-system, "Microsoft YaHei", sans-serif;
+  --mono: "Geist Mono Variable", ui-monospace, Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --t1: #ededed;
+    --t2: #9a9a9a;
+    --bg: #1e1e1e;
+    --bg-list: #232323;
+    --bg-side: rgba(40, 40, 40, 0.86);
+    --fill: rgba(255, 255, 255, 0.08);
+    --fill-hover: rgba(255, 255, 255, 0.12);
+    --hover: rgba(255, 255, 255, 0.04);
+    --sel: rgba(255, 255, 255, 0.08);
+    --seal: #ef6a52;
+    --on-ink: #181818;
+    --ink-press: #ffffff;
+    --raised: #2c2c2c;
+    --edge: rgba(255, 255, 255, 0.08);
+    --shade: rgba(0, 0, 0, 0.4);
+    --scroll: rgba(255, 255, 255, 0.24);
+    --mark: rgba(255, 255, 255, 0.18);
+  }
+}
+
+/* 选了主题色（设置 · 外观）：窗口底色由 --field 画，侧栏透出底色，列表栏和助手面板半透明；详情区照旧不透明 */
+:root[data-field] {
+  --bg-side: transparent;
+  --bg-list: color-mix(in oklab, #fafafa 68%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-field] {
+    --bg-list: color-mix(in oklab, #232323 74%, transparent);
+  }
+}
+
+/* 窗口底色和色盘预览共用：主题色 + 一层本机生成的噪点 */
+.theme-field {
+  background: var(--field);
+}
+.theme-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+  opacity: var(--grain, 0);
+}
+
+/* App 里侧栏透出系统半透明材质 */
+:root[data-vibrancy] {
+  --bg-side: transparent;
+}
+
+@theme inline {
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+  --color-t1: var(--t1);
+  --color-t2: var(--t2);
+  --color-bg: var(--bg);
+  --color-bg-list: var(--bg-list);
+  --color-bg-side: var(--bg-side);
+  --color-fill: var(--fill);
+  --color-fill-hover: var(--fill-hover);
+  --color-hover: var(--hover);
+  --color-sel: var(--sel);
+  --color-mark: var(--mark);
+  --color-seal: var(--seal);
+  --color-on-ink: var(--on-ink);
+  --color-ink-press: var(--ink-press);
+  --color-raised: var(--raised);
+  --color-edge: var(--edge);
+  --ease-ui: var(--ease);
+
+  /* shadcn/ui 组件用的名字，映射到上面的变量 */
+  --color-background: var(--bg);
+  --color-foreground: var(--t1);
+  --color-card: var(--bg);
+  --color-card-foreground: var(--t1);
+  --color-popover: var(--raised);
+  --color-popover-foreground: var(--t1);
+  --color-primary: var(--t1);
+  --color-primary-foreground: var(--on-ink);
+  --color-secondary: var(--fill);
+  --color-secondary-foreground: var(--t1);
+  --color-muted: var(--fill);
+  --color-muted-foreground: var(--t2);
+  --color-accent: var(--sel);
+  --color-accent-foreground: var(--t1);
+  --color-destructive: var(--seal);
+  --color-border: var(--edge);
+  --color-input: var(--edge);
+  --color-ring: var(--t1);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font: 400 14px/20px var(--sans);
+  color: var(--t1);
+  background: transparent;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+/* 用户内容和输入框里的字可以选 */
+input,
+textarea,
+.selectable {
+  user-select: text;
+}
+
+.drag {
+  --app-region: drag;
+}
+
+.no-drag {
+  --app-region: no-drag;
+}
+
+/* 滚动条：5px 圆头、无轨道。WKWebView 里自绘的滚动条不随属性变化重画，所以不做「滚动时才出现」，一直显示 */
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+  background: transparent;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  min-height: 40px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+  background-color: var(--scroll);
+}
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--t2);
+}
+
+/* 助手的卡通形象（右下角的呼出按钮，web/src/assistant/Launcher.tsx）：轻轻浮动、影子跟着缩放、偶尔眨眼；
+   助手在干活时眼睛左右看，头上的「…」一闪一闪。悬停时歪一下头，按下缩到 95%。减少动态效果时全停（见文末） */
+@keyframes mascot-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+@keyframes mascot-shadow {
+  0%,
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scaleX(0.82);
+    opacity: 0.7;
+  }
+}
+@keyframes mascot-blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes mascot-look {
+  0%,
+  100% {
+    transform: translateX(-2px);
+  }
+  50% {
+    transform: translateX(2px);
+  }
+}
+@keyframes mascot-dot {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.mascot {
+  overflow: visible;
+  transition: transform 120ms var(--ease);
+}
+.mascot-body,
+.mascot-shadow,
+.mascot-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.mascot-body {
+  animation: mascot-bob 3.2s var(--ease) infinite;
+}
+.mascot-shadow {
+  animation: mascot-shadow 3.2s var(--ease) infinite;
+}
+.mascot-eyes {
+  animation: mascot-blink 4.8s linear infinite;
+}
+.mascot[data-thinking] .mascot-eyes {
+  animation: mascot-look 1.4s var(--ease) infinite;
+}
+.mascot-dot {
+  animation: mascot-dot 960ms var(--ease) infinite;
+}
+.launcher:hover .mascot {
+  transform: rotate(-8deg);
+}
+.launcher:active .mascot {
+  transform: scale(0.95);
+}
+
+/* 助手浮窗打开：从呼出按钮那一角淡入、微微放大，200ms */
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+.panel-in {
+  animation: panel-in 200ms var(--ease);
+}
+
+/* 拖栏宽时整页都是左右箭头，免得指针划过按钮时变样 */
+:root[data-resizing],
+:root[data-resizing] * {
+  cursor: col-resize !important;
+}
+
+.num {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation-duration: 0s !important;
+  }
+}

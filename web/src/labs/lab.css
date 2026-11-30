@@ -1,0 +1,255 @@
+/* 第 1 步的两个验证台（简历排版、实时语音）。正式的简历页、面试页做出来后删掉。颜色只用 DESIGN.md 的变量。
+   参数和结果在右边的检查器（.lab-side，order 2），左边是排版预览 / 对话记录。 */
+.lab {
+  position: relative;
+  display: grid;
+  height: 100%;
+  min-height: 0;
+}
+.lab .lab-side {
+  order: 2;
+  background: var(--bg-list);
+  padding: 0 20px 20px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.lab .lab-side h2 {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--t2);
+  margin: 0 0 8px;
+}
+.lab .seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  background: var(--fill);
+  border-radius: 8px;
+}
+.lab .seg button {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--t2);
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 6px;
+}
+.lab .seg button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--t1);
+  font-weight: 500;
+  box-shadow: 0 0 0 0.5px var(--edge), 0 1px 2px var(--shade);
+}
+.lab .templates {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lab .templates button {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--t1);
+  text-align: left;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+.lab .templates button span {
+  color: var(--t2);
+  font: 400 12px/16px var(--mono);
+}
+.lab .templates button:hover {
+  background: var(--hover);
+}
+.lab .templates button[aria-pressed="true"] {
+  background: var(--sel);
+  font-weight: 500;
+}
+.lab .templates button:disabled {
+  color: var(--t2);
+}
+.lab .facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+.lab .facts dt {
+  color: var(--t2);
+}
+.lab .facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.lab .issues {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lab .issues li {
+  color: var(--seal);
+}
+.lab .stage {
+  overflow: auto;
+  padding: 0 32px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: var(--bg);
+}
+.lab .status {
+  margin: 0;
+  min-height: 20px;
+  color: var(--t2);
+}
+.lab .pdf {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+}
+/* 页面按栏宽缩放，窄的时候整页都看得到 */
+.lab .pdf .page {
+  position: relative;
+  width: 100%;
+  box-shadow: 0 0 0 0.5px var(--edge), 0 1px 2px var(--shade);
+}
+.lab .pdf .page.stale {
+  opacity: 0.55;
+  transition: opacity 120ms var(--ease);
+}
+.lab .pdf canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.lab .mark {
+  position: absolute;
+  pointer-events: none;
+}
+.lab .mark.item {
+  background: var(--hover);
+  border-radius: 2px;
+}
+.lab .mark.claim {
+  border-bottom: 1.5px solid var(--seal);
+}
+.lab textarea,
+.lab input {
+  width: 100%;
+  font: inherit;
+  color: var(--t1);
+  background: var(--fill);
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  resize: vertical;
+  outline: none;
+}
+.lab textarea:focus-visible,
+.lab input:focus-visible {
+  outline: 2px solid var(--t1);
+  outline-offset: 2px;
+}
+.lab .grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.lab .grid3 label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--t2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lab .actions {
+  display: flex;
+  gap: 8px;
+}
+.lab .actions button {
+  font: 500 14px/20px var(--sans);
+  border: 0;
+  background: var(--fill);
+  color: var(--t1);
+  border-radius: 8px;
+  height: 32px;
+  padding: 0 12px;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.lab .actions button.primary {
+  background: var(--t1);
+  color: var(--on-ink);
+}
+.lab .actions button:disabled {
+  opacity: 0.35;
+}
+.lab kbd {
+  font: 400 11px/1 var(--sans);
+  color: var(--t2);
+}
+.lab .transcript {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 720px;
+}
+.lab .transcript li {
+  line-height: 1.6;
+}
+.lab .transcript li .who {
+  display: block;
+  font-size: 12px;
+  color: var(--t2);
+}
+.lab .transcript li.draft {
+  color: var(--t2);
+}
+.lab .timing {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  align-self: flex-start;
+}
+.lab .timing:has(tbody:empty) {
+  display: none;
+}
+.lab .timing th {
+  font-weight: 500;
+  color: var(--t2);
+  font-size: 12px;
+  text-align: right;
+  padding: 4px 12px;
+}
+.lab .timing td {
+  text-align: right;
+  padding: 4px 12px;
+}
+.lab .timing tr + tr td,
+.lab .timing tbody tr td {
+  box-shadow: inset 0 0.5px 0 var(--edge);
+}
+.lab .timing th:first-child,
+.lab .timing td:first-child,
+.lab .timing th:last-child,
+.lab .timing td:last-child {
+  text-align: left;
+}
+.lab .timing td.slow {
+  color: var(--seal);
+}

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><title>招聘表单</title>
+  <style>fieldset { padding: 1rem } iframe { border: 0 }</style>
+</head>
+<body>
+<main>
+  <h1>招聘表单</h1>
+  <p data-private="private@example.com">登录资料 <span>姓名</span>、<span>candidate@example.com</span></p>
+  <h2>当前登录人：姓名 / candidate@example.com</h2>
+  <form>
+    <fieldset>
+      <legend>联系方式</legend>
+      <label for="name">候选人</label><input id="name" name="candidate" value="姓名" required>
+      <label for="phone">电话</label><input id="phone" name="phone" type="tel">
+      <label for="mail">邮件</label><input id="mail" name="mail" type="email" value="name@example.com" disabled>
+      <label for="bio">简介</label><textarea id="bio">这段表单文字应被清除</textarea>
+      <button type="button">获取验证码</button>
+    </fieldset>
+  </form>
+  <label for="jobs">搜索岗位</label><input id="jobs" type="search">
+  <iframe title="补充表单" src="child.html"></iframe>
+</main>
+<script>
+  const phone = document.querySelector("#phone");
+  Object.defineProperty(phone, "value", {
+    get() { return Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").get.call(this); },
+    set() { document.querySelector("main").dataset.observed = "shadow-setter"; }
+  });
+  phone.addEventListener("input", () => { document.querySelector("main").dataset.observed = "yes"; });
+</script>
+</body>
+</html>
