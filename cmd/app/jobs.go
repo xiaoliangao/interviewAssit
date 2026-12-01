@@ -215,6 +215,8 @@ var officialPages = map[string]string{
 	"github.token": "https://github.com/settings/personal-access-tokens/new",
 	// 设置 · 连接 · Jev（ADJ-01）：TypeSafe 控制台的密钥页
 	"jev.api_key": "https://console.typesafe.ai/keys",
+	// 设置 · 连接 · 百炼语音：北京地域的 API Key 页（实时语音只开在北京）
+	"bailian.api_key": "https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key",
 }
 
 // OpenOfficialPage 用系统浏览器打开小提示里的官方页面。

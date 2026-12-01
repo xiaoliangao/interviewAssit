@@ -234,9 +234,13 @@ func TestCallOrderRedactionAndAccounting(t *testing.T) {
 	if masked != "⟦NAME_1⟧" || restored != "金丝雀乙" {
 		t.Fatalf("登记值刷新后得到 %q、%q", masked, restored)
 	}
+	// 按美元记、没折算的（如 Jev）单列，不进人民币合计
+	_, err = app.db.InsertUsage(ctx, sqlitegen.InsertUsageParams{Kind: "llm", Task: "applier.step", Provider: "typesafe",
+		Currency: "USD", CostMicro: sql.NullInt64{Int64: 8, Valid: true}, TraceID: "jev", CreatedAt: app.now.UnixMilli()})
+	must(t, err)
 	view, err := app.s.Settings().View(ctx)
 	must(t, err)
-	if view.MonthlyCNY != "0.19" || view.LimitCNY != "100.00" || len(view.Tasks) != 18 {
+	if view.MonthlyCNY != "0.19" || view.MonthlyUSDMicro != 8 || view.LimitCNY != "100.00" || len(view.Tasks) != 18 {
 		t.Fatalf("设置页账本或任务列表错误 %+v", view)
 	}
 	for _, row := range view.Tasks {

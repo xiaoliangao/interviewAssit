@@ -806,7 +806,7 @@
         <p>花费只按人民币记</p>
       </td>
       <td>
-        <p>记原币种金额，按设置里的汇率折算；价格表里没有的模型请你填单价</p>
+        <p>记原币种金额，不折算（11-30 定）：人民币计入月度上限，美元（Jev、联网搜索）在花费里单列；价格表里没有的模型请你填单价</p>
       </td>
     </tr>
     <tr>
@@ -3435,7 +3435,7 @@ CREATE TABLE usage (                                    -- 模型、搜索、读
   cache_read_tokens INTEGER, cache_write_tokens INTEGER,  -- 前缀缓存命中按低价算
   currency TEXT NOT NULL DEFAULT &apos;CNY&apos;,             -- 服务商计价的币种
   cost_micro INTEGER,                                   -- 原币种的百万分之一；空表示单价未知
-  cost_micro_cny INTEGER,                               -- 按设置里的汇率折算，算月度上限用
+  cost_micro_cny INTEGER,                               -- 人民币计价的花费，算月度上限用；美元计价的留空，不折算（11-30 定）
   conversation_id INTEGER REFERENCES conversations(id),
   task_id INTEGER REFERENCES tasks(id),
   trace_id TEXT NOT NULL,
@@ -3781,7 +3781,7 @@ CREATE INDEX claim_sources_claim ON claim_sources(claim_id);</codeblock>
     </tr>
   </table>
   <h3 id="2KIgCQSD">实时语音面试（11-30 改：快慢脑）</h3>
-  <p id="lWMrnp9B">11-30 你改成快慢脑：快嘴负责低延迟地听和说，慢脑在幕后当主考官，两者异步配合。原来的分段拼（转写 → 文本模型 → 合成）删掉。快嘴用百炼的 <a href="https://help.aliyun.com/zh/model-studio/realtime">Qwen-Omni-Realtime</a>：北京节点，用已有的百炼 key；支持服务端断句和打断、两边的转写，会话中途可以用 <code>session.update</code> 整段替换指令，提词注入就靠它。</p>
+  <p id="lWMrnp9B">11-30 你改成快慢脑：快嘴负责低延迟地听和说，慢脑在幕后当主考官，两者异步配合。原来的分段拼（转写 → 文本模型 → 合成）删掉。快嘴用百炼的 <a href="https://help.aliyun.com/zh/model-studio/realtime">Qwen-Omni-Realtime</a>：北京节点，用百炼 key 和北京地域的业务空间 ID，在设置 · 连接里填（11-30 加「百炼语音」一项），存在本机密钥文件；支持服务端断句和打断、两边的转写，会话中途可以用 <code>session.update</code> 整段替换指令，提词注入就靠它。</p>
   <mermaid id="et6SwWqV">flowchart LR
   ui[&quot;App 前端&lt;br/&gt;麦克风 / 播放&quot;] &lt;--&gt;|&quot;音频流（全双工，Go 只转发）&quot;| mouth[&quot;快嘴&lt;br/&gt;Qwen-Omni-Realtime&quot;]
   mouth -.-&gt;|&quot;两边的转写&quot;| core[&quot;轻量调度&lt;br/&gt;路由与状态&quot;]
@@ -4228,6 +4228,10 @@ CREATE INDEX claim_sources_claim ON claim_sources(claim_id);</codeblock>
     <li><b>日程</b>（11-29 第三次审核后加）：一周七列，按时间排网申截止、笔试 / 测评、面试、Offer 答复截止和你加的事项；顶部切周 / 月、回到今天、「添加」；点一项在右侧看详情和来源，面试那项能直接生成备面简报</li>
     <li><b>资料</b>：分经历、记忆、登记、附件四段。每条经历有编号（比如 E05），打分理由、简历、复盘都引用这个编号</li>
     <li><b>设置 · 自动化</b>：网申、BOSS 打招呼、BOSS 发简历各选一级，另设每日上限；「从不自动」的几样列出来，不能改</li>
+    <li><b>设置 · 花费</b>（11-30 按你给的看板样子改）：「本月」卡写人民币合计（有美元时后面加「+ $x」，不折算）、调用次数、缓存命中率、token 构成环图（未命中输入、缓存写入、缓存命中、输出），下面是月度上限进度和三个上限（每月、助手每轮、每份网申）；另有每日趋势（按天叠柱，花费 / token 切换）、缓存命中（每天的命中率）、按任务、按模型、最近调用。只用墨色四档深浅，到上限时朱红。宽的时候分两栏，窄了单栏。不记耗时，所以没有耗时构成</li>
+    <li><b>设置 · 数据与备份</b>（11-30 加）：备份位置（默认位置或你选的文件夹，可打开、恢复默认）、最近一次备份和份数、「立即备份」；列出备份里有什么、没有什么（密钥文件不在里面）。导出 Markdown、导入 CSV 只在命令行</li>
+    <li><b>设置 · 连接</b>：邮箱、GitHub、Jev、百炼语音（11-30 加：API Key 和业务空间 ID，实时语音模拟面试用），都存在本机密钥文件</li>
+    <li><b>设置 · 通知</b>（11-30 加）：系统通知分三类各一个开关（招聘方回复、交换联系方式的请求、日程提醒），托盘「新回复时显示红点」一个开关，默认都开。关掉只是不弹系统通知，「待处理」里照样有；通知里显不显示原文在「隐私」；面试护盾开着时全部静音</li>
     <li><b>浏览器窗口</b>：左边站点列表，按三个会话分组；中间网页；右边填表面板，缺的字段在这里填，顺手存进资料</li>
     <li><b>进度</b>（第五轮加进侧栏流程组的最后）：投递、有回复、面试、offer 四个数；漏斗；按渠道和方向的回复率；接下来几天的面试和截止；本月花费。漏斗下面给一句回流结论，比如「有回复的岗位简历分平均 81，没回复的 72」，旁边一个按钮把过线分调上去</li>
     <li><b>第一次打开</b>：三步：模型、经历、目标。经历这一步导入旧简历，左边原文，右边切出来的条目，每条都是原文照抄；鼠标指到哪条，左边对应的句子就加深；勾掉的不入库</li>

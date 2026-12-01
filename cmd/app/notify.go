@@ -49,8 +49,26 @@ func (n *notifier) showBody(ctx context.Context) bool {
 	return json.Unmarshal(raw, &on) == nil && on
 }
 
+// 设置 · 通知（11-30 加）：三类系统通知和托盘红点各一个开关，默认都开；存在 settings 的 notify.<类别>。
+// 关掉某一类只是不弹系统通知，「待处理」里照样有卡片。
+var noticeKinds = []string{"hr_reply", "contact_request", "reminder"}
+
+const settingTrayDot = "notify.tray_dot"
+
+func (n *notifier) enabled(ctx context.Context, key string) bool {
+	raw, err := n.c.DB.GetSetting(ctx, key)
+	if err != nil || len(raw) == 0 {
+		return true
+	}
+	var on bool
+	return json.Unmarshal(raw, &on) != nil || on
+}
+
 func (n *notifier) Notify(ctx context.Context, x followup.Notice) {
 	if n.shielded != nil && n.shielded(ctx) {
+		return
+	}
+	if !n.enabled(ctx, "notify."+x.Kind) {
 		return
 	}
 	if checkMode() {
@@ -69,7 +87,7 @@ func (n *notifier) Notify(ctx context.Context, x followup.Notice) {
 	if err := mygo.NewNotification(opts).Show(); err != nil {
 		logf("通知：%v", err)
 	}
-	if x.Kind == "hr_reply" || x.Kind == "contact_request" {
+	if (x.Kind == "hr_reply" || x.Kind == "contact_request") && n.enabled(ctx, settingTrayDot) {
 		n.setUnread(true)
 	}
 }
@@ -146,4 +164,44 @@ func (b NoticesBinding) ShowBody(ctx context.Context) bool { return notices.show
 func (b NoticesBinding) SetShowBody(ctx context.Context, on bool) error {
 	raw, _ := json.Marshal(on)
 	return b.c.DB.PutSetting(ctx, settingShowBody, raw)
+}
+
+// NoticeSettings 是设置 · 通知的四个开关。
+type NoticeSettings struct {
+	HRReply        bool `json:"hr_reply"`
+	ContactRequest bool `json:"contact_request"`
+	Reminder       bool `json:"reminder"`
+	TrayDot        bool `json:"tray_dot"`
+}
+
+func (b NoticesBinding) Settings(ctx context.Context) NoticeSettings {
+	return NoticeSettings{
+		HRReply:        notices.enabled(ctx, "notify.hr_reply"),
+		ContactRequest: notices.enabled(ctx, "notify.contact_request"),
+		Reminder:       notices.enabled(ctx, "notify.reminder"),
+		TrayDot:        notices.enabled(ctx, settingTrayDot),
+	}
+}
+
+// SetEnabled 改一个开关：kind 是 hr_reply、contact_request、reminder 或 tray_dot。关掉托盘红点时顺手熄灭现在亮着的点。
+func (b NoticesBinding) SetEnabled(ctx context.Context, kind string, on bool) error {
+	key := settingTrayDot
+	if kind != "tray_dot" {
+		found := false
+		for _, k := range noticeKinds {
+			found = found || k == kind
+		}
+		if !found {
+			return fmt.Errorf("没有「%s」这类通知", kind)
+		}
+		key = "notify." + kind
+	}
+	raw, _ := json.Marshal(on)
+	if err := b.c.DB.PutSetting(ctx, key, raw); err != nil {
+		return err
+	}
+	if kind == "tray_dot" && !on {
+		notices.setUnread(false)
+	}
+	return nil
 }

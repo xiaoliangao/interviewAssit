@@ -58,3 +58,14 @@ func (path secretPath) Read() (map[string]json.RawMessage, error) {
 	err = json.Unmarshal(raw, &fields)
 	return fields, err
 }
+
+// CheckBailian 检查要存进 secrets.json 的百炼语音凭据格式（设置 · 连接 保存前用，不联网校验）。
+func CheckBailian(apiKey, workspaceID string) error {
+	if apiKey == "" || len(apiKey) > 512 || strings.ContainsAny(apiKey, " \t\r\n") {
+		return errors.New("这不像一个百炼 API Key")
+	}
+	if !workspacePattern.MatchString(workspaceID) {
+		return errors.New("业务空间 ID 只含字母、数字和连字符")
+	}
+	return nil
+}

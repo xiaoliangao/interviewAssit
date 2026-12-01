@@ -52,7 +52,10 @@ type SettingsView struct {
 	Tasks      []TaskView                `json:"tasks"`
 	Prices     map[string]llm.Price      `json:"prices"`
 	MonthlyCNY string                    `json:"monthly_cny"`
-	LimitCNY   string                    `json:"limit_cny"`
+	// MonthlyUSDMicro 是本月按美元记、没有折算的花费（微美元；Jev、联网搜索；11-30 定：美元就记美元，不设汇率），
+	// 不计入人民币的月度上限
+	MonthlyUSDMicro int64  `json:"monthly_usd_micro"`
+	LimitCNY        string `json:"limit_cny"`
 }
 
 type modelTask struct {
@@ -82,6 +85,16 @@ var modelTasks = []modelTask{
 	{llm.TaskAgentCompact, "压缩对话", llm.TierFast},
 }
 
+// TaskLabel 是设置里给任务起的名字（「解析岗位描述」「助手」……）；不在模型任务表里的返回空串。
+func TaskLabel(task llm.Task) string {
+	for _, t := range modelTasks {
+		if t.task == task {
+			return t.label
+		}
+	}
+	return ""
+}
+
 func (settings *Settings) View(ctx context.Context) (SettingsView, error) {
 	s := settings.service
 	providers, err := s.readProviders()
@@ -106,9 +119,17 @@ func (settings *Settings) View(ctx context.Context) (SettingsView, error) {
 	}
 	start := monthStart(s.deps.Now())
 	var rows []sqlitegen.MonthlyUsageByModelTaskRow
+	var usd int64
 	err = s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
 		var err error
-		rows, err = sqlitegen.New(tx).MonthlyUsageByModelTask(ctx, sqlitegen.MonthlyUsageByModelTaskParams{
+		q := sqlitegen.New(tx)
+		rows, err = q.MonthlyUsageByModelTask(ctx, sqlitegen.MonthlyUsageByModelTaskParams{
+			MonthStart: start.UnixMilli(), MonthEnd: start.AddDate(0, 1, 0).UnixMilli(),
+		})
+		if err != nil {
+			return nil, err
+		}
+		usd, err = q.MonthlyUnconvertedUSD(ctx, sqlitegen.MonthlyUnconvertedUSDParams{
 			MonthStart: start.UnixMilli(), MonthEnd: start.AddDate(0, 1, 0).UnixMilli(),
 		})
 		return nil, err
@@ -129,6 +150,7 @@ func (settings *Settings) View(ctx context.Context) (SettingsView, error) {
 		Providers: make([]ProviderView, 0, len(providers)), Tasks: make([]TaskView, 0, len(modelTasks)),
 		Tiers: routing.Tiers, Prices: prices, MonthlyCNY: formatCNY(total), LimitCNY: formatCNY(limit),
 	}
+	view.MonthlyUSDMicro = usd
 	for name, config := range providers {
 		provider := ProviderView{Name: name, Kind: config.Kind, BaseURL: config.BaseURL, KeyHint: keyHint(config.APIKey)}
 		if info, ok := blocked[name]; ok && !info.Recovered {

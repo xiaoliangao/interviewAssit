@@ -219,9 +219,6 @@ func TestAutomaticSubmissionFixture(t *testing.T) {
 			if err := policy.SetAutomation(ctx, apply.Automation{Apply: tc.level}); err != nil {
 				t.Fatal(err)
 			}
-			if err := db.PutSetting(ctx, "fx.rates", json.RawMessage(`{"USD":7.2}`)); err != nil {
-				t.Fatal(err)
-			}
 			path := tc.fixture
 			if path == "" {
 				path = "J-form.html"
@@ -369,11 +366,13 @@ func TestAutomaticSubmissionFixture(t *testing.T) {
 			}
 			var count, total int
 			if err := db.ReadTx(ctx, func(tx *sql.Tx) error {
-				return tx.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(cost_micro_cny), 0) FROM usage WHERE provider='typesafe'`).Scan(&count, &total)
+				// 按美元记、不折算：200 个输入 token × 0.042 微美元 ≈ 8 微美元，人民币一栏留空
+				return tx.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(cost_micro), 0) FROM usage
+WHERE provider='typesafe' AND currency='USD' AND cost_micro_cny IS NULL`).Scan(&count, &total)
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if !tc.unavailable && (count != len(jevRequests) || total != count*60) {
+			if !tc.unavailable && (count != len(jevRequests) || total != count*8) {
 				t.Fatalf("Jev 记账行数=%d 金额=%d 请求数=%d", count, total, len(jevRequests))
 			}
 		})

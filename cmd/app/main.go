@@ -114,6 +114,8 @@ func main() {
 	mygo.BindAs("Inbox", Inbox{appCore.Cards})
 	mygo.BindAs("Assistant", Assistant{appCore.Assistant})
 	mygo.BindAs("Appearance", Appearance{appCore.DB})
+	mygo.BindAs("Spending", SpendingBinding{appCore})
+	mygo.BindAs("DataSettings", DataBinding{appCore})
 	mygo.BindAs("Memories", Memories{appCore.Memory})
 	mygo.BindAs("Profile", ProfileBinding{appCore.Profile})
 	mygo.BindAs("Intake", IntakeBinding{appCore.Intake})
@@ -147,9 +149,6 @@ func main() {
 	// 自检不连真服务：快嘴换成本机假实时接口，收到的指令写进 realtime.jsonl，demo-check.sh 扫泄露。
 	if err := ensureRealtimePrice(context.Background(), appCore.DB); err != nil {
 		logf("写入实时语音单价：%v", err)
-	}
-	if err := ensureUSDRate(context.Background(), appCore.DB); err != nil {
-		logf("写入美元汇率：%v", err)
 	}
 	voiceConfig := voice.Config{DataDir: dataDir}
 	if demoCheckDir != "" {

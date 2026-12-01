@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -86,10 +85,7 @@ func (s *Service) askJev(ctx context.Context, r *run, task string, state any, qu
 		Task: task, TaskID: taskID, TraceID: r.Trace, Scope: redact.Scope{Kind: redact.ScopeTask, ID: scopeID},
 		State: state, Questions: questions,
 	})
-	r.CostMicroCNY += min(answers.CostMicroCNY, math.MaxInt64-r.CostMicroCNY)
-	if r.CostMicroCNY > r.cap {
-		return answers, errCost
-	}
+	// Jev 按美元记账，不计入这份网申的人民币花费上限（见 internal/jev 的 bill）
 	return answers, err
 }
 

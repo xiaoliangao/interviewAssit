@@ -122,10 +122,6 @@ func (c *Client) Decide(ctx context.Context, request Request) (Answers, error) {
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return empty, err
 	}
-	rate, err := c.exchangeRate(ctx)
-	if err != nil {
-		return empty, err
-	}
 	session, err := c.config.Redactor.Session(ctx, request.Scope)
 	if err != nil {
 		return empty, err
@@ -171,8 +167,7 @@ func (c *Client) Decide(ctx context.Context, request Request) (Answers, error) {
 				c.log(ctx, request, "Jev 响应未提供有效用量")
 				return empty, parseErr
 			}
-			cost, err := c.bill(context.WithoutCancel(ctx), request, model, *answers.Usage, rate)
-			answers.CostMicroCNY = cost
+			err := c.bill(context.WithoutCancel(ctx), request, model, *answers.Usage)
 			c.log(ctx, request, fmt.Sprintf("Jev 响应 input_tokens=%d output_tokens=%d 决策数=%d 有效=%t",
 				answers.Usage.InputTokens, answers.Usage.OutputTokens, len(answers.Answers), parseErr == nil))
 			return answers, errors.Join(err, parseErr)

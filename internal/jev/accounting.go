@@ -3,28 +3,11 @@ package jev
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"math/big"
 
 	"cv/internal/store/sqlitegen"
 )
-
-func (c *Client) exchangeRate(ctx context.Context) (*big.Rat, error) {
-	raw, err := c.config.DB.GetSetting(ctx, "fx.rates")
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	var rates map[string]json.Number
-	if len(raw) != 0 && json.Unmarshal(raw, &rates) != nil {
-		return nil, errors.New("汇率设置格式无效")
-	}
-	rate, ok := new(big.Rat).SetString(string(rates["USD"]))
-	if !ok || rate.Sign() <= 0 {
-		return nil, errors.New("Jev 记账需要美元兑人民币汇率")
-	}
-	return rate, nil
-}
 
 func roundedMicro(amount *big.Rat) (int64, error) {
 	rounded := new(big.Rat).Add(amount, big.NewRat(1, 2))
@@ -35,15 +18,13 @@ func roundedMicro(amount *big.Rat) (int64, error) {
 	return units.Int64(), nil
 }
 
-func (c *Client) bill(ctx context.Context, req Request, model string, usage Usage, rate *big.Rat) (int64, error) {
-	dollars := new(big.Rat).Mul(big.NewRat(usage.InputTokens, 1), big.NewRat(42, 1000))
-	usd, err := roundedMicro(dollars)
+// bill 按美元记一行用量：Jev 按美元计价，不折算人民币（11-30 定：美元就记美元），
+// 所以 cost_micro_cny 留空，不计入人民币的月度上限；花费页把美元单列。
+func (c *Client) bill(ctx context.Context, req Request, model string, usage Usage) error {
+	// 每百万输入 token 0.042 美元，即每 token 0.042 微美元；输出不收费
+	usd, err := roundedMicro(new(big.Rat).Mul(big.NewRat(usage.InputTokens, 1), big.NewRat(42, 1000)))
 	if err != nil {
-		return 0, err
-	}
-	cny, err := roundedMicro(new(big.Rat).Mul(dollars, rate))
-	if err != nil {
-		return 0, err
+		return err
 	}
 	var taskID sql.NullInt64
 	if req.TaskID != nil {
@@ -52,8 +33,8 @@ func (c *Client) bill(ctx context.Context, req Request, model string, usage Usag
 	_, err = c.config.DB.InsertUsage(ctx, sqlitegen.InsertUsageParams{
 		Kind: "llm", Task: req.Task, Provider: "typesafe", Model: sql.NullString{String: model, Valid: true},
 		InputTokens: sql.NullInt64{Int64: usage.InputTokens, Valid: true}, OutputTokens: sql.NullInt64{Int64: usage.OutputTokens, Valid: true},
-		Currency: "USD", CostMicro: sql.NullInt64{Int64: usd, Valid: true}, CostMicroCny: sql.NullInt64{Int64: cny, Valid: true},
+		Currency: "USD", CostMicro: sql.NullInt64{Int64: usd, Valid: true},
 		TaskID: taskID, TraceID: req.TraceID, CreatedAt: c.config.Now().UnixMilli(),
 	})
-	return cny, err
+	return err
 }

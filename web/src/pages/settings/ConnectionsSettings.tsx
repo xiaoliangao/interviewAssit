@@ -4,7 +4,7 @@
 // Jev（ADJ-01、03，11-30 加）：网申里的小决定和级别 3 的提交闸门；保存时不校验（校验要花钱），删掉时网申级别 3 降回 1。
 // 授权码、令牌和密钥只存在本机的密钥文件里；输入框是密码框，提交后清空。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Mail, Scale, ShieldCheck, X } from "lucide-react";
+import { AudioLines, Check, Mail, Scale, ShieldCheck, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { GitHubMark } from "@/components/github-mark";
@@ -14,7 +14,7 @@ import { Section } from "@/components/section";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { type Account, Applications, GitHub, Mail as mailApi, Web } from "@/mygo";
+import { type Account, Applications, GitHub, Mail as mailApi, Voice, Web } from "@/mygo";
 import { message } from "@/pages/profile/catalog";
 
 type Provider = "qq" | "163" | "gmail" | "custom";
@@ -81,6 +81,7 @@ export function ConnectionsSettings() {
       )}
       <GitHubConnection />
       <JevConnection />
+      <VoiceConnection />
       <Section title="发送给模型的内容">
         <ul className="m-0 mt-3 flex list-none flex-col gap-2 p-0 pl-8">
           <SentLine icon={<Check className="size-[18px] stroke-[1.5]" />}>所选仓库的代码、README 和提交说明</SentLine>
@@ -326,7 +327,7 @@ function JevConnection() {
           <InfoTip
             title="生成 Jev 密钥"
             steps={jevSteps}
-            note="按输入量计费，计入每月花费上限。"
+            note="按输入量以美元计费，在本月花费中单列。"
             link="打开 TypeSafe 控制台"
             checked="2026-11-30"
             onOpenLink={() => Web.openOfficialPage("jev.api_key")}
@@ -343,6 +344,130 @@ function JevConnection() {
         />
         <span className="col-start-2 mt-1">
           <Button type="submit" variant="primary" disabled={!key.trim() || busy}>
+            保存
+          </Button>
+        </span>
+        {error && <span className="col-start-2 text-seal">{error}</span>}
+      </form>
+    </>
+  );
+}
+
+const bailianSteps = [
+  <>打开百炼控制台（华北 2 北京）的 API Key 页面，点「创建 API Key」，归属业务空间选默认业务空间</>,
+  <>创建后立即复制密钥，关闭弹窗后只能看到脱敏值</>,
+  <>在控制台首页点右上角的图标，复制「业务空间 ID」</>,
+];
+
+// 设置 · 连接 · 百炼语音：实时语音模拟面试的 API Key 和业务空间 ID，存在本机密钥文件，不进数据库
+function VoiceConnection() {
+  const client = useQueryClient();
+  const status = useQuery({ queryKey: ["voice-key"], queryFn: () => Voice.keyStatus() });
+  const [key, setKey] = useState("");
+  const [workspace, setWorkspace] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const st = status.data;
+  const refresh = () => client.invalidateQueries({ queryKey: ["voice-key"] });
+
+  const icon = (
+    <span className="grid size-9 place-items-center rounded-[10px] bg-fill text-t2">
+      <AudioLines className="size-[18px] stroke-[1.5]" />
+    </span>
+  );
+
+  if (st?.configured) {
+    return (
+      <div className="group mt-6 grid grid-cols-[36px_1fr_auto] items-center gap-x-3">
+        {icon}
+        <span className="min-w-0">
+          <span className="block font-medium">百炼语音</span>
+          <span className="block truncate text-t2">{["实时语音面试", st.key_hint].filter(Boolean).join(" · ")}</span>
+        </span>
+        <span className="flex items-center gap-2">
+          <span className="hidden group-focus-within:flex group-hover:flex">
+            <ConfirmButton
+              label="删除"
+              armedLabel="确认删除"
+              variant="text"
+              onConfirm={async () => {
+                await Voice.removeKey();
+                await refresh();
+              }}
+            />
+          </span>
+          <span className="flex items-center gap-1 text-t2 group-focus-within:hidden group-hover:hidden">
+            <Check className="size-4" />
+            已配置
+          </span>
+        </span>
+      </div>
+    );
+  }
+
+  const ready = key.trim() !== "" && workspace.trim() !== "" && !busy;
+  const save = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await Voice.saveKey(key.trim(), workspace.trim());
+      setKey("");
+      setWorkspace("");
+      await refresh();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="mt-6 grid grid-cols-[36px_1fr] items-center gap-x-3">
+        {icon}
+        <span>
+          <span className="block font-medium">百炼语音</span>
+          <span className="block text-t2">实时语音模拟面试</span>
+        </span>
+      </div>
+      <form
+        className="mt-5 ml-12 grid grid-cols-[96px_1fr] items-center gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready) void save();
+        }}
+      >
+        <span className="flex items-center gap-1 text-t2">
+          密钥
+          <InfoTip
+            title="获取百炼 API Key 和业务空间 ID"
+            steps={bailianSteps}
+            note="按百炼的语音单价计费，计入每月花费上限。"
+            link="打开百炼控制台"
+            checked="2026-11-30"
+            onOpenLink={() => Web.openOfficialPage("bailian.api_key")}
+          />
+        </span>
+        <Input
+          className="h-9 max-w-80 font-mono"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          aria-label="百炼 API Key"
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+        />
+        <span className="text-t2">业务空间 ID</span>
+        <Input
+          className="h-9 max-w-80 font-mono"
+          autoComplete="off"
+          spellCheck={false}
+          aria-label="业务空间 ID"
+          value={workspace}
+          onChange={(e) => setWorkspace(e.target.value)}
+        />
+        <span className="col-start-2 mt-1">
+          <Button type="submit" variant="primary" disabled={!ready}>
             保存
           </Button>
         </span>

@@ -24,6 +24,7 @@ import {
   type SettingsView,
   type TaskView,
 } from "@/mygo";
+import { money } from "./money";
 
 const tierNames: Record<string, string> = {
   fast: "快",
@@ -62,7 +63,12 @@ export function Models() {
   const v = view.data;
   return (
     <div>
-      <Title meta={v && `本月 ¥${v.monthly_cny} · 上限 ¥${v.limit_cny}`}>
+      <Title
+        meta={
+          v &&
+          `本月 ¥${v.monthly_cny}${v.monthly_usd_micro > 0 ? ` + ${money(v.monthly_usd_micro, "$")}` : ""} · 上限 ¥${v.limit_cny}`
+        }
+      >
         模型
       </Title>
       {(error ?? view.error) && (

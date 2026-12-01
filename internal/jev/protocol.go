@@ -41,10 +41,9 @@ type Usage struct {
 }
 
 type Answers struct {
-	Model        string            `json:"model"`
-	Answers      map[string]Answer `json:"answers"`
-	Usage        *Usage            `json:"usage"`
-	CostMicroCNY int64             `json:"-"`
+	Model   string            `json:"model"`
+	Answers map[string]Answer `json:"answers"`
+	Usage   *Usage            `json:"usage"`
 }
 
 // Best 按每项概率选，服务端的 choice 和 confidence 不参与阈值判断。

@@ -247,6 +247,13 @@ export interface BackfillInput {
   jd?: string;
 }
 
+/** BackupInfo：folder 是自选文件夹的名字（默认位置时为空串）；last_at 是最近一份的时间（毫秒，没有为 0）。 */
+export interface BackupInfo {
+  folder: string;
+  count: number;
+  last_at: number;
+}
+
 export type Basis = string;
 
 export interface Brief {
@@ -1138,6 +1145,14 @@ export interface MonthlyCost {
   by_purpose: CostRow[];
 }
 
+/** NoticeSettings 是设置 · 通知的四个开关。 */
+export interface NoticeSettings {
+  hr_reply: boolean;
+  contact_request: boolean;
+  reminder: boolean;
+  tray_dot: boolean;
+}
+
 export interface NumberCheck {
   claim_code?: string;
   experience_id?: number;
@@ -1748,6 +1763,11 @@ export interface SettingsView {
   tasks: TaskView[];
   prices: Record<string, Price>;
   monthly_cny: string;
+  /**
+   * MonthlyUSDMicro 是本月按美元记、没有折算的花费（微美元；Jev、联网搜索；11-30 定：美元就记美元，不设汇率），
+   * 不计入人民币的月度上限
+   */
+  monthly_usd_micro: number;
   limit_cny: string;
 }
 
@@ -1835,6 +1855,80 @@ export type SourceKind = string;
 export interface Span {
   start: number;
   end: number;
+}
+
+export interface SpendAmount {
+  cny_micro: number;
+  usd_micro: number;
+  calls: number;
+  unpriced: number;
+}
+
+export interface SpendCall {
+  at: number;
+  label: string;
+  kind: string;
+  model: string;
+  tokens: number;
+  cny_micro: number | null;
+  usd_micro: number | null;
+}
+
+export interface SpendCaps {
+  turn_cny: number;
+  apply_cny: number;
+}
+
+export interface SpendDay {
+  day: number;
+  model: SpendSeries;
+  voice: SpendSeries;
+  search: SpendSeries;
+  jev: SpendSeries;
+  calls: number;
+  /** 模型调用的输入 token 和其中命中缓存的部分，算当天的缓存命中率 */
+  input: number;
+  cache_read: number;
+}
+
+export interface SpendGroup {
+  key: string;
+  label: string;
+  /** model / voice / search / jev */
+  kind: string;
+  cny_micro: number;
+  usd_micro: number;
+  calls: number;
+  unpriced: number;
+}
+
+export interface SpendMonth {
+  year: number;
+  month: number;
+  /** 这个月有几天 */
+  days: number;
+  /** 今天是几号 */
+  today: number;
+  total: SpendAmount;
+  tokens: SpendTokens;
+  tasks: SpendGroup[];
+  models: SpendGroup[];
+  daily: SpendDay[];
+  recent: SpendCall[];
+}
+
+/** SpendSeries 是一天里某个系列的花费和 token（输入 + 输出）。 */
+export interface SpendSeries {
+  cny_micro: number;
+  usd_micro: number;
+  tokens: number;
+}
+
+export interface SpendTokens {
+  uncached: number;
+  cache_write: number;
+  cache_read: number;
+  output: number;
 }
 
 export interface SpokenLine {
@@ -2056,6 +2150,11 @@ export interface Versions {
   items: Snapshot[];
 }
 
+export interface VoiceKeyStatus {
+  configured: boolean;
+  key_hint: string;
+}
+
 export interface WebStatus {
   providers: ProviderStatus[];
 }
@@ -2115,6 +2214,30 @@ export const Assistant = {
 export const Appearance = {
   get: bind<[], Theme>("Appearance.Get", () => []),
   save: bind<[Theme], Theme>("Appearance.Save", (t: Theme) => [t]),
+} as const;
+
+export const Spending = {
+  /** Caps 读每轮助手上限和每份网申上限，没设过的给默认值。 */
+  caps: bind<[], SpendCaps>("Spending.Caps", () => []),
+  /** Month 汇总这个月（本机时区）的用量。 */
+  month: bind<[], SpendMonth>("Spending.Month", () => []),
+  /** SetApplyCap 改每份网申的模型花费上限（元；存成微元整数）。 */
+  setApplyCap: bind<[number], void>("Spending.SetApplyCap", (cny: number) => [cny]),
+  /** SetTurnCap 改助手每轮的花费上限（元）。 */
+  setTurnCap: bind<[number], void>("Spending.SetTurnCap", (cny: number) => [cny]),
+} as const;
+
+export const DataSettings = {
+  /** BackupNow 立即做一份备份，规则和每天的那份一样（留最近 14 份）。 */
+  backupNow: bind<[], BackupInfo>("DataSettings.BackupNow", () => []),
+  /** Backups 读备份文件夹里 cv-daily-* 的份数和最近一份的时间（名字里是 UTC 时间，见 store.Backup）。 */
+  backups: bind<[], BackupInfo>("DataSettings.Backups", () => []),
+  /** ChooseBackupFolder 弹出选文件夹；取消时什么都不改。不能选 App 的数据目录或它里面的文件夹。 */
+  chooseBackupFolder: bind<[], BackupInfo>("DataSettings.ChooseBackupFolder", () => []),
+  /** OpenBackupFolder 在访达（Windows 上是资源管理器）里打开备份文件夹。 */
+  openBackupFolder: bind<[], void>("DataSettings.OpenBackupFolder", () => []),
+  /** UseDefaultBackupFolder 改回默认位置（数据目录里的 backups）。 */
+  useDefaultBackupFolder: bind<[], void>("DataSettings.UseDefaultBackupFolder", () => []),
 } as const;
 
 /**
@@ -2305,7 +2428,10 @@ export const Apply = {
 /** NoticesBinding 给页面：看过「待处理」时熄灭红点；隐私设置里的「通知中显示 HR 消息原文」。 */
 export const Notices = {
   seen: bind<[], void>("Notices.Seen", () => []),
+  /** SetEnabled 改一个开关：kind 是 hr_reply、contact_request、reminder 或 tray_dot。关掉托盘红点时顺手熄灭现在亮着的点。 */
+  setEnabled: bind<[string, boolean], void>("Notices.SetEnabled", (kind: string, on: boolean) => [kind, on]),
   setShowBody: bind<[boolean], void>("Notices.SetShowBody", (on: boolean) => [on]),
+  settings: bind<[], NoticeSettings>("Notices.Settings", () => []),
   showBody: bind<[], boolean>("Notices.ShowBody", () => []),
 } as const;
 
@@ -2461,11 +2587,14 @@ export const ResumeLab = {
 /** Voice 是实时语音面试的服务，页面里叫 Voice.start、Voice.pushAudio…… */
 export const Voice = {
   answerDone: bind<[string], void>("Voice.AnswerDone", (arg0: string) => [arg0]),
+  keyStatus: bind<[], VoiceKeyStatus>("Voice.KeyStatus", () => []),
   markPlayback: bind<[string, string, number], void>("Voice.MarkPlayback", (arg0: string, arg1: string, arg2: number) => [arg0, arg1, arg2]),
   markPlaybackDone: bind<[string, string], void>("Voice.MarkPlaybackDone", (arg0: string, arg1: string) => [arg0, arg1]),
   markPlaybackDoneAt: bind<[string, string, number], void>("Voice.MarkPlaybackDoneAt", (arg0: string, arg1: string, arg2: number) => [arg0, arg1, arg2]),
   prepare: bind<[Options], Estimate>("Voice.Prepare", (arg0: Options) => [arg0]),
   pushAudio: bind<[string, string], void>("Voice.PushAudio", (arg0: string, arg1: string) => [arg0, arg1]),
+  removeKey: bind<[], void>("Voice.RemoveKey", () => []),
+  saveKey: bind<[string, string], VoiceKeyStatus>("Voice.SaveKey", (apiKey: string, workspaceID: string) => [apiKey, workspaceID]),
   speechStarted: bind<[string], void>("Voice.SpeechStarted", (arg0: string) => [arg0]),
   start: bind<[Options], string>("Voice.Start", (arg0: Options) => [arg0]),
   startPrepared: bind<[number, string], StartResult>("Voice.StartPrepared", (arg0: number, arg1: string) => [arg0, arg1]),

@@ -1,7 +1,9 @@
 // 设置 · 外观：主题色盘。结构借鉴 Seedmux 的主题编辑器：
-// 色盘（上沿是浅色 / 深色 / 跟随系统，下沿是减、加色点）、一排预设色块，最下面是重置、明暗（波浪滑块）、颗粒（旋钮）。
+// 色盘是窗口底色的预览（上沿是浅色 / 深色 / 跟随系统，下沿是减、加色点），下面一排颜色，最下面是重置、明暗（波浪滑块）、颗粒（旋钮）。
+// 颜色和位置分开：先选中一个色点，点一个颜色就换成那个颜色；拖到哪里，窗口底色的那一块就是这个颜色（11-30 改，原来按位置取色）。
 // 不写标签和说明：每个控件有无障碍名称，悬停显示名称。
 import { Contrast, Minus, Moon, Plus, RotateCcw, Sun } from "lucide-react";
+import { Popover } from "radix-ui";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -56,39 +58,41 @@ export function AppearanceSettings() {
   const [selected, setSelected] = useState(0);
   const sel = Math.min(selected, Math.max(0, theme.points.length - 1));
 
-  // 都在最新的主题上改（patchTheme），不用这次渲染时拿到的 theme
+  // 都在最新的主题上改（patchTheme），不用这次渲染时拿到的 theme。拖动只改位置，颜色不变
   const movePoint = (i: number, x: number, y: number) =>
     patchTheme((t) => ({
-      points: t.points.map((p, j) =>
-        j === i ? { x, y, color: colorAt(x, y) } : p,
-      ),
+      points: t.points.map((p, j) => (j === i ? { ...p, x, y } : p)),
     }));
 
   const add = () =>
     patchTheme((t) => {
       const n = t.points.length;
       if (n >= 3) return {};
-      // 新色点放在上一个的斜对面，颜色按位置取
+      // 新色点放在上一个的斜对面
       const last = t.points[n - 1];
       const angle = last
         ? Math.atan2(last.y - 0.5, last.x - 0.5) + (2 * Math.PI) / 3
         : -Math.PI / 4;
       const x = 0.5 + 0.34 * Math.cos(angle);
       const y = 0.5 + 0.34 * Math.sin(angle);
+      // 新色点先用还没用过的第一个彩色预设，之后再换
+      const used = new Set(t.points.map((p) => p.color.toLowerCase()));
+      const color =
+        PRESETS.slice(3).find(([c]) => !used.has(c))?.[0] ?? PRESETS[3]![0];
       setSelected(n);
-      return { points: [...t.points, { x, y, color: colorAt(x, y) }] };
+      return { points: [...t.points, { x, y, color }] };
     });
   const remove = () => {
     patchTheme((t) => ({ points: t.points.filter((_, i) => i !== sel) }));
     setSelected(Math.max(0, sel - 1));
   };
+  // 点颜色只换选中色点的颜色，不挪位置；还没有色点时在左上放一个
   const pick = (color: string) => {
-    const at = positionOf(color);
     patchTheme((t) =>
       t.points.length === 0
-        ? { points: [{ ...at, color }] }
+        ? { points: [{ x: 0.28, y: 0.3, color }] }
         : {
-            points: t.points.map((p, i) => (i === sel ? { ...at, color } : p)),
+            points: t.points.map((p, i) => (i === sel ? { ...p, color } : p)),
           },
     );
     if (theme.points.length === 0) setSelected(0);
@@ -165,6 +169,11 @@ export function AppearanceSettings() {
               }}
             />
           ))}
+          <CustomColor
+            value={current}
+            checked={!!current && !PRESETS.some(([c]) => c === current)}
+            onChange={pick}
+          />
         </div>
 
         <div className="flex items-center gap-3 pr-1">
@@ -304,6 +313,107 @@ function Canvas({
         {children}
       </div>
     </div>
+  );
+}
+
+// 自定义颜色：最后一个色块点开一个色轮（角度是色相，离中心越远越饱和），拖到哪就是哪个颜色
+const WHEEL = (() => {
+  const stops = Array.from({ length: 13 }, (_, i) => {
+    const a = ((i * 30 - 90) * Math.PI) / 180; // conic 从正上方起算，色盘坐标从正右方起算
+    return `${colorAt(0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a))} ${i * 30}deg`;
+  });
+  return `radial-gradient(closest-side, ${colorAt(0.5, 0.5)}, transparent), conic-gradient(${stops.join(", ")})`;
+})();
+
+function CustomColor({
+  value,
+  checked,
+  onChange,
+}: {
+  value?: string;
+  checked: boolean;
+  onChange: (color: string) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const at = value ? positionOf(value) : { x: 0.5, y: 0.5 };
+  const set = (x: number, y: number) => {
+    // 限在圆里
+    const dx = x - 0.5;
+    const dy = y - 0.5;
+    const r = Math.hypot(dx, dy);
+    const k = r > 0.5 ? 0.5 / r : 1;
+    onChange(colorAt(0.5 + dx * k, 0.5 + dy * k));
+  };
+  const fromPointer = (e: PointerEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    set((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+  };
+  const keys = (e: KeyboardEvent) => {
+    const d = {
+      ArrowLeft: [-0.03, 0],
+      ArrowRight: [0.03, 0],
+      ArrowUp: [0, -0.03],
+      ArrowDown: [0, 0.03],
+    }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    set(at.x + d[0]!, at.y + d[1]!);
+  };
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={checked}
+          aria-label="自定义颜色"
+          title="自定义颜色"
+          className={cn(
+            "size-[22px] flex-none rounded-full outline-none transition-transform duration-120 ease-ui active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-t1",
+            checked && "outline-2 outline-offset-2 outline-t1",
+          )}
+          style={{ background: WHEEL, boxShadow: "inset 0 0 0 0.5px var(--edge)" }}
+        />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          side="top"
+          align="end"
+          sideOffset={8}
+          collisionPadding={16}
+          className="z-50 rounded-xl bg-raised p-3 shadow-[0_8px_24px_var(--shade),0_0_0_0.5px_var(--edge)] outline-none"
+        >
+          <div
+            ref={ref}
+            role="slider"
+            tabIndex={0}
+            aria-label="色轮"
+            aria-valuetext={value}
+            className="relative size-44 touch-none rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-t1"
+            style={{ background: WHEEL }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              fromPointer(e);
+            }}
+            onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && fromPointer(e)}
+            onKeyDown={keys}
+          >
+            <span
+              aria-hidden
+              className="pointer-events-none absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px]"
+              style={{
+                left: `${at.x * 100}%`,
+                top: `${at.y * 100}%`,
+                background: value,
+                borderColor: "#ffffff",
+                boxShadow: "0 1px 4px var(--shade), 0 0 0 0.5px var(--edge)",
+              }}
+            />
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

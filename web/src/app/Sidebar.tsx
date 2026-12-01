@@ -174,7 +174,9 @@ export function Rail() {
   const status = useBackground();
   return (
     <aside className="flex h-full flex-col items-center bg-bg-side px-2 pb-3">
-      <div className="drag h-14 w-full flex-none" />
+      {/* 顶上这条和列表栏同底：窗口按钮、「显示侧栏」和搜索框落在同一条工具栏上，
+          不再横跨图标列和列表栏两种底色（11-30 改） */}
+      <div className="drag -mx-2 h-14 w-[calc(100%+16px)] flex-none bg-bg-list" />
       {navGroups.map((group, i) => (
         <nav
           key={i}

@@ -48,28 +48,3 @@ func ensureRealtimePrice(ctx context.Context, db *store.DB) error {
 	}
 	return db.PutSetting(ctx, "models.prices", merged)
 }
-
-// ensureUSDRate 在 fx.rates 没有美元汇率时写一个默认值（7.2，2026-11-30 前后的大致水平）。
-// Jev 按美元计价，没有汇率就算不出花费、不能计入月度上限，只能全部交回大模型（ADJ-04）。已有的值不动。
-func ensureUSDRate(ctx context.Context, db *store.DB) error {
-	rates := map[string]json.RawMessage{}
-	raw, err := db.GetSetting(ctx, "fx.rates")
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	if err == nil && json.Unmarshal(raw, &rates) != nil {
-		return errors.New("fx.rates 不是对象")
-	}
-	if rates == nil {
-		rates = map[string]json.RawMessage{}
-	}
-	if _, ok := rates["USD"]; ok {
-		return nil
-	}
-	rates["USD"] = json.RawMessage("7.2")
-	merged, err := json.Marshal(rates)
-	if err != nil {
-		return err
-	}
-	return db.PutSetting(ctx, "fx.rates", merged)
-}

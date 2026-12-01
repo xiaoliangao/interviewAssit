@@ -303,6 +303,8 @@ func (s *Service) costCap(ctx context.Context) (int64, error) {
 	return cap, nil
 }
 
+// spend 读这份网申到目前的人民币花费；有单价未知的模型调用就停。
+// Jev 按美元记、不折算，人民币一栏本来就空，ApplierSpend 不把它算作单价未知（provider = 'typesafe'）。
 func (s *Service) spend(ctx context.Context, r *checkpoint) error {
 	if r.Trace == "" {
 		return nil

@@ -25,6 +25,9 @@ import { AutomationSettings } from "./AutomationSettings";
 import { JobsSettings } from "./JobsSettings";
 import { Models } from "./Models";
 import { ConnectionsSettings } from "./ConnectionsSettings";
+import { NotificationSettings } from "./NotificationSettings";
+import { DataSettings } from "./DataSettings";
+import { SpendingSettings } from "./SpendingSettings";
 import { PrivacySettings } from "./PrivacySettings";
 import { WebSettings } from "./WebSettings";
 
@@ -99,5 +102,8 @@ function Detail({ section }: { section: (typeof sections)[number] }) {
   if (section.key === "web") return <WebSettings />;
   if (section.key === "privacy") return <PrivacySettings />;
   if (section.key === "connections") return <ConnectionsSettings />;
+  if (section.key === "notifications") return <NotificationSettings />;
+  if (section.key === "spending") return <SpendingSettings />;
+  if (section.key === "data") return <DataSettings />;
   return <Title>{section.label}</Title>;
 }

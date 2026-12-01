@@ -75,7 +75,29 @@ export function updateTheme(theme: Theme, delay = 250) {
   }, delay);
 }
 
+// 颗粒的纹理：按屏幕的实际像素生成一张单色噪点（每个像素一个随机灰度），背景按 CSS 像素铺。
+// 原来用 SVG 的 feTurbulence，在 Retina 上按 1 倍渲染再放大，看起来是一颗颗斑点，不是细颗粒（11-30 改）。
+function grainTexture() {
+  const scale = Math.max(1, Math.round(window.devicePixelRatio || 1));
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size * scale;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const image = ctx.createImageData(canvas.width, canvas.height);
+  for (let i = 0; i < image.data.length; i += 4) {
+    const v = Math.random() * 255;
+    image.data[i] = image.data[i + 1] = image.data[i + 2] = v;
+    image.data[i + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  const root = document.documentElement;
+  root.style.setProperty("--grain-image", `url(${canvas.toDataURL("image/png")})`);
+  root.style.setProperty("--grain-size", `${size}px`);
+}
+
 export async function initTheme() {
+  grainTexture();
   try {
     snapshot = { theme: await Appearance.get() };
   } catch {

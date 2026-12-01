@@ -73,6 +73,9 @@ const micNotice: Record<MicState, string> = {
 };
 
 function VoiceStart({ application, title }: { application: number; title: string }) {
+  const navigate = useNavigate();
+  // 没配百炼语音的密钥就不能开始（密钥在设置 · 连接里填）
+  const keyReady = useQuery({ queryKey: ["voice-key"], queryFn: () => Voice.keyStatus() }).data?.configured;
   const [phase, setPhase] = useState<Phase>({ kind: "preparing" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -156,8 +159,20 @@ function VoiceStart({ application, title }: { application: number; title: string
               <dd className="m-0 tabular-nums">{yuan(estimate.remainingMicroCny)}</dd>
             </dl>
             {!estimate.canStart && <p className="mt-4 mb-0 text-seal">本月剩余额度不足以开始语音模拟</p>}
+            {keyReady === false && (
+              <p className="mt-4 mb-0 flex items-center gap-2">
+                <span className="text-seal">未配置百炼语音密钥</span>
+                <Button variant="text" onClick={() => navigate("/settings/connections")}>
+                  前往设置
+                </Button>
+              </p>
+            )}
             <div className="mt-6 flex gap-2">
-              <Button variant="primary" disabled={busy || !estimate.canStart} onClick={() => void start(estimate.interviewId)}>
+              <Button
+                variant="primary"
+                disabled={busy || !estimate.canStart || keyReady === false}
+                onClick={() => void start(estimate.interviewId)}
+              >
                 {busy ? "正在连接" : "开始"}
               </Button>
               <Button

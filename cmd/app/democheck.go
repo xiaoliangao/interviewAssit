@@ -92,6 +92,21 @@ return true`); err != nil {
 	note("## 设置 · 模型\n已经前端绑定保存服务商 fake、快和强两档、单价。")
 	shoot("1-settings-models")
 
+	// 只跑指定的几步（CV_DEMO_ONLY=adjust）：改界面时快速出图，不替代完整自检
+	if only := os.Getenv("CV_DEMO_ONLY"); only != "" {
+		quick := demoTools{note: note, shoot: shoot, eval: eval, waitText: waitText}
+		for _, name := range strings.Split(only, ",") {
+			switch strings.TrimSpace(name) {
+			case "adjust":
+				win.SetContentSize(1280, 800)
+				runAdjustDemo(ctx, win, quick)
+			default:
+				note("CV_DEMO_ONLY 里的「%s」没有对应的步骤", name)
+			}
+		}
+		return
+	}
+
 	// 2. 打开助手面板，发一句带电话和邮箱的话
 	if _, err := eval(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", metaKey: true })); await new Promise((r) => setTimeout(r, 300)); return true`); err != nil {
 		note("打开面板失败：%v", err)
