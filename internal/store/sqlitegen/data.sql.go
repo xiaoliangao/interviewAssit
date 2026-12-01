@@ -10,6 +10,51 @@ import (
 	"database/sql"
 )
 
+const closeObsoleteBudgetCards = `-- name: CloseObsoleteBudgetCards :many
+UPDATE proposals SET status = 'done', decided_at = ?1, updated_at = max(updated_at + 1, ?1)
+WHERE status = 'pending' AND (
+    (kind = 'system.budget' AND source = 'system') OR
+    (kind = 'apply.attention' AND json_extract(items, '$.dedupe_key') GLOB 'apply.attention:*:cost_limit:*')
+)
+RETURNING id
+`
+
+func (q *Queries) CloseObsoleteBudgetCards(ctx context.Context, now sql.NullInt64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, closeObsoleteBudgetCards, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteObsoleteBillingSettings = `-- name: DeleteObsoleteBillingSettings :execrows
+DELETE FROM settings WHERE key IN ('models.prices', 'fx.rates', 'budget.monthly_cny',
+                                  'agent.turn_budget_cny', 'applier.cost_cap')
+`
+
+func (q *Queries) DeleteObsoleteBillingSettings(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteObsoleteBillingSettings)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteRegistryField = `-- name: DeleteRegistryField :execrows
 DELETE FROM registry_fields WHERE key = ?
 `
@@ -259,9 +304,9 @@ func (q *Queries) InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) 
 
 const insertUsage = `-- name: InsertUsage :one
 INSERT INTO usage (kind, task, provider, model, input_tokens, output_tokens, units,
-    cache_read_tokens, cache_write_tokens, currency, cost_micro, cost_micro_cny,
+    cache_read_tokens, cache_write_tokens,
     conversation_id, task_id, trace_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
 `
 
 type InsertUsageParams struct {
@@ -274,9 +319,6 @@ type InsertUsageParams struct {
 	Units            sql.NullInt64
 	CacheReadTokens  sql.NullInt64
 	CacheWriteTokens sql.NullInt64
-	Currency         string
-	CostMicro        sql.NullInt64
-	CostMicroCny     sql.NullInt64
 	ConversationID   sql.NullInt64
 	TaskID           sql.NullInt64
 	TraceID          string
@@ -294,9 +336,6 @@ func (q *Queries) InsertUsage(ctx context.Context, arg InsertUsageParams) (int64
 		arg.Units,
 		arg.CacheReadTokens,
 		arg.CacheWriteTokens,
-		arg.Currency,
-		arg.CostMicro,
-		arg.CostMicroCny,
 		arg.ConversationID,
 		arg.TaskID,
 		arg.TraceID,
@@ -478,6 +517,31 @@ func (q *Queries) ListSnapshots(ctx context.Context, arg ListSnapshotsParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const monthlyModelUsage = `-- name: MonthlyModelUsage :one
+SELECT count(*) AS calls,
+       CAST(coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) AS INTEGER) AS tokens
+FROM usage
+WHERE created_at >= ?1 AND created_at < ?2
+  AND kind = 'llm' AND provider <> 'typesafe'
+`
+
+type MonthlyModelUsageParams struct {
+	MonthStart int64
+	MonthEnd   int64
+}
+
+type MonthlyModelUsageRow struct {
+	Calls  int64
+	Tokens int64
+}
+
+func (q *Queries) MonthlyModelUsage(ctx context.Context, arg MonthlyModelUsageParams) (MonthlyModelUsageRow, error) {
+	row := q.db.QueryRowContext(ctx, monthlyModelUsage, arg.MonthStart, arg.MonthEnd)
+	var i MonthlyModelUsageRow
+	err := row.Scan(&i.Calls, &i.Tokens)
+	return i, err
 }
 
 const moveRegistryPlaceholders = `-- name: MoveRegistryPlaceholders :exec
@@ -664,21 +728,4 @@ func (q *Queries) SearchJobsLIKE(ctx context.Context, arg SearchJobsLIKEParams) 
 		return nil, err
 	}
 	return items, nil
-}
-
-const usageTotal = `-- name: UsageTotal :one
-SELECT CAST(COALESCE(SUM(cost_micro_cny), 0) AS INTEGER) AS cost_micro_cny
-FROM usage WHERE created_at >= ?1 AND created_at < ?2
-`
-
-type UsageTotalParams struct {
-	MonthStart int64
-	MonthEnd   int64
-}
-
-func (q *Queries) UsageTotal(ctx context.Context, arg UsageTotalParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, usageTotal, arg.MonthStart, arg.MonthEnd)
-	var cost_micro_cny int64
-	err := row.Scan(&cost_micro_cny)
-	return cost_micro_cny, err
 }

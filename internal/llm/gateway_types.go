@@ -153,27 +153,15 @@ type UsageRecord struct {
 	Task           Task
 	Provider       string
 	Model          string
-	Currency       string
-	CostMicro      *int64
 	ConversationID *int64
 	TaskID         *int64
 	TraceID        string
 	CreatedAt      time.Time
 }
 
-// Price 每项为原币种下每百万 token 的微单位单价。
-type Price struct {
-	Currency              string
-	InputMicroPerMillion  int64
-	OutputMicroPerMillion int64
-	ReadMicroPerMillion   int64
-	WriteMicroPerMillion  int64
-}
-
 type Gateway struct {
 	Routing   Routing
 	Providers map[string]Provider
-	Prices    map[ModelRef]Price
 	Record    func(context.Context, UsageRecord) error
 	RetryBase time.Duration
 }

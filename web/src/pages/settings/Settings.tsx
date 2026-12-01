@@ -5,12 +5,10 @@ import {
   Database,
   Globe,
   Info,
-  Link as LinkIcon,
   type LucideIcon,
   Palette,
-  Plug,
   Shield,
-  Wallet,
+  Activity,
   Zap,
 } from "lucide-react";
 import { useState } from "react";
@@ -24,21 +22,17 @@ import { AboutSettings } from "./AboutSettings";
 import { AutomationSettings } from "./AutomationSettings";
 import { JobsSettings } from "./JobsSettings";
 import { Models } from "./Models";
-import { ConnectionsSettings } from "./ConnectionsSettings";
 import { NotificationSettings } from "./NotificationSettings";
 import { DataSettings } from "./DataSettings";
-import { SpendingSettings } from "./SpendingSettings";
+import { UsageSettings } from "./UsageSettings";
 import { PrivacySettings } from "./PrivacySettings";
-import { WebSettings } from "./WebSettings";
 
 const sections: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "models", label: "模型", icon: Cpu },
-  { key: "spending", label: "花费", icon: Wallet },
+  { key: "usage", label: "用量", icon: Activity },
   { key: "automation", label: "自动化", icon: Zap },
   { key: "privacy", label: "隐私", icon: Shield },
-  { key: "connections", label: "连接", icon: LinkIcon },
   { key: "jobs", label: "岗位与打分", icon: Briefcase },
-  { key: "web", label: "联网与工具", icon: Plug },
   { key: "data", label: "数据与备份", icon: Database },
   { key: "browser", label: "浏览器", icon: Globe },
   { key: "notifications", label: "通知", icon: Bell },
@@ -46,12 +40,16 @@ const sections: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "about", label: "关于", icon: Info },
 ];
 
+const moved: Record<string, string> = { connections: "privacy", web: "models", spending: "usage" };
+
 export function Settings() {
   const { section } = useParams();
   const navigate = useNavigate();
   const shell = useShell();
   const [query, setQuery] = useState("");
-  const current = sections.find((s) => s.key === section);
+  // 11-30 挪走的两页：旧地址落到新位置（连接 → 隐私，联网与工具 → 模型）
+  const key = section ? (moved[section] ?? section) : section;
+  const current = sections.find((s) => s.key === key);
   const shown = sections.filter((s) => s.label.includes(query.trim()));
 
   return (
@@ -99,11 +97,9 @@ function Detail({ section }: { section: (typeof sections)[number] }) {
   if (section.key === "jobs") return <JobsSettings />;
   if (section.key === "automation") return <AutomationSettings />;
   if (section.key === "about") return <AboutSettings />;
-  if (section.key === "web") return <WebSettings />;
   if (section.key === "privacy") return <PrivacySettings />;
-  if (section.key === "connections") return <ConnectionsSettings />;
   if (section.key === "notifications") return <NotificationSettings />;
-  if (section.key === "spending") return <SpendingSettings />;
+  if (section.key === "usage") return <UsageSettings />;
   if (section.key === "data") return <DataSettings />;
   return <Title>{section.label}</Title>;
 }

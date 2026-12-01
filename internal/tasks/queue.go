@@ -422,6 +422,8 @@ func (q *Queue) finish(ctx context.Context, task Task, result error) error {
 }
 
 func classify(err error) (string, bool) {
+	// reason：错误自己带一句给用户看的原因，不必是网络或 HTTP 错误
+	var reason interface{ TaskReason() string }
 	var status interface{ HTTPStatusCode() int }
 	var blocked *browser.BlockedError
 	var structure *browser.StructureError
@@ -440,6 +442,8 @@ func classify(err error) (string, bool) {
 		return "数据库检查点繁忙", true
 	case errors.Is(err, errMissingHandler):
 		return errMissingHandler.Error(), false
+	case errors.As(err, &reason):
+		return reason.TaskReason(), false
 	default:
 		return "任务执行失败", false
 	}

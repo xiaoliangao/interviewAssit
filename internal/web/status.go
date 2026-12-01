@@ -5,15 +5,18 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"math"
 	"strings"
 	"time"
 
+	"cv/internal/llm"
 	"cv/internal/store/sqlitegen"
 )
 
 type WebStatus struct {
 	Providers []ProviderStatus `json:"providers"`
+	// Fallback 是搜索的备用（deepseek 或 openrouter）；OpenRouter 是服务商里 OpenRouter 的名称，没有时为空。
+	Fallback   string `json:"fallback"`
+	OpenRouter string `json:"openrouter"`
 }
 
 type ProviderStatus struct {
@@ -51,6 +54,11 @@ func (s *Service) Status(ctx context.Context) (WebStatus, error) {
 	if err != nil {
 		return WebStatus{}, err
 	}
+	via, err := s.Fallback(ctx)
+	if err != nil {
+		return WebStatus{}, err
+	}
+	account, routerErr := llm.FindOpenRouter(fields)
 	s.statusMu.Lock()
 	defer s.statusMu.Unlock()
 	primary := ProviderStatus{Name: AnySearch, Role: "primary", Today: counts[AnySearch], State: "ok", Detail: "匿名搜索"}
@@ -64,12 +72,19 @@ func (s *Service) Status(ctx context.Context) (WebStatus, error) {
 		primary.State, primary.Detail = "error", "最近一次搜索未成功"
 	}
 	fallback := ProviderStatus{Name: DeepSeek, Role: "fallback", Today: counts[DeepSeek], State: "ok", Detail: "使用模型设置中的密钥"}
-	if _, err := deepSeekKey(fields); errors.Is(err, errNoDeepSeekKey) {
+	if via == OpenRouter {
+		fallback = ProviderStatus{Name: OpenRouter, Role: "fallback", Today: counts[OpenRouter], State: "ok", Detail: "使用服务商中 OpenRouter 的密钥"}
+		if errors.Is(routerErr, llm.ErrNoOpenRouter) {
+			fallback.State, fallback.Detail = "no_key", routerErr.Error()
+		} else if routerErr != nil || s.providerErrs[OpenRouter] {
+			fallback.State, fallback.Detail = "error", "OpenRouter 设置或最近一次搜索有误"
+		}
+	} else if _, err := deepSeekKey(fields); errors.Is(err, errNoDeepSeekKey) {
 		fallback.State, fallback.Detail = "no_key", err.Error()
 	} else if err != nil || s.providerErrs[DeepSeek] {
 		fallback.State, fallback.Detail = "error", "DeepSeek 密钥设置或最近一次搜索有误"
 	}
-	return WebStatus{Providers: []ProviderStatus{primary, fallback}}, nil
+	return WebStatus{Providers: []ProviderStatus{primary, fallback}, Fallback: via, OpenRouter: account.Provider}, nil
 }
 
 func (s *Service) SetAnySearchKey(ctx context.Context, key string) error {
@@ -105,32 +120,4 @@ func (s *Service) updateAnySearchKey(ctx context.Context, value json.RawMessage)
 	}
 	s.setProviderError(AnySearch, false)
 	return nil
-}
-
-func (s *Service) recordDeepSeek(ctx context.Context, billed bool) error {
-	cost := sql.NullInt64{Valid: true}
-	if billed {
-		// 官方独立搜索接口每一千次有效请求 0.75 美元。
-		cost.Int64 = 750
-	}
-	return s.recordUsage(ctx, "search", "web.search", DeepSeek, "USD", cost)
-}
-
-func (s *Service) costInCNY(ctx context.Context, cost sql.NullInt64, currency string) sql.NullInt64 {
-	if !cost.Valid || cost.Int64 == 0 || currency == "CNY" {
-		return cost
-	}
-	raw, err := s.deps.DB.GetSetting(ctx, "fx.rates")
-	if err != nil {
-		return sql.NullInt64{}
-	}
-	var rates map[string]float64
-	if json.Unmarshal(raw, &rates) != nil {
-		return sql.NullInt64{}
-	}
-	value := math.Round(float64(cost.Int64) * rates[currency])
-	if rates[currency] <= 0 || value >= float64(math.MaxInt64) {
-		return sql.NullInt64{}
-	}
-	return sql.NullInt64{Int64: int64(value), Valid: true}
 }

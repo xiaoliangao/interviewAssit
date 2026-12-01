@@ -116,7 +116,6 @@ type gateFixture struct {
 	values   fixtureValues
 	db       *store.DB
 	sealer   *secrets.Sealer
-	budget   int64
 }
 
 type fixtureValues map[string]string
@@ -152,10 +151,6 @@ func (f *gateFixture) Read() (map[string]json.RawMessage, error) {
 func (f *gateFixture) Session(ctx context.Context, scope redact.Scope) (*redact.Session, error) {
 	return redact.Open(ctx, scope, f.db, f.values, f.sealer, redact.Options{})
 }
-func (f *gateFixture) RemainingMicroCNY(ctx context.Context) (int64, error) {
-	spent, err := f.db.MonthlyUsage(ctx, time.Now())
-	return f.budget - spent, err
-}
 
 var nameFieldRef = regexp.MustCompile(`- textbox "姓名" \[ref=(e[0-9]+)\]`)
 
@@ -164,7 +159,7 @@ func (f *gateFixture) Call(_ context.Context, request llmcall.Request) (llmcall.
 	f.requests = append(f.requests, raw)
 	message := request.Call.Messages[0].Parts[0].Text
 	if request.Call.Task == llm.TaskApplierPrecheck {
-		return llmcall.Result{JSON: json.RawMessage(`{"problems":[],"can_submit":true}`), CostMicroCNY: new(int64(1))}, nil
+		return llmcall.Result{JSON: json.RawMessage(`{"problems":[],"can_submit":true}`)}, nil
 	}
 	operation := command{Tool: "need_user", Reason: "manual_action"}
 	if match := nameFieldRef.FindStringSubmatch(message); match != nil && !strings.Contains(message, `"state":"filled","key":"profile.name"`) {
@@ -174,7 +169,7 @@ func (f *gateFixture) Call(_ context.Context, request llmcall.Request) (llmcall.
 		}
 	}
 	result, _ := json.Marshal(operation)
-	return llmcall.Result{JSON: result, CostMicroCNY: new(int64(1))}, nil
+	return llmcall.Result{JSON: result}, nil
 }
 
 func TestAutomaticSubmissionFixture(t *testing.T) {
@@ -184,19 +179,18 @@ func TestAutomaticSubmissionFixture(t *testing.T) {
 	site := testsite.New()
 	defer site.Close()
 	for _, tc := range []struct {
-		name                                           string
-		level                                          apply.Level
-		fixture                                        string
-		stepLow, unavailable, interrupted, budgetEmpty bool
-		submit                                         float64
-		wantStatus                                     string
-		wantAction                                     outward.State
-		clicks                                         int
+		name                              string
+		level                             apply.Level
+		fixture                           string
+		stepLow, unavailable, interrupted bool
+		submit                            float64
+		wantStatus                        string
+		wantAction                        outward.State
+		clicks                            int
 	}{
 		{name: "级别 3 高把握", level: 3, submit: 0.97, wantStatus: "complete", wantAction: outward.Confirmed, clicks: 1},
 		{name: "小决定低把握和闸门低把握", level: 3, stepLow: true, submit: 0.5, wantStatus: "ready", wantAction: outward.Intended},
 		{name: "Jev 出错后沿用模型", level: 3, unavailable: true, wantStatus: "ready", wantAction: outward.Intended},
-		{name: "超月额只走模型", level: 3, budgetEmpty: true, wantStatus: "ready", wantAction: outward.Intended},
 		{name: "网页注入且必填未核对", level: 3, fixture: "J-injection.html", submit: 0.99, wantStatus: "ready", wantAction: outward.Intended},
 		{name: "级别 1 停在提交前", level: 1, submit: 0.99, wantStatus: "ready", wantAction: outward.Intended},
 		{name: "点击后故障不重发", level: 3, submit: 0.99, interrupted: true, wantStatus: "submission_pending", wantAction: outward.Unknown, clicks: 1},
@@ -229,10 +223,7 @@ func TestAutomaticSubmissionFixture(t *testing.T) {
 				app:    apply.Application{ID: 1, JobID: 2, TargetID: 3, ResumeVersionID: new(int64(4)), Status: apply.StatusDraft},
 				job:    jobs.JobView{Job: jobs.Job{Title: "后端开发工程师", Company: "示例公司", URL: address}, JD: "岗位公开资料"},
 				values: fixtureValues{"profile.name": "金丝雀甲", "profile.phone": "199 0000 0001", "profile.email": "canary@example.invalid"},
-				db:     db, budget: 10_000,
-			}
-			if tc.budgetEmpty {
-				f.budget = 0
+				db:     db,
 			}
 			sealer, err := secrets.NewSealer(make([]byte, 32))
 			if err != nil {
@@ -292,7 +283,7 @@ func TestAutomaticSubmissionFixture(t *testing.T) {
 			defer endpoint.Close()
 
 			deps := Deps{
-				DB: db, Queue: queue, Caller: f, Jev: jev.New(jev.Config{BaseURL: endpoint.URL, Secrets: f, DB: db, Budget: f, Redactor: f}),
+				DB: db, Queue: queue, Caller: f, Jev: jev.New(jev.Config{BaseURL: endpoint.URL, Secrets: f, DB: db, Redactor: f}),
 				Memory: f, Apps: f, Resumes: fixtureResume{}, Policy: policy, Windows: policy, Jobs: fixtureJobs{f},
 				Values: f.values, Proposals: cards, Outward: ledger, Now: clock, TestMode: true,
 				Tools: page.New(page.Deps{Gate: safeGate{}}),
@@ -342,10 +333,10 @@ func TestAutomaticSubmissionFixture(t *testing.T) {
 			if tc.submit == 0.5 && (saved.SubmitGate == nil || saved.SubmitGate.Probability == nil || *saved.SubmitGate.Probability != 0.5) {
 				t.Fatalf("低把握结果未记录 %+v", saved.SubmitGate)
 			}
-			if (tc.stepLow || tc.unavailable || tc.budgetEmpty) && saved.Decisions.ModelSteps == 0 {
+			if (tc.stepLow || tc.unavailable) && saved.Decisions.ModelSteps == 0 {
 				t.Fatal("应交回大模型步骤")
 			}
-			if tc.budgetEmpty && len(jevRequests) > 0 || (tc.level == 1 || path == "J-injection.html") && decisionCalls > 0 {
+			if (tc.level == 1 || path == "J-injection.html") && decisionCalls > 0 {
 				t.Fatal("触发了不应发送的 Jev 请求")
 			}
 			if path == "J-injection.html" && (saved.SubmitGate == nil || !strings.Contains(saved.Message, "应聘编号")) {
@@ -366,14 +357,14 @@ func TestAutomaticSubmissionFixture(t *testing.T) {
 			}
 			var count, total int
 			if err := db.ReadTx(ctx, func(tx *sql.Tx) error {
-				// 按美元记、不折算：200 个输入 token × 0.042 微美元 ≈ 8 微美元，人民币一栏留空
-				return tx.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(cost_micro), 0) FROM usage
-WHERE provider='typesafe' AND currency='USD' AND cost_micro_cny IS NULL`).Scan(&count, &total)
+				// 每个成功的 Jev 请求报告 200 个输入 token。
+				return tx.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(input_tokens), 0) FROM usage
+WHERE provider='typesafe'`).Scan(&count, &total)
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if !tc.unavailable && (count != len(jevRequests) || total != count*8) {
-				t.Fatalf("Jev 记账行数=%d 金额=%d 请求数=%d", count, total, len(jevRequests))
+			if !tc.unavailable && (count != len(jevRequests) || total != count*200) {
+				t.Fatalf("Jev 用量行数=%d 输入 token=%d 请求数=%d", count, total, len(jevRequests))
 			}
 		})
 	}

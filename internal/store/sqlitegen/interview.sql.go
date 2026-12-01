@@ -454,18 +454,6 @@ func (q *Queries) InterviewSwitchText(ctx context.Context, arg InterviewSwitchTe
 	return err
 }
 
-const interviewTraceCost = `-- name: InterviewTraceCost :one
-SELECT CAST(coalesce(sum(cost_micro_cny), 0) AS INTEGER) FROM usage
-WHERE trace_id = ? AND cost_micro_cny IS NOT NULL
-`
-
-func (q *Queries) InterviewTraceCost(ctx context.Context, traceID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, interviewTraceCost, traceID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const interviewUpcoming = `-- name: InterviewUpcoming :many
 SELECT i.id, i.application_id, i.kind, i.round, i.scheduled_at, i.duration_s, i.transcript_path, i.recap, i.review, i.created_at, i.updated_at, i.mode, i.meta, i.ended_at, coalesce(j.title, '') AS job_title, coalesce(c.name, '') AS company,
        CAST(CASE WHEN json_type(i.meta, '$.format') = 'text'

@@ -6,7 +6,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -235,9 +234,6 @@ func (s *Service) call(ctx context.Context, model *modelSession, task llm.Task, 
 			Messages: []llm.Message{{Role: llm.RoleUser, Parts: parts}},
 		},
 	})
-	if errors.Is(err, llmcall.ErrBudgetExceeded) {
-		return reply, fmt.Errorf("岗位评分已暂停：%w，已完成的评分已保留", llmcall.ErrBudgetExceeded)
-	}
 	return reply, err
 }
 

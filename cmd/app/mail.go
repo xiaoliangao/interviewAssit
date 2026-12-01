@@ -1,6 +1,6 @@
 package main
 
-// 设置 · 连接 · 邮箱（PRG-01，原型 r6/settings-github）：IMAP 加授权码。授权码只进 secrets.json，
+// 设置 · 隐私 · 邮箱（PRG-01，原型 r6/settings-github）：IMAP 加授权码。授权码只进 secrets.json，
 // 这里不记参数、不写日志；出错原因由收信服务给出，能直接显示。
 
 import (

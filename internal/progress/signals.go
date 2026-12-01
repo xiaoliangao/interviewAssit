@@ -189,6 +189,8 @@ func (s *Service) runIngest(ctx context.Context, task tasks.Task) error {
 		signal = Signal{Kind: contactRequest, Quote: quote}
 	case flags[followup.FlagResumeRequest] && strings.TrimSpace(quote) != "":
 		signal = Signal{Kind: positive, PositiveKind: "resume", Quote: quote}
+	case s.unrelated(ctx, row, task.ID):
+		signal = Signal{Kind: other, Triage: "jev"}
 	default:
 		signal, err = s.parse(ctx, externalMessage{row.Subject.String, row.Body},
 			time.UnixMilli(row.ReceivedAt).In(s.deps.Now().Location()), modelTask,
@@ -206,8 +208,11 @@ func (s *Service) runIngest(ctx context.Context, task tasks.Task) error {
 	if err != nil {
 		return err
 	}
-	// 已明确是系统代发的消息只用于进度，真正的 HR 回复才发通知。
-	notice := s.replyNotice(ctx, row, card)
+	// 已明确是系统代发的消息只用于进度，真正的 HR 回复才发通知；邮件分拣判为无关的（广告、推送）不发。
+	var notice *followup.Notice
+	if signal.Triage == "" {
+		notice = s.replyNotice(ctx, row, card)
+	}
 	if signal.Kind != other && signal.Kind != contactRequest && signal.Quote != "" {
 		id, err := s.createSignal(ctx, card, proposals.FromTask, task.ID, keyFor(CardSignal+":message:", row.ID))
 		if err != nil {

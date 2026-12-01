@@ -19,13 +19,10 @@ func TestLoopStopsInCopyMode(t *testing.T) {
 	for _, tc := range []struct {
 		name, reason string
 		steps        int
-		cap, bill    int64
 		requests     int
 	}{
-		{name: "same snapshot", reason: "stalled", cap: 20, bill: 1, requests: 3},
-		{name: "step cap", reason: "step_limit", steps: 40, cap: 20, bill: 1},
-		{name: "zero cost cap", reason: "cost_limit", cap: 0},
-		{name: "cost metered", reason: "cost_limit", cap: 2, bill: 3, requests: 1},
+		{name: "same snapshot", reason: "stalled", requests: 3},
+		{name: "step cap", reason: "step_limit", steps: 40},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := testStore(t)
@@ -36,11 +33,11 @@ func TestLoopStopsInCopyMode(t *testing.T) {
 				faux.Step{Deltas: []string{`{"tool":"snapshot","element":"","key":"","reason":""}`}},
 				faux.Step{Deltas: []string{`{"tool":"snapshot","element":"","key":"","reason":""}`}},
 			)
-			s := New(Deps{DB: db, Caller: fauxCaller{provider, tc.bill}})
+			s := New(Deps{DB: db, Caller: fauxCaller{provider}})
 			r := &run{
 				checkpoint: &checkpoint{Progress: Progress{ApplicationID: 1, Steps: tc.steps}, FieldsByID: map[string]*Field{}},
 				slot:       &runSlot{page: p, fence: fence, flow: flowState{jobLocated: true}},
-				tools:      page.New(page.Deps{Gate: safeGate{}}), cap: tc.cap, level: apply.LevelFill,
+				tools:      page.New(page.Deps{Gate: safeGate{}}), level: apply.LevelFill,
 			}
 			if err := s.loop(t.Context(), r); err != nil {
 				t.Fatal(err)

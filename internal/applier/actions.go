@@ -47,12 +47,6 @@ wait：等待页面稳定。done：页面已到提交前，字段已读回。nee
 先完成当前页填值和逐项读回，再翻页。不要点提交。页面预填的值和下拉选项文字均不提供。`
 
 func (s *Service) modelCall(ctx context.Context, r *run, kind, system, content string, schema json.RawMessage, tokens int64) (llmcall.Result, error) {
-	if err := s.spend(ctx, r.checkpoint); err != nil {
-		return llmcall.Result{}, err
-	}
-	if r.CostMicroCNY >= r.cap {
-		return llmcall.Result{}, errCost
-	}
 	var id *int64
 	scopeID := r.TaskID
 	if scopeID > 0 {
@@ -75,19 +69,11 @@ func (s *Service) modelCall(ctx context.Context, r *run, kind, system, content s
 		},
 		Scope: redact.Scope{Kind: redact.ScopeTask, ID: scopeID}, Background: true,
 	})
-	if result.CostMicroCNY != nil {
-		if cost := *result.CostMicroCNY; cost > 0 {
-			r.CostMicroCNY += min(cost, int64(^uint64(0)>>1)-r.CostMicroCNY)
-		}
-	}
 	if saveErr := s.save(ctx, r.checkpoint); saveErr != nil {
 		return result, saveErr
 	}
 	if err != nil {
 		return result, err
-	}
-	if result.CostMicroCNY == nil || r.CostMicroCNY > r.cap {
-		return result, errCost
 	}
 	return result, nil
 }

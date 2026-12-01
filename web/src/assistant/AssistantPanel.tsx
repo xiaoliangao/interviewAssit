@@ -1,4 +1,4 @@
-// 助手浮窗（AGT-28）：点右下角的小墨（Launcher.tsx）、⌘J 或侧栏「助手」打开，浮在小墨那一角，不占栏宽；对话记录也在浮窗里。
+// 助手浮窗（AGT-28）：点右下角的朵朵（Launcher.tsx）、⌘J 或侧栏「助手」打开，浮在朵朵那一角，不占栏宽；对话记录也在浮窗里。
 // Esc 收起。
 // 标题栏右边：对话记录、新对话、放大 / 还原、收起（收起后对话还在，再打开接着聊）。
 // 消息和粘贴外部内容的版式照原型第三轮方案 B（r3/panel）和第十轮（r10/agent-paste）。
@@ -57,7 +57,7 @@ const SUGGESTIONS = [
   "本周有哪些面试安排",
   "哪些投递超过一周未回复",
   "最近收集了哪些新岗位",
-  "本月模型花费是多少",
+  "本月模型调用了多少次",
   "后台正在运行哪些任务",
 ];
 
@@ -84,11 +84,6 @@ export function AssistantPanel({ open }: { open: boolean }) {
   });
   const busy = conversation.data?.conversation.status === "active";
   const items = conversation.data ? toItems(conversation.data) : [];
-  // 单价未知的模型：这一轮停在一条说明上，你确认后才用（设计「每段对话的边界」）
-  const last = items[items.length - 1];
-  const askUnknownPrice =
-    last?.kind === "event" && last.text.includes("单价未知");
-
   // 先落库再推：收到记录或状态就从库里重取这段对话
   useEffect(() => {
     const refresh = (id: number) =>
@@ -157,7 +152,7 @@ export function AssistantPanel({ open }: { open: boolean }) {
         <span className="ml-1 min-w-0 flex-1 truncate font-semibold">
           {showHistory
             ? "对话记录"
-            : (conversation.data?.conversation.title ?? "助手")}
+            : (conversation.data?.conversation.title ?? "朵朵")}
         </span>
         <Button
           variant="icon"
@@ -222,25 +217,6 @@ export function AssistantPanel({ open }: { open: boolean }) {
             </div>
           ) : (
             <Thread items={items} />
-          )}
-          {askUnknownPrice && !busy && (
-            <div className="flex flex-none justify-end px-4">
-              <Button
-                onClick={async () => {
-                  await Assistant.send(conversationId!, {
-                    text: "继续",
-                    mode: "send",
-                    allow_unknown_price: true,
-                    client_id: crypto.randomUUID(),
-                  });
-                  await client.invalidateQueries({
-                    queryKey: ["conversations", conversationId],
-                  });
-                }}
-              >
-                继续使用这个模型
-              </Button>
-            </div>
           )}
           <Composer
             key={conversationId ?? "new"}

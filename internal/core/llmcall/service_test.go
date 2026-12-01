@@ -134,11 +134,6 @@ func TestCallOrderRedactionAndAccounting(t *testing.T) {
 	registry := app.db.Registry(app.s.deps.Sealer)
 	must(t, registry.Put(ctx, "name", canaryName, "test"))
 	must(t, app.s.putSetting(ctx, "models.redact_names", []string{"测试大学"}))
-	must(t, app.s.putSetting(ctx, fxKey, map[string]float64{"USD": 7.2}))
-	must(t, app.s.Settings().SetPrice(ctx, mainModel, &llm.Price{
-		Currency: "USD", InputMicroPerMillion: 1_000_000, OutputMicroPerMillion: 2_000_000,
-		ReadMicroPerMillion: 250_000, WriteMicroPerMillion: 1_250_000,
-	}))
 
 	rejected := errors.New("测试拒绝")
 	req := modelRequest(llm.TaskReadWeb, "trace-order")
@@ -156,10 +151,8 @@ func TestCallOrderRedactionAndAccounting(t *testing.T) {
 		if restored != `{"reply":"金丝雀甲","count":9007199254740993}` {
 			t.Fatalf("闸门收到 %q", restored)
 		}
-		spent, err := app.db.MonthlyUsage(ctx, app.now)
-		must(t, err)
-		if spent != 194_400 {
-			t.Fatalf("闸门执行前账本为 %d 微元", spent)
+		if _, count := app.usage(t, req.Call.TraceID); count != 2 {
+			t.Fatalf("闸门执行前应有两条用量，实际 %d", count)
 		}
 		return rejected
 	}
@@ -169,9 +162,9 @@ func TestCallOrderRedactionAndAccounting(t *testing.T) {
 	if !gated || !errors.As(err, &gate) || !errors.Is(err, rejected) {
 		t.Fatalf("预期闸门拒绝，结果为 %v", err)
 	}
-	if result.CostMicroCNY == nil || *result.CostMicroCNY != 194_400 || result.Model != mainModel ||
+	if result.Model != mainModel ||
 		result.PromptVersion != "test-v1" || result.Usage != usage || result.Text != string(result.JSON) {
-		t.Fatalf("调用结果未保留元数据和金额 %+v", result)
+		t.Fatalf("调用结果未保留元数据和用量 %+v", result)
 	}
 	if text := result.Masked.Parts[0].Text; !strings.Contains(text, "NAME_1") || strings.Contains(text, canaryName) {
 		t.Fatalf("模型原始结果 %q", text)
@@ -210,7 +203,7 @@ func TestCallOrderRedactionAndAccounting(t *testing.T) {
 			messages = append(messages, record.Message)
 		}
 	}
-	expected := []string{"查本月花费", "脱敏", "发送", "校验结构", "还原占位符", "过闸门"}
+	expected := []string{"脱敏", "发送", "校验结构", "还原占位符", "过闸门"}
 	if !reflect.DeepEqual(messages, expected) {
 		t.Fatalf("阶段记录 %q", messages)
 	}
@@ -219,11 +212,6 @@ func TestCallOrderRedactionAndAccounting(t *testing.T) {
 			t.Fatalf("日志含有未脱敏值 %q", value)
 		}
 	}
-	spent, rows := app.usage(t, "trace-order")
-	if spent != 194_400 || rows != 2 {
-		t.Fatalf("调用写入 %d 笔账，共 %d 微元", rows, spent)
-	}
-
 	must(t, registry.Put(ctx, "name", "金丝雀乙", "test"))
 	session, err := app.s.Session(ctx, req.Scope)
 	must(t, err)
@@ -234,101 +222,63 @@ func TestCallOrderRedactionAndAccounting(t *testing.T) {
 	if masked != "⟦NAME_1⟧" || restored != "金丝雀乙" {
 		t.Fatalf("登记值刷新后得到 %q、%q", masked, restored)
 	}
-	// 按美元记、没折算的（如 Jev）单列，不进人民币合计
+	// Jev 是单独的用量类别。
 	_, err = app.db.InsertUsage(ctx, sqlitegen.InsertUsageParams{Kind: "llm", Task: "applier.step", Provider: "typesafe",
-		Currency: "USD", CostMicro: sql.NullInt64{Int64: 8, Valid: true}, TraceID: "jev", CreatedAt: app.now.UnixMilli()})
+		TraceID: "jev", CreatedAt: app.now.UnixMilli()})
 	must(t, err)
 	view, err := app.s.Settings().View(ctx)
 	must(t, err)
-	if view.MonthlyCNY != "0.19" || view.MonthlyUSDMicro != 8 || view.LimitCNY != "100.00" || len(view.Tasks) != 18 {
-		t.Fatalf("设置页账本或任务列表错误 %+v", view)
+	if view.MonthlyCalls != 2 || len(view.Tasks) != 18 ||
+		view.Main != mainModel {
+		t.Fatalf("设置页调用次数或任务列表错误 %+v", view)
 	}
 	for _, row := range view.Tasks {
-		if row.Task == llm.TaskReadWeb && (row.DefaultTier != llm.TierFast || row.MonthlyCNY != "0.19") {
-			t.Fatalf("读网页的任务账本错误 %+v", row)
+		if row.Task == llm.TaskReadWeb && row.MonthlyCalls != 2 {
+			t.Fatalf("读网页的调用次数错误 %+v", row)
 		}
 	}
 }
 
-func (a *testApp) usage(t *testing.T, trace string) (cny, rows int64) {
+func (a *testApp) usage(t *testing.T, trace string) (input, rows int64) {
 	t.Helper()
 	err := a.db.Write(t.Context(), func(tx *sql.Tx) ([]store.Change, error) {
-		row := tx.QueryRowContext(t.Context(), "SELECT COALESCE(SUM(cost_micro_cny), 0), count(*) FROM usage WHERE trace_id = ?", trace)
-		return nil, row.Scan(&cny, &rows)
+		row := tx.QueryRowContext(t.Context(), "SELECT COALESCE(SUM(input_tokens), 0), count(*) FROM usage WHERE trace_id = ?", trace)
+		return nil, row.Scan(&input, &rows)
 	})
 	must(t, err)
-	return cny, rows
+	return input, rows
 }
 
-func TestBudgetAndUnknownPrice(t *testing.T) {
-	primary := faux.New(faux.Step{Err: &llm.ProviderError{Kind: llm.ErrorRateLimit, RetryAfter: time.Millisecond}},
-		faux.Step{Err: &llm.ProviderError{Kind: llm.ErrorRateLimit, RetryAfter: time.Millisecond}},
-		faux.Step{Err: &llm.ProviderError{Kind: llm.ErrorRateLimit, RetryAfter: time.Millisecond}})
-	spare := faux.New(faux.Step{Deltas: []string{"回答。"}, Usage: llm.TokenUsage{Reported: true, InputTokens: 5}})
-	app := newTestApp(t, map[string]*faux.Provider{providerName: primary, spareModel.Provider: spare})
-	ctx := t.Context()
-	req := modelRequest(llm.TaskReadWeb, "trace-budget")
+func TestBackgroundCallWithoutPrice(t *testing.T) {
+	model := faux.New(faux.Step{Deltas: []string{"已识别。"}})
+	app := newTestApp(t, map[string]*faux.Provider{providerName: model})
+	req := modelRequest(llm.TaskParseMail, "trace-background")
 	req.Background = true
-
-	start := monthStart(app.now)
-	for _, sample := range []struct {
-		at   time.Time
-		cost int64
-	}{
-		{start.Add(-time.Millisecond), 1_000_000_000}, {start, 1_010_000},
-		{start.AddDate(0, 1, 0), 1_000_000_000},
-	} {
-		_, err := app.db.InsertUsage(ctx, sqlitegen.InsertUsageParams{
-			Kind: "llm", Task: string(llm.TaskReadWeb), Provider: providerName,
-			CostMicroCny: nullInt(&sample.cost), CreatedAt: sample.at.UnixMilli(), TraceID: "seed",
-		})
-		must(t, err)
-	}
-	must(t, app.s.Settings().SetMonthlyBudget(ctx, 1.01))
-	for range 2 {
-		if _, err := app.s.Call(ctx, req); !errors.Is(err, ErrBudgetExceeded) {
-			t.Fatalf("应达到预算上限，得到 %v", err)
-		}
-	}
-	cardKey := budgetCardKey(app.now)
-	card, _ := app.cards.card(cardKey)
-	if card.Kind != "system.budget" || cardKey != "budget:2026-11" ||
-		!strings.Contains(card.Title, "已用 ¥1.01，上限 ¥1.01") || len(primary.Requests()) != 0 {
-		t.Fatalf("预算拦截未创建本地自然月的卡片 %+v", card)
-	}
-	must(t, app.s.Settings().SetMonthlyBudget(ctx, 2))
-	if card, _ := app.cards.card(cardKey); card.Kind != "" {
-		t.Fatal("预算卡片仍在待处理")
-	}
-	if _, err := app.s.Call(ctx, req); !errors.Is(err, ErrUnknownPrice) || len(primary.Requests()) != 0 {
-		t.Fatalf("后台主模型无单价时应拒绝请求，得到 %v", err)
-	}
-	must(t, app.s.Settings().SetPrice(ctx, mainModel, &llm.Price{Currency: "CNY", InputMicroPerMillion: 1}))
-	must(t, app.s.Settings().SetTask(ctx, llm.TaskReadWeb, llm.TaskRoute{Fallback: spareModel}))
-	if _, err := app.s.Call(ctx, req); !errors.Is(err, ErrUnknownPrice) || len(primary.Requests()) != 3 || len(spare.Requests()) != 0 {
-		t.Fatalf("后台备用模型无单价时应拒绝请求，得到 %v", err)
-	}
-	if _, count := app.usage(t, req.Call.TraceID); count != 3 {
-		t.Fatalf("账本有 %d 笔，预期只记录发出的三次请求", count)
-	}
-
-	must(t, app.s.Settings().SetTask(ctx, llm.TaskReadWeb, llm.TaskRoute{Model: spareModel}))
-	must(t, app.s.Settings().SetPrice(ctx, spareModel, &llm.Price{Currency: "USD", InputMicroPerMillion: 1_000_000}))
-	req.Call.TraceID = "trace-unknown-fx"
-	result, err := app.s.Call(ctx, req)
+	result, err := app.s.Call(t.Context(), req)
 	must(t, err)
-	if result.CostMicroCNY != nil || result.Model != spareModel {
-		t.Fatalf("汇率未知但算出了人民币金额 %+v", result)
+	if len(model.Requests()) != 1 || result.Text != "已识别。" {
+		t.Fatalf("邮件后台请求未执行：%+v", result)
 	}
-	err = app.db.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
-		var original, cny sql.NullInt64
-		err := tx.QueryRowContext(ctx, "SELECT cost_micro, cost_micro_cny FROM usage WHERE trace_id = ?", req.Call.TraceID).Scan(&original, &cny)
-		if err == nil && (original != (sql.NullInt64{Int64: 5, Valid: true}) || cny.Valid) {
-			t.Fatalf("未知汇率的原币和人民币金额为 %+v、%+v", original, cny)
-		}
-		return nil, err
-	})
+}
+
+func TestUsageRecordsTokensWithoutCosts(t *testing.T) {
+	usage := llm.TokenUsage{Reported: true, InputTokens: 20, OutputTokens: 4, CacheReadTokens: 8, CacheWriteTokens: 2}
+	model := faux.New(faux.Step{Deltas: []string{"回答。"}, Usage: usage})
+	app := newTestApp(t, map[string]*faux.Provider{providerName: model})
+	ctx := t.Context()
+	req := modelRequest(llm.TaskReadWeb, "trace-usage")
+	_, err := app.s.Call(ctx, req)
 	must(t, err)
+	var input, output, read, write int64
+	var original, cny sql.NullInt64
+	must(t, app.db.ReadTx(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+ cost_micro, cost_micro_cny FROM usage WHERE trace_id = ?`, req.Call.TraceID).
+			Scan(&input, &output, &read, &write, &original, &cny)
+	}))
+	if input != 20 || output != 4 || read != 8 || write != 2 || original.Valid || cny.Valid {
+		t.Fatalf("用量 = %d/%d/%d/%d，旧金额列 = %+v/%+v", input, output, read, write, original, cny)
+	}
 }
 
 func TestProviderBlockAndRecovery(t *testing.T) {
@@ -490,8 +440,6 @@ func TestCanceledRequestKeepsUsageAndOldSettings(t *testing.T) {
 	ctx := t.Context()
 	must(t, app.db.Registry(app.s.deps.Sealer).Put(ctx, "name", canaryName, "test"))
 	settings := app.s.Settings()
-	must(t, settings.SetPrice(ctx, mainModel, &llm.Price{Currency: "CNY", InputMicroPerMillion: 1_000_000}))
-	must(t, settings.SetPrice(ctx, spareModel, &llm.Price{Currency: "CNY", InputMicroPerMillion: 3_000_000}))
 
 	req := modelRequest(llm.TaskReadWeb, "trace-cancel")
 	req.Call.SystemPrompt = canaryName
@@ -520,12 +468,11 @@ func TestCanceledRequestKeepsUsageAndOldSettings(t *testing.T) {
 		t.Fatal("没有发出请求")
 	}
 	must(t, settings.SetTier(ctx, llm.TierFast, spareModel))
-	must(t, settings.SetPrice(ctx, mainModel, &llm.Price{Currency: "CNY", InputMicroPerMillion: 9_000_000}))
 	cancel()
 	select {
 	case got := <-done:
-		if !errors.Is(got.err, context.Canceled) || got.result.CostMicroCNY == nil || *got.result.CostMicroCNY != 100 {
-			t.Fatalf("取消后应保留原设置下的记账，得到 %+v", got)
+		if !errors.Is(got.err, context.Canceled) || got.result.Usage.InputTokens != 100 || got.result.Model != mainModel {
+			t.Fatalf("取消后应保留原模型的用量，得到 %+v", got)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("取消没有结束调用")
@@ -533,12 +480,12 @@ func TestCanceledRequestKeepsUsageAndOldSettings(t *testing.T) {
 	if !reflect.DeepEqual(spoken, []string{canaryName + "。"}) {
 		t.Fatalf("分句还原不正确 %q", spoken)
 	}
-	if cny, rows := app.usage(t, req.Call.TraceID); cny != 100 || rows != 1 {
-		t.Fatalf("取消的请求写入 %d 笔、共 %d 微元", rows, cny)
+	if input, rows := app.usage(t, req.Call.TraceID); input != 100 || rows != 1 {
+		t.Fatalf("取消的请求写入 %d 行，输入 token 合计 %d", rows, input)
 	}
 	answer, err := app.s.Call(ctx, modelRequest(llm.TaskReadWeb, "trace-new-settings"))
 	must(t, err)
-	if answer.Model != spareModel || answer.CostMicroCNY == nil || *answer.CostMicroCNY != 300 {
+	if answer.Model != spareModel || answer.Usage.InputTokens != 100 {
 		t.Fatalf("下一次调用未采用修改后的档位 %+v", answer)
 	}
 }

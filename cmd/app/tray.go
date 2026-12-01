@@ -12,7 +12,7 @@ import (
 	"cv/internal/store"
 )
 
-// 菜单栏图标（模板图，由 scripts/make-tray-icon.py 生成）：主窗口关掉以后，从这里看后台在跑什么、
+// 菜单栏图标（模板图，由 scripts/make-mascot.py tray 生成）：主窗口关掉以后，从这里看后台在跑什么、
 // 一键暂停、回到「待处理」或助手（BRW-12，原型 r5-tray）。
 //
 //go:embed tray.png

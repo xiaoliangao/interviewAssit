@@ -4,6 +4,7 @@ package jev
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,10 +13,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"cv/internal/llm"
 	"cv/internal/llm/redact"
 	"cv/internal/store/sqlitegen"
 )
@@ -23,12 +26,15 @@ import (
 const (
 	DefaultModel = "jev-1.14.0"
 	ModelSetting = "jev.model"
-	maxBody      = 32 << 20
+	// ViaSetting：Jev 走 TypeSafe 官方（密钥文件里 jev 一节的 key）还是 OpenRouter（借服务商里 OpenRouter 的 key）。
+	ViaSetting    = "jev.via"
+	ViaOfficial   = "official"
+	ViaOpenRouter = "openrouter"
+	maxBody       = 32 << 20
 )
 
 var (
 	ErrUnconfigured = errors.New("尚未配置 Jev 密钥")
-	ErrBudget       = errors.New("本月模型花费已达上限")
 )
 
 type Config struct {
@@ -40,9 +46,6 @@ type Config struct {
 	DB   interface {
 		GetSetting(context.Context, string) (json.RawMessage, error)
 		InsertUsage(context.Context, sqlitegen.InsertUsageParams) (int64, error)
-	}
-	Budget interface {
-		RemainingMicroCNY(context.Context) (int64, error)
 	}
 	Redactor interface {
 		Session(context.Context, redact.Scope) (*redact.Session, error)
@@ -90,28 +93,108 @@ func (c *Client) key() (string, error) {
 	return key, nil
 }
 
+// Via 读设置里 Jev 走哪条路，没设过是官方。
+func (c *Client) Via(ctx context.Context) (string, error) {
+	via := ViaOfficial
+	if c.config.DB == nil {
+		return via, nil
+	}
+	raw, err := c.config.DB.GetSetting(ctx, ViaSetting)
+	if errors.Is(err, sql.ErrNoRows) {
+		return via, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if json.Unmarshal(raw, &via) != nil || via != ViaOfficial && via != ViaOpenRouter {
+		return "", errors.New("Jev 的调用方式设置无效")
+	}
+	return via, nil
+}
+
+// target 是这次调用的地址根和 key：官方是 TypeSafe，OpenRouter 是服务商里 OpenRouter 的地址（去掉 /v1）和它的 key。
+type target struct {
+	via, base, key string
+}
+
+func (c *Client) target(ctx context.Context) (target, error) {
+	via, err := c.Via(ctx)
+	if err != nil {
+		return target{}, err
+	}
+	if via == ViaOfficial {
+		key, err := c.key()
+		return target{via: via, base: c.config.BaseURL, key: key}, err
+	}
+	if c.config.Secrets == nil {
+		return target{}, ErrUnconfigured
+	}
+	fields, err := c.config.Secrets.Read()
+	if err != nil {
+		return target{}, errors.New("无法读取模型服务商配置")
+	}
+	account, err := llm.FindOpenRouter(fields)
+	if err != nil {
+		return target{}, err
+	}
+	return target{via: via, base: account.APIRoot(), key: account.APIKey}, nil
+}
+
+// Configured：按当前的调用方式，有没有能用的 key（官方看 jev 一节，OpenRouter 看服务商）。
 func (c *Client) Configured(ctx context.Context) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	_, err := c.key()
+	_, err := c.target(ctx)
 	return err == nil
+}
+
+// openRouterModel：OpenRouter 上 Jev 在 typesafe/ 名下，只到小版本（jev-1.14.0 → typesafe/jev-1.14）。
+// 已带命名空间的型号原样用。
+func openRouterModel(model string) string {
+	if strings.Contains(model, "/") {
+		return model
+	}
+	if m := patchVersion.FindStringSubmatch(model); m != nil {
+		model = m[1]
+	}
+	return "typesafe/" + model
+}
+
+var patchVersion = regexp.MustCompile(`^(jev-[0-9]+\.[0-9]+)\.[0-9]+$`)
+
+// releaseDate 是 OpenRouter 在型号后面加的发布日期（12-01 实测回 typesafe/jev-1.14-20261014）
+var releaseDate = regexp.MustCompile(`-20[0-9]{6}$`)
+
+// sameModel：响应里的型号和请求的是同一个（OpenRouter 可能回 typesafe/jev-1.14、jev-1.14 或带发布日期的
+// typesafe/jev-1.14-20261014）。
+func sameModel(got, want string) bool {
+	canonical := func(m string) string {
+		m = strings.TrimPrefix(strings.TrimPrefix(m, "~"), "typesafe/")
+		m = releaseDate.ReplaceAllString(m, "")
+		if p := patchVersion.FindStringSubmatch(m); p != nil {
+			m = p[1]
+		}
+		return m
+	}
+	return got == want || canonical(got) == canonical(want)
 }
 
 func (c *Client) Decide(ctx context.Context, request Request) (Answers, error) {
 	var empty Answers
-	key, err := c.key()
+	to, err := c.target(ctx)
 	if err != nil {
 		return empty, err
 	}
-	if c.config.DB == nil || c.config.Budget == nil || c.config.Redactor == nil {
-		return empty, errors.New("Jev 需要记账、预算与脱敏配置")
+	key := to.key
+	if c.config.DB == nil || c.config.Redactor == nil {
+		return empty, errors.New("Jev 需要用量记录与脱敏配置")
 	}
 	if request.Task == "" {
 		return empty, errors.New("Jev 请求缺少任务名")
 	}
-	if err := c.checkBudget(ctx); err != nil {
-		return empty, err
+	if request.TraceID == "" {
+		request.TraceID = "jev-" + rand.Text()
 	}
 	model := DefaultModel
 	raw, err := c.config.DB.GetSetting(ctx, ModelSetting)
@@ -122,6 +205,9 @@ func (c *Client) Decide(ctx context.Context, request Request) (Answers, error) {
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return empty, err
 	}
+	if to.via == ViaOpenRouter {
+		model = openRouterModel(model)
+	}
 	session, err := c.config.Redactor.Session(ctx, request.Scope)
 	if err != nil {
 		return empty, err
@@ -130,51 +216,53 @@ func (c *Client) Decide(ctx context.Context, request Request) (Answers, error) {
 	if err != nil {
 		return empty, err
 	}
-	address, err := url.Parse(strings.TrimRight(c.config.BaseURL, "/") + "/v1/systemone")
+	address, err := url.Parse(strings.TrimRight(to.base, "/") + "/v1/systemone")
 	if err != nil || address.Hostname() == "" || address.User != nil || address.RawQuery != "" || address.Fragment != "" ||
 		address.Scheme != "https" && !(address.Scheme == "http" && (address.Hostname() == "127.0.0.1" || address.Hostname() == "::1" || address.Hostname() == "localhost")) {
 		return empty, errors.New("Jev 服务地址无效")
 	}
 	for attempt := 0; ; attempt++ {
-		if attempt > 0 {
-			if err := c.checkBudget(ctx); err != nil {
-				return empty, err
-			}
-		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, address.String(), bytes.NewReader(payload))
 		if err != nil {
 			return empty, errors.New("无法创建 Jev 请求")
 		}
 		req.Header.Set("Authorization", "Bearer "+key)
 		req.Header.Set("Content-Type", "application/json")
+		if err := ctx.Err(); err != nil {
+			return empty, err
+		}
 		c.log(ctx, request, "Jev 请求 "+strings.ReplaceAll(string(payload), key, "[密钥]"))
 		response, err := c.config.HTTP.Do(req)
 		if err != nil {
+			usageErr := c.recordUsage(ctx, request, model, nil)
 			c.log(ctx, request, "Jev 请求未得到响应")
 			if ctx.Err() != nil {
-				return empty, ctx.Err()
+				return empty, errors.Join(ctx.Err(), usageErr)
 			}
-			return empty, errors.New("无法连接 Jev")
+			return empty, errors.Join(errors.New("无法连接 Jev"), usageErr)
 		}
 		if response.StatusCode == http.StatusOK {
 			body, readErr := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
 			response.Body.Close()
 			if readErr != nil || len(body) > maxBody {
-				return empty, errors.New("无法读取 Jev 响应")
+				return empty, errors.Join(errors.New("无法读取 Jev 响应"), c.recordUsage(ctx, request, model, nil))
 			}
 			answers, parseErr := parseAnswers(body, model, request.Questions)
+			usageErr := c.recordUsage(ctx, request, model, answers.Usage)
 			if answers.Usage == nil {
 				c.log(ctx, request, "Jev 响应未提供有效用量")
-				return empty, parseErr
+				return empty, errors.Join(parseErr, usageErr)
 			}
-			err := c.bill(context.WithoutCancel(ctx), request, model, *answers.Usage)
 			c.log(ctx, request, fmt.Sprintf("Jev 响应 input_tokens=%d output_tokens=%d 决策数=%d 有效=%t",
 				answers.Usage.InputTokens, answers.Usage.OutputTokens, len(answers.Answers), parseErr == nil))
-			return answers, errors.Join(err, parseErr)
+			return answers, errors.Join(usageErr, parseErr)
 		}
 		response.Body.Close()
 		status := response.StatusCode
 		c.log(ctx, request, fmt.Sprintf("Jev 响应 HTTP %d", status))
+		if err := c.recordUsage(ctx, request, model, nil); err != nil {
+			return empty, err
+		}
 		if attempt == 2 || status != http.StatusTooManyRequests && status != 529 {
 			return empty, fmt.Errorf("Jev 请求失败（HTTP %d）", status)
 		}
@@ -197,20 +285,8 @@ func (c *Client) Decide(ctx context.Context, request Request) (Answers, error) {
 	}
 }
 
-func (c *Client) checkBudget(ctx context.Context) error {
-	remaining, err := c.config.Budget.RemainingMicroCNY(ctx)
-	if err == nil && remaining <= 0 {
-		return ErrBudget
-	}
-	return err
-}
-
 func (c *Client) log(ctx context.Context, req Request, message string) {
 	if c.config.Log != nil {
-		trace := req.TraceID
-		if trace == "" {
-			trace = fmt.Sprintf("jev-%s-%d", req.Task, req.Scope.ID)
-		}
-		_ = c.config.Log(context.WithoutCancel(ctx), trace, slog.LevelInfo, message)
+		_ = c.config.Log(context.WithoutCancel(ctx), req.TraceID, slog.LevelInfo, message)
 	}
 }

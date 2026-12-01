@@ -1,8 +1,8 @@
-// 助手的呼出按钮：一个卡通形象（小墨，一滴墨），浮在窗口一角，点一下打开助手浮窗，⌘J 也行。
+// 助手的呼出按钮：卡通形象朵朵（一朵八瓣的白云，两只黑眼睛），浮在窗口一角，点一下打开助手浮窗，⌘J 也行。
 // 平时轻轻浮动、偶尔眨眼；助手在干活时眼睛左右看、头上冒「…」；浮窗收着时来了新回答或新卡片，右上角出朱红点。
 // 可以拖：松手贴到最近的左边或右边，位置记在本机，助手浮窗跟着开在同一边。
-// 颜色全用 DESIGN.md 的变量：浅色时是黑墨滴白眼睛，深色时反过来。
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+// 颜色全用 DESIGN.md 的变量（--puff-*）：深浅色都是白云黑眼睛，浅色底上靠一圈淡轮廓线分开。
+import { type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { useShell } from "@/app/shell-state";
 import { cn } from "@/lib/utils";
 import { events } from "@/mygo";
@@ -74,7 +74,7 @@ export function Launcher() {
     <button
       type="button"
       aria-label="打开助手"
-      title="助手（⌘J）"
+      title="朵朵（⌘J）"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -120,7 +120,11 @@ export function Launcher() {
   );
 }
 
-// 小墨：一滴墨，白眼睛、朱红腮红。浮动、眨眼、左右看都是 CSS 动画（index.css「助手的卡通形象」），减少动态效果时全停
+// 朵朵：八瓣白云（轮廓由 scripts/make-mascot.py path 算出，和 App 图标同一个），左上亮、右下渐灰，两只竖椭圆的黑眼睛。
+// 浮动、眨眼、左右看都是 CSS 动画（index.css「助手的卡通形象」），减少动态效果时全停
+const PUFF =
+  "M24.04 12.29A9 9 0 0 1 39.96 12.29A9 9 0 0 1 51.21 23.54A9 9 0 0 1 51.21 39.46A9 9 0 0 1 39.96 50.71A9 9 0 0 1 24.04 50.71A9 9 0 0 1 12.79 39.46A9 9 0 0 1 12.79 23.54A9 9 0 0 1 24.04 12.29Z";
+
 export function Mascot({
   thinking,
   className,
@@ -128,6 +132,7 @@ export function Mascot({
   thinking?: boolean;
   className?: string;
 }) {
+  const shade = `puff-${useId().replace(/:/g, "")}`;
   return (
     <svg
       viewBox="0 0 64 64"
@@ -135,59 +140,31 @@ export function Mascot({
       data-thinking={thinking || undefined}
       aria-hidden
     >
+      <defs>
+        <radialGradient id={shade} cx="0.35" cy="0.31" r="0.69">
+          <stop offset="0.42" style={{ stopColor: "var(--puff-hi)" }} />
+          <stop offset="1" style={{ stopColor: "var(--puff-lo)" }} />
+        </radialGradient>
+      </defs>
       <ellipse
         className="mascot-shadow"
         cx="32"
-        cy="60.5"
-        rx="13"
+        cy="60"
+        rx="15"
         ry="2.4"
         fill="var(--shade)"
       />
       <g className="mascot-body">
         <path
-          d="M32 4.5C38.5 15 52 22.5 52 38.5a20 20 0 0 1-40 0C12 22.5 25.5 15 32 4.5Z"
-          fill="var(--t1)"
-        />
-        {/* 墨滴上的一点高光 */}
-        <ellipse
-          cx="22.8"
-          cy="28.5"
-          rx="2.6"
-          ry="5"
-          transform="rotate(28 22.8 28.5)"
-          fill="var(--on-ink)"
-          opacity="0.2"
+          d={PUFF}
+          fill={`url(#${shade})`}
+          stroke="var(--puff-line)"
+          strokeWidth="0.6"
         />
         <g className="mascot-eyes">
-          <ellipse cx="25.2" cy="38.5" rx="2.7" ry="3.4" fill="var(--on-ink)" />
-          <ellipse cx="38.8" cy="38.5" rx="2.7" ry="3.4" fill="var(--on-ink)" />
-          {/* 瞳孔偏上，看着人 */}
-          <circle cx="25.7" cy="37.6" r="1.35" fill="var(--t1)" />
-          <circle cx="39.3" cy="37.6" r="1.35" fill="var(--t1)" />
+          <ellipse cx="28.3" cy="27.5" rx="2" ry="2.9" fill="var(--puff-eye)" />
+          <ellipse cx="36.7" cy="27.5" rx="2" ry="2.9" fill="var(--puff-eye)" />
         </g>
-        <ellipse
-          cx="19.8"
-          cy="45"
-          rx="3.1"
-          ry="1.8"
-          fill="var(--seal)"
-          opacity="0.65"
-        />
-        <ellipse
-          cx="44.2"
-          cy="45"
-          rx="3.1"
-          ry="1.8"
-          fill="var(--seal)"
-          opacity="0.65"
-        />
-        <path
-          d="M29.2 45.4q2.8 2.8 5.6 0"
-          fill="none"
-          stroke="var(--on-ink)"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
       </g>
     </svg>
   );

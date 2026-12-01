@@ -1,6 +1,6 @@
 // 资料 · 从 GitHub 导入（GH-02～08、COST-10，原型 r6/profile-github）。
 // 列表：我的仓库（默认都不勾，GH-02）和上传的项目；勾选组织仓库或疑似公司代码时先提醒（GH-04）。
-// 详情：同步 → 预计花费确认后提取（COST-10）→ 提取的要点逐条勾选、每条带出处（GH-07）→「添加 N 条」写成待确认要点；
+// 详情：同步 → 提取（12-01 起不计费，不再先报价）→ 提取的要点逐条勾选、每条带出处（GH-07）→「添加 N 条」写成待确认要点；
 // 「与资料核对」里对上的已记为出处，没对上的同时进了待处理。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronLeft, FileArchive, RefreshCw, ShieldCheck, Upload } from "lucide-react";
@@ -11,14 +11,10 @@ import { Avatar, Empty, GroupLabel, ListDetail } from "@/components/layout";
 import { Sheet } from "@/components/sheet";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { GitHub, type GitHubDraft, type GitHubEstimate, type GitHubRepo } from "@/mygo";
+import { GitHub, type GitHubDraft, type GitHubRepo } from "@/mygo";
 import { message } from "./catalog";
 
 const tables = ["github_repos", "claims", "claim_sources", "tasks", "settings"];
-
-function yuan(micro: number) {
-  return `¥${(micro / 1e6).toFixed(2)}`;
-}
 
 function size(bytes: number) {
   if (bytes >= 1 << 20) return `${(bytes / (1 << 20)).toFixed(1)} MB`;
@@ -140,7 +136,7 @@ export function GitHubImport({ selected }: { selected?: number }) {
             {status.isSuccess && !connected && (
               <div className="flex items-center justify-between px-3 pt-4">
                 <span className="text-t2">未连接 GitHub</span>
-                <Button variant="secondary" onClick={() => navigate("/settings/connections")}>
+                <Button variant="secondary" onClick={() => navigate("/settings/privacy")}>
                   前往连接
                 </Button>
               </div>
@@ -259,12 +255,11 @@ function Tick({ on }: { on: boolean }) {
   );
 }
 
-// 工具栏：有草稿时「跳过」「添加 N 条」；没有草稿时「同步」「提取要点」（先报价，COST-10）
+// 工具栏：有草稿时「跳过」「添加 N 条」；没有草稿时「同步」「提取要点」（12-01 起不计费，点了直接开始）
 function RepoActions({ repo, skipped }: { repo: GitHubRepo; skipped: Set<number> }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const draft = useDraft(repo);
-  const [quote, setQuote] = useState<GitHubEstimate>();
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const d = draft.data;
@@ -283,7 +278,7 @@ function RepoActions({ repo, skipped }: { repo: GitHubRepo; skipped: Set<number>
       setBusy(undefined);
     }
   };
-  const ask = () => act("estimate", async () => setQuote(await GitHub.estimate(repo.id)));
+  const extract = () => act("extract", () => GitHub.extract(repo.id));
 
   return (
     <>
@@ -321,7 +316,7 @@ function RepoActions({ repo, skipped }: { repo: GitHubRepo; skipped: Set<number>
               onClick={() =>
                 void act("confirm", async () => {
                   await GitHub.select(repo.id, true, true);
-                  setQuote(await GitHub.estimate(repo.id));
+                  await GitHub.extract(repo.id);
                 })
               }
             >
@@ -335,47 +330,14 @@ function RepoActions({ repo, skipped }: { repo: GitHubRepo; skipped: Set<number>
                 </Button>
               )}
               {(repo.kind === "upload" || repo.synced_at > 0) && (
-                <Button variant="primary" className="no-drag" disabled={!!busy} onClick={() => void ask()}>
-                  提取要点
+                <Button variant="primary" className="no-drag" disabled={!!busy} onClick={() => void extract()}>
+                  {busy === "extract" ? "提取中" : "提取要点"}
                 </Button>
               )}
             </>
           )}
         </>
       ) : null}
-      <Sheet
-        open={!!quote}
-        onOpenChange={(o) => !o && setQuote(undefined)}
-        title={`提取 ${repo.name} 的要点`}
-        actions={
-          <>
-            <Button variant="text" onClick={() => setQuote(undefined)}>
-              取消
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!quote?.can_start}
-              onClick={() => {
-                setQuote(undefined);
-                void act("extract", () => GitHub.extract(repo.id));
-              }}
-            >
-              开始
-            </Button>
-          </>
-        }
-      >
-        {quote && (
-          <dl className="m-0 mt-4 grid grid-cols-[96px_1fr] gap-x-4 gap-y-3">
-            <dt className="text-t2">预计花费</dt>
-            <dd className="num m-0">{quote.known ? `最多 ${yuan(quote.micro_cny)}` : "模型单价未知"}</dd>
-            <dt className="text-t2">本月剩余</dt>
-            <dd className="num m-0">{yuan(quote.remaining_micro_cny)}</dd>
-            <dt className="text-t2">发送范围</dt>
-            <dd className="m-0">README、目录树、提交说明，以及模型挑出的最多 {quote.files} 个文件</dd>
-          </dl>
-        )}
-      </Sheet>
     </>
   );
 }

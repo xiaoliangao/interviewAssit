@@ -403,26 +403,25 @@ func TestTextMockReviewAndPractice(t *testing.T) {
 	}
 }
 
-func TestVoiceInterruptionPartialFallbackAndCost(t *testing.T) {
+func TestVoiceInterruptionAndPartialFallback(t *testing.T) {
 	var calls atomic.Int64
 	h := makeHarness(t, func(ctx context.Context, req llmcall.Request) (llmcall.Result, error) {
 		if req.Call.PromptVersion != "interviewer-v1" {
 			return modelJSON(`{"guidance":"继续问"}`), nil
 		}
-		cost := int64(25)
 		n := calls.Add(1)
 		err := emitScript(req, "【E05 new 0】\n", "第一句。", "第二句。")
 		if n == 2 {
-			return llmcall.Result{CostMicroCNY: &cost}, ctx.Err()
+			return llmcall.Result{}, ctx.Err()
 		}
-		return llmcall.Result{CostMicroCNY: &cost}, err
+		return llmcall.Result{}, err
 	}, nil)
 	ctx := t.Context()
-	id, err := h.service.Prepare(ctx, followup.MockOptions{Mode: "voice", MaxCostMicroCNY: 120})
+	id, err := h.service.Prepare(ctx, followup.MockOptions{Mode: "voice"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	partial, err := h.service.Turn(ctx, id, followup.Answer{Text: "临时转写", Partial: true, VoiceCostMicroCNY: 5}, func(s followup.Sentence) error {
+	partial, err := h.service.Turn(ctx, id, followup.Answer{Text: "临时转写", Partial: true}, func(s followup.Sentence) error {
 		return h.service.Played(ctx, id, s.Turn, s.Index, 10, 12)
 	})
 	if err != nil || partial.Done {
@@ -430,7 +429,7 @@ func TestVoiceInterruptionPartialFallbackAndCost(t *testing.T) {
 	}
 	interrupted, stop := context.WithCancel(ctx)
 	var alreadyPlayed followup.Sentence
-	res, err := h.service.Turn(interrupted, id, followup.Answer{Text: "被打断的正式回答", VoiceCostMicroCNY: 10}, func(s followup.Sentence) error {
+	res, err := h.service.Turn(interrupted, id, followup.Answer{Text: "被打断的正式回答"}, func(s followup.Sentence) error {
 		if s.Index == 0 {
 			alreadyPlayed = s
 		} else {
@@ -455,9 +454,9 @@ func TestVoiceInterruptionPartialFallbackAndCost(t *testing.T) {
 	if err := h.service.SwitchToText(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	res, err = h.service.Turn(ctx, id, followup.Answer{Text: "重新提交正式回答。", VoiceCostMicroCNY: 45}, nil)
-	if err != nil || !res.Done || res.Reason != "cost_limit" {
-		t.Fatalf("text fallback limit = %+v, err = %v", res, err)
+	res, err = h.service.Turn(ctx, id, followup.Answer{Text: "重新提交正式回答。"}, nil)
+	if err != nil || res.Done || res.Reason != "" {
+		t.Fatalf("text fallback = %+v, err = %v", res, err)
 	}
 	transcript, err = h.service.Transcript(ctx, id)
 	if err != nil || len(transcript.Lines) != 4 || transcript.Lines[1].Text != "重新提交正式回答。" {
@@ -468,11 +467,11 @@ func TestVoiceInterruptionPartialFallbackAndCost(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, err := mock(row)
-	if err != nil || state.ModelCost != 75 || state.VoiceCost != 45 || row.Mode.String != "text" {
-		t.Fatalf("billed state = %+v, db mode = %s, err = %v", state, row.Mode.String, err)
+	if err != nil || state.Options.Mode != "text" || row.Mode.String != "text" {
+		t.Fatalf("mock state = %+v, db mode = %s, err = %v", state, row.Mode.String, err)
 	}
 	cov, err := h.service.Coverage(ctx, id)
-	if err != nil || len(cov) == 0 || cov[0].State != "asked" || cov[0].Questions != 2 || cov[0].FollowUps != 1 {
+	if err != nil || len(cov) == 0 || cov[0].State != "asking" || cov[0].Questions != 2 || cov[0].FollowUps != 1 {
 		t.Fatalf("coverage = %+v, err = %v", cov, err)
 	}
 }
@@ -600,14 +599,15 @@ func TestAnswerResearchAndEvidenceDoNotBlockTurn(t *testing.T) {
 	}
 }
 
-func TestEndWaitsForAnswerAccounting(t *testing.T) {
+func TestEndWaitsForBackgroundAssessment(t *testing.T) {
 	started := make(chan struct{})
+	done := make(chan struct{})
 	h := makeHarness(t, func(ctx context.Context, req llmcall.Request) (llmcall.Result, error) {
 		if req.Call.PromptVersion == "turn-evidence-v1" {
 			close(started)
 			<-ctx.Done()
-			cost := int64(37)
-			return llmcall.Result{CostMicroCNY: &cost}, ctx.Err()
+			close(done)
+			return llmcall.Result{}, ctx.Err()
 		}
 		return llmcall.Result{}, emitScript(req, "【E05 new 0】\n", "怎样验证？")
 	}, nil)
@@ -634,9 +634,13 @@ func TestEndWaitsForAnswerAccounting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := mock(row)
-	if err != nil || !row.EndedAt.Valid || state.ModelCost != 37 {
-		t.Fatalf("end returned before billing was saved: state = %+v, row = %+v, err = %v", state, row, err)
+	if !row.EndedAt.Valid {
+		t.Fatalf("面试缺少结束时间：%+v", row)
+	}
+	select {
+	case <-done:
+	default:
+		t.Fatal("结束时未等待后台证据评估退出")
 	}
 }
 

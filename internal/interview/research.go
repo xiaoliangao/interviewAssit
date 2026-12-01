@@ -239,9 +239,7 @@ func (s *Service) supplement(id int64, ctx context.Context, text string, private
 		got := s.research(ctx, id, trace, "", meta, private)
 		save, release := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer release()
-		cost := s.traceCost(save, trace)
 		_ = s.updateMock(save, id, true, func(state *mockState) {
-			state.ModelCost = addCost(state.ModelCost, cost)
 			state.Pool = append(state.Pool, got...)
 		})
 	})

@@ -114,7 +114,6 @@ export function MockVoice({
           onFallback({
             turns: toTurns(itemsRef.current).map((t) => ({ ...t, draft: false })),
             pending: e.pendingAnswer?.text || e.transcript || "",
-            voiceCost: e.voiceCostMicroCny,
             notice: e.code === "manual" ? undefined : "语音连接已中断，改用文字继续",
             startedAt: Date.now(),
           });

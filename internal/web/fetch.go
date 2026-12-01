@@ -125,6 +125,35 @@ var nonPublic = []netip.Prefix{
 	netip.MustParsePrefix("::ffff:0:0:0/96"),
 }
 
+// fakeIP 是代理软件 fake-ip 模式发给域名的假地址段（12-01 定）。本机开了 TUN 加 fake-ip 时，所有域名都解析到这一段，
+// 真实连接由代理按域名去建，App 看不到真实地址。所以只对 https 放行：证书按域名校验，
+// 有人把域名指向内网设备时，那台设备拿不出这个域名的证书，握手就断。网址里直接写的 IP 不走这里，仍按 allowedIP。
+var fakeIP = netip.MustParsePrefix("198.18.0.0/15")
+
+// ErrFakeIPPlain：解析到 fake-ip 地址但网址是 http。算作 ErrAddress 的一种，调用方按 ErrAddress 处理。
+var ErrFakeIPPlain error = fakeIPPlainError{}
+
+type fakeIPPlainError struct{}
+
+func (fakeIPPlainError) Error() string {
+	return "本机代理使用 fake-ip 模式，只能打开 HTTPS 网页"
+}
+func (fakeIPPlainError) Is(target error) bool { return target == ErrAddress }
+
+// checkTarget 检查域名解析出来、真正要连的地址。
+func checkTarget(ip netip.Addr, https bool) error {
+	if allowedIP(ip) {
+		return nil
+	}
+	if fakeIP.Contains(ip.Unmap()) {
+		if https {
+			return nil
+		}
+		return ErrFakeIPPlain
+	}
+	return ErrAddress
+}
+
 func allowedIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
 	if !ip.IsGlobalUnicast() || ip.IsPrivate() {
@@ -163,19 +192,20 @@ type browserRedirect struct{ url *url.URL }
 
 func (e *browserRedirect) Error() string { return "网页需要在内置浏览器中读取" }
 
-func (s *Service) newFetchClient() *http.Client {
+// newTransport：http 和 https 各用一个，拨号时才知道能不能放行 fake-ip 地址。
+func (s *Service) newTransport(https bool) *http.Transport {
 	dialer := &net.Dialer{Control: func(_, addr string, _ syscall.RawConn) error {
 		host, _, err := net.SplitHostPort(addr)
 		if err != nil {
 			return ErrAddress
 		}
 		ip, err := netip.ParseAddr(host)
-		if err != nil || !allowedIP(ip) {
+		if err != nil {
 			return ErrAddress
 		}
-		return nil
+		return checkTarget(ip, https)
 	}}
-	transport := &http.Transport{
+	return &http.Transport{
 		// 公网检查必须发生在实际连接的目标地址上。
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			if host, port, err := net.SplitHostPort(addr); s.deps.Options.TestMode && err == nil && (host == "localhost" || host == "127.0.0.1") {
@@ -186,8 +216,11 @@ func (s *Service) newFetchClient() *http.Client {
 		ForceAttemptHTTP2: true, IdleConnTimeout: 30 * time.Second,
 		MaxIdleConns: 32, MaxResponseHeaderBytes: 1 << 20,
 	}
+}
+
+func (s *Service) newFetchClient() *http.Client {
 	return &http.Client{
-		Transport: fetchTransport{service: s, transport: transport},
+		Transport: fetchTransport{service: s, plain: s.newTransport(false), secure: s.newTransport(true)},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) > 5 {
 				return errors.New("网页重定向超过 5 次")
@@ -213,8 +246,9 @@ func (s *Service) newFetchClient() *http.Client {
 }
 
 type fetchTransport struct {
-	service   *Service
-	transport *http.Transport
+	service *Service
+	plain   *http.Transport // http 网址
+	secure  *http.Transport // https 网址，允许 fake-ip 地址
 }
 
 func (t fetchTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -226,7 +260,11 @@ func (t fetchTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	var sent atomic.Bool
 	trace := &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }}
-	response, err := t.transport.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
+	transport := t.plain
+	if req.URL.Scheme == "https" {
+		transport = t.secure
+	}
+	response, err := transport.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
 	if !sent.Load() {
 		return response, err
 	}
@@ -331,6 +369,13 @@ func (s *Service) readHTTP(ctx context.Context, u *url.URL) (Page, error) {
 	req.Header.Set("Accept", "text/html,application/xhtml+xml")
 	res, err := s.fetchClient.Do(req)
 	if err != nil {
+		// 拨号时被地址检查拦下的，只给检查的结论，不带「dial tcp 地址:端口」
+		if errors.Is(err, ErrFakeIPPlain) {
+			return Page{}, ErrFakeIPPlain
+		}
+		if errors.Is(err, ErrAddress) {
+			return Page{}, ErrAddress
+		}
 		var failed *url.Error
 		if errors.As(err, &failed) {
 			var redirect *linkRedirect

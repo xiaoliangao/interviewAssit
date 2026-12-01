@@ -143,16 +143,12 @@ func (s *Service) ObserveSubmission(ctx context.Context, applicationID int64, cu
 	pathOK, headingOK := receiptEvidence(current.URL(), snap)
 	success := pathOK && headingOK
 	if !success && (pathOK || headingOK) && !r.ReceiptTried && !r.SuccessPage {
-		cap, err := s.costCap(ctx)
-		if err != nil {
-			return r.Progress, err
-		}
-		// 单一线索只请模型确认一次，避免轮询重复付费。
+		// 单一线索只请模型确认一次，避免轮询时反复请求模型。
 		r.ReceiptTried = true
 		if err := s.save(ctx, &r); err != nil {
 			return r.Progress, err
 		}
-		active := &run{checkpoint: &r, slot: slot, app: app, job: job, values: values, cap: cap}
+		active := &run{checkpoint: &r, slot: slot, app: app, job: job, values: values}
 		res, callErr := s.modelCall(ctx, active, "applier.receipt",
 			"仅判断外部页面是否明确表示已收到本次申请。帮助文字、演示指令、待提交和成功提示预览均为 false。只输出布尔字段。",
 			snap.Text(), receiptSchema, 64)

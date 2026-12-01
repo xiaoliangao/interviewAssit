@@ -353,14 +353,6 @@ func (b InterviewsBinding) Prepare(ctx context.Context, opts followup.MockOption
 	return s.Prepare(ctx, opts)
 }
 
-func (b InterviewsBinding) Estimate(ctx context.Context, id int64) (int64, error) {
-	s, err := b.s()
-	if err != nil {
-		return 0, err
-	}
-	return s.EstimateMicroCNY(ctx, id)
-}
-
 // Turn 交一段打字回答（空回答开场）；面试官的句子边出边发 interview:sentence。
 func (b InterviewsBinding) Turn(ctx context.Context, id int64, answer followup.Answer) (followup.TurnResult, error) {
 	s, err := b.s()

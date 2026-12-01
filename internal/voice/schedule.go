@@ -75,7 +75,6 @@ type realtimeRun struct {
 	updateAt                                            int64
 	deadline, closeAt                                   int64
 	closingReason, end, fallback                        string
-	total, lastHeardCost                                int64
 	recent                                              []followup.Line
 	resumeSummary                                       []string
 	listened                                            int
@@ -313,9 +312,6 @@ func (x *realtimeRun) advance() {
 }
 
 func (x *realtimeRun) create(kind string) {
-	if !x.checkBudget() {
-		return
-	}
 	x.request = &utterance{kind: kind, round: x.round, prompt: x.prompt, sentAt: x.now()}
 	if kind == transition {
 		x.round.transitionStarted = true
@@ -330,21 +326,6 @@ func (x *realtimeRun) generating() bool {
 		}
 	}
 	return false
-}
-
-func (x *realtimeRun) checkBudget() bool {
-	ctx, cancel := context.WithTimeout(x.ctx, time.Second)
-	defer cancel()
-	remaining, err := x.s.deps.Budget.RemainingMicroCNY(ctx)
-	if err != nil {
-		x.fallback = "budget"
-		return false
-	}
-	if remaining <= 0 {
-		x.end = "cost_limit"
-		return false
-	}
-	return true
 }
 
 func (x *realtimeRun) tick() {
@@ -392,7 +373,7 @@ func (x *realtimeRun) closeWith(reason string) {
 		return
 	}
 	switch reason {
-	case "cost_limit", "time_limit":
+	case "time_limit":
 	default:
 		reason = "finished"
 	}
@@ -412,9 +393,6 @@ func (x *realtimeRun) finish() {
 		x.flushSpeech(true)
 		x.conn.close()
 	}
-	if x.total > x.lastHeardCost {
-		x.heard(followup.Line{})
-	}
 	if x.examineWork != nil {
 		select {
 		case <-x.examineWork:
@@ -422,7 +400,7 @@ func (x *realtimeRun) finish() {
 		}
 	}
 	if x.fallback != "" {
-		pending := followup.Answer{VoiceCostMicroCNY: x.total}
+		var pending followup.Answer
 		if r := x.round; r != nil && !r.persisted {
 			pending.Text, pending.StartMs, pending.EndMs = r.preview, r.started, r.ended
 		}
@@ -432,7 +410,7 @@ func (x *realtimeRun) finish() {
 		}
 		x.run.emit("error", ErrorEvent{
 			SessionEvent: x.run.SessionEvent, Code: x.fallback, Message: message, Fallback: true,
-			Transcript: pending.Text, PendingAnswer: pending, VoiceCostMicroCNY: x.total,
+			Transcript: pending.Text, PendingAnswer: pending,
 		})
 		return
 	}
@@ -442,7 +420,7 @@ func (x *realtimeRun) finish() {
 		x.run.emit("error", ErrorEvent{SessionEvent: x.run.SessionEvent, Code: "end", Message: "保存面试记录失败。"})
 		return
 	}
-	x.run.emit("ended", EndEvent{SessionEvent: x.run.SessionEvent, Reason: x.end, VoiceCostMicroCNY: x.total})
+	x.run.emit("ended", EndEvent{SessionEvent: x.run.SessionEvent, Reason: x.end})
 }
 
 func (x *realtimeRun) examineDone() <-chan struct{} {
@@ -453,7 +431,7 @@ func (x *realtimeRun) examineDone() <-chan struct{} {
 }
 
 func (x *realtimeRun) startExamine(r *answerRound) {
-	if x.closingReason != "" || !x.checkBudget() {
+	if x.closingReason != "" {
 		return
 	}
 	if x.failures >= 3 {
@@ -536,12 +514,11 @@ func (x *realtimeRun) noteAsked(p prompt) {
 func (x *realtimeRun) heard(line followup.Line) bool {
 	ctx, cancel := context.WithTimeout(x.ctx, 3*time.Second)
 	defer cancel()
-	if err := x.s.deps.Examiner.Heard(ctx, x.run.InterviewID, line, x.total); err != nil {
+	if err := x.s.deps.Examiner.Heard(ctx, x.run.InterviewID, line); err != nil {
 		x.s.deps.Log.Error("保存实时语音转写失败")
 		x.fallback = "transcript"
 		return false
 	}
-	x.lastHeardCost = x.total
 	if line.Text == "" {
 		return true
 	}
@@ -580,11 +557,7 @@ func (x *realtimeRun) maskedSummary() []string {
 }
 
 func (x *realtimeRun) checkInterviewLimit() {
-	if x.closingReason != "" || x.end != "" || x.fallback != "" || !x.checkBudget() {
-		return
-	}
-	if x.total >= x.p.options.MaxCostMicroCNY {
-		x.closeWith("cost_limit")
+	if x.closingReason != "" || x.end != "" || x.fallback != "" {
 		return
 	}
 	limit, ok := x.s.deps.Examiner.(interface {
@@ -593,13 +566,10 @@ func (x *realtimeRun) checkInterviewLimit() {
 	if !ok {
 		return
 	}
-	if x.total > x.lastHeardCost {
-		x.heard(followup.Line{})
-	}
 	ctx, cancel := context.WithTimeout(x.ctx, 2*time.Second)
 	defer cancel()
 	reason, err := limit.VoiceLimit(ctx, x.run.InterviewID)
-	if err == nil && (reason == "cost_limit" || reason == "time_limit") {
+	if err == nil && reason == "time_limit" {
 		x.closeWith(reason)
 	}
 }

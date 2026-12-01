@@ -178,7 +178,7 @@ func parseAnswers(body []byte, model string, questions map[string]Question) (Ans
 		out.Usage = nil
 		return out, errors.New("Jev 响应用量无效")
 	}
-	if out.Model != model || len(out.Answers) != len(questions) {
+	if !sameModel(out.Model, model) || len(out.Answers) != len(questions) {
 		return out, errors.New("Jev 响应的型号或题目数量不符")
 	}
 	for name, q := range questions {

@@ -31,12 +31,11 @@ const (
 )
 
 type Options struct {
-	ApplicationID   *int64 `json:"applicationId,omitempty"`
-	MaxMinutes      int    `json:"maxMinutes,omitempty"`
-	MaxCostMicroCNY int64  `json:"maxCostMicroCny,omitempty"`
-	MaxFollowUps    int    `json:"maxFollowUps,omitempty"`
-	InterviewID     int64  `json:"interviewId,omitempty"`
-	Microphone      string `json:"microphone,omitempty"`
+	ApplicationID *int64 `json:"applicationId,omitempty"`
+	MaxMinutes    int    `json:"maxMinutes,omitempty"`
+	MaxFollowUps  int    `json:"maxFollowUps,omitempty"`
+	InterviewID   int64  `json:"interviewId,omitempty"`
+	Microphone    string `json:"microphone,omitempty"`
 }
 
 type Config struct {
@@ -48,14 +47,6 @@ type Config struct {
 	SilenceMS        int
 	ExamineTimeoutMS int
 }
-
-type Budget interface {
-	RemainingMicroCNY(context.Context) (int64, error)
-}
-
-type BudgetFunc func(context.Context) (int64, error)
-
-func (f BudgetFunc) RemainingMicroCNY(ctx context.Context) (int64, error) { return f(ctx) }
 
 type UsageStore interface {
 	InsertUsage(context.Context, sqlitegen.InsertUsageParams) (int64, error)
@@ -76,7 +67,6 @@ type SecretReader interface {
 type Deps struct {
 	Examiner followup.Examiner
 	DB       UsageStore
-	Budget   Budget
 	Settings SettingReader
 	Redactor TranscriptRedactor
 	Secrets  SecretReader
@@ -84,15 +74,9 @@ type Deps struct {
 	Log      *slog.Logger
 }
 
-type Estimate struct {
-	InterviewID        int64  `json:"interviewId"`
-	RealtimeModel      string `json:"realtimeModel"`
-	RealtimePriceKnown bool   `json:"realtimePriceKnown"`
-	VoiceMicroCNY      int64  `json:"voiceMicroCny"`
-	ModelMicroCNY      int64  `json:"modelMicroCny"`
-	TotalMicroCNY      int64  `json:"totalMicroCny"`
-	RemainingMicroCNY  int64  `json:"remainingMicroCny"`
-	CanStart           bool   `json:"canStart"`
+type PreparedInterview struct {
+	InterviewID   int64  `json:"interviewId"`
+	RealtimeModel string `json:"realtimeModel"`
 }
 
 type StartResult struct {
@@ -156,35 +140,30 @@ type ExamineEvent struct {
 
 type ErrorEvent struct {
 	SessionEvent
-	Code              string          `json:"code"`
-	Message           string          `json:"message"`
-	Fallback          bool            `json:"fallback"`
-	Transcript        string          `json:"transcript,omitempty"`
-	PendingAnswer     followup.Answer `json:"pendingAnswer"`
-	VoiceCostMicroCNY int64           `json:"voiceCostMicroCny"`
+	Code          string          `json:"code"`
+	Message       string          `json:"message"`
+	Fallback      bool            `json:"fallback"`
+	Transcript    string          `json:"transcript,omitempty"`
+	PendingAnswer followup.Answer `json:"pendingAnswer"`
 }
 
 type UsageEvent struct {
 	SessionEvent
-	RoundID            string `json:"roundId,omitempty"`
-	AttemptID          string `json:"attemptId"`
-	Service            string `json:"service"`
-	Provider           string `json:"provider"`
-	Billing            string `json:"billing"`
-	Cancelled          bool   `json:"cancelled"`
-	Reported           bool   `json:"reported"`
-	InputTokens        int64  `json:"inputTokens"`
-	OutputTokens       int64  `json:"outputTokens"`
-	InputAudioTokens   int64  `json:"inputAudioTokens"`
-	OutputAudioTokens  int64  `json:"outputAudioTokens"`
-	CostMicroCNY       *int64 `json:"costMicroCny"`
-	TotalVoiceMicroCNY int64  `json:"totalVoiceMicroCny"`
+	RoundID           string `json:"roundId,omitempty"`
+	AttemptID         string `json:"attemptId"`
+	Service           string `json:"service"`
+	Provider          string `json:"provider"`
+	Cancelled         bool   `json:"cancelled"`
+	Reported          bool   `json:"reported"`
+	InputTokens       int64  `json:"inputTokens"`
+	OutputTokens      int64  `json:"outputTokens"`
+	InputAudioTokens  int64  `json:"inputAudioTokens"`
+	OutputAudioTokens int64  `json:"outputAudioTokens"`
 }
 
 type EndEvent struct {
 	SessionEvent
-	Reason            string `json:"reason"`
-	VoiceCostMicroCNY int64  `json:"voiceCostMicroCny"`
+	Reason string `json:"reason"`
 }
 
 type Service struct {
@@ -202,7 +181,6 @@ type Service struct {
 
 type prepared struct {
 	options  Options
-	estimate Estimate
 	brief    followup.Brief
 	settings realtimeSettings
 }
@@ -222,8 +200,6 @@ type control struct {
 	at        int64
 }
 
-var ErrBudget = errors.New("预计花费超过本月剩余额度")
-
 func New(config Config, publish func(string, any), deps ...Deps) *Service {
 	var d Deps
 	if len(deps) != 0 {
@@ -238,14 +214,11 @@ func New(config Config, publish func(string, any), deps ...Deps) *Service {
 	if d.Settings == nil {
 		d.Settings, _ = d.DB.(SettingReader)
 	}
-	if d.Redactor == nil {
-		d.Redactor, _ = d.Budget.(TranscriptRedactor)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{config: config, deps: d, publish: publish, prepared: make(map[int64]prepared), ctx: ctx, cancel: cancel}
 }
 
-// Close 等待语音账单和面试收尾先于宿主关闭数据库。
+// Close 等待语音用量记录和面试收尾先于宿主关闭数据库。
 func Close(service *Service) {
 	service.mu.Lock()
 	service.cancel()
@@ -253,36 +226,36 @@ func Close(service *Service) {
 	service.wg.Wait()
 }
 
-func (s *Service) Prepare(options Options) (Estimate, error) {
-	if s.deps.Examiner == nil || s.deps.DB == nil || s.deps.Budget == nil {
-		return Estimate{}, errors.New("语音面试依赖未配置")
+func (s *Service) Prepare(options Options) (PreparedInterview, error) {
+	if s.deps.Examiner == nil || s.deps.DB == nil {
+		return PreparedInterview{}, errors.New("语音面试依赖未配置")
 	}
 	if options.MaxMinutes < 0 || options.MaxMinutes > 1440 ||
-		options.MaxCostMicroCNY < 0 || options.MaxFollowUps < 0 {
-		return Estimate{}, errors.New("模拟面试设置超出范围")
+		options.MaxFollowUps < 0 {
+		return PreparedInterview{}, errors.New("模拟面试设置超出范围")
 	}
 	s.mu.Lock()
 	if s.ctx.Err() != nil {
 		s.mu.Unlock()
-		return Estimate{}, s.ctx.Err()
+		return PreparedInterview{}, s.ctx.Err()
 	}
 	s.wg.Add(1)
 	s.mu.Unlock()
 	defer s.wg.Done()
 	settings, err := s.settings(s.ctx)
 	if err != nil {
-		return Estimate{}, err
+		return PreparedInterview{}, err
 	}
 	id, err := s.deps.Examiner.Prepare(s.ctx, followup.MockOptions{
 		ApplicationID: options.ApplicationID, Mode: "voice", MaxMinutes: options.MaxMinutes,
-		MaxCostMicroCNY: options.MaxCostMicroCNY, MaxFollowUps: options.MaxFollowUps,
+		MaxFollowUps: options.MaxFollowUps,
 	})
 	if err != nil || id <= 0 {
-		return Estimate{}, errors.New("准备模拟面试失败")
+		return PreparedInterview{}, errors.New("准备模拟面试失败")
 	}
 	brief, err := s.deps.Examiner.Brief(s.ctx, id)
 	if err != nil {
-		return Estimate{}, errors.New("无法读取面试材料")
+		return PreparedInterview{}, errors.New("无法读取面试材料")
 	}
 	if brief.MaxMinutes > 0 && brief.MaxMinutes <= 1440 {
 		options.MaxMinutes = brief.MaxMinutes
@@ -290,27 +263,13 @@ func (s *Service) Prepare(options Options) (Estimate, error) {
 	if options.MaxMinutes == 0 {
 		options.MaxMinutes = 45
 	}
-	if options.MaxCostMicroCNY == 0 {
-		options.MaxCostMicroCNY = 5_000_000
-	}
-	model, err := s.deps.Examiner.EstimateMicroCNY(s.ctx, id)
-	if err != nil || model < 0 {
-		return Estimate{}, errors.New("无法估计主考官花费")
-	}
-	estimate := estimateCost(settings, brief, options.MaxMinutes, id, model)
-	remaining, err := s.deps.Budget.RemainingMicroCNY(s.ctx)
-	if err != nil {
-		return Estimate{}, errors.New("无法读取本月剩余额度")
-	}
-	estimate.RemainingMicroCNY = max(remaining, 0)
-	estimate.CanStart = estimate.RemainingMicroCNY > 0 && estimate.TotalMicroCNY <= estimate.RemainingMicroCNY
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
-		return Estimate{}, s.ctx.Err()
+		return PreparedInterview{}, s.ctx.Err()
 	}
-	s.prepared[id] = prepared{options: options, estimate: estimate, brief: brief, settings: settings}
-	return estimate, nil
+	s.prepared[id] = prepared{options: options, brief: brief, settings: settings}
+	return PreparedInterview{InterviewID: id, RealtimeModel: settings.model}, nil
 }
 
 func (s *Service) StartPrepared(interviewID int64, microphone string) (StartResult, error) {
@@ -334,13 +293,6 @@ func (s *Service) StartPrepared(interviewID int64, microphone string) (StartResu
 	}
 	if s.active != nil {
 		return result, errors.New("请先结束当前语音面试")
-	}
-	remaining, err := s.deps.Budget.RemainingMicroCNY(s.ctx)
-	if err != nil {
-		return result, errors.New("无法读取本月剩余额度")
-	}
-	if remaining <= 0 || p.estimate.TotalMicroCNY > remaining {
-		return result, ErrBudget
 	}
 	var id [16]byte
 	_, _ = rand.Read(id[:])

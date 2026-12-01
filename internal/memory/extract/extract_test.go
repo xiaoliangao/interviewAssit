@@ -555,8 +555,6 @@ func TestModelFailureUsesQueuePolicy(t *testing.T) {
 		name, state string
 		err         error
 	}{
-		{"缺少单价", "waiting_user", errors.Join(llmcall.ErrUnknownPrice, tasks.HTTPError(503))},
-		{"预算用完", "waiting_user", errors.Join(llmcall.ErrBudgetExceeded, tasks.HTTPError(503))},
 		{"暂时中断", "queued", &llm.ProviderError{Kind: llm.ErrorTransport}},
 	}
 	for _, test := range tests {

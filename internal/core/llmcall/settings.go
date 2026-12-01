@@ -5,14 +5,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"math"
+	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"cv/internal/llm"
 	"cv/internal/llm/redact"
-	"cv/internal/store"
 	"cv/internal/store/sqlitegen"
 )
 
@@ -36,53 +36,48 @@ type ProviderView struct {
 	BlockKind   llm.ErrorKind    `json:"block_kind"`
 }
 
+// TaskView 是「按任务」的一行：Model 为空表示跟主模型。
 type TaskView struct {
-	Task        llm.Task     `json:"task"`
-	Label       string       `json:"label"`
-	DefaultTier llm.Tier     `json:"default_tier"`
-	Tier        llm.Tier     `json:"tier"`
-	Model       llm.ModelRef `json:"model"`
-	Fallback    llm.ModelRef `json:"fallback"`
-	MonthlyCNY  string       `json:"monthly_cny"`
+	Task         llm.Task     `json:"task"`
+	Label        string       `json:"label"`
+	Model        llm.ModelRef `json:"model"`
+	Fallback     llm.ModelRef `json:"fallback"`
+	MonthlyCalls int64        `json:"monthly_calls"`
 }
 
 type SettingsView struct {
-	Providers  []ProviderView            `json:"providers"`
-	Tiers      map[llm.Tier]llm.ModelRef `json:"tiers"`
-	Tasks      []TaskView                `json:"tasks"`
-	Prices     map[string]llm.Price      `json:"prices"`
-	MonthlyCNY string                    `json:"monthly_cny"`
-	// MonthlyUSDMicro 是本月按美元记、没有折算的花费（微美元；Jev、联网搜索；11-30 定：美元就记美元，不设汇率），
-	// 不计入人民币的月度上限
-	MonthlyUSDMicro int64  `json:"monthly_usd_micro"`
-	LimitCNY        string `json:"limit_cny"`
+	Providers []ProviderView `json:"providers"`
+	// Main 是主模型（助手和所有任务默认用它），Fallback 是备用模型（可空）
+	Main         llm.ModelRef `json:"main"`
+	Fallback     llm.ModelRef `json:"fallback"`
+	Tasks        []TaskView   `json:"tasks"`
+	MonthlyCalls int64        `json:"monthly_calls"`
 }
 
 type modelTask struct {
 	task  llm.Task
 	label string
-	tier  llm.Tier
 }
 
 var modelTasks = []modelTask{
-	{llm.TaskParseJob, "解析岗位描述", llm.TierFast},
-	{llm.TaskParseMail, "解析邮件", llm.TierFast},
-	{llm.TaskParseChat, "解析聊天", llm.TierFast},
-	{llm.TaskReadWeb, "读网页后回答问题", llm.TierFast},
-	{llm.TaskMemoryUpdate, "记忆更新", llm.TierFast},
-	{llm.TaskScore, "打分", llm.TierFast},
-	{llm.TaskInterviewNotes, "面经提炼", llm.TierStandard},
-	{llm.TaskGreeting, "招呼语", llm.TierStandard},
-	{llm.TaskAssessment, "能力评估", llm.TierStandard},
-	{llm.TaskGitHubEvidence, "GitHub 要点提取", llm.TierStandard},
-	{llm.TaskInterviewer, "面试官", llm.TierStandard},
-	{llm.TaskApplier, "网申助手", llm.TierStandard},
-	{llm.TaskBrief, "备面简报", llm.TierStandard},
-	{llm.TaskResumeRewrite, "简历改写", llm.TierStrong},
-	{llm.TaskResumeReview, "简历审稿", llm.TierStrong},
-	{llm.TaskDebrief, "复盘", llm.TierStrong},
-	{llm.TaskAssistant, "助手", llm.TierStrong},
-	{llm.TaskAgentCompact, "压缩对话", llm.TierFast},
+	{llm.TaskParseJob, "解析岗位描述"},
+	{llm.TaskParseMail, "解析邮件"},
+	{llm.TaskParseChat, "解析聊天"},
+	{llm.TaskReadWeb, "读网页后回答问题"},
+	{llm.TaskMemoryUpdate, "记忆更新"},
+	{llm.TaskScore, "打分"},
+	{llm.TaskInterviewNotes, "面经提炼"},
+	{llm.TaskGreeting, "招呼语"},
+	{llm.TaskAssessment, "能力评估"},
+	{llm.TaskGitHubEvidence, "GitHub 要点提取"},
+	{llm.TaskInterviewer, "面试官"},
+	{llm.TaskApplier, "网申助手"},
+	{llm.TaskBrief, "备面简报"},
+	{llm.TaskResumeRewrite, "简历改写"},
+	{llm.TaskResumeReview, "简历审稿"},
+	{llm.TaskDebrief, "复盘"},
+	{llm.TaskAssistant, "助手"},
+	{llm.TaskAgentCompact, "压缩对话"},
 }
 
 // TaskLabel 是设置里给任务起的名字（「解析岗位描述」「助手」……）；不在模型任务表里的返回空串。
@@ -109,48 +104,29 @@ func (settings *Settings) View(ctx context.Context) (SettingsView, error) {
 	if err != nil {
 		return SettingsView{}, err
 	}
-	prices, err := s.readPrices(ctx)
-	if err != nil {
-		return SettingsView{}, err
-	}
-	limit, err := s.readBudget(ctx)
-	if err != nil {
-		return SettingsView{}, err
-	}
 	start := monthStart(s.deps.Now())
 	var rows []sqlitegen.MonthlyUsageByModelTaskRow
-	var usd int64
-	err = s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+	err = s.deps.DB.ReadTx(ctx, func(tx *sql.Tx) error {
 		var err error
-		q := sqlitegen.New(tx)
-		rows, err = q.MonthlyUsageByModelTask(ctx, sqlitegen.MonthlyUsageByModelTaskParams{
+		rows, err = sqlitegen.New(tx).MonthlyUsageByModelTask(ctx, sqlitegen.MonthlyUsageByModelTaskParams{
 			MonthStart: start.UnixMilli(), MonthEnd: start.AddDate(0, 1, 0).UnixMilli(),
 		})
-		if err != nil {
-			return nil, err
-		}
-		usd, err = q.MonthlyUnconvertedUSD(ctx, sqlitegen.MonthlyUnconvertedUSDParams{
-			MonthStart: start.UnixMilli(), MonthEnd: start.AddDate(0, 1, 0).UnixMilli(),
-		})
-		return nil, err
+		return err
 	})
+
 	if err != nil {
 		return SettingsView{}, err
 	}
 	perTask := make(map[llm.Task]int64, len(rows))
 	var total int64
 	for _, row := range rows {
-		perTask[llm.Task(row.Task)] = row.CostMicroCny
-		if row.CostMicroCny > math.MaxInt64-total {
-			return SettingsView{}, errors.New("本月模型花费超过可表示范围")
-		}
-		total += row.CostMicroCny
+		perTask[llm.Task(row.Task)] = row.Calls
+		total += row.Calls
 	}
 	view := SettingsView{
 		Providers: make([]ProviderView, 0, len(providers)), Tasks: make([]TaskView, 0, len(modelTasks)),
-		Tiers: routing.Tiers, Prices: prices, MonthlyCNY: formatCNY(total), LimitCNY: formatCNY(limit),
+		Main: routing.Main, Fallback: routing.Fallback, MonthlyCalls: total,
 	}
-	view.MonthlyUSDMicro = usd
 	for name, config := range providers {
 		provider := ProviderView{Name: name, Kind: config.Kind, BaseURL: config.BaseURL, KeyHint: keyHint(config.APIKey)}
 		if info, ok := blocked[name]; ok && !info.Recovered {
@@ -159,14 +135,14 @@ func (settings *Settings) View(ctx context.Context) (SettingsView, error) {
 		view.Providers = append(view.Providers, provider)
 	}
 	slices.SortFunc(view.Providers, func(a, b ProviderView) int { return strings.Compare(a.Name, b.Name) })
-	for _, tier := range []llm.Tier{llm.TierFast, llm.TierStandard, llm.TierStrong} {
-		view.Tiers[tier] = routing.Tiers[tier]
+	if view.Main == (llm.ModelRef{}) {
+		view.Main = routing.LegacyMain()
 	}
 	for _, task := range modelTasks {
 		route := routing.Tasks[task.task]
 		view.Tasks = append(view.Tasks, TaskView{
-			Task: task.task, Label: task.label, DefaultTier: task.tier, Tier: route.Tier,
-			Model: route.Model, Fallback: route.Fallback, MonthlyCNY: formatCNY(perTask[task.task]),
+			Task: task.task, Label: task.label,
+			Model: route.Model, Fallback: route.Fallback, MonthlyCalls: perTask[task.task],
 		})
 	}
 	return view, nil
@@ -191,6 +167,9 @@ func (settings *Settings) SaveProvider(ctx context.Context, input ProviderInput)
 		return errors.New("服务商名称不能为空，也不能含斜杠或控制字符")
 	}
 	baseURL := strings.TrimSpace(input.BaseURL)
+	if err := llm.ConsoleAddressError(baseURL); err != nil {
+		return err
+	}
 	// 验证类型与地址时让服务商适配器执行同一套检查，无需读取或发送密钥。
 	if _, err := llm.NewProvider(name, llm.ProviderConfig{Kind: input.Kind, BaseURL: baseURL, APIKey: "validation"}, nil); err != nil {
 		return err
@@ -262,6 +241,35 @@ func validModel(model llm.ModelRef) bool {
 			!strings.ContainsRune(model.Provider, '/') && strings.TrimSpace(model.Model) == model.Model && model.Model != "")
 }
 
+// SetMain 选主模型：助手和所有没单独指定的任务都用它。不能清空。
+func (settings *Settings) SetMain(ctx context.Context, model llm.ModelRef) error {
+	if model.Provider == "" || model.Model == "" || !validModel(model) {
+		return errors.New("主模型需要选服务商和型号")
+	}
+	return settings.updateRouting(ctx, func(routing *llm.Routing) { routing.Main = model })
+}
+
+// SetFallbackModel 选备用模型（主模型的服务商不可用时接手）；传空的清掉。
+func (settings *Settings) SetFallbackModel(ctx context.Context, model llm.ModelRef) error {
+	if (model.Provider == "") != (model.Model == "") || !validModel(model) {
+		return errors.New("备用模型需要选服务商和型号")
+	}
+	return settings.updateRouting(ctx, func(routing *llm.Routing) { routing.Fallback = model })
+}
+
+func (settings *Settings) updateRouting(ctx context.Context, change func(*llm.Routing)) error {
+	s := settings.service
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	routing, err := s.readRouting(ctx)
+	if err != nil {
+		return err
+	}
+	change(&routing)
+	return s.putSetting(ctx, routingKey, routing)
+}
+
+// SetTier 写旧版三档：只留给测试和没设主模型时的兜底，界面不再用。
 func (settings *Settings) SetTier(ctx context.Context, tier llm.Tier, model llm.ModelRef) error {
 	if !validTier(tier) || !validModel(model) {
 		return errors.New("档位、服务商或型号无效")
@@ -301,60 +309,6 @@ func (settings *Settings) SetTask(ctx context.Context, task llm.Task, route llm.
 		routing.Tasks[task] = route
 	}
 	return s.putSetting(ctx, routingKey, routing)
-}
-
-func (settings *Settings) SetPrice(ctx context.Context, model llm.ModelRef, price *llm.Price) error {
-	if model == (llm.ModelRef{}) || !validModel(model) {
-		return errors.New("单价需要有效的服务商和型号")
-	}
-	if price != nil && !hasPrice(*price) {
-		return errors.New("单价需要三位大写币种代码和四类非负价格")
-	}
-	s := settings.service
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// 按原样读写别的条目：models.prices 里还有实时语音按模型名存的单价（带音频两项，见 internal/voice），
-	// 按 llm.Price 读回再写会把音频单价丢掉
-	prices := make(map[string]json.RawMessage)
-	if err := s.readSetting(ctx, priceKey, &prices); err != nil {
-		return err
-	}
-	if prices == nil {
-		prices = make(map[string]json.RawMessage)
-	}
-	key := model.Provider + "/" + model.Model
-	if price == nil {
-		delete(prices, key)
-	} else {
-		raw, err := json.Marshal(*price)
-		if err != nil {
-			return err
-		}
-		prices[key] = raw
-	}
-	return s.putSetting(ctx, priceKey, prices)
-}
-
-func (settings *Settings) SetMonthlyBudget(ctx context.Context, cny float64) error {
-	limit, err := budgetMicros(cny)
-	if err != nil {
-		return err
-	}
-	s := settings.service
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.deps.Now()
-	spent, err := s.deps.DB.MonthlyUsage(ctx, now)
-	if err != nil {
-		return err
-	}
-	if err := s.putSetting(ctx, budgetKey, cny); err != nil {
-		return err
-	}
-	if spent < limit {
-		return s.deps.Withdrawer.Withdraw(context.WithoutCancel(ctx), budgetCardKey(now))
-	}
-	return nil
 }
 
 func (settings *Settings) RetryConnection(ctx context.Context, name, model string) error {
@@ -397,4 +351,94 @@ func (settings *Settings) RetryConnection(ctx context.Context, name, model strin
 		}},
 	}, ref)
 	return err
+}
+
+// ProviderTest 是设置 · 模型「测试连接」的结果。
+type ProviderTest struct {
+	OK        bool     `json:"ok"`
+	LatencyMs int64    `json:"latency_ms"`
+	Listed    bool     `json:"listed"`            // 服务商提供了模型列表
+	Models    []string `json:"models"`            // 模型列表，按字母排；不提供时为空
+	Missing   []string `json:"missing,omitempty"` // 主模型、备用模型和任务里用到、但不在列表里的型号
+	Message   string   `json:"message,omitempty"` // 失败原因
+}
+
+// TestProvider 先读服务商的模型列表（只用 key 鉴权，不花 token）。接口不提供列表（HTTP 404、405）时，
+// 退回用这个服务商绑定的型号发一个 1 token 的请求；服务商之前被停用时也补发这一下，成功才解除停用。
+func (settings *Settings) TestProvider(ctx context.Context, name string) (ProviderTest, error) {
+	s := settings.service
+	providers, err := s.readProviders()
+	if err != nil {
+		return ProviderTest{}, err
+	}
+	config, ok := providers[name]
+	if !ok {
+		return ProviderTest{}, fmt.Errorf("没有名为 %q 的服务商", name)
+	}
+	// 地址填成了控制台网址：不发请求，直接说正确的接口地址
+	if err := llm.ConsoleAddressError(config.BaseURL); err != nil {
+		return ProviderTest{Message: err.Error()}, nil
+	}
+	listCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	start := time.Now()
+	models, err := llm.ListModels(listCtx, name, config, nil)
+	result := ProviderTest{LatencyMs: time.Since(start).Milliseconds(), Models: models}
+	var providerErr *llm.ProviderError
+	unlisted := errors.As(err, &providerErr) && (providerErr.Status == 404 || providerErr.Status == 405)
+	if err != nil && !unlisted {
+		result.Message = err.Error()
+		return result, nil
+	}
+	result.Listed = err == nil
+	blocked, err := s.readBlocked(ctx)
+	if err != nil {
+		return ProviderTest{}, err
+	}
+	if _, stopped := blocked[name]; stopped || !result.Listed {
+		start = time.Now()
+		if err := settings.RetryConnection(ctx, name, ""); err != nil {
+			result.Message = err.Error()
+			return result, nil
+		}
+		if !result.Listed {
+			result.LatencyMs = time.Since(start).Milliseconds()
+		}
+	}
+	result.OK = true
+	if result.Listed {
+		routing, err := s.readRouting(ctx)
+		if err != nil {
+			return ProviderTest{}, err
+		}
+		used := []llm.ModelRef{routing.Main, routing.Fallback}
+		for _, ref := range routing.Tiers {
+			used = append(used, ref)
+		}
+		for _, route := range routing.Tasks {
+			used = append(used, route.Model, route.Fallback)
+		}
+		for _, ref := range used {
+			if ref.Provider == name && ref.Model != "" && !slices.Contains(models, ref.Model) && !slices.Contains(result.Missing, ref.Model) {
+				result.Missing = append(result.Missing, ref.Model)
+			}
+		}
+		slices.Sort(result.Missing)
+	}
+	return result, nil
+}
+
+// ProviderModels 只读模型列表，给三档、任务里的型号输入框做候选；读不到返回错误，不退回发请求。
+func (settings *Settings) ProviderModels(ctx context.Context, name string) ([]string, error) {
+	providers, err := settings.service.readProviders()
+	if err != nil {
+		return nil, err
+	}
+	config, ok := providers[name]
+	if !ok {
+		return nil, fmt.Errorf("没有名为 %q 的服务商", name)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	return llm.ListModels(ctx, name, config, nil)
 }

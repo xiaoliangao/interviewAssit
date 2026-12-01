@@ -83,10 +83,6 @@ func TestGatewayFallbackAndAccounting(t *testing.T) {
 			Tasks: map[llm.Task]llm.TaskRoute{llm.TaskAssistant: {Fallback: fallback}},
 		},
 		RetryBase: time.Millisecond,
-		Prices: map[llm.ModelRef]llm.Price{
-			fallback: {Currency: "USD", InputMicroPerMillion: 2_000_000, OutputMicroPerMillion: 10_000_000,
-				ReadMicroPerMillion: 200_000, WriteMicroPerMillion: 2_500_000},
-		},
 		Record: func(_ context.Context, record llm.UsageRecord) error {
 			records = append(records, record)
 			return nil
@@ -113,14 +109,13 @@ func TestGatewayFallbackAndAccounting(t *testing.T) {
 		t.Fatalf("主用、备用、账单次数 = %d, %d, %d", len(a.Requests()), len(b.Requests()), len(records))
 	}
 	for _, record := range records[:3] {
-		if record.Provider != "a" || record.Reported || record.CostMicro != nil {
-			t.Fatalf("失败请求的账单错误：%+v", record)
+		if record.Provider != "a" || record.Reported {
+			t.Fatalf("失败请求的用量错误：%+v", record)
 		}
 	}
 	final := records[3]
-	if final.Provider != "b" || final.Model != "other" || final.CostMicro == nil || *final.CostMicro != 117 ||
-		final.Currency != "USD" || final.Kind != "llm" || final.Task != llm.TaskAssistant || final.TraceID != "trace-example" {
-		t.Fatalf("备用模型账单错误：%+v", final)
+	if final.Provider != "b" || final.Model != "other" || final.InputTokens != 50 || final.Kind != "llm" || final.Task != llm.TaskAssistant || final.TraceID != "trace-example" {
+		t.Fatalf("备用模型用量错误：%+v", final)
 	}
 	oldHistory, newHistory := a.Requests()[0].Messages, b.Requests()[0].Messages
 	if len(newHistory) != 3 || len(newHistory[1].Parts) != 2 || newHistory[1].Parts[1].ToolCall == nil ||

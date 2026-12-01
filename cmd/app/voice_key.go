@@ -1,6 +1,6 @@
 package main
 
-// 设置 · 连接 · 百炼语音：实时语音模拟面试用的百炼 API Key 和业务空间 ID。
+// 设置 · 模型 · 百炼语音：实时语音模拟面试用的百炼 API Key 和业务空间 ID。
 // 存在 0600 的 secrets.json 的 bailian 一节（{"bailian":{"api_key","workspace_id"}}，internal/voice 读的就是这一节）；
 // 不进数据库和日志，保存时不联网校验。
 

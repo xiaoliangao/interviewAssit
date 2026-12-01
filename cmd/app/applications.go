@@ -15,6 +15,8 @@ import (
 	"cv/internal/applier"
 	"cv/internal/apply"
 	"cv/internal/browser"
+	"cv/internal/jev"
+	"cv/internal/llm"
 	"cv/internal/tasks"
 
 	"github.com/egoist/mygo"
@@ -126,19 +128,26 @@ func (b ApplicationsBinding) OpenSnapshot(ctx context.Context, id, snapshotID in
 	return mygo.Shell.OpenPath(path)
 }
 
-// JevStatus 是设置 · 连接里 Jev 那一行（ADJ-01）：有没有可读的 key，和 key 的末四位。不回传 key。
-// 没有 key 时网申不能选级别 3（ADJ-06），网申的小决定全交给大模型。
+// JevStatus 是设置 · 模型里 Jev 那一节（ADJ-01；11-30 从「连接」挪来，加了「通过 OpenRouter」）：
+// 走哪条路、按这条路能不能用、官方 key 的末四位、服务商里 OpenRouter 的名称。不回传 key。
+// 不能用时网申不能选级别 3（ADJ-06），网申的小决定全交给大模型。
 type JevStatus struct {
 	Configured bool   `json:"configured"`
+	Via        string `json:"via"`
 	KeyHint    string `json:"key_hint"`
+	OpenRouter string `json:"openrouter"`
 }
 
 // 密钥文件里 Jev 是一节：{"jev": {"api_key": "…"}}（和 internal/jev 读的一致，同百炼那一节）
 const jevSection = "jev"
 
 func (b ApplicationsBinding) JevStatus(ctx context.Context) (JevStatus, error) {
-	if b.c.Jev == nil || !b.c.Jev.Configured(ctx) {
-		return JevStatus{}, nil
+	if b.c.Jev == nil {
+		return JevStatus{Via: jev.ViaOfficial}, nil
+	}
+	via, err := b.c.Jev.Via(ctx)
+	if err != nil {
+		return JevStatus{}, err
 	}
 	fields, err := b.c.Secrets.Read()
 	if err != nil {
@@ -148,12 +157,41 @@ func (b ApplicationsBinding) JevStatus(ctx context.Context) (JevStatus, error) {
 		Key string `json:"api_key"`
 	}
 	_ = json.Unmarshal(fields[jevSection], &section)
-	key := section.Key
+	key := strings.TrimSpace(section.Key)
 	hint := ""
 	if len(key) > 4 {
 		hint = "••••" + key[len(key)-4:]
 	}
-	return JevStatus{Configured: true, KeyHint: hint}, nil
+	account, _ := llm.FindOpenRouter(fields)
+	return JevStatus{Configured: b.c.Jev.Configured(ctx), Via: via, KeyHint: hint, OpenRouter: account.Provider}, nil
+}
+
+// SetJevVia 选 Jev 走 TypeSafe 官方还是 OpenRouter；选完不能用时，网申级别 3 降回 1。
+func (b ApplicationsBinding) SetJevVia(ctx context.Context, via string) (JevStatus, error) {
+	if via != jev.ViaOfficial && via != jev.ViaOpenRouter {
+		return JevStatus{}, errors.New("Jev 只能通过官方或 OpenRouter 调用")
+	}
+	raw, _ := json.Marshal(via)
+	if err := b.c.DB.PutSetting(ctx, jev.ViaSetting, raw); err != nil {
+		return JevStatus{}, err
+	}
+	if err := b.dropAutomatIfJevUnusable(ctx); err != nil {
+		return JevStatus{}, err
+	}
+	return b.JevStatus(ctx)
+}
+
+// dropAutomatIfJevUnusable：Jev 按当前的路用不了时，网申级别 3 降回 1（没有 Jev 闸门不能自动提交）。
+func (b ApplicationsBinding) dropAutomatIfJevUnusable(ctx context.Context) error {
+	if b.c.Jev != nil && b.c.Jev.Configured(ctx) {
+		return nil
+	}
+	levels, err := b.c.Applications.Automation(ctx)
+	if err != nil || levels.Apply != apply.LevelAutomat {
+		return err
+	}
+	levels.Apply = apply.LevelFill
+	return b.c.Applications.SetAutomation(ctx, levels)
 }
 
 // SaveJevKey 把 key 写进 0600 的 secrets.json；不进数据库和日志，不调 Jev 校验（校验要花钱）。
@@ -177,7 +215,7 @@ func (b ApplicationsBinding) SaveJevKey(ctx context.Context, key string) (JevSta
 	return b.JevStatus(ctx)
 }
 
-// RemoveJevKey 删掉本机的 key；网申级别若是 3，降回 1（没有 Jev 闸门不能自动提交）。
+// RemoveJevKey 删掉本机的官方 key；Jev 因此用不了时，网申级别 3 降回 1。
 func (b ApplicationsBinding) RemoveJevKey(ctx context.Context) error {
 	if err := b.c.Secrets.Update(func(fields map[string]json.RawMessage) error {
 		delete(fields, jevSection)
@@ -185,12 +223,7 @@ func (b ApplicationsBinding) RemoveJevKey(ctx context.Context) error {
 	}); err != nil {
 		return errors.New("无法删除本机的 Jev 密钥")
 	}
-	levels, err := b.c.Applications.Automation(ctx)
-	if err != nil || levels.Apply != apply.LevelAutomat {
-		return err
-	}
-	levels.Apply = apply.LevelFill
-	return b.c.Applications.SetAutomation(ctx, levels)
+	return b.dropAutomatIfJevUnusable(ctx)
 }
 
 func (b ApplicationsBinding) AutomationSettings(ctx context.Context) (applications.AutomationSettings, error) {

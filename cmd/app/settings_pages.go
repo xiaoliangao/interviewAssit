@@ -1,88 +1,17 @@
 package main
 
-// 设置 · 花费、设置 · 数据与备份的绑定（11-30 补页面）。只读写已有的设置项、调用已有的服务：
-//   - 花费：本月用量汇总见 spending.go（Spending.Month）；这里是每轮助手上限 agent.turn_budget_cny
-//     （COST-05，默认 ¥2）和每份网申上限 applier.cost_cap（设计「网申 · 上限」）。月度上限走 ModelSettings.SetMonthlyBudget。
-//   - 数据与备份：备份文件夹 backup_dir（MIG-04「备份到你指定的文件夹」）、立即备份、最近一次的时间和留存份数。
-//     界面上不出现路径，只给文件夹名；密钥文件不在备份里（store.Backup 只备份数据库、快照、转写和附件）。
-
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
-
-	"cv/internal/applier"
 )
-
-const (
-	turnCapSetting = "agent.turn_budget_cny" // 元（小数）；读法见 internal/agent/turn.go 的 turnBudget
-	// 两项的默认值和 internal/agent（defaultTurnBudget）、internal/applier（defaultCostCap）一致
-	defaultTurnCapCNY    = 2.0
-	defaultApplyCapMicro = 500_000
-	maxCapCNY            = 100_000
-)
-
-type SpendingBinding struct{ c *core }
-
-type SpendCaps struct {
-	TurnCNY  float64 `json:"turn_cny"`
-	ApplyCNY float64 `json:"apply_cny"`
-}
-
-// Caps 读每轮助手上限和每份网申上限，没设过的给默认值。
-func (b SpendingBinding) Caps(ctx context.Context) (SpendCaps, error) {
-	caps := SpendCaps{TurnCNY: defaultTurnCapCNY, ApplyCNY: defaultApplyCapMicro / 1e6}
-	if raw, err := b.c.DB.GetSetting(ctx, turnCapSetting); err == nil {
-		if json.Unmarshal(raw, &caps.TurnCNY) != nil {
-			return caps, errors.New("助手每轮上限的设置无效")
-		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return caps, err
-	}
-	if raw, err := b.c.DB.GetSetting(ctx, applier.CostCapSetting); err == nil {
-		var micro int64
-		if json.Unmarshal(raw, &micro) != nil {
-			return caps, errors.New("网申上限的设置无效")
-		}
-		caps.ApplyCNY = float64(micro) / 1e6
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return caps, err
-	}
-	return caps, nil
-}
-
-func validCap(cny float64) error {
-	if math.IsNaN(cny) || math.IsInf(cny, 0) || cny <= 0 || cny > maxCapCNY {
-		return errors.New("上限须为大于 0 的人民币金额")
-	}
-	return nil
-}
-
-// SetTurnCap 改助手每轮的花费上限（元）。
-func (b SpendingBinding) SetTurnCap(ctx context.Context, cny float64) error {
-	if err := validCap(cny); err != nil {
-		return err
-	}
-	raw, _ := json.Marshal(math.Round(cny*100) / 100)
-	return b.c.DB.PutSetting(ctx, turnCapSetting, raw)
-}
-
-// SetApplyCap 改每份网申的模型花费上限（元；存成微元整数）。
-func (b SpendingBinding) SetApplyCap(ctx context.Context, cny float64) error {
-	if err := validCap(cny); err != nil {
-		return err
-	}
-	raw, _ := json.Marshal(int64(math.Round(cny*100) * 10_000))
-	return b.c.DB.PutSetting(ctx, applier.CostCapSetting, raw)
-}
 
 type DataBinding struct{ c *core }
 

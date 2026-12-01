@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"cv/internal/browser"
+	"cv/internal/llm"
 	"cv/internal/voice"
 	"cv/internal/voice/fakert"
 )
@@ -54,6 +55,8 @@ func main() {
 		memoryCheckDir = os.Args[2]
 	} else if len(os.Args) == 4 && os.Args[1] == "--demo-check" {
 		demoCheckDir, demoModelURL = os.Args[2], os.Args[3]
+		// 自检的假模型服务在本机：把它当 OpenRouter，Jev 和搜索「通过 OpenRouter」也能走到它
+		llm.OpenRouterHost = "127.0.0.1"
 	} else if handled, err := runStep1(os.Args[1:]); handled {
 		if err != nil {
 			log.Fatal(err)
@@ -114,7 +117,7 @@ func main() {
 	mygo.BindAs("Inbox", Inbox{appCore.Cards})
 	mygo.BindAs("Assistant", Assistant{appCore.Assistant})
 	mygo.BindAs("Appearance", Appearance{appCore.DB})
-	mygo.BindAs("Spending", SpendingBinding{appCore})
+	mygo.BindAs("Usage", UsageBinding{appCore})
 	mygo.BindAs("DataSettings", DataBinding{appCore})
 	mygo.BindAs("Memories", Memories{appCore.Memory})
 	mygo.BindAs("Profile", ProfileBinding{appCore.Profile})
@@ -147,9 +150,6 @@ func main() {
 	mygo.Bind(newResumeLab(resources))
 	// 实时语音（11-30 改快慢脑）：快嘴是百炼 Qwen-Omni-Realtime，慢脑是 interview 的主考官。
 	// 自检不连真服务：快嘴换成本机假实时接口，收到的指令写进 realtime.jsonl，demo-check.sh 扫泄露。
-	if err := ensureRealtimePrice(context.Background(), appCore.DB); err != nil {
-		logf("写入实时语音单价：%v", err)
-	}
 	voiceConfig := voice.Config{DataDir: dataDir}
 	if demoCheckDir != "" {
 		fake := fakert.New(filepath.Join(demoCheckDir, "realtime.jsonl"))
@@ -157,7 +157,7 @@ func main() {
 		voiceConfig.Endpoint = fake.URL
 	}
 	voiceService := voice.New(voiceConfig, publishVoice, voice.Deps{
-		Examiner: appCore.Interview.Examiner(), DB: appCore.DB, Budget: appCore.Models, Settings: appCore.DB,
+		Examiner: appCore.Interview.Examiner(), DB: appCore.DB, Settings: appCore.DB, Redactor: appCore.Models,
 		Secrets: appCore.Secrets, Log: slog.New(appLogHandler{appCore.Log}),
 	})
 	defer voice.Close(voiceService)

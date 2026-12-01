@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -191,9 +190,6 @@ func (s *Service) score(ctx context.Context, params jobs.RankParams, task *tasks
 		}
 		lock.Unlock()
 		if err != nil {
-			if errors.Is(err, llmcall.ErrBudgetExceeded) && s.log != nil && model.traceID != "" {
-				_ = s.log.Log(context.WithoutCancel(ctx), model.traceID, slog.LevelWarn, "岗位评分已暂停，本月模型花费已达上限")
-			}
 			return err
 		}
 	}

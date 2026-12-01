@@ -34,7 +34,6 @@ type fakeCaller struct {
 	db      *store.DB
 	sealer  *secrets.Sealer
 	gateway llm.Gateway
-	cost    *int64
 }
 
 func (f fakeCaller) Session(ctx context.Context, scope redact.Scope) (*redact.Session, error) {
@@ -50,7 +49,7 @@ func (f fakeCaller) Call(ctx context.Context, in llmcall.Request) (llmcall.Resul
 	result, err := f.gateway.Call(ctx, in.Call)
 	return llmcall.Result{
 		Masked: result.Message, Model: result.Model, ModelChange: result.ModelChange,
-		Usage: result.Usage, PromptVersion: result.PromptVersion, StopReason: result.StopReason, CostMicroCNY: f.cost,
+		Usage: result.Usage, PromptVersion: result.PromptVersion, StopReason: result.StopReason,
 	}, err
 }
 
@@ -517,7 +516,7 @@ func TestBackgroundResumesPersistedTurn(t *testing.T) {
 	}
 }
 
-func TestCompressionAndBudget(t *testing.T) {
+func TestCompressionAndRetry(t *testing.T) {
 	f := setup(t,
 		faux.Step{Parts: []llm.Part{call("old", "guide.read", `{"name":"proposals"}`)}, Err: &llm.IncompleteOutputError{Reason: "length"}},
 		faux.Step{Err: &llm.ProviderError{Kind: llm.ErrorContextLength}},
@@ -532,19 +531,7 @@ func TestCompressionAndBudget(t *testing.T) {
 		!slices.ContainsFunc(view.Items, func(item Item) bool { return item.ToolState == "interrupted" }) {
 		t.Fatalf("自动压缩或重试边界无效：calls=%d，status=%+v", f.compact.calls, view.Conversation)
 	}
-	b := setup(t, faux.Step{Parts: []llm.Part{call("card", "schedule.create", `{"rule":"daily 09:00","task_kind":"jobs.collect"}`)}})
-	cost := int64(2_000_000)
-	caller := b.a.deps.Caller.(fakeCaller)
-	caller.cost = &cost
-	b.a.deps.Caller = caller
-	c = b.conversation(t)
-	b.send(t, c.ID, "expensive", SendMessage, "执行")
-	b.run(t)
-	view = b.show(t, c.ID)
-	if view.Conversation.Status != statusStopped || len(b.cards.drafts) != 0 ||
-		!slices.ContainsFunc(view.Items, func(item Item) bool { return strings.Contains(string(item.Content), budgetNotice) }) {
-		t.Fatal("达到花费上限后未在执行前暂停")
-	}
+
 }
 
 func TestTreeExternalAndToolCatalog(t *testing.T) {
@@ -584,7 +571,7 @@ func TestTreeExternalAndToolCatalog(t *testing.T) {
 	}
 	want := []string{"jobs.search", "jobs.get", "web.search", "web.fetch", "jobs.import", "jobs.collect", "rank.score",
 		"applications.add", "resume.tailor", "apply.start", "outreach.greet", "apps.list", "apps.get", "interviews.list", "offers.list",
-		"profile.claims", "usage.summary", "tasks.list", "guide.read", "memory.search", "memory.read",
+		"mail.recent", "profile.claims", "usage.summary", "tasks.list", "guide.read", "memory.search", "memory.read",
 		"propose.change", "propose.application", "propose.progress", "schedule.create"}
 	f.a.deps.Memory = struct{ memory.Store }{}
 	f.a.deps.Web = struct{ WebTools }{}

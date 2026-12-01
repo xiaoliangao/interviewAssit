@@ -143,7 +143,6 @@ func TestFixtureRepositoryFlow(t *testing.T) {
 	}
 	for name, value := range map[string]any{
 		"models.routing": llm.Routing{Tiers: map[llm.Tier]llm.ModelRef{llm.TierStandard: {Provider: "fake", Model: "fixture"}}},
-		"models.prices":  map[string]llm.Price{"fake/fixture": {Currency: "CNY", InputMicroPerMillion: 1000, OutputMicroPerMillion: 2000}},
 	} {
 		raw, _ := json.Marshal(value)
 		if err := db.PutSetting(ctx, name, raw); err != nil {
@@ -211,10 +210,6 @@ func TestFixtureRepositoryFlow(t *testing.T) {
 		t.Fatalf("同步：%+v %v", rep, err)
 	}
 	fake.Close()
-	estimate, err := s.Estimate(ctx, campus)
-	if err != nil || !estimate.PriceKnown || estimate.MaximumMicroCNY == nil || *estimate.MaximumMicroCNY <= 0 || estimate.RemainingMicroCNY != 100_000_000 {
-		t.Fatalf("估价：%+v %v", estimate, err)
-	}
 	taskID, err := s.Extract(ctx, campus)
 	if err != nil {
 		t.Fatal(err)

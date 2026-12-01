@@ -70,12 +70,6 @@ func (s *Service) askJev(ctx context.Context, r *run, task string, state any, qu
 	if !s.JevConfigured(ctx) {
 		return jev.Answers{}, jev.ErrUnconfigured
 	}
-	if err := s.spend(ctx, r.checkpoint); err != nil {
-		return jev.Answers{}, err
-	}
-	if r.CostMicroCNY >= r.cap {
-		return jev.Answers{}, errCost
-	}
 	scopeID := r.ApplicationID
 	var taskID *int64
 	if r.TaskID > 0 {
@@ -85,7 +79,6 @@ func (s *Service) askJev(ctx context.Context, r *run, task string, state any, qu
 		Task: task, TaskID: taskID, TraceID: r.Trace, Scope: redact.Scope{Kind: redact.ScopeTask, ID: scopeID},
 		State: state, Questions: questions,
 	})
-	// Jev 按美元记账，不计入这份网申的人民币花费上限（见 internal/jev 的 bill）
 	return answers, err
 }
 

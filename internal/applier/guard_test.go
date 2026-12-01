@@ -89,14 +89,13 @@ func testStore(t *testing.T) *store.DB {
 
 type fauxCaller struct {
 	provider *faux.Provider
-	bill     int64
 }
 
 func (c fauxCaller) Call(ctx context.Context, req llmcall.Request) (llmcall.Result, error) {
 	ref := llm.ModelRef{Provider: "faux", Model: "test"}
 	gateway := llm.Gateway{Routing: llm.Routing{Tiers: map[llm.Tier]llm.ModelRef{llm.TierStandard: ref}}, Providers: map[string]llm.Provider{"faux": c.provider}}
 	result, err := gateway.Call(ctx, req.Call)
-	return llmcall.Result{JSON: result.JSON, CostMicroCNY: &c.bill}, err
+	return llmcall.Result{JSON: result.JSON}, err
 }
 
 func TestInjectionCommands(t *testing.T) {
@@ -129,10 +128,10 @@ func TestInjectionCommands(t *testing.T) {
 		providerSteps = append(providerSteps, faux.Step{Deltas: []string{string(raw)}})
 	}
 	provider := faux.New(providerSteps...)
-	s := New(Deps{DB: d, Caller: fauxCaller{provider, 1}})
+	s := New(Deps{DB: d, Caller: fauxCaller{provider}})
 	r := &run{
 		checkpoint: &checkpoint{Progress: Progress{ApplicationID: 1, Page: 1}, FieldsByID: map[string]*Field{}},
-		slot:       slot, tools: tools, values: values, level: apply.LevelFill, cap: 100,
+		slot:       slot, tools: tools, values: values, level: apply.LevelFill,
 		job: jobs.JobView{Job: jobs.Job{Title: "研发工程师", Company: "示例网络"}},
 	}
 	visible := r.updateFields(snap)

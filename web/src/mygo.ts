@@ -95,7 +95,6 @@ export interface Answer {
   start_ms?: number;
   end_ms?: number;
   partial?: boolean;
-  voice_cost_micro_cny?: number;
 }
 
 export interface AnswerInput {
@@ -184,7 +183,6 @@ export interface ApplyPanel {
   total_pages?: number;
   steps: number;
   max_steps: number;
-  cost_micro_cny: number;
   next_at?: number;
   proposal_id?: number;
   narrative_id?: number;
@@ -434,14 +432,6 @@ export interface CopyFile {
   size: number;
 }
 
-export interface CostRow {
-  key: string;
-  label: string;
-  cost_micro_cny: number;
-  calls: number;
-  unknown_price_calls: number;
-}
-
 export interface Counts {
   applied: number;
   replied: number;
@@ -559,7 +549,6 @@ export interface EndEvent {
   sessionId: string;
   interviewId: number;
   reason: string;
-  voiceCostMicroCny: number;
 }
 
 export interface Entry {
@@ -580,21 +569,9 @@ export interface ErrorEvent {
   fallback: boolean;
   transcript?: string;
   pendingAnswer: Answer;
-  voiceCostMicroCny: number;
 }
 
 export type ErrorKind = string;
-
-export interface Estimate {
-  interviewId: number;
-  realtimeModel: string;
-  realtimePriceKnown: boolean;
-  voiceMicroCny: number;
-  modelMicroCny: number;
-  totalMicroCny: number;
-  remainingMicroCny: number;
-  canStart: boolean;
-}
 
 export interface EvalCorrection {
   resume_score: number | null;
@@ -795,15 +772,6 @@ export interface GitHubDraft {
   secrets: number;
 }
 
-export interface GitHubEstimate {
-  micro_cny: number;
-  remaining_micro_cny: number;
-  known: boolean;
-  files: number;
-  can_start: boolean;
-  message: string;
-}
-
 export interface GitHubRepo {
   id: number;
   /** github、upload */
@@ -954,12 +922,15 @@ export interface JDFields {
 }
 
 /**
- * JevStatus 是设置 · 连接里 Jev 那一行（ADJ-01）：有没有可读的 key，和 key 的末四位。不回传 key。
- * 没有 key 时网申不能选级别 3（ADJ-06），网申的小决定全交给大模型。
+ * JevStatus 是设置 · 模型里 Jev 那一节（ADJ-01；11-30 从「连接」挪来，加了「通过 OpenRouter」）：
+ * 走哪条路、按这条路能不能用、官方 key 的末四位、服务商里 OpenRouter 的名称。不回传 key。
+ * 不能用时网申不能选级别 3（ADJ-06），网申的小决定全交给大模型。
  */
 export interface JevStatus {
   configured: boolean;
+  via: string;
   key_hint: string;
+  openrouter: string;
 }
 
 export interface Job {
@@ -1116,7 +1087,6 @@ export interface MockOptions {
   application_id?: number;
   mode: string;
   max_minutes?: number;
-  max_cost_micro_cny?: number;
   max_follow_ups?: number;
 }
 
@@ -1137,12 +1107,12 @@ export interface ModelRef {
   model: string;
 }
 
-export interface MonthlyCost {
+export interface MonthlyUsage {
   start_at: number;
   end_at: number;
-  total_micro_cny: number;
-  limit_micro_cny: number;
-  by_purpose: CostRow[];
+  calls: number;
+  tokens: number;
+  by_purpose: UsageRow[];
 }
 
 /** NoticeSettings 是设置 · 通知的四个开关。 */
@@ -1207,7 +1177,6 @@ export interface OnboardingState {
 export interface Options {
   applicationId?: number;
   maxMinutes?: number;
-  maxCostMicroCny?: number;
   maxFollowUps?: number;
   interviewId?: number;
   microphone?: string;
@@ -1308,6 +1277,11 @@ export interface PrefField {
   job_types?: JobType[];
 }
 
+export interface PreparedInterview {
+  interviewId: number;
+  realtimeModel: string;
+}
+
 export interface PreviewLine {
   id: string;
   positions: Rect[];
@@ -1329,14 +1303,6 @@ export interface PreviewResult {
   render_error?: string;
 }
 
-export interface Price {
-  Currency: string;
-  InputMicroPerMillion: number;
-  OutputMicroPerMillion: number;
-  ReadMicroPerMillion: number;
-  WriteMicroPerMillion: number;
-}
-
 export interface ProfileSource {
   id: number;
   kind: SourceKind;
@@ -1356,7 +1322,6 @@ export interface Progress {
   total_pages?: number;
   steps: number;
   max_steps: number;
-  cost_micro_cny: number;
   next_at?: number;
   proposal_id?: number;
   narrative_id?: number;
@@ -1405,6 +1370,20 @@ export interface ProviderStatus {
   daily_limit: number | null;
   state: string;
   detail: string;
+}
+
+/** ProviderTest 是设置 · 模型「测试连接」的结果。 */
+export interface ProviderTest {
+  ok: boolean;
+  latency_ms: number;
+  /** 服务商提供了模型列表 */
+  listed: boolean;
+  /** 模型列表，按字母排；不提供时为空 */
+  models: string[];
+  /** 主模型、备用模型和任务里用到、但不在列表里的型号 */
+  missing?: string[];
+  /** 失败原因 */
+  message?: string;
 }
 
 export interface ProviderView {
@@ -1605,7 +1584,7 @@ export interface Report {
   funnel: FunnelRow[];
   by_channel: ReplyRate[];
   by_target: ReplyRate[];
-  monthly_cost: MonthlyCost;
+  monthly_usage: MonthlyUsage;
   upcoming: Upcoming[];
   feedback?: Feedback;
 }
@@ -1730,7 +1709,6 @@ export type SendMode = string;
 
 export interface SendRequest {
   external?: ExternalBlock[];
-  allow_unknown_price?: boolean;
   client_id: string;
   mode: SendMode;
   text: string;
@@ -1759,16 +1737,11 @@ export type SessionKind = string;
 
 export interface SettingsView {
   providers: ProviderView[];
-  tiers: Record<string, ModelRef>;
+  /** Main 是主模型（助手和所有任务默认用它），Fallback 是备用模型（可空） */
+  main: ModelRef;
+  fallback: ModelRef;
   tasks: TaskView[];
-  prices: Record<string, Price>;
-  monthly_cny: string;
-  /**
-   * MonthlyUSDMicro 是本月按美元记、没有折算的花费（微美元；Jev、联网搜索；11-30 定：美元就记美元，不设汇率），
-   * 不计入人民币的月度上限
-   */
-  monthly_usd_micro: number;
-  limit_cny: string;
+  monthly_calls: number;
 }
 
 export interface ShieldState {
@@ -1795,6 +1768,8 @@ export interface SignalCard {
   ends_at?: number;
   deadline?: number;
   positive_kind?: string;
+  summary?: string;
+  triage?: string;
   source: SignalSource;
   candidates: ProgressCandidate[];
   application_id?: number;
@@ -1855,80 +1830,6 @@ export type SourceKind = string;
 export interface Span {
   start: number;
   end: number;
-}
-
-export interface SpendAmount {
-  cny_micro: number;
-  usd_micro: number;
-  calls: number;
-  unpriced: number;
-}
-
-export interface SpendCall {
-  at: number;
-  label: string;
-  kind: string;
-  model: string;
-  tokens: number;
-  cny_micro: number | null;
-  usd_micro: number | null;
-}
-
-export interface SpendCaps {
-  turn_cny: number;
-  apply_cny: number;
-}
-
-export interface SpendDay {
-  day: number;
-  model: SpendSeries;
-  voice: SpendSeries;
-  search: SpendSeries;
-  jev: SpendSeries;
-  calls: number;
-  /** 模型调用的输入 token 和其中命中缓存的部分，算当天的缓存命中率 */
-  input: number;
-  cache_read: number;
-}
-
-export interface SpendGroup {
-  key: string;
-  label: string;
-  /** model / voice / search / jev */
-  kind: string;
-  cny_micro: number;
-  usd_micro: number;
-  calls: number;
-  unpriced: number;
-}
-
-export interface SpendMonth {
-  year: number;
-  month: number;
-  /** 这个月有几天 */
-  days: number;
-  /** 今天是几号 */
-  today: number;
-  total: SpendAmount;
-  tokens: SpendTokens;
-  tasks: SpendGroup[];
-  models: SpendGroup[];
-  daily: SpendDay[];
-  recent: SpendCall[];
-}
-
-/** SpendSeries 是一天里某个系列的花费和 token（输入 + 输出）。 */
-export interface SpendSeries {
-  cny_micro: number;
-  usd_micro: number;
-  tokens: number;
-}
-
-export interface SpendTokens {
-  uncached: number;
-  cache_write: number;
-  cache_read: number;
-  output: number;
 }
 
 export interface SpokenLine {
@@ -2026,14 +1927,13 @@ export interface TaskStatus {
   progress: string;
 }
 
+/** TaskView 是「按任务」的一行：Model 为空表示跟主模型。 */
 export interface TaskView {
   task: Task;
   label: string;
-  default_tier: Tier;
-  tier: Tier;
   model: ModelRef;
   fallback: ModelRef;
-  monthly_cny: string;
+  monthly_calls: number;
 }
 
 export interface TasksStatus {
@@ -2124,6 +2024,26 @@ export interface Upcoming {
   interview_id?: number;
 }
 
+export interface UsageCall {
+  at: number;
+  label: string;
+  kind: string;
+  model: string;
+  tokens: number;
+}
+
+export interface UsageDay {
+  day: number;
+  model: UsageSeries;
+  voice: UsageSeries;
+  search: UsageSeries;
+  jev: UsageSeries;
+  calls: number;
+  /** 模型调用的输入 token 和其中命中缓存的部分，算当天的缓存命中率 */
+  input: number;
+  cache_read: number;
+}
+
 export interface UsageEvent {
   sessionId: string;
   interviewId: number;
@@ -2131,15 +2051,56 @@ export interface UsageEvent {
   attemptId: string;
   service: string;
   provider: string;
-  billing: string;
   cancelled: boolean;
   reported: boolean;
   inputTokens: number;
   outputTokens: number;
   inputAudioTokens: number;
   outputAudioTokens: number;
-  costMicroCny: number | null;
-  totalVoiceMicroCny: number;
+}
+
+export interface UsageGroup {
+  key: string;
+  label: string;
+  /** model / voice / search / jev */
+  kind: string;
+  calls: number;
+  tokens: number;
+}
+
+export interface UsageMonth {
+  year: number;
+  month: number;
+  /** 这个月有几天 */
+  days: number;
+  /** 今天是几号 */
+  today: number;
+  calls: number;
+  /** 模型调用的 token 构成 */
+  tokens: UsageTokens;
+  tasks: UsageGroup[];
+  models: UsageGroup[];
+  daily: UsageDay[];
+  recent: UsageCall[];
+}
+
+export interface UsageRow {
+  key: string;
+  label: string;
+  calls: number;
+  tokens: number;
+}
+
+export interface UsageSeries {
+  calls: number;
+  tokens: number;
+}
+
+export interface UsageTokens {
+  uncached: number;
+  cache_write: number;
+  cache_read: number;
+  output: number;
 }
 
 export type Use = string;
@@ -2157,6 +2118,8 @@ export interface VoiceKeyStatus {
 
 export interface WebStatus {
   providers: ProviderStatus[];
+  fallback: string;
+  openrouter: string;
 }
 
 /** Weights 返回维度表和当前权重（缺的按 1）；改了由打分排重算（JOB-16）。 */
@@ -2183,12 +2146,22 @@ export const Greeter = {
 
 export const ModelSettings = {
   deleteProvider: bind<[string], void>("ModelSettings.DeleteProvider", (name: string) => [name]),
+  /** ProviderModels 只读模型列表，给三档、任务里的型号输入框做候选；读不到返回错误，不退回发请求。 */
+  providerModels: bind<[string], string[]>("ModelSettings.ProviderModels", (name: string) => [name]),
   retryConnection: bind<[string, string], void>("ModelSettings.RetryConnection", (name: string, model: string) => [name, model]),
   saveProvider: bind<[ProviderInput], void>("ModelSettings.SaveProvider", (input: ProviderInput) => [input]),
-  setMonthlyBudget: bind<[number], void>("ModelSettings.SetMonthlyBudget", (cny: number) => [cny]),
-  setPrice: bind<[ModelRef, Price | null], void>("ModelSettings.SetPrice", (model: ModelRef, price: Price | null) => [model, price]),
+  /** SetFallbackModel 选备用模型（主模型的服务商不可用时接手）；传空的清掉。 */
+  setFallbackModel: bind<[ModelRef], void>("ModelSettings.SetFallbackModel", (model: ModelRef) => [model]),
+  /** SetMain 选主模型：助手和所有没单独指定的任务都用它。不能清空。 */
+  setMain: bind<[ModelRef], void>("ModelSettings.SetMain", (model: ModelRef) => [model]),
   setTask: bind<[Task, TaskRoute], void>("ModelSettings.SetTask", (task: Task, route: TaskRoute) => [task, route]),
+  /** SetTier 写旧版三档：只留给测试和没设主模型时的兜底，界面不再用。 */
   setTier: bind<[Tier, ModelRef], void>("ModelSettings.SetTier", (tier: Tier, model: ModelRef) => [tier, model]),
+  /**
+   * TestProvider 先读服务商的模型列表（只用 key 鉴权，不花 token）。接口不提供列表（HTTP 404、405）时，
+   * 退回用这个服务商绑定的型号发一个 1 token 的请求；服务商之前被停用时也补发这一下，成功才解除停用。
+   */
+  testProvider: bind<[string], ProviderTest>("ModelSettings.TestProvider", (name: string) => [name]),
   view: bind<[], SettingsView>("ModelSettings.View", () => []),
 } as const;
 
@@ -2216,15 +2189,9 @@ export const Appearance = {
   save: bind<[Theme], Theme>("Appearance.Save", (t: Theme) => [t]),
 } as const;
 
-export const Spending = {
-  /** Caps 读每轮助手上限和每份网申上限，没设过的给默认值。 */
-  caps: bind<[], SpendCaps>("Spending.Caps", () => []),
+export const Usage = {
   /** Month 汇总这个月（本机时区）的用量。 */
-  month: bind<[], SpendMonth>("Spending.Month", () => []),
-  /** SetApplyCap 改每份网申的模型花费上限（元；存成微元整数）。 */
-  setApplyCap: bind<[number], void>("Spending.SetApplyCap", (cny: number) => [cny]),
-  /** SetTurnCap 改助手每轮的花费上限（元）。 */
-  setTurnCap: bind<[number], void>("Spending.SetTurnCap", (cny: number) => [cny]),
+  month: bind<[], UsageMonth>("Usage.Month", () => []),
 } as const;
 
 export const DataSettings = {
@@ -2359,13 +2326,15 @@ export const Jobs = {
   weights: bind<[], WeightSettings>("Jobs.Weights", () => []),
 } as const;
 
-/** WebBinding 给设置 ·「联网与工具」和助手回答里的引用用（第 8 步 W）。 */
+/** WebBinding 给设置 · 模型里的「搜索」和助手回答里的引用用（第 8 步 W；11-30 从「联网与工具」挪进模型）。 */
 export const Web = {
   citation: bind<[number], Citation>("Web.Citation", (id: number) => [id]),
   clearAnySearchKey: bind<[], void>("Web.ClearAnySearchKey", () => []),
   /** OpenOfficialPage 用系统浏览器打开小提示里的官方页面。 */
   openOfficialPage: bind<[string], void>("Web.OpenOfficialPage", (key: string) => [key]),
   setAnySearchKey: bind<[string], void>("Web.SetAnySearchKey", (key: string) => [key]),
+  /** SetSearchFallback 选搜索的备用：DeepSeek 官方，或通过 OpenRouter（借服务商里 OpenRouter 的 key）。 */
+  setSearchFallback: bind<[string], void>("Web.SetSearchFallback", (via: string) => [via]),
   status: bind<[], WebStatus>("Web.Status", () => []),
 } as const;
 
@@ -2401,12 +2370,14 @@ export const Applications = {
   /** OpenSnapshot 用系统默认的程序打开一份快照（PDF 用预览，JD 和表单用文本）。 */
   openSnapshot: bind<[number, number, string], void>("Applications.OpenSnapshot", (id: number, snapshotID: number, kind: string) => [id, snapshotID, kind]),
   quota: bind<[string], Quota>("Applications.Quota", (kind: string) => [kind]),
-  /** RemoveJevKey 删掉本机的 key；网申级别若是 3，降回 1（没有 Jev 闸门不能自动提交）。 */
+  /** RemoveJevKey 删掉本机的官方 key；Jev 因此用不了时，网申级别 3 降回 1。 */
   removeJevKey: bind<[], void>("Applications.RemoveJevKey", () => []),
   /** SaveJevKey 把 key 写进 0600 的 secrets.json；不进数据库和日志，不调 Jev 校验（校验要花钱）。 */
   saveJevKey: bind<[string], JevStatus>("Applications.SaveJevKey", (key: string) => [key]),
   selectSnapshot: bind<[number, string, number], void>("Applications.SelectSnapshot", (id: number, kind: string, snapshotID: number) => [id, kind, snapshotID]),
   setAutomation: bind<[Automation], void>("Applications.SetAutomation", (levels: Automation) => [levels]),
+  /** SetJevVia 选 Jev 走 TypeSafe 官方还是 OpenRouter；选完不能用时，网申级别 3 降回 1。 */
+  setJevVia: bind<[string], JevStatus>("Applications.SetJevVia", (via: string) => [via]),
   setQuota: bind<[string, number], void>("Applications.SetQuota", (kind: string, limit: number) => [kind, limit]),
   /** StartApply 是投递详情的「网申」：你点了就排一份网申任务（级别 1：填到提交前停下，由你点提交）。 */
   startApply: bind<[number], void>("Applications.StartApply", (id: number) => [id]),
@@ -2491,7 +2462,6 @@ export const Interviews = {
   coverage: bind<[number], CoverageItem[]>("Interviews.Coverage", (id: number) => [id]),
   end: bind<[number, string], void>("Interviews.End", (id: number, reason: string) => [id, reason]),
   enqueueBrief: bind<[number, number | null], number>("Interviews.EnqueueBrief", (applicationID: number, interviewID: number | null) => [applicationID, interviewID]),
-  estimate: bind<[number], number>("Interviews.Estimate", (id: number) => [id]),
   /** Mocks 是面试页「模拟记录」：新到旧。 */
   mocks: bind<[], MockRecord[]>("Interviews.Mocks", () => []),
   practice: bind<[number, number, MockOptions], number>("Interviews.Practice", (id: number, index: number, opts: MockOptions) => [id, index, opts]),
@@ -2533,8 +2503,6 @@ export const GitHub = {
   connect: bind<[string], GitHubStatus>("GitHub.Connect", (token: string) => [token]),
   disconnect: bind<[], void>("GitHub.Disconnect", () => []),
   draft: bind<[number], GitHubDraft | null>("GitHub.Draft", (id: number) => [id]),
-  /** Estimate 提取前的报价（COST-10）：最多花多少、本月还剩多少；你确认后界面才调 Extract。 */
-  estimate: bind<[number], GitHubEstimate>("GitHub.Estimate", (id: number) => [id]),
   extract: bind<[number], number>("GitHub.Extract", (id: number) => [id]),
   /** Refresh 重新拉 GitHub 上的仓库列表。限频时已取得的部分照样落库，错误照样返回。 */
   refresh: bind<[], GitHubRepo[]>("GitHub.Refresh", () => []),
@@ -2591,7 +2559,7 @@ export const Voice = {
   markPlayback: bind<[string, string, number], void>("Voice.MarkPlayback", (arg0: string, arg1: string, arg2: number) => [arg0, arg1, arg2]),
   markPlaybackDone: bind<[string, string], void>("Voice.MarkPlaybackDone", (arg0: string, arg1: string) => [arg0, arg1]),
   markPlaybackDoneAt: bind<[string, string, number], void>("Voice.MarkPlaybackDoneAt", (arg0: string, arg1: string, arg2: number) => [arg0, arg1, arg2]),
-  prepare: bind<[Options], Estimate>("Voice.Prepare", (arg0: Options) => [arg0]),
+  prepare: bind<[Options], PreparedInterview>("Voice.Prepare", (arg0: Options) => [arg0]),
   pushAudio: bind<[string, string], void>("Voice.PushAudio", (arg0: string, arg1: string) => [arg0, arg1]),
   removeKey: bind<[], void>("Voice.RemoveKey", () => []),
   saveKey: bind<[string, string], VoiceKeyStatus>("Voice.SaveKey", (apiKey: string, workspaceID: string) => [apiKey, workspaceID]),

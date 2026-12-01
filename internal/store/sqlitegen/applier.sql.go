@@ -181,25 +181,6 @@ func (q *Queries) ApplierSnapshotKinds(ctx context.Context, arg ApplierSnapshotK
 	return items, nil
 }
 
-const applierSpend = `-- name: ApplierSpend :one
-SELECT CAST(coalesce(sum(cost_micro_cny), 0) AS INTEGER) AS cost,
-       CAST(coalesce(sum(u.kind = 'llm' AND cost_micro_cny IS NULL AND u.provider <> 'typesafe'), 0) AS INTEGER) AS unpriced
-FROM usage AS u WHERE u.trace_id = ?1 AND u.kind IN ('llm', 'search')
-  AND u.task_id IN (SELECT tasks.id FROM tasks WHERE tasks.kind = 'apply.run')
-`
-
-type ApplierSpendRow struct {
-	Cost     int64
-	Unpriced int64
-}
-
-func (q *Queries) ApplierSpend(ctx context.Context, traceID string) (ApplierSpendRow, error) {
-	row := q.db.QueryRowContext(ctx, applierSpend, traceID)
-	var i ApplierSpendRow
-	err := row.Scan(&i.Cost, &i.Unpriced)
-	return i, err
-}
-
 const confirmApplierAction = `-- name: ConfirmApplierAction :execrows
 UPDATE outward_actions SET state = 'confirmed', receipt = ?1, updated_at = ?2
 WHERE id = ?3 AND kind = 'apply' AND task_id IS NULL AND state = 'intended'

@@ -1,6 +1,6 @@
 package main
 
-// 第 12 步的端到端自检：设置 · 连接 GitHub（小提示、令牌）→ 资料 · 从 GitHub 导入：默认不勾、组织仓库先提醒、
+// 第 12 步的端到端自检：设置 · 隐私 GitHub（小提示、令牌）→ 资料 · 从 GitHub 导入：默认不勾、组织仓库先提醒、
 // 同步、报价确认后提取 → 草稿（每条带出处、本人提交占比）→ 数字没找到出处的待处理卡片 → 添加进经历库。
 // 用本机假 GitHub 接口（internal/github/fakegh）和假模型（scripts/fake_model/github.py），不碰真站。
 
@@ -54,8 +54,8 @@ b?.click(); return !!b`)
 
 	t.note("## GitHub（第 12 步，原型 r6-settings-github、f-settings-github-tip、r6-profile-github）")
 
-	// 1. 设置 · 连接：令牌旁的小提示（GH-09）、密码框、连接（GH-01）
-	visit("#/settings/connections")
+	// 1. 设置 · 隐私：令牌旁的小提示（GH-09）、密码框、连接（GH-01）
+	visit("#/settings/privacy")
 	form := t.waitText("访问令牌", 5*time.Second)
 	password, _ := t.eval(`return document.querySelector('input[type="password"][aria-label="访问令牌"]') !== null`)
 	clickLabel("生成 GitHub 访问令牌")
@@ -75,7 +75,7 @@ i.dispatchEvent(new Event("input", { bubbles: true })); return true`)
 	inDB := num(`SELECT (SELECT count(*) FROM settings WHERE value LIKE ?) + (SELECT count(*) FROM github_repos WHERE meta LIKE ?)`,
 		"%"+demoGitHubToken+"%", "%"+demoGitHubToken+"%")
 	t.shoot("58-settings-github")
-	t.note("设置 · 连接：令牌是密码框 %v（表单 %v）；小提示五步、组织审批和核对日期 %v；连接后显示「已连接」和登录名 %v；令牌在密钥文件 %v、数据库里出现 %d 次",
+	t.note("设置 · 隐私：令牌是密码框 %v（表单 %v）；小提示五步、组织审批和核对日期 %v；连接后显示「已连接」和登录名 %v；令牌在密钥文件 %v、数据库里出现 %d 次",
 		password == true, form, tip, connected, inSecrets, inDB)
 
 	// 2. 资料 · 从 GitHub 导入：第一次进来拉列表，默认都不勾（GH-02）
@@ -107,11 +107,9 @@ i.dispatchEvent(new Event("input", { bubbles: true })); return true`)
 	synced := until(30*time.Second, func() bool {
 		return num(`SELECT count(*) FROM github_repos WHERE id = ? AND synced_at IS NOT NULL`, campus) == 1
 	}) && t.waitText("提取要点", 5*time.Second)
-	click("main", "提取要点")
-	quoted := t.waitText("预计花费", 10*time.Second)
-	price, _ := t.eval(`return [...document.querySelectorAll('[role="dialog"] dd')].map((d) => d.innerText).join(" | ")`)
-	t.shoot("61-github-estimate")
-	started := click(`[role="dialog"]`, "开始")
+	// 12-01 起不计费：点「提取要点」直接开始，不再弹报价单
+	started := click("main", "提取要点")
+	direct := !has("预计花费")
 	drafted := until(90*time.Second, func() bool {
 		d, err := appCore.GitHub.Draft(ctx, campus)
 		return err == nil && d != nil
@@ -121,8 +119,8 @@ i.dispatchEvent(new Event("input", { bubbles: true })); return true`)
 	share := has("本人提交占")
 	missing := has("在仓库中未找到出处")
 	t.shoot("62-github-draft")
-	t.note("勾选后同步 %v；点「提取要点」先报价 %v（%v），确认开始 %v；草稿生成 %v、页面显示 %v；出处「README · 功能」「提交 a3f9c1e」「cache/item.go」%v；本人提交占比 %v；未找到出处的数字 %v",
-		synced, quoted, price, started, drafted, shown, sources, share, missing)
+	t.note("勾选后同步 %v；点「提取要点」直接开始 %v、不报价 %v；草稿生成 %v、页面显示 %v；出处「README · 功能」「提交 a3f9c1e」「cache/item.go」%v；本人提交占比 %v；未找到出处的数字 %v",
+		synced, started, direct, drafted, shown, sources, share, missing)
 
 	// 5. 数字没找到出处 → 待处理卡片
 	card := num(`SELECT id FROM proposals WHERE kind = 'github.unbacked' AND status = 'pending' ORDER BY id DESC LIMIT 1`)

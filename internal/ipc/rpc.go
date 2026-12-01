@@ -212,7 +212,13 @@ func call(ctx context.Context, request rpcRequest, jobsList func(context.Context
 			return nil, &rpcError{-32602, err.Error()}
 		}
 		if err != nil {
-			return nil, &rpcError{-32603, "无法完成此本机操作"}
+			// 通道只有本机这个账户能连（0600），错误本来就是写给你看的中文说明：照原样给命令行，
+			// 不再只回「无法完成此本机操作」（12-01 用命令行走查时发现看不出原因）
+			message := err.Error()
+			if message == "" || len(message) > 500 {
+				message = "无法完成此本机操作"
+			}
+			return nil, &rpcError{-32603, message}
 		}
 		return encodeResult(result)
 	}

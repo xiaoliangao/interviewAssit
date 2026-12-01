@@ -42,6 +42,6 @@ type Compactor interface {
 
 	// Compact 压缩一次（AGT-18～20）。items 是上一次压缩保留的第一条（没有压缩过就是开头）到当前位置的记录，
 	// previous 是上一次的摘要（没有就是 nil），focus 是「整理对话」时附的一句重点（可空）。
-	// 用快档模型总结，任务记为 llm.TaskAgentCompact，花费算进这段对话。
+	// 用快档模型总结，任务记为 llm.TaskAgentCompact。
 	Compact(ctx context.Context, conversationID int64, items []Item, previous *Summary, focus string) (Summary, error)
 }

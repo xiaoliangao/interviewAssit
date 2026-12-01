@@ -360,9 +360,12 @@ func TestOnboardingState(t *testing.T) {
 		}
 	}
 	check(OnboardingState{})
-	requireOK(t, db.PutSetting(ctx, "models.routing", json.RawMessage(`{"tiers":{"fast":{"provider":"local","model":"fast"}}}`)))
+	requireOK(t, db.PutSetting(ctx, "models.routing", json.RawMessage(`{"fallback":{"provider":"local","model":"spare"}}`)))
 	check(OnboardingState{})
-	requireOK(t, db.PutSetting(ctx, "models.routing", json.RawMessage(`{"tiers":{"fast":{"provider":"local","model":"fast"},"strong":{"provider":"local","model":"strong"}}}`)))
+	requireOK(t, db.PutSetting(ctx, "models.routing", json.RawMessage(`{"main":{"provider":"local","model":"main"}}`)))
+	check(OnboardingState{Model: true})
+	// 旧版只配了三档的也算配好
+	requireOK(t, db.PutSetting(ctx, "models.routing", json.RawMessage(`{"tiers":{"strong":{"provider":"local","model":"strong"}}}`)))
 	check(OnboardingState{Model: true})
 	seedClaims(t, db)
 	target, err := s.CreateTarget(ctx, "方向", Campus)

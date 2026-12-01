@@ -333,7 +333,7 @@ func (x *realtimeRun) responseDone(report responseEvent) {
 			}
 		}
 	}
-	x.bill(r, report)
+	x.recordUsage(r, report)
 	if r.firstAt != 0 && !r.interrupted {
 		x.audio(r, "", true)
 	}
@@ -451,7 +451,7 @@ func (x *realtimeRun) drainUsage() {
 			case "response.done":
 				if response := x.responseCreated(event.Response.ID); response != nil && !response.done {
 					response.done = true
-					x.bill(response, event.Response)
+					x.recordUsage(response, event.Response)
 				}
 			case "conversation.item.input_audio_transcription.completed":
 				// 确认最后一段回答，但结束流程不会再请求慢脑。

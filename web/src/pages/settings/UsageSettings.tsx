@@ -1,32 +1,21 @@
-// 设置 · 花费（11-30 补页面）：本月用量看板。数据来自 Spending.month()（usage 表本月的汇总）。
-// 人民币和美元分开记：按美元计价的 Jev、联网搜索不折算，金额写成「¥x + $y」；图表只按人民币或 token 画，一条轴。
-// 系列只用墨色的四档深浅（t1 的 100% / 60% / 35% / 15%），每个图都有图例；朱红只标「已到上限」。
+// 设置 · 用量（12-01 由「花费」改来：不计费，只看调用次数和 token）。数据来自 Usage.month()（usage 表本月的汇总）。
+// 图表按调用次数或 token 画，一条轴。系列只用墨色的四档深浅（t1 的 100% / 60% / 35% / 15%），每个图都有图例。
 // 宽度够（≥ 880）分两栏：左边本月、按任务、最近调用，右边每日趋势、缓存命中、按模型；不够时一栏，顺序是
 // 本月、每日趋势、按任务、按模型、缓存命中、最近调用。
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  BarChart3,
-  Cpu,
-  Gauge,
-  History,
-  ListTree,
-  Wallet,
-} from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Activity, BarChart3, Cpu, Gauge, History, ListTree } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { Title } from "@/components/layout";
 import { Segmented } from "@/components/segmented";
-import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import {
-  ModelSettings,
-  type SpendCall,
-  type SpendDay,
-  type SpendGroup,
-  type SpendMonth,
-  Spending,
+  type UsageCall,
+  type UsageDay,
+  type UsageGroup,
+  type UsageMonth,
+  Usage,
 } from "@/mygo";
 import { message } from "@/pages/profile/catalog";
-import { amount, money } from "./money";
 
 // ── 数字写法 ──
 
@@ -62,10 +51,10 @@ const SERIES: { key: Series; label: string }[] = [
 
 // ── 页面 ──
 
-export function SpendingSettings() {
+export function UsageSettings() {
   const month = useQuery({
-    queryKey: ["spending", "month"],
-    queryFn: () => Spending.month(),
+    queryKey: ["usage", "month"],
+    queryFn: () => Usage.month(),
     meta: { tables: ["usage"] },
   });
   const ref = useRef<HTMLDivElement>(null);
@@ -84,7 +73,7 @@ export function SpendingSettings() {
 
   return (
     <div ref={ref}>
-      <Title meta={m && `${m.year} 年 ${m.month} 月`}>花费</Title>
+      <Title meta={m && `${m.year} 年 ${m.month} 月`}>用量</Title>
       {month.error && (
         <p className="mt-4 mb-0 text-seal">{message(month.error)}</p>
       )}
@@ -179,9 +168,9 @@ function Toggle<T extends string>({
   );
 }
 
-// ── 1. 本月：合计、调用次数、缓存命中率、token 构成、上限 ──
+// ── 1. 本月：调用次数、token 合计、缓存命中率、token 构成 ──
 
-function Summary({ m }: { m: SpendMonth }) {
+function Summary({ m }: { m: UsageMonth }) {
   const t = m.tokens;
   const input = t.uncached + t.cache_write + t.cache_read;
   const parts = [
@@ -193,25 +182,18 @@ function Summary({ m }: { m: SpendMonth }) {
   const all = parts.reduce((s, p) => s + p.value, 0);
   return (
     <Card
-      icon={<Wallet />}
+      icon={<Activity />}
       title="本月"
       aside={
         <span className="num text-[28px] leading-8 font-semibold">
-          {money(m.total.cny_micro, "¥")}
-          {m.total.usd_micro > 0 && (
-            <span className="ml-1.5 text-sm leading-5 font-normal text-t2">
-              + {money(m.total.usd_micro, "$")}
-            </span>
-          )}
+          {m.calls}
+          <span className="ml-1 text-sm leading-5 font-normal text-t2">次调用</span>
         </span>
       }
     >
       <div className="flex flex-wrap gap-2">
-        <Chip label="调用" value={String(m.total.calls)} />
+        <Chip label="token" value={tokens(all)} />
         <Chip label="缓存命中" value={percent(t.cache_read, input)} />
-        {m.total.unpriced > 0 && (
-          <Chip label="单价未知" value={`${m.total.unpriced} 次`} />
-        )}
       </div>
       <div className="mt-4 grid grid-cols-[88px_1fr] items-center gap-4">
         <Donut values={parts.map((p) => p.value)} />
@@ -226,7 +208,6 @@ function Summary({ m }: { m: SpendMonth }) {
           ))}
         </ul>
       </div>
-      <Caps spentMicro={m.total.cny_micro} />
     </Card>
   );
 }
@@ -276,100 +257,25 @@ function Donut({ values }: { values: number[] }) {
   );
 }
 
-// 上限：每月（走模型设置）、助手每轮、每份网申。改完失焦就存
-function Caps({ spentMicro }: { spentMicro: number }) {
-  const client = useQueryClient();
-  const view = useQuery({
-    queryKey: ["settings", "models"],
-    queryFn: () => ModelSettings.view(),
-    meta: { tables: ["settings", "usage"] },
-  }).data;
-  const caps = useQuery({
-    queryKey: ["spending", "caps"],
-    queryFn: () => Spending.caps(),
-    meta: { tables: ["settings"] },
-  }).data;
-  const [error, setError] = useState<string>();
-  const save = async (f: () => Promise<unknown>) => {
-    setError(undefined);
-    try {
-      await f();
-      await client.invalidateQueries({ queryKey: ["settings", "models"] });
-      await client.invalidateQueries({ queryKey: ["spending"] });
-    } catch (e) {
-      setError(message(e));
-    }
-  };
-  const limit = view ? Number(view.limit_cny) : undefined;
-  const used = limit && limit > 0 ? spentMicro / 1e6 / limit : 0;
-  const reached = limit !== undefined && limit > 0 && used >= 1;
+// ── 4. 每日趋势：按天叠起来的柱，调用次数或 token ──
 
-  const field = (
-    label: string,
-    value: number | undefined,
-    onSave: (n: number) => Promise<unknown>,
-  ) => (
-    <>
-      <span className="text-t2">{label}</span>
-      <span className="flex items-center gap-2">
-        <Input
-          key={value}
-          inputMode="decimal"
-          aria-label={`${label}上限`}
-          className="num w-24"
-          defaultValue={value === undefined ? "" : String(value)}
-          onBlur={(e) => {
-            const n = Number(e.target.value);
-            if (e.target.value.trim() !== "" && Number.isFinite(n) && n > 0 && n !== value) void save(() => onSave(n));
-          }}
-        />
-        <span className="text-t2">元</span>
-      </span>
-    </>
-  );
+type Metric = "calls" | "tokens";
 
-  return (
-    <div className="mt-4 border-t-[0.5px] border-edge pt-4">
-      <div className="flex items-center gap-3">
-        <div className="h-1 flex-1 overflow-hidden rounded-full bg-fill">
-          <div
-            className={cn("h-full rounded-full", reached ? "bg-seal" : "bg-t1")}
-            style={{ width: `${Math.min(100, used * 100)}%` }}
-          />
-        </div>
-        <span className={cn("num text-xs leading-4", reached ? "text-seal" : "text-t2")}>
-          {reached ? "已到上限" : `已用 ${Math.round(used * 100)}%`}
-        </span>
-      </div>
-      <div className="mt-3 grid grid-cols-[112px_1fr] items-center gap-x-3 gap-y-2">
-        {field("每月", limit, (n) => ModelSettings.setMonthlyBudget(n))}
-        {field("助手每轮", caps?.turn_cny, (n) => Spending.setTurnCap(n))}
-        {field("每份网申", caps?.apply_cny, (n) => Spending.setApplyCap(n))}
-      </div>
-      {error && <p className="mt-2 mb-0 text-seal">{error}</p>}
-    </div>
-  );
+function seriesValue(d: UsageDay, s: Series, metric: Metric) {
+  return metric === "calls" ? d[s].calls : d[s].tokens;
 }
 
-// ── 4. 每日趋势：按天叠起来的柱，花费（人民币）或 token ──
-
-type Metric = "cost" | "tokens";
-
-function seriesValue(d: SpendDay, s: Series, metric: Metric) {
-  return metric === "cost" ? d[s].cny_micro : d[s].tokens;
-}
-
-function Daily({ m }: { m: SpendMonth }) {
-  const [metric, setMetric] = useState<Metric>("cost");
+function Daily({ m }: { m: UsageMonth }) {
+  const [metric, setMetric] = useState<Metric>("calls");
   const [active, setActive] = useState(m.today);
-  // 花费只画人民币（美元不折算，放在下面的明细里）；token 画有数的系列
+  // 只画有数的系列
   const shown = SERIES.filter((s) =>
     m.daily.some((d) => seriesValue(d, s.key, metric) > 0),
   );
   const totals = m.daily.map((d) => shown.reduce((sum, s) => sum + seriesValue(d, s.key, metric), 0));
   const max = Math.max(...totals, 0);
   const day = m.daily[active - 1];
-  const fmt = (v: number) => (metric === "cost" ? money(v, "¥") : tokens(v));
+  const fmt = (v: number) => (metric === "calls" ? `${v} 次` : tokens(v));
 
   return (
     <Card
@@ -380,7 +286,7 @@ function Daily({ m }: { m: SpendMonth }) {
           value={metric}
           onChange={setMetric}
           options={[
-            { value: "cost", label: "花费" },
+            { value: "calls", label: "次数" },
             { value: "tokens", label: "token" },
           ]}
         />
@@ -418,8 +324,9 @@ function Daily({ m }: { m: SpendMonth }) {
           </span>
           {SERIES.map((s) => {
             const v = day[s.key];
-            const text = metric === "cost" ? amount(v.cny_micro, v.usd_micro) : tokens(v.tokens);
-            if (metric === "cost" ? v.cny_micro === 0 && v.usd_micro === 0 : v.tokens === 0) return null;
+            const value = metric === "calls" ? v.calls : v.tokens;
+            if (value === 0) return null;
+            const text = metric === "calls" ? `${value} 次` : tokens(value);
             return (
               <span key={s.key} className="text-t2">
                 {s.label} <span className="text-t1">{text}</span>
@@ -547,7 +454,7 @@ function Bars({
 
 // ── 5. 缓存命中：每天模型输入里命中缓存的比例，0–100% ──
 
-function Cache({ m }: { m: SpendMonth }) {
+function Cache({ m }: { m: UsageMonth }) {
   const [active, setActive] = useState(m.today);
   const day = m.daily[active - 1];
   const input = m.daily.reduce((s, d) => s + d.input, 0);
@@ -588,18 +495,16 @@ function Cache({ m }: { m: SpendMonth }) {
   );
 }
 
-// ── 2. 按任务：横条、花费或次数 ──
+// ── 2. 按任务：横条、次数或 token ──
 
-type GroupMetric = "cost" | "calls";
+type GroupMetric = "calls" | "tokens";
 
-function groupValue(g: SpendGroup, metric: GroupMetric) {
-  return metric === "cost" ? g.cny_micro : g.calls;
+function groupValue(g: UsageGroup, metric: GroupMetric) {
+  return metric === "calls" ? g.calls : g.tokens;
 }
 
-function groupText(g: SpendGroup, metric: GroupMetric) {
-  if (metric === "calls") return `${g.calls} 次`;
-  if (g.cny_micro === 0 && g.usd_micro === 0 && g.unpriced > 0) return "单价未知";
-  return amount(g.cny_micro, g.usd_micro);
+function groupText(g: UsageGroup, metric: GroupMetric) {
+  return metric === "calls" ? `${g.calls} 次` : tokens(g.tokens);
 }
 
 function Groups({
@@ -609,13 +514,11 @@ function Groups({
 }: {
   title: string;
   icon: ReactNode;
-  groups: SpendGroup[];
+  groups: UsageGroup[];
 }) {
-  const [metric, setMetric] = useState<GroupMetric>("cost");
+  const [metric, setMetric] = useState<GroupMetric>("calls");
   const [all, setAll] = useState(false);
-  const sorted = [...groups].sort((a, b) =>
-    metric === "calls" ? b.calls - a.calls : 0,
-  );
+  const sorted = [...groups].sort((a, b) => groupValue(b, metric) - groupValue(a, metric));
   const max = Math.max(...sorted.map((g) => groupValue(g, metric)), 0);
   const shown = all ? sorted : sorted.slice(0, 8);
   return (
@@ -632,7 +535,6 @@ function Groups({
             <li key={g.key} className="grid grid-cols-[minmax(0,10fr)_minmax(0,7fr)_88px] items-center gap-3">
               <span className="truncate">{g.label}</span>
               <span className="h-1.5 overflow-hidden rounded-full bg-fill">
-                {/* 花费按人民币画；只按美元记的这一格不画条，金额照写 */}
                 <span
                   className="block h-full rounded-full bg-t1"
                   style={{ width: max > 0 ? `${(groupValue(g, metric) / max) * 100}%` : 0 }}
@@ -668,8 +570,8 @@ function GroupToggle({
       value={value}
       onChange={onChange}
       options={[
-        { value: "cost", label: "花费" },
         { value: "calls", label: "次数" },
+        { value: "tokens", label: "token" },
       ]}
     />
   );
@@ -681,11 +583,9 @@ function Empty() {
 
 // ── 6. 按模型：一条构成条（前三个加「其他」）和列表 ──
 
-function Models({ groups }: { groups: SpendGroup[] }) {
-  const [metric, setMetric] = useState<GroupMetric>("cost");
-  const sorted = [...groups].sort((a, b) =>
-    metric === "calls" ? b.calls - a.calls : 0,
-  );
+function Models({ groups }: { groups: UsageGroup[] }) {
+  const [metric, setMetric] = useState<GroupMetric>("calls");
+  const sorted = [...groups].sort((a, b) => groupValue(b, metric) - groupValue(a, metric));
   const total = sorted.reduce((s, g) => s + groupValue(g, metric), 0);
   const ranked = sorted.filter((g) => groupValue(g, metric) > 0);
   const head = ranked.slice(0, 3);
@@ -737,7 +637,7 @@ function Models({ groups }: { groups: SpendGroup[] }) {
 
 // ── 3. 最近调用：新的在前，本月最多 20 条 ──
 
-function Recent({ calls }: { calls: SpendCall[] }) {
+function Recent({ calls }: { calls: UsageCall[] }) {
   return (
     <Card icon={<History />} title="最近调用">
       {calls.length === 0 ? (
@@ -748,19 +648,12 @@ function Recent({ calls }: { calls: SpendCall[] }) {
             {calls.map((c, i) => (
               <li
                 key={i}
-                className="grid h-8 grid-cols-[84px_minmax(0,1fr)_minmax(0,0.8fr)_52px_72px] items-center gap-2 rounded-md px-2 hover:bg-hover"
+                className="grid h-8 grid-cols-[84px_minmax(0,1fr)_minmax(0,0.8fr)_64px] items-center gap-2 rounded-md px-2 hover:bg-hover"
               >
                 <span className="num text-xs text-t2">{when(c.at)}</span>
                 <span className="truncate">{c.label}</span>
                 <span className="truncate text-t2">{c.model}</span>
-                <span className="num text-right text-xs text-t2">{c.tokens > 0 ? tokens(c.tokens) : ""}</span>
-                <span className="num text-right">
-                  {c.cny_micro !== null
-                    ? money(c.cny_micro, "¥")
-                    : c.usd_micro !== null
-                      ? money(c.usd_micro, "$")
-                      : <span className="text-t2">—</span>}
-                </span>
+                <span className="num text-right text-xs text-t2">{c.tokens > 0 ? tokens(c.tokens) : "—"}</span>
               </li>
             ))}
           </ul>

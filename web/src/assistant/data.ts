@@ -81,7 +81,7 @@ const toolNames: Record<string, string> = {
   "interviews.list": "查面试安排",
   "offers.list": "查 Offer",
   "profile.claims": "读经历要点",
-  "usage.summary": "查花费",
+  "usage.summary": "查用量",
   "tasks.list": "查后台任务",
   "guide.read": "读做法说明",
   "memory.search": "查记忆",

@@ -16,12 +16,12 @@ type Source string
 const (
 	FromConversation Source = "conversation"
 	FromTask         Source = "task"
-	FromSystem       Source = "system" // 服务商 key 无效、余额不足、到了月度上限这类；「待处理」里排最前
+	FromSystem       Source = "system" // 服务商 key 无效、余额不足这类；「待处理」里排最前
 )
 
 // Draft 是一张待提出的卡片。
 type Draft struct {
-	Kind     string // 例：outward.greet、change.target、application、progress、schedule、system.provider、system.budget
+	Kind     string // 例：outward.greet、change.target、application、progress、schedule、system.provider
 	Title    string
 	Items    []DraftItem
 	Source   Source

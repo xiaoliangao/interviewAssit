@@ -110,6 +110,22 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    # 设置 · 模型「测试连接」读模型列表（只记路径，不记请求头）
+    def do_GET(self):
+        with open(LOG, "a") as f:
+            f.write(json.dumps({"path": self.path, "body": None}, ensure_ascii=False) + "\n")
+        if self.path != "/v1/models":
+            self.send_response(404)
+            self.end_headers()
+            return
+        reply = json.dumps({"object": "list", "data": [
+            {"id": "fake-model", "object": "model"}, {"id": "fake-strong", "object": "model"}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(reply)))
+        self.end_headers()
+        self.wfile.write(reply)
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         with open(LOG, "a") as f:

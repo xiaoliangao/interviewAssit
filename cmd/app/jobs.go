@@ -182,13 +182,18 @@ func (b JobsBinding) SetWeights(ctx context.Context, weights jobs.Weights) error
 	return b.c.Rank.SetWeights(ctx, weights)
 }
 
-// WebBinding 给设置 ·「联网与工具」和助手回答里的引用用（第 8 步 W）。
+// WebBinding 给设置 · 模型里的「搜索」和助手回答里的引用用（第 8 步 W；11-30 从「联网与工具」挪进模型）。
 type WebBinding struct{ c *core }
 
 func (b WebBinding) Status(ctx context.Context) (web.WebStatus, error) { return b.c.Web.Status(ctx) }
 
 func (b WebBinding) SetAnySearchKey(ctx context.Context, key string) error {
 	return b.c.Web.SetAnySearchKey(ctx, key)
+}
+
+// SetSearchFallback 选搜索的备用：DeepSeek 官方，或通过 OpenRouter（借服务商里 OpenRouter 的 key）。
+func (b WebBinding) SetSearchFallback(ctx context.Context, via string) error {
+	return b.c.Web.SetFallback(ctx, via)
 }
 
 func (b WebBinding) ClearAnySearchKey(ctx context.Context) error {
@@ -208,14 +213,14 @@ var officialPages = map[string]string{
 	"tpl.classic":  "https://github.com/hijiangtao/resume",
 	"tpl.timeline": "https://github.com/liweitianux/resume",
 	"skill.resume": "https://github.com/korey2028-prog/resume-claim-guard",
-	// 设置 · 连接 · 邮箱（PRG-01）：开启 IMAP、拿授权码或应用专用密码
+	// 设置 · 隐私 · 邮箱（PRG-01）：开启 IMAP、拿授权码或应用专用密码
 	"mail.qq":      "https://mail.qq.com/",
 	"mail.163":     "https://help.mail.163.com/",
 	"mail.gmail":   "https://support.google.com/accounts/answer/185833?hl=zh-Hans",
 	"github.token": "https://github.com/settings/personal-access-tokens/new",
-	// 设置 · 连接 · Jev（ADJ-01）：TypeSafe 控制台的密钥页
+	// 设置 · 模型 · Jev（ADJ-01）：TypeSafe 控制台的密钥页
 	"jev.api_key": "https://console.typesafe.ai/keys",
-	// 设置 · 连接 · 百炼语音：北京地域的 API Key 页（实时语音只开在北京）
+	// 设置 · 模型 · 百炼语音：北京地域的 API Key 页（实时语音只开在北京）
 	"bailian.api_key": "https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key",
 }
 

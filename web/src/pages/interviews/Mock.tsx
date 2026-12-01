@@ -1,20 +1,18 @@
 // 模拟面试进行中（/interviews/mock/:id）：id 是已准备好的一场，走文字追问。
-// /interviews/mock/new?mode=voice&application=ID：先准备、报价（INT-25 开场前显示预计花费，计入月度上限），
-// 你点「开始」才问麦克风、开语音；没有麦克风或被拒绝时同一场直接转文字（INT-20）。
+// /interviews/mock/new?mode=voice&application=ID：先准备好这一场（12-01 起不计费，不再报价），
+// 你点「开始」才问麦克风、开语音（WebKit 只允许用户操作后出声）；没有麦克风或被拒绝时同一场直接转文字（INT-20）。
 // 查询参数 application（可缺省）只用来在顶栏显示「公司 · 岗位」。
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
-import { Applications, type Estimate, Interviews, Voice } from "@/mygo";
+import { Applications, Interviews, Voice } from "@/mygo";
 import { message } from "@/pages/profile/catalog";
 import { MockFrame, MockText, type TextHandoff } from "./MockText";
 import { MockVoice } from "./MockVoice";
 import { Capture, type MicState, openMicrophone, Playback } from "./voice-audio";
 
-function yuan(micro: number) {
-  return `¥${(micro / 1e6).toFixed(2)}`;
-}
+type Prepared = Awaited<ReturnType<typeof Voice.prepare>>;
 
 function useTitle(application: number) {
   const detail = useQuery({
@@ -60,7 +58,7 @@ function TextStart({ application, question, title }: { application: number; ques
 
 type Phase =
   | { kind: "preparing" }
-  | { kind: "quote"; estimate: Estimate }
+  | { kind: "ready"; prepared: Prepared }
   | { kind: "voice"; id: number; sessionId: string; capture: Capture; playback: Playback }
   | { kind: "text"; id: number; handoff: TextHandoff }
   | { kind: "error"; message: string };
@@ -74,24 +72,24 @@ const micNotice: Record<MicState, string> = {
 
 function VoiceStart({ application, title }: { application: number; title: string }) {
   const navigate = useNavigate();
-  // 没配百炼语音的密钥就不能开始（密钥在设置 · 连接里填）
+  // 没配百炼语音的密钥就不能开始（密钥在设置 · 模型 · 实时语音里填）
   const keyReady = useQuery({ queryKey: ["voice-key"], queryFn: () => Voice.keyStatus() }).data?.configured;
   const [phase, setPhase] = useState<Phase>({ kind: "preparing" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const prepared = useRef(false);
+  const requested = useRef(false);
   const sessionRef = useRef(""); // 播放回执要带会话编号，会话在播放建好之后才有
 
   useEffect(() => {
-    if (prepared.current) return;
-    prepared.current = true;
+    if (requested.current) return;
+    requested.current = true;
     Voice.prepare({ applicationId: application || undefined })
-      .then((estimate) => setPhase({ kind: "quote", estimate }))
+      .then((prepared) => setPhase({ kind: "ready", prepared }))
       .catch((e) => setPhase({ kind: "error", message: message(e) }));
   }, [application]);
 
   const toText = (id: number, notice?: string) =>
-    setPhase({ kind: "text", id, handoff: { turns: [], pending: "", voiceCost: 0, notice, startedAt: Date.now() } });
+    setPhase({ kind: "text", id, handoff: { turns: [], pending: "", notice, startedAt: Date.now() } });
 
   // 「开始」：在这次点击里建好播放（WebKit 只允许用户操作后出声），再问麦克风
   const start = async (id: number) => {
@@ -137,32 +135,23 @@ function VoiceStart({ application, title }: { application: number; title: string
     );
   if (phase.kind === "text") return <MockText id={phase.id} title={title} handoff={phase.handoff} />;
 
-  const estimate = phase.kind === "quote" ? phase.estimate : undefined;
+  const prepared = phase.kind === "ready" ? phase.prepared : undefined;
   return (
-    <MockFrame id={estimate?.interviewId ?? 0} title={title}>
+    <MockFrame id={prepared?.interviewId ?? 0} title={title}>
       <div className="min-h-0 flex-1 overflow-y-auto px-24 pt-8">
         {phase.kind === "preparing" && <p className="m-0 text-t2">正在准备问题</p>}
         {phase.kind === "error" && <p className="m-0 text-seal">{phase.message}</p>}
-        {estimate && (
+        {prepared && (
           <div className="max-w-120">
             <h2 className="m-0 text-lg leading-7 font-semibold">实时语音模拟面试</h2>
             <dl className="mt-6 mb-0 grid grid-cols-[96px_1fr] gap-x-4 gap-y-3">
-              <dt className="text-t2">预计花费</dt>
-              <dd className="m-0 tabular-nums">
-                {yuan(estimate.totalMicroCny)}
-                <span className="text-t2">
-                  {" "}
-                  · 面试官 {estimate.realtimePriceKnown ? yuan(estimate.voiceMicroCny) : "单价未知"} · 主考官 {yuan(estimate.modelMicroCny)}
-                </span>
-              </dd>
-              <dt className="text-t2">本月剩余</dt>
-              <dd className="m-0 tabular-nums">{yuan(estimate.remainingMicroCny)}</dd>
+              <dt className="text-t2">面试官</dt>
+              <dd className="m-0 font-mono text-[13px] leading-5">{prepared.realtimeModel}</dd>
             </dl>
-            {!estimate.canStart && <p className="mt-4 mb-0 text-seal">本月剩余额度不足以开始语音模拟</p>}
             {keyReady === false && (
               <p className="mt-4 mb-0 flex items-center gap-2">
                 <span className="text-seal">未配置百炼语音密钥</span>
-                <Button variant="text" onClick={() => navigate("/settings/connections")}>
+                <Button variant="text" onClick={() => navigate("/settings/models")}>
                   前往设置
                 </Button>
               </p>
@@ -170,8 +159,8 @@ function VoiceStart({ application, title }: { application: number; title: string
             <div className="mt-6 flex gap-2">
               <Button
                 variant="primary"
-                disabled={busy || !estimate.canStart || keyReady === false}
-                onClick={() => void start(estimate.interviewId)}
+                disabled={busy || keyReady === false}
+                onClick={() => void start(prepared.interviewId)}
               >
                 {busy ? "正在连接" : "开始"}
               </Button>
@@ -179,9 +168,9 @@ function VoiceStart({ application, title }: { application: number; title: string
                 variant="text"
                 disabled={busy}
                 onClick={async () => {
-                  // 不用语音：同一场直接走文字（告诉 V 不开麦克风，它会放掉这场的报价）
-                  await Voice.startPrepared(estimate.interviewId, "unavailable").catch(() => {});
-                  toText(estimate.interviewId);
+                  // 不用语音：同一场直接走文字（告诉 V 不开麦克风）
+                  await Voice.startPrepared(prepared.interviewId, "unavailable").catch(() => {});
+                  toText(prepared.interviewId);
                 }}
               >
                 改用文字

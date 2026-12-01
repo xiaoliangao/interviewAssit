@@ -19,14 +19,12 @@ export type TurnView = { key: string; q: string; a: string; draft?: boolean };
 export type TextHandoff = {
   turns: TurnView[];
   pending: string;
-  voiceCost: number;
   notice?: string;
   startedAt: number;
 };
 
 export function endNotice(reason: string) {
   if (reason === "time_limit") return "已到时长上限，本场已结束";
-  if (reason === "cost_limit") return "已到花费上限，本场已结束";
   if (reason === "finished") return "面试官已结束本场";
   return "本场已结束";
 }
@@ -231,7 +229,6 @@ export function MockText({ id, title, handoff }: { id: number; title: string; ha
   const [error, setError] = useState<string>();
   const [ended, setEnded] = useState<string>();
   const { mark, follows } = useFollowUps(id);
-  const voiceCost = handoff?.voiceCost ?? 0;
   const opened = useRef(false);
 
   // 面试官这一轮的句子：同一轮接在一起，新一轮另起一问
@@ -254,10 +251,7 @@ export function MockText({ id, title, handoff }: { id: number; title: string; ha
       setBusy(true);
       setError(undefined);
       try {
-        const r = await Interviews.turn(id, {
-          text: answer,
-          voice_cost_micro_cny: voiceCost > 0 ? voiceCost : undefined,
-        });
+        const r = await Interviews.turn(id, { text: answer });
         await mark(`t${r.turn}`);
         if (r.done) {
           await Interviews.end(id, r.reason || "finished");
@@ -271,7 +265,7 @@ export function MockText({ id, title, handoff }: { id: number; title: string; ha
         setBusy(false);
       }
     },
-    [id, mark, voiceCost],
+    [id, mark],
   );
 
   // 进页面：语音退过来的先把这场切成文字；新开的一场先读本机转写，还没有内容就交空回答开场

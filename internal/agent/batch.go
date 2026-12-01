@@ -180,7 +180,7 @@ func (t *turn) runCalls(ctx context.Context, b batch, start, end int) error {
 		input := invocation{
 			ConversationID: t.p.ConversationID, CallKey: fmt.Sprintf("agent:tool:%d:%d:%s", t.p.ConversationID, b.responseID, call.call.ID),
 			Args: args[i-start], UserItemID: t.p.UserItemID,
-			TaskID: t.task.ID, TraceID: t.task.TraceID, Background: !t.p.AllowUnknownPrice,
+			TaskID: t.task.ID, TraceID: t.task.TraceID,
 		}
 		running.Go(func() { call.result, call.err = call.entry.run(ctx, t.a, input) })
 	}
@@ -365,7 +365,7 @@ func (a *Agent) Stop(ctx context.Context, id int64) (StopResult, error) {
 				return err
 			}
 			stopped.Pending = append(stopped.Pending, SendRequest{ClientID: pending.ClientID, Mode: pending.Mode, Text: pending.Text,
-				External: blocks, AllowUnknownPrice: pending.AllowUnknownPrice})
+				External: blocks})
 			if _, err := m.insert("event", notice(""), itemMeta{Withdrawn: true}, "", "", pending.ClientID); err != nil {
 				return err
 			}

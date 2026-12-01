@@ -228,7 +228,7 @@ func (s *Service) End(ctx context.Context, id int64, reason string) error {
 		delete(s.ending, id)
 		s.mu.Unlock()
 	}()
-	// 结算时也要取得这场的锁，等待期间放开锁，但禁止开新一轮。
+	// 后台任务退出时可能要取得面试锁，等待期间放开锁并禁止开新一轮。
 	s.stopBackground(id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -249,7 +249,7 @@ func (s *Service) End(ctx context.Context, id int64, reason string) error {
 	}
 	if state.Reason == "" {
 		state.Reason = strings.TrimSpace(reason)
-		if state.Reason == "" {
+		if state.Reason == "" || state.Reason == "cost_limit" {
 			state.Reason = "finished"
 		}
 	}

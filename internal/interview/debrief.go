@@ -312,12 +312,13 @@ func (s *Service) afterAnswer(parent context.Context, row sqlitegen.Interview, m
 		if err == nil {
 			err = json.Unmarshal(result.JSON, &response)
 		}
+		if err != nil || response.Guidance == "" || ctx.Err() != nil {
+			return
+		}
 		save, release := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer release()
-		cost := s.billed(save, trace, result.CostMicroCNY)
 		if err := s.updateMock(save, row.ID, true, func(state *mockState) {
-			state.ModelCost = addCost(state.ModelCost, cost)
-			if err == nil && turn > state.GuidanceTurn && response.Guidance != "" {
+			if turn > state.GuidanceTurn {
 				state.GuidanceTurn, state.Guidance = turn, response.Guidance
 			}
 		}); err != nil {

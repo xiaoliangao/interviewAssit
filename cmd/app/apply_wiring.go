@@ -85,7 +85,7 @@ func (c *core) openApply(ctx context.Context, queue *tasks.Queue) error {
 	if demoModelURL != "" {
 		jevBase = strings.TrimSuffix(strings.TrimRight(demoModelURL, "/"), "/v1")
 	}
-	c.Jev = jev.New(jev.Config{BaseURL: jevBase, Secrets: c.Secrets, DB: c.DB, Budget: c.Models, Redactor: c.Models, Log: c.Log.Log})
+	c.Jev = jev.New(jev.Config{BaseURL: jevBase, Secrets: c.Secrets, DB: c.DB, Redactor: c.Models, Log: c.Log.Log})
 	c.Applier = applier.New(applier.Deps{
 		DB: c.DB, Queue: queue, Caller: c.Models, Jev: c.Jev, Memory: c.Memory,
 		Tools: page.New(page.Deps{Gate: queue, Values: page.RegistryValues(registry), Files: page.AttachmentFiles(c.DB, c.DB.Layout.Root)}),

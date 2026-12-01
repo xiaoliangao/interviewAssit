@@ -71,13 +71,10 @@ return true`)
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	// 1. 经前端绑定配好假模型：服务商、两档、单价
+	// 1. 经前端绑定配好假模型：服务商和主模型
 	if _, err := eval(`const call = globalThis.mygo.call;
 await call("ModelSettings.SaveProvider", { name: "fake", kind: "openai", base_url: ` + strconv.Quote(demoModelURL) + `, api_key: "sk-test-00001234" });
-await call("ModelSettings.SetTier", "strong", { provider: "fake", model: "fake-model" });
-await call("ModelSettings.SetTier", "fast", { provider: "fake", model: "fake-model" });
-await call("ModelSettings.SetTier", "standard", { provider: "fake", model: "fake-model" });
-await call("ModelSettings.SetPrice", { provider: "fake", model: "fake-model" }, { Currency: "CNY", InputMicroPerMillion: 2000000, OutputMicroPerMillion: 8000000, ReadMicroPerMillion: 500000, WriteMicroPerMillion: 2000000 });
+await call("ModelSettings.SetMain", { provider: "fake", model: "fake-model" });
 location.hash = "#/settings/models";
 await new Promise((r) => setTimeout(r, 800));
 return true`); err != nil {
@@ -89,7 +86,7 @@ return true`); err != nil {
 		return
 	}
 	_, _ = eval(`location.hash = "#/settings/models"; await new Promise((r) => setTimeout(r, 800)); return true`)
-	note("## 设置 · 模型\n已经前端绑定保存服务商 fake、快和强两档、单价。")
+	note("## 设置 · 模型\n已经前端绑定保存服务商 fake 和主模型。")
 	shoot("1-settings-models")
 
 	// 只跑指定的几步（CV_DEMO_ONLY=adjust）：改界面时快速出图，不替代完整自检

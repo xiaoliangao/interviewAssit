@@ -26,13 +26,28 @@ RETURNING key;
 
 -- name: InsertUsage :one
 INSERT INTO usage (kind, task, provider, model, input_tokens, output_tokens, units,
-    cache_read_tokens, cache_write_tokens, currency, cost_micro, cost_micro_cny,
+    cache_read_tokens, cache_write_tokens,
     conversation_id, task_id, trace_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;
 
--- name: UsageTotal :one
-SELECT CAST(COALESCE(SUM(cost_micro_cny), 0) AS INTEGER) AS cost_micro_cny
-FROM usage WHERE created_at >= sqlc.arg(month_start) AND created_at < sqlc.arg(month_end);
+-- name: MonthlyModelUsage :one
+SELECT count(*) AS calls,
+       CAST(coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) AS INTEGER) AS tokens
+FROM usage
+WHERE created_at >= sqlc.arg(month_start) AND created_at < sqlc.arg(month_end)
+  AND kind = 'llm' AND provider <> 'typesafe';
+
+-- name: DeleteObsoleteBillingSettings :execrows
+DELETE FROM settings WHERE key IN ('models.prices', 'fx.rates', 'budget.monthly_cny',
+                                  'agent.turn_budget_cny', 'applier.cost_cap');
+
+-- name: CloseObsoleteBudgetCards :many
+UPDATE proposals SET status = 'done', decided_at = sqlc.arg(now), updated_at = max(updated_at + 1, sqlc.arg(now))
+WHERE status = 'pending' AND (
+    (kind = 'system.budget' AND source = 'system') OR
+    (kind = 'apply.attention' AND json_extract(items, '$.dedupe_key') GLOB 'apply.attention:*:cost_limit:*')
+)
+RETURNING id;
 
 -- name: InsertExternalItem :one
 INSERT INTO conversation_items (conversation_id, parent_id, kind, content, details, created_at)

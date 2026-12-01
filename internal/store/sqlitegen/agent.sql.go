@@ -102,35 +102,6 @@ func (q *Queries) AgentClearPendingExtraction(ctx context.Context, arg AgentClea
 	return err
 }
 
-const agentCompactSpend = `-- name: AgentCompactSpend :one
-SELECT CAST(COALESCE(SUM(cost_micro_cny), 0) AS INTEGER) AS cost_micro_cny
-FROM usage WHERE conversation_id = ?1 AND task = 'assistant.compact' AND id > ?2
-`
-
-type AgentCompactSpendParams struct {
-	ConversationID sql.NullInt64
-	AfterID        int64
-}
-
-func (q *Queries) AgentCompactSpend(ctx context.Context, arg AgentCompactSpendParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, agentCompactSpend, arg.ConversationID, arg.AfterID)
-	var cost_micro_cny int64
-	err := row.Scan(&cost_micro_cny)
-	return cost_micro_cny, err
-}
-
-const agentCompactUsageFloor = `-- name: AgentCompactUsageFloor :one
-SELECT CAST(COALESCE(MAX(id), 0) AS INTEGER) AS usage_id
-FROM usage WHERE conversation_id = ? AND task = 'assistant.compact'
-`
-
-func (q *Queries) AgentCompactUsageFloor(ctx context.Context, conversationID sql.NullInt64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, agentCompactUsageFloor, conversationID)
-	var usage_id int64
-	err := row.Scan(&usage_id)
-	return usage_id, err
-}
-
 const agentConversation = `-- name: AgentConversation :one
 SELECT id, title, status, leaf_id, memory_opt_out, inbox, memory_cursor, created_at, updated_at FROM conversations WHERE id = ?
 `
@@ -433,6 +404,47 @@ func (q *Queries) AgentLatestTurn(ctx context.Context, conversationID int64) (Ta
 	return i, err
 }
 
+const agentMail = `-- name: AgentMail :many
+SELECT CAST(json_object('id', id, 'application_id', application_id, 'received_at', received_at,
+  'subject', coalesce(subject, ''), 'kind', coalesce(json_extract(parsed, '$.signal.kind'), ''),
+  'company', coalesce(json_extract(parsed, '$.signal.company'), ''),
+  'role', coalesce(json_extract(parsed, '$.signal.role'), ''),
+  'summary', coalesce(json_extract(parsed, '$.signal.summary'), '')) AS TEXT) AS data
+FROM messages
+WHERE channel = 'email' AND direction = 'in' AND signal_at IS NOT NULL
+  AND coalesce(json_extract(parsed, '$.signal.triage'), '') = ''
+  AND (?1 = 0 OR application_id = ?1)
+ORDER BY received_at DESC, id DESC LIMIT ?2
+`
+
+type AgentMailParams struct {
+	ApplicationID interface{}
+	MaxRows       int64
+}
+
+func (q *Queries) AgentMail(ctx context.Context, arg AgentMailParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, agentMail, arg.ApplicationID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		items = append(items, data)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const agentMarkExtractionPending = `-- name: AgentMarkExtractionPending :exec
 UPDATE tasks SET params = json_set(params, '$.extract_at', CAST(?1 AS INTEGER))
 WHERE id = ?2 AND kind = 'agent_turn'
@@ -608,18 +620,6 @@ type AgentToolStateParams struct {
 func (q *Queries) AgentToolState(ctx context.Context, arg AgentToolStateParams) error {
 	_, err := q.db.ExecContext(ctx, agentToolState, arg.State, arg.ID)
 	return err
-}
-
-const agentTurnUsage = `-- name: AgentTurnUsage :one
-SELECT CAST(COALESCE(SUM(cost_micro_cny), 0) AS INTEGER) AS cost_micro_cny
-FROM usage WHERE task_id = ?
-`
-
-func (q *Queries) AgentTurnUsage(ctx context.Context, taskID sql.NullInt64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, agentTurnUsage, taskID)
-	var cost_micro_cny int64
-	err := row.Scan(&cost_micro_cny)
-	return cost_micro_cny, err
 }
 
 const agentUpdateConversation = `-- name: AgentUpdateConversation :one

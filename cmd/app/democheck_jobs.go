@@ -194,13 +194,13 @@ await new Promise((r) => setTimeout(r, 600)); return true`)
 	}
 
 	// 设置的两节
-	_, _ = t.eval(`location.hash = "#/settings/web"; await new Promise((r) => setTimeout(r, 800)); return true`)
+	_, _ = t.eval(`location.hash = "#/settings/models"; await new Promise((r) => setTimeout(r, 800)); return true`)
 	webOK := t.waitText("AnySearch", 5*time.Second)
 	t.shoot("27-settings-web")
 	_, _ = t.eval(`location.hash = "#/settings/jobs"; await new Promise((r) => setTimeout(r, 800)); return true`)
 	jobsOK := t.waitText("目标匹配的权重", 5*time.Second)
 	t.shoot("28-settings-jobs")
-	t.note("## 设置\n联网与工具：%v；岗位与打分：%v", webOK, jobsOK)
+	t.note("## 设置\n模型 · 搜索：%v；岗位与打分：%v", webOK, jobsOK)
 
 	// 浏览器窗口：打开一个不在库里的岗位页，地址栏旁出现「收进岗位库」，点了入库
 	if appCore.Browser == nil || appCore.Browser.Show() != nil {

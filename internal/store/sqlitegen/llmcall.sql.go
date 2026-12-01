@@ -10,9 +10,10 @@ import (
 )
 
 const monthlyUsageByModelTask = `-- name: MonthlyUsageByModelTask :many
-SELECT task, CAST(COALESCE(SUM(cost_micro_cny), 0) AS INTEGER) AS cost_micro_cny
+SELECT task, count(*) AS calls
 FROM usage
 WHERE created_at >= ?1 AND created_at < ?2
+  AND kind = 'llm' AND provider <> 'typesafe'
 GROUP BY task
 `
 
@@ -22,8 +23,8 @@ type MonthlyUsageByModelTaskParams struct {
 }
 
 type MonthlyUsageByModelTaskRow struct {
-	Task         string
-	CostMicroCny int64
+	Task  string
+	Calls int64
 }
 
 func (q *Queries) MonthlyUsageByModelTask(ctx context.Context, arg MonthlyUsageByModelTaskParams) ([]MonthlyUsageByModelTaskRow, error) {
@@ -35,7 +36,7 @@ func (q *Queries) MonthlyUsageByModelTask(ctx context.Context, arg MonthlyUsageB
 	items := []MonthlyUsageByModelTaskRow{}
 	for rows.Next() {
 		var i MonthlyUsageByModelTaskRow
-		if err := rows.Scan(&i.Task, &i.CostMicroCny); err != nil {
+		if err := rows.Scan(&i.Task, &i.Calls); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

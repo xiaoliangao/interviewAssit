@@ -1,12 +1,11 @@
 package main
 
-// 第 12 步 GitHub 给界面的方法（GH-01～09、COST-10）。读写都在 internal/github；这里只做三件事：
+// 第 12 步 GitHub 给界面的方法（GH-01～09）。读写都在 internal/github；这里只做三件事：
 // 选压缩包的系统对话框、把两组仓库拼成一个列表并补上提取任务的状态、把草稿整理成界面直接能显示的样子。
 
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 	"unicode/utf8"
@@ -49,15 +48,6 @@ type GitHubSelection struct {
 	Selected bool     `json:"selected"`
 	Warning  string   `json:"warning"`
 	Reasons  []string `json:"reasons"`
-}
-
-type GitHubEstimate struct {
-	MicroCNY          int64  `json:"micro_cny"`
-	RemainingMicroCNY int64  `json:"remaining_micro_cny"`
-	Known             bool   `json:"known"`
-	Files             int    `json:"files"`
-	CanStart          bool   `json:"can_start"`
-	Message           string `json:"message"`
 }
 
 type GitHubSourceLabel struct {
@@ -191,31 +181,6 @@ func (b GitHubBinding) Sync(ctx context.Context, id int64) (GitHubRepo, error) {
 	}
 	repo, err := s.Sync(ctx, id)
 	return b.repo(ctx, repo, "github"), err
-}
-
-// Estimate 提取前的报价（COST-10）：最多花多少、本月还剩多少；你确认后界面才调 Extract。
-func (b GitHubBinding) Estimate(ctx context.Context, id int64) (GitHubEstimate, error) {
-	s, err := b.svc()
-	if err != nil {
-		return GitHubEstimate{}, err
-	}
-	est, err := s.Estimate(ctx, id)
-	if err != nil {
-		return GitHubEstimate{}, err
-	}
-	files := 200
-	if raw, err := b.c.DB.GetSetting(ctx, github.SettingMaxFiles); err == nil {
-		_ = json.Unmarshal(raw, &files)
-	}
-	out := GitHubEstimate{RemainingMicroCNY: est.RemainingMicroCNY, Known: est.PriceKnown, Files: files, Message: est.Message}
-	if est.MaximumMicroCNY != nil {
-		out.MicroCNY = *est.MaximumMicroCNY
-	}
-	out.CanStart = out.Known && out.MicroCNY <= out.RemainingMicroCNY
-	if out.Known && !out.CanStart && out.Message == "" {
-		out.Message = "本月剩余额度不足"
-	}
-	return out, nil
 }
 
 func (b GitHubBinding) Extract(ctx context.Context, id int64) (int64, error) {

@@ -100,8 +100,9 @@ func buildToolTable(withLibrary bool) []tool {
 		readTool(agentapi.AppsGet, "按编号读取投递和当前进度。", byID, "id"),
 		readTool(agentapi.InterviewsList, "读取面试安排，可按投递编号筛选。", appList),
 		readTool(agentapi.OffersList, "读取 Offer，可按投递编号筛选。", appList),
+		readTool(agentapi.MailRecent, "读取最近与求职有关的邮件：标题、公司、岗位、类别和摘要，可按投递编号筛选。", appList),
 		readTool(agentapi.ProfileClaims, "读取经历要点和要点编号。", list),
-		readTool(agentapi.UsageSummary, "读取本月已记账的人民币花费。", map[string]any{}),
+		readTool(agentapi.UsageSummary, "读取本月模型调用次数和 token 用量。", map[string]any{}),
 		readTool(agentapi.TasksList, "读取后台任务状态。", list),
 		readTool(agentapi.GuideRead, "按名称读取一份内置做法说明。", map[string]any{"name": str}, "name"),
 		{
@@ -320,11 +321,11 @@ func (a *Agent) readTool(ctx context.Context, name string, raw json.RawMessage) 
 		}
 		return dataOutput(rows)
 	case agentapi.UsageSummary:
-		cost, err := a.deps.DB.MonthlyUsage(ctx, a.deps.Now())
+		usage, err := a.deps.DB.MonthlyModelUsage(ctx, a.deps.Now())
 		if err != nil {
 			return toolOutput{}, err
 		}
-		return dataOutput(map[string]int64{"cost_micro_cny": cost})
+		return dataOutput(map[string]int64{"calls": usage.Calls, "tokens": usage.Tokens})
 	}
 	var single string
 	var rows []string
@@ -339,6 +340,9 @@ func (a *Agent) readTool(ctx context.Context, name string, raw json.RawMessage) 
 			rows, err = q.AgentApps(ctx, args.Limit)
 		case agentapi.InterviewsList:
 			rows, err = q.AgentInterviews(ctx, sqlitegen.AgentInterviewsParams{ApplicationID: args.ApplicationID, MaxRows: args.Limit})
+		case agentapi.MailRecent:
+			// 主模型识别过的收件：标题、公司、岗位、类别和摘要，不给正文和发件人；邮件分拣判为无关的不列
+			rows, err = q.AgentMail(ctx, sqlitegen.AgentMailParams{ApplicationID: args.ApplicationID, MaxRows: args.Limit})
 		case agentapi.OffersList:
 			rows, err = q.AgentOffers(ctx, sqlitegen.AgentOffersParams{ApplicationID: args.ApplicationID, MaxRows: args.Limit})
 		case agentapi.ProfileClaims:

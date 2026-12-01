@@ -2,10 +2,16 @@ package llm
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -26,6 +32,8 @@ type ProviderError struct {
 	Kind       ErrorKind
 	Status     int
 	RetryAfter time.Duration
+	// Cause 是连接失败的具体原因（超时、域名解析、被拒绝……），只在 ErrorTransport 时有
+	Cause string
 }
 
 func (err *ProviderError) Error() string {
@@ -37,7 +45,40 @@ func (err *ProviderError) Error() string {
 	if err.Status != 0 {
 		return fmt.Sprintf("模型服务商 %q %s（HTTP %d）", err.Provider, detail, err.Status)
 	}
+	if err.Cause != "" {
+		return fmt.Sprintf("模型服务商 %q %s：%s", err.Provider, detail, err.Cause)
+	}
 	return fmt.Sprintf("模型服务商 %q %s", err.Provider, detail)
+}
+
+// transportCause 把连接失败归成一句能看懂的原因；认不出的保留原文（只有地址，不含 key）。
+func transportCause(err error) string {
+	var dns *net.DNSError
+	var netErr net.Error
+	var unknownCA x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var record tls.RecordHeaderError
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) && netErr.Timeout():
+		return "等待响应超时，请检查接口地址和网络"
+	case errors.As(err, &dns):
+		return "域名解析失败，请检查接口地址"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "连接被拒绝"
+	case errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH):
+		return "无法到达服务器，请检查网络"
+	case errors.Is(err, syscall.ECONNRESET) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF):
+		return "连接被对方断开"
+	case errors.As(err, &unknownCA) || errors.As(err, &hostname) || errors.As(err, &record):
+		return "证书或加密握手失败"
+	}
+	text := err.Error()
+	if len(text) > 160 {
+		text = text[:160] + "…"
+	}
+	return text
 }
 
 func providerError(provider string, status int, code, message string, response *http.Response) *ProviderError {

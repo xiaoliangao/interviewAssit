@@ -7,27 +7,18 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
-	"strings"
 
 	"cv/internal/llm"
 )
 
 const (
-	routingKey       = "models.routing"
-	priceKey         = "models.prices"
-	fxKey            = "fx.rates"
-	budgetKey        = "budget.monthly_cny"
-	blockedKey       = "models.blocked"
-	defaultBudgetCNY = 100
-	microsPerCNY     = 1_000_000
+	routingKey = "models.routing"
+	blockedKey = "models.blocked"
 )
 
 type configuration struct {
 	routing   llm.Routing
 	providers map[string]llm.ProviderConfig
-	prices    map[llm.ModelRef]llm.Price
-	rates     map[string]json.Number
 	epochs    map[string]uint64
 }
 
@@ -41,21 +32,6 @@ func (s *Service) snapshot(ctx context.Context) (configuration, error) {
 		return result, err
 	}
 	result.routing, err = s.readRouting(ctx)
-	if err != nil {
-		return result, err
-	}
-	prices, err := s.readPrices(ctx)
-	if err != nil {
-		return result, err
-	}
-	result.prices = make(map[llm.ModelRef]llm.Price, len(prices))
-	for key, price := range prices {
-		name, model, ok := strings.Cut(key, "/")
-		if ok && name != "" && model != "" && hasPrice(price) {
-			result.prices[llm.ModelRef{Provider: name, Model: model}] = price
-		}
-	}
-	err = s.readSetting(ctx, fxKey, &result.rates)
 	return result, err
 }
 
@@ -93,15 +69,6 @@ func (s *Service) readRouting(ctx context.Context) (llm.Routing, error) {
 	return routing, err
 }
 
-func (s *Service) readPrices(ctx context.Context) (map[string]llm.Price, error) {
-	prices := make(map[string]llm.Price)
-	err := s.readSetting(ctx, priceKey, &prices)
-	if prices == nil {
-		prices = make(map[string]llm.Price)
-	}
-	return prices, err
-}
-
 func (s *Service) readProviders() (map[string]llm.ProviderConfig, error) {
 	fields, err := s.deps.Secrets.Read()
 	if err != nil {
@@ -121,37 +88,4 @@ func decodeProviders(raw json.RawMessage) (map[string]llm.ProviderConfig, error)
 		providers = make(map[string]llm.ProviderConfig)
 	}
 	return providers, nil
-}
-
-func (s *Service) readBudget(ctx context.Context) (int64, error) {
-	value := float64(defaultBudgetCNY)
-	if err := s.readSetting(ctx, budgetKey, &value); err != nil {
-		return 0, err
-	}
-	return budgetMicros(value)
-}
-
-func budgetMicros(cny float64) (int64, error) {
-	micro := math.Round(cny * microsPerCNY)
-	if math.IsNaN(micro) || cny < 0 || micro >= math.Exp2(63) {
-		return 0, errors.New("月度上限须为有效的非负人民币金额")
-	}
-	return int64(micro), nil
-}
-
-func validCurrency(value string) bool {
-	if len(value) != 3 {
-		return false
-	}
-	for i := range len(value) {
-		if value[i] < 'A' || value[i] > 'Z' {
-			return false
-		}
-	}
-	return true
-}
-
-func hasPrice(price llm.Price) bool {
-	return validCurrency(price.Currency) && price.InputMicroPerMillion >= 0 && price.OutputMicroPerMillion >= 0 &&
-		price.ReadMicroPerMillion >= 0 && price.WriteMicroPerMillion >= 0
 }

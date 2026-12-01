@@ -88,6 +88,32 @@ func fetchUsage(t *testing.T, s *Service) (count, units int) {
 	return count, units
 }
 
+// fake-ip（12-01）：解析到 198.18.0.0/15 时只放行 https；http 报 ErrFakeIPPlain，仍算 ErrAddress；内网地址 https 也不放。
+func TestFakeIPTarget(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		ip    string
+		https bool
+		want  error
+	}{
+		{"198.18.0.23", true, nil}, {"198.19.255.1", true, nil}, {"::ffff:198.18.0.23", true, nil},
+		{"198.18.0.23", false, ErrFakeIPPlain}, {"192.168.1.1", true, ErrAddress}, {"127.0.0.1", true, ErrAddress},
+		{"198.20.0.1", true, nil}, {"8.8.8.8", false, nil},
+	} {
+		if err := checkTarget(netip.MustParseAddr(tc.ip), tc.https); err != tc.want {
+			t.Errorf("%s https=%v：%v，期望 %v", tc.ip, tc.https, err, tc.want)
+		}
+	}
+	if !errors.Is(ErrFakeIPPlain, ErrAddress) {
+		t.Error("ErrFakeIPPlain 应算作 ErrAddress")
+	}
+	// 网址里直接写 fake-ip 段的地址不放行
+	s := setupWeb(t, nil)
+	if _, err := s.Fetch(t.Context(), "https://198.18.0.23/"); !errors.Is(err, ErrAddress) {
+		t.Errorf("直接写的 fake-ip 地址：%v", err)
+	}
+}
+
 func TestPublicAddressFiltering(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

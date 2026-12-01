@@ -267,7 +267,6 @@ func probeApplyCaller(ctx context.Context, db *store.DB, queue *tasks.Queue, car
 	model := os.Getenv("CV_STEP9_A_MODEL")
 	kind := llm.ProviderKind(os.Getenv("CV_STEP9_A_PROVIDER"))
 	apiKey := "fixture"
-	price := int64(1_000_000)
 	if model == "" || provider.injection {
 		model, kind = "fixture", llm.ProviderOpenAI
 		deps.Providers = func(string, llm.ProviderConfig) (llm.Provider, error) { return provider, nil }
@@ -285,10 +284,10 @@ func probeApplyCaller(ctx context.Context, db *store.DB, queue *tasks.Queue, car
 			return nil, errors.New("无法读取模型探针密钥文件")
 		}
 		apiKey = strings.TrimSpace(string(contents))
-		price, err = strconv.ParseInt(os.Getenv("CV_STEP9_A_PRICE_CNY_MICRO"), 10, 64)
-		if err != nil || price <= 0 || apiKey == "" {
-			return nil, errors.New("请给模型探针配置密钥和保守的每百万 token 人民币微元单价")
+		if apiKey == "" {
+			return nil, errors.New("请给模型探针配置密钥")
 		}
+
 	}
 	caller, err := llmcall.New(deps)
 	if err != nil {
@@ -303,12 +302,6 @@ func probeApplyCaller(ctx context.Context, db *store.DB, queue *tasks.Queue, car
 			})
 		},
 		func() error { return settings.SetTier(ctx, llm.TierStandard, ref) },
-		func() error {
-			return settings.SetPrice(ctx, ref, &llm.Price{
-				Currency: "CNY", InputMicroPerMillion: price, OutputMicroPerMillion: price,
-				ReadMicroPerMillion: price, WriteMicroPerMillion: price,
-			})
-		},
 	} {
 		if err := configure(); err != nil {
 			caller.Close()

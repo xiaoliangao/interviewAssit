@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode"
 
-	"cv/internal/core/llmcall"
 	"cv/internal/followup"
 	"cv/internal/llm"
 	"cv/internal/llm/redact"
@@ -57,7 +56,7 @@ func (s *Service) voiceState(ctx context.Context, id int64) (sqlitegen.Interview
 	return row, state, err
 }
 
-// VoiceLimit 让语音调度在仅用问题池时也能读取合计上限。
+// VoiceLimit 让语音调度在仅用问题池时也能检查时长。
 func (s *Service) VoiceLimit(ctx context.Context, id int64) (string, error) {
 	_, state, err := s.voiceState(ctx, id)
 	if err != nil {
@@ -174,7 +173,7 @@ func chooseOpening(state mockState, lines []resumeLine, pool []string) (followup
 	return followup.Outline{}, plan
 }
 
-func (s *Service) Heard(ctx context.Context, id int64, line followup.Line, voiceCost int64) error {
+func (s *Service) Heard(ctx context.Context, id int64, line followup.Line) error {
 	lock := lockFor(s, id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -182,10 +181,9 @@ func (s *Service) Heard(ctx context.Context, id int64, line followup.Line, voice
 	if err != nil {
 		return err
 	}
-	state.VoiceCost = max(state.VoiceCost, voiceCost)
 	now := s.deps.Now().UnixMilli()
 	if strings.TrimSpace(line.Text) == "" {
-		return s.writeMock(ctx, id, state)
+		return nil
 	}
 	speaker := "interviewer"
 	if line.Who == "you" {
@@ -356,60 +354,59 @@ func (s *Service) Examine(ctx context.Context, id int64) (followup.Outline, erro
 	runCtx, cancel := context.WithTimeout(ctx, remaining)
 	defer cancel()
 	trace := taskTrace(id) + "-examiner-" + rand.Text()
-	outline, plan, cost, callErr := s.askExaminer(runCtx, row, state, transcript, answer, number, remaining, trace)
-	return s.finishExam(ctx, id, answer.Turn, outline, plan, trace, cost, runCtx.Err(), callErr)
+	outline, plan, callErr := s.askExaminer(runCtx, row, state, transcript, answer, number, remaining, trace)
+	return s.finishExam(ctx, id, answer.Turn, outline, plan, runCtx.Err(), callErr)
 }
 
 func (s *Service) askExaminer(ctx context.Context, row sqlitegen.Interview, state mockState, transcript Transcript, answer SpokenLine,
-	number int, remaining time.Duration, trace string) (followup.Outline, visit, *int64, error) {
+	number int, remaining time.Duration, trace string) (followup.Outline, visit, error) {
 	outline := followup.Outline{Turn: number}
 	m, err := s.loadMaterial(ctx, row.ApplicationID.Int64, &state.Source)
 	if err != nil {
-		return outline, visit{}, nil, err
+		return outline, visit{}, err
 	}
 	scope := interviewScope(row.ID)
 	mask, err := s.deps.Caller.Session(ctx, scope)
 	if err != nil {
-		return outline, visit{}, nil, err
+		return outline, visit{}, err
 	}
 	input, err := buildExaminerInput(ctx, mask, m.Lines, state, transcript, answer.Turn, remaining, number)
 	if err != nil {
-		return outline, visit{}, nil, err
+		return outline, visit{}, err
 	}
 	req, err := modelRequest(llm.TaskExaminer, "examiner-v1", examinerPrompt, examinerSchema, scope, input)
 	if err != nil {
-		return outline, visit{}, nil, err
+		return outline, visit{}, err
 	}
 	req.Call.TraceID, req.Call.MaxTokens, req.Background = trace, examinerOutputTokens, true
 	response, err := s.deps.Caller.Call(ctx, req)
-	cost := response.CostMicroCNY
 	if err != nil {
-		return outline, visit{}, cost, err
+		return outline, visit{}, err
 	}
 	var result examinerResult
 	masked := llm.ProviderResponse{Message: response.Masked}.Text()
 	if err := json.Unmarshal([]byte(masked), &result); err != nil {
-		return outline, visit{}, cost, errors.New("主考官没有给出有效提纲")
+		return outline, visit{}, errors.New("主考官没有给出有效提纲")
 	}
 	plan, ask, err := examinerVisit(result, input, answer.Turn, m.Lines, state)
 	if err != nil {
-		return outline, visit{}, cost, err
+		return outline, visit{}, err
 	}
 	outline.Ask, err = mask.Mask(ctx, ask)
 	if err != nil {
-		return outline, visit{}, cost, err
+		return outline, visit{}, err
 	}
 	for _, gap := range result.Gaps {
 		gap, err := mask.Mask(ctx, gap)
 		if err != nil {
-			return outline, visit{}, cost, err
+			return outline, visit{}, err
 		}
 		outline.Gaps = append(outline.Gaps, gap)
 	}
 	if plan.Action == "finish" {
 		outline.Finish, outline.Reason = true, "finished"
 	}
-	return outline, plan, cost, nil
+	return outline, plan, nil
 }
 
 func examinerVisit(result examinerResult, input examinerInput, turn int, lines []resumeLine, state mockState) (visit, string, error) {
@@ -452,10 +449,9 @@ func examinerVisit(result examinerResult, input examinerInput, turn int, lines [
 }
 
 func (s *Service) finishExam(ctx context.Context, id int64, answerTurn int, outline followup.Outline, plan visit,
-	trace string, cost *int64, runErr, callErr error) (followup.Outline, error) {
+	runErr, callErr error) (followup.Outline, error) {
 	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	billed := s.billed(save, trace, cost)
 	lock := lockFor(s, id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -467,17 +463,12 @@ func (s *Service) finishExam(ctx context.Context, id int64, answerTurn int, outl
 	if err != nil {
 		return followup.Outline{}, errors.Join(callErr, err)
 	}
-	state.ModelCost = addCost(state.ModelCost, billed)
-	billingOnly := state
 	s.mu.Lock()
 	ending := s.ending[id]
 	s.mu.Unlock()
 
-	// 费用和提纲分别接受取消；事务被取消时退回只记账。
+	// 取消或切换模式后不再写入这段回答的提纲。
 	if ctx.Err() != nil || row.EndedAt.Valid || ending || state.Options.Mode != "voice" || state.NextTurn != answerTurn {
-		if billed != 0 {
-			err = s.writeMock(save, id, billingOnly)
-		}
 		if ctx.Err() != nil {
 			return followup.Outline{}, errors.Join(ctx.Err(), callErr, err)
 		}
@@ -487,16 +478,10 @@ func (s *Service) finishExam(ctx context.Context, id int64, answerTurn int, outl
 	if reason == "" && errors.Is(runErr, context.DeadlineExceeded) {
 		reason = "time_limit"
 	}
-	if reason == "" && errors.Is(callErr, llmcall.ErrBudgetExceeded) {
-		reason = "cost_limit"
-	}
 	if reason != "" {
 		outline, plan, callErr = closingOutline(outline.Turn, reason), visit{}, nil
 	}
 	if callErr != nil {
-		if billed != 0 {
-			err = s.writeMock(save, id, billingOnly)
-		}
 		return followup.Outline{}, errors.Join(callErr, err)
 	}
 	state.VoiceExams = append(state.VoiceExams, voiceExam{AnswerTurn: answerTurn, Outline: outline})
@@ -508,9 +493,6 @@ func (s *Service) finishExam(ctx context.Context, id int64, answerTurn int, outl
 		state.Guidance = strings.Join(append(slices.Clone(outline.Gaps), outline.Ask), "\n")
 	}
 	if err := s.writeMock(ctx, id, state); err != nil {
-		if billed != 0 {
-			err = errors.Join(err, s.writeMock(save, id, billingOnly))
-		}
 		return followup.Outline{}, err
 	}
 	return outline, nil

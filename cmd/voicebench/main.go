@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -50,9 +49,8 @@ func main() {
 type examiner struct{}
 
 func (examiner) Prepare(context.Context, followup.MockOptions) (int64, error) { return 1, nil }
-func (examiner) EstimateMicroCNY(context.Context, int64) (int64, error)       { return 0, nil }
 func (examiner) End(context.Context, int64, string) error                     { return nil }
-func (examiner) Heard(context.Context, int64, followup.Line, int64) error     { return nil }
+func (examiner) Heard(context.Context, int64, followup.Line) error            { return nil }
 func (examiner) Brief(context.Context, int64) (followup.Brief, error) {
 	return followup.Brief{
 		Role: "后端开发模拟面试", Opening: followup.Outline{Ask: "请说说你做过的一次性能优化。"},
@@ -69,13 +67,6 @@ func (meter) InsertUsage(context.Context, sqlitegen.InsertUsageParams) (int64, e
 	return 1, nil
 }
 
-func (meter) GetSetting(_ context.Context, key string) (json.RawMessage, error) {
-	if key != "models.prices" {
-		return nil, sql.ErrNoRows
-	}
-	return json.RawMessage(`{"qwen3.8-omni-flash-realtime":{"Currency":"CNY","InputMicroPerMillion":1500000,"OutputMicroPerMillion":4500000,"InputAudioMicroPerMillion":6000000,"OutputAudioMicroPerMillion":12000000}}`), nil
-}
-
 func measure(config voice.Config, pcm []byte, manual bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(len(pcm)/32000)*time.Second+30*time.Second)
 	defer cancel()
@@ -90,17 +81,16 @@ func measure(config voice.Config, pcm []byte, manual bool) error {
 		}
 	}, voice.Deps{
 		Examiner: examiner{}, DB: meter{},
-		Budget: voice.BudgetFunc(func(context.Context) (int64, error) { return 100_000_000, nil }),
 	})
 	defer func() {
 		cancel()
 		voice.Close(service)
 	}()
-	estimate, err := service.Prepare(voice.Options{MaxMinutes: 2})
+	prepared, err := service.Prepare(voice.Options{MaxMinutes: 2})
 	if err != nil {
 		return err
 	}
-	start, err := service.StartPrepared(estimate.InterviewID, voice.MicReady)
+	start, err := service.StartPrepared(prepared.InterviewID, voice.MicReady)
 	if err != nil {
 		return err
 	}

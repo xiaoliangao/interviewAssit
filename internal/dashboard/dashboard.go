@@ -1,4 +1,4 @@
-// Package dashboard 汇总进度、月度花费和结案后可以回看的分数。
+// Package dashboard 汇总进度、月度用量和结案后可以回看的分数。
 package dashboard
 
 import (
@@ -26,8 +26,6 @@ const (
 
 	ThresholdKey     = "dashboard.threshold"
 	defaultThreshold = 70
-	budgetKey        = "budget.monthly_cny"
-	defaultBudgetCNY = 100
 )
 
 type Deps struct {
@@ -45,17 +43,17 @@ func New(deps Deps) *Service {
 }
 
 type Report struct {
-	Period      Period      `json:"period"`
-	StartAt     *int64      `json:"start_at,omitempty"`
-	AsOf        int64       `json:"as_of"`
-	Threshold   int         `json:"threshold"`
-	Counts      Counts      `json:"counts"`
-	Funnel      []FunnelRow `json:"funnel"`
-	ByChannel   []ReplyRate `json:"by_channel"`
-	ByTarget    []ReplyRate `json:"by_target"`
-	MonthlyCost MonthlyCost `json:"monthly_cost"`
-	Upcoming    []Upcoming  `json:"upcoming"`
-	Feedback    *Feedback   `json:"feedback,omitempty"`
+	Period       Period       `json:"period"`
+	StartAt      *int64       `json:"start_at,omitempty"`
+	AsOf         int64        `json:"as_of"`
+	Threshold    int          `json:"threshold"`
+	Counts       Counts       `json:"counts"`
+	Funnel       []FunnelRow  `json:"funnel"`
+	ByChannel    []ReplyRate  `json:"by_channel"`
+	ByTarget     []ReplyRate  `json:"by_target"`
+	MonthlyUsage MonthlyUsage `json:"monthly_usage"`
+	Upcoming     []Upcoming   `json:"upcoming"`
+	Feedback     *Feedback    `json:"feedback,omitempty"`
 }
 
 type Counts struct {
@@ -81,20 +79,19 @@ type ReplyRate struct {
 	Rate     float64 `json:"rate"`
 }
 
-type MonthlyCost struct {
-	StartAt       int64     `json:"start_at"`
-	EndAt         int64     `json:"end_at"`
-	TotalMicroCNY int64     `json:"total_micro_cny"`
-	LimitMicroCNY int64     `json:"limit_micro_cny"`
-	ByPurpose     []CostRow `json:"by_purpose"`
+type MonthlyUsage struct {
+	StartAt   int64      `json:"start_at"`
+	EndAt     int64      `json:"end_at"`
+	Calls     int64      `json:"calls"`
+	Tokens    int64      `json:"tokens"`
+	ByPurpose []UsageRow `json:"by_purpose"`
 }
 
-type CostRow struct {
-	Key               string `json:"key"`
-	Label             string `json:"label"`
-	CostMicroCNY      int64  `json:"cost_micro_cny"`
-	Calls             int64  `json:"calls"`
-	UnknownPriceCalls int64  `json:"unknown_price_calls"`
+type UsageRow struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Calls  int64  `json:"calls"`
+	Tokens int64  `json:"tokens"`
 }
 
 type Upcoming struct {
@@ -128,7 +125,7 @@ type ScoreBin struct {
 	Count int `json:"count"`
 }
 
-// Summary 按本地日历划分本周和本月；花费与回流独立于所选周期。
+// Summary 按本地日历划分本周和本月；用量与回流独立于所选周期。
 func (s *Service) Summary(ctx context.Context, period Period) (Report, error) {
 	now := s.deps.Now()
 	start, err := startOf(period, now)
@@ -166,7 +163,7 @@ func (s *Service) Summary(ctx context.Context, period Period) (Report, error) {
 			{"applied", "投递", counts.Applied}, {"replied", "已回复", counts.Replied},
 			{"interview", "面试", counts.Interview}, {"offer", "Offer", counts.Offer},
 		}
-		report.MonthlyCost, err = monthlyCost(ctx, q, now)
+		report.MonthlyUsage, err = monthlyUsage(ctx, q, now)
 		if err != nil {
 			return err
 		}

@@ -21,13 +21,16 @@ type OnboardingState struct {
 func (s *Service) Onboarding(ctx context.Context) (OnboardingState, error) {
 	var state OnboardingState
 	err := s.read(ctx, func(q *sqlitegen.Queries) error {
-		// 与 llmcall 的档位设置共用这一键。
+		// 与 llmcall 的模型设置共用这一键：选了主模型就算配好（旧版只配了三档的也算）。
 		var routing llm.Routing
 		if err := setting(ctx, q, "models.routing", &routing); err != nil {
 			return err
 		}
-		fast, strong := routing.Tiers[llm.TierFast], routing.Tiers[llm.TierStrong]
-		state.Model = modelConfigured(fast) && modelConfigured(strong)
+		main := routing.Main
+		if main == (llm.ModelRef{}) {
+			main = routing.LegacyMain()
+		}
+		state.Model = modelConfigured(main)
 		var err error
 		state.Experience, err = q.ProfileHasConfirmedClaim(ctx)
 		if err != nil {

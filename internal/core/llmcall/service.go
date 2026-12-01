@@ -88,9 +88,38 @@ func New(deps Deps) (*Service, error) {
 			s.wakeRecovery()
 		}
 	})
+	if err := s.migrateRouting(ctx); err != nil {
+		cancel()
+		s.unsubscribe()
+		return nil, err
+	}
+	if err := deps.DB.RemoveObsoleteBilling(ctx, deps.Now()); err != nil {
+		cancel()
+		s.unsubscribe()
+		return nil, err
+	}
 	go s.runRecovery(ctx)
 	s.wakeRecovery()
 	return s, nil
+}
+
+// migrateRouting（12-01）：旧版只配了三档的，把强档（没有就标准、快）设成主模型，去掉三档和各任务的档位。
+func (s *Service) migrateRouting(ctx context.Context) error {
+	routing, err := s.readRouting(ctx)
+	if err != nil || routing.Main != (llm.ModelRef{}) || len(routing.Tiers) == 0 {
+		return err
+	}
+	routing.Main = routing.LegacyMain()
+	routing.Tiers = nil
+	for task, route := range routing.Tasks {
+		route.Tier = ""
+		if route == (llm.TaskRoute{}) {
+			delete(routing.Tasks, task)
+		} else {
+			routing.Tasks[task] = route
+		}
+	}
+	return s.putSetting(ctx, routingKey, routing)
 }
 
 func (s *Service) Close() {
@@ -127,16 +156,12 @@ func (s *Service) call(ctx context.Context, req Request, probe llm.ModelRef) (Re
 	if strings.TrimSpace(call.TraceID) == "" {
 		call.TraceID = "llm-" + rand.Text()
 	}
-	budgetErr := s.checkBudget(ctx)
 	logMask, err := redact.NewLogMasker(context.WithoutCancel(ctx), s.deps.Registry, redact.Options{})
 	if err != nil {
-		return Result{}, errors.Join(budgetErr, err)
+		return Result{}, err
 	}
 	trace := func(msg string) error {
 		return s.deps.Log.Log(context.WithoutCancel(ctx), logMask(call.TraceID), slog.LevelInfo, logMask(msg))
-	}
-	if err := trace("查本月花费"); err != nil || budgetErr != nil {
-		return Result{}, errors.Join(budgetErr, err)
 	}
 
 	config, err := s.snapshot(ctx)
@@ -164,20 +189,19 @@ func (s *Service) call(ctx context.Context, req Request, probe llm.ModelRef) (Re
 	}
 	call.Restorer = session
 
-	bill := callBill{known: true}
 	var sent, sentLogged bool
 	var probeErr error
 	var providerErr *llm.ProviderError
 	gateway := llm.Gateway{
-		Routing: config.routing, Prices: config.prices,
+		Routing:   config.routing,
 		Providers: make(map[string]llm.Provider), RetryBase: s.deps.RetryBase,
 		Record: func(ctx context.Context, record llm.UsageRecord) error {
-			// 网关把适配器提前拒绝也视为一次尝试，账本只记真正发出的请求。
+			// 网关把适配器提前拒绝也视为一次尝试，用量只记录真正发出的请求。
 			if !sent {
 				return nil
 			}
 			sent = false
-			return s.recordUsage(ctx, record, config.rates, &bill)
+			return s.recordUsage(ctx, record)
 		},
 	}
 	for _, model := range []llm.ModelRef{primary, fallback} {
@@ -193,9 +217,6 @@ func (s *Service) call(ctx context.Context, req Request, probe llm.ModelRef) (Re
 				if err := s.checkProvider(ctx, name, call.TaskID); err != nil {
 					return llm.ProviderResponse{}, err
 				}
-			}
-			if req.Background && !hasPrice(config.prices[in.Model]) {
-				return llm.ProviderResponse{}, ErrUnknownPrice
 			}
 			if !configured {
 				return llm.ProviderResponse{}, fmt.Errorf("模型服务商 %q 尚未配置", name)
@@ -239,7 +260,6 @@ func (s *Service) call(ctx context.Context, req Request, probe llm.ModelRef) (Re
 	result := Result{
 		Masked: answer.Message, Model: answer.Model, ModelChange: answer.ModelChange,
 		PromptVersion: answer.PromptVersion, StopReason: answer.StopReason, Usage: answer.Usage,
-		CostMicroCNY: bill.cost(),
 	}
 	if providerErr != nil && isBlocking(providerErr.Kind) {
 		blockErr := s.blockProvider(context.WithoutCancel(ctx), answer.Model, config.providers[answer.Model.Provider], config.epochs[answer.Model.Provider], call.TaskID, providerErr)

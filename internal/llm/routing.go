@@ -41,9 +41,23 @@ type TaskRoute struct {
 	Fallback ModelRef `json:"fallback,omitempty"`
 }
 
+// Routing 是模型怎么分给各任务（12-01 改）：一个主模型，所有任务默认用它；备用模型在主模型的服务商不可用时接手；
+// 个别任务可以单独指定。Tiers 是旧版的「快 / 标准 / 强」三档，只在没设主模型时兜底，启动时迁移成主模型。
 type Routing struct {
-	Tiers map[Tier]ModelRef  `json:"tiers"`
-	Tasks map[Task]TaskRoute `json:"tasks,omitempty"`
+	Main     ModelRef           `json:"main,omitzero"`
+	Fallback ModelRef           `json:"fallback,omitzero"`
+	Tiers    map[Tier]ModelRef  `json:"tiers,omitempty"`
+	Tasks    map[Task]TaskRoute `json:"tasks,omitempty"`
+}
+
+// LegacyMain 是旧版三档里拿来当主模型的那个：强、标准、快，先有哪个用哪个（助手原来用强档）。
+func (routing Routing) LegacyMain() ModelRef {
+	for _, tier := range []Tier{TierStrong, TierStandard, TierFast} {
+		if ref := routing.Tiers[tier]; ref.Provider != "" && ref.Model != "" {
+			return ref
+		}
+	}
+	return ModelRef{}
 }
 
 func (routing Routing) Resolve(task Task) (primary, fallback ModelRef, err error) {
@@ -53,6 +67,9 @@ func (routing Routing) Resolve(task Task) (primary, fallback ModelRef, err error
 	route := routing.Tasks[task]
 	primary = route.Model
 	if primary == (ModelRef{}) {
+		primary = routing.Main
+	}
+	if primary == (ModelRef{}) {
 		tier := route.Tier
 		if tier == "" {
 			tier = defaultTier(task)
@@ -61,13 +78,16 @@ func (routing Routing) Resolve(task Task) (primary, fallback ModelRef, err error
 		case TierFast, TierStandard, TierStrong:
 			primary = routing.Tiers[tier]
 		default:
-			return primary, fallback, fmt.Errorf("任务 %q 缺少有效的模型档位", task)
+			return primary, fallback, fmt.Errorf("还没有选主模型（设置 · 模型）")
 		}
 	}
 	if primary.Provider == "" || primary.Model == "" {
 		return primary, fallback, fmt.Errorf("任务 %q 的主模型须配置服务商和型号", task)
 	}
 	fallback = route.Fallback
+	if fallback == (ModelRef{}) {
+		fallback = routing.Fallback
+	}
 	if fallback != (ModelRef{}) && (fallback.Provider == "" || fallback.Model == "") {
 		return primary, fallback, fmt.Errorf("任务 %q 的备用模型须配置服务商和型号", task)
 	}

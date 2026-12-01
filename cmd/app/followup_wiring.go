@@ -100,6 +100,7 @@ func (c *core) openFollowup(ctx context.Context, queue *tasks.Queue) (start func
 	c.Progress = progress.New(progress.Deps{
 		DB: c.DB, Queue: queue, Caller: c.Models, Proposals: c.Cards, Apps: c.Applications, Jobs: c.Jobs,
 		Offers: offersRef{c}, Library: c.Library, Prep: prepRef{c}, Notifier: notices, Log: c.Log.Log,
+		Triage: c.mailTriage(),
 	})
 	c.Signals = c.Progress
 	c.OfferService = offers.New(offers.Deps{
@@ -170,4 +171,12 @@ func recordVoiceBrief(_ context.Context, brief followup.Brief) error {
 	defer f.Close()
 	_, err = f.Write(append(line, '\n'))
 	return err
+}
+
+// mailTriage：邮件分拣用 Jev（openApply 里建好）；没有 Jev 时返回 nil 接口，所有邮件照常交给主模型
+func (c *core) mailTriage() progress.Triage {
+	if c.Jev == nil {
+		return nil
+	}
+	return c.Jev
 }

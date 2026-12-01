@@ -89,6 +89,18 @@ SELECT CAST(json_object('id', id, 'application_id', application_id, 'kind', kind
 FROM interviews WHERE sqlc.arg(application_id) = 0 OR application_id = sqlc.arg(application_id)
 ORDER BY scheduled_at DESC, id DESC LIMIT sqlc.arg(max_rows);
 
+-- name: AgentMail :many
+SELECT CAST(json_object('id', id, 'application_id', application_id, 'received_at', received_at,
+  'subject', coalesce(subject, ''), 'kind', coalesce(json_extract(parsed, '$.signal.kind'), ''),
+  'company', coalesce(json_extract(parsed, '$.signal.company'), ''),
+  'role', coalesce(json_extract(parsed, '$.signal.role'), ''),
+  'summary', coalesce(json_extract(parsed, '$.signal.summary'), '')) AS TEXT) AS data
+FROM messages
+WHERE channel = 'email' AND direction = 'in' AND signal_at IS NOT NULL
+  AND coalesce(json_extract(parsed, '$.signal.triage'), '') = ''
+  AND (sqlc.arg(application_id) = 0 OR application_id = sqlc.arg(application_id))
+ORDER BY received_at DESC, id DESC LIMIT sqlc.arg(max_rows);
+
 -- name: AgentOffers :many
 SELECT CAST(json_object('id', id, 'application_id', application_id, 'job_type', job_type,
   'fields', json(fields), 'deadline', deadline, 'decision', decision) AS TEXT) AS data
@@ -108,15 +120,3 @@ FROM claims AS c WHERE c.status = 'confirmed' ORDER BY c.id ASC LIMIT ?;
 SELECT CAST(json_object('id', id, 'kind', kind, 'state', state,
   'next_run_at', next_run_at, 'updated_at', updated_at) AS TEXT) AS data
 FROM tasks ORDER BY id DESC LIMIT ?;
-
--- name: AgentTurnUsage :one
-SELECT CAST(COALESCE(SUM(cost_micro_cny), 0) AS INTEGER) AS cost_micro_cny
-FROM usage WHERE task_id = ?;
-
--- name: AgentCompactUsageFloor :one
-SELECT CAST(COALESCE(MAX(id), 0) AS INTEGER) AS usage_id
-FROM usage WHERE conversation_id = ? AND task = 'assistant.compact';
-
--- name: AgentCompactSpend :one
-SELECT CAST(COALESCE(SUM(cost_micro_cny), 0) AS INTEGER) AS cost_micro_cny
-FROM usage WHERE conversation_id = sqlc.arg(conversation_id) AND task = 'assistant.compact' AND id > sqlc.arg(after_id);

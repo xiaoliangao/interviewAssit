@@ -60,6 +60,7 @@ type Deps struct {
 	Library   followup.Library
 	Prep      followup.Prep
 	Notifier  followup.Notifier
+	Triage    Triage // 邮件分拣（Jev）；nil 时所有收进来的邮件都交给主模型
 	Now       func() time.Time
 	Log       func(context.Context, string, slog.Level, string) error
 }

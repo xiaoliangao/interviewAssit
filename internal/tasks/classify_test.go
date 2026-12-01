@@ -17,3 +17,16 @@ func TestClassifyCheckpointBusy(t *testing.T) {
 		t.Fatal("unknown errors must not retry")
 	}
 }
+
+type reasoned struct{}
+
+func (reasoned) Error() string      { return "内部说法" }
+func (reasoned) TaskReason() string { return "模型没填单价" }
+
+// 错误自己带原因时，后台任务列表显示这句原因，不显示笼统的「任务执行失败」
+func TestClassifyTaskReason(t *testing.T) {
+	msg, retry := classify(fmt.Errorf("识别邮件：%w", reasoned{}))
+	if msg != "模型没填单价" || retry {
+		t.Fatalf("原因 %q，重试 %v", msg, retry)
+	}
+}

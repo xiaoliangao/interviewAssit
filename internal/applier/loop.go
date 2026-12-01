@@ -12,7 +12,6 @@ import (
 	"cv/internal/apply"
 	"cv/internal/browser"
 	"cv/internal/browser/page"
-	"cv/internal/core/llmcall"
 	"cv/internal/jobs"
 	"cv/internal/tasks"
 )
@@ -23,7 +22,6 @@ var (
 	errAction = errors.New("操作与当前页面或可用字段不符")
 	errReview = errors.New("请先审阅叙事稿")
 	errReady  = errors.New("表单已停在提交前")
-	errCost   = errors.New("本份网申已达花费上限")
 	errManual = errors.New("请在网页继续操作")
 )
 
@@ -58,7 +56,6 @@ type run struct {
 	snapshots *page.Tools
 	values    localValues
 	level     apply.Level
-	cap       int64
 	task      tasks.Task
 }
 
@@ -108,10 +105,6 @@ func (s *Service) Handle(ctx context.Context, task tasks.Task) error {
 	if s.deps.Tools == nil || s.deps.Open == nil || s.deps.Caller == nil {
 		return errors.New("网申缺少浏览器或模型配置")
 	}
-	cap, err := s.costCap(ctx)
-	if err != nil {
-		return err
-	}
 	values, err := s.sources(ctx, app, job)
 	if err != nil {
 		return err
@@ -125,7 +118,7 @@ func (s *Service) Handle(ctx context.Context, task tasks.Task) error {
 	tools := s.deps.Tools.WithSources(values, runPDF{s.deps.Resumes, r.ResumeID, &slot.resume})
 	active := &run{
 		checkpoint: &r, slot: slot, app: app, job: job, tools: tools,
-		snapshots: tools.WithSources(values.forSnapshot(), nil), values: values, level: level, cap: cap, task: task,
+		snapshots: tools.WithSources(values.forSnapshot(), nil), values: values, level: level, task: task,
 	}
 	if slot.page == nil {
 		if slot.start == "" {
@@ -233,12 +226,6 @@ func (s *Service) loop(ctx context.Context, r *run) error {
 		}
 		if r.Steps >= maxSteps {
 			return s.pause(ctx, r.checkpoint, "step_limit", "已用完本份网申的 40 步，请继续手动填写", true)
-		}
-		if err := s.spend(ctx, r.checkpoint); err != nil || r.CostMicroCNY >= r.cap {
-			if err != nil && !errors.Is(err, llmcall.ErrUnknownPrice) {
-				return err
-			}
-			return s.stop(ctx, r, errCost)
 		}
 		visible := r.updateFields(snap)
 		if err := s.learnedProgress(ctx, r, &previous, p.URL()+"\n"+stableSnapshot(snap)); err != nil {
@@ -382,8 +369,6 @@ func (s *Service) stop(ctx context.Context, r *run, err error) error {
 		return s.pause(ctx, r.checkpoint, "manual_action", "请在网页打开投递入口或继续填写", true)
 	case errors.Is(err, errReview):
 		return s.save(ctx, r.checkpoint)
-	case errors.Is(err, errCost), errors.Is(err, llmcall.ErrBudgetExceeded), errors.Is(err, llmcall.ErrUnknownPrice):
-		return s.pause(ctx, r.checkpoint, "cost_limit", "无法继续使用网申模型额度，请手动填写", true)
 	case errors.Is(err, apply.ErrNotFinal):
 		return s.pause(ctx, r.checkpoint, "resume_not_final", "简历尚未定稿，请处理后继续", true)
 	case errors.Is(err, browser.ErrPageClosed):
@@ -453,7 +438,7 @@ func (s *Service) continueRun(ctx context.Context, r *checkpoint, slot *runSlot)
 	r.Status, r.Reason, r.Message, r.Domain, r.NarrativeID = "queued", "", "", "", 0
 	slot.flow.missing = 0
 	key := fmt.Sprintf("applier.resume:%d:%d:%d", r.ApplicationID, r.TaskID, r.Steps)
-	// 保留原任务来源和花费追踪。新任务从同一浏览器页面继续。
+	// 保留原任务来源和追踪编号。新任务从同一浏览器页面继续。
 	err := s.queueAt(ctx, apply.ApplyParams{ApplicationID: r.ApplicationID}, r, s.deps.Now(), key)
 	if err != nil {
 		return err

@@ -29,8 +29,8 @@ SELECT count(*) AS collected, CAST(coalesce(sum(EXISTS (
 FROM jobs j WHERE j.created_at >= sqlc.arg(start_at) AND j.created_at <= sqlc.arg(as_of);
 
 -- name: DashboardMonthlyUsage :many
-SELECT task, kind, CAST(coalesce(sum(cost_micro_cny), 0) AS INTEGER) AS cost_micro_cny,
-       count(*) AS calls, CAST(sum(cost_micro_cny IS NULL) AS INTEGER) AS unknown_price_calls
+SELECT task, kind, count(*) AS calls,
+       CAST(coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) AS INTEGER) AS tokens
 FROM usage WHERE created_at >= sqlc.arg(start_at) AND created_at < sqlc.arg(end_at)
 GROUP BY task, kind ORDER BY task, kind;
 

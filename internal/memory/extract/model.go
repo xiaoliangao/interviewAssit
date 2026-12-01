@@ -249,12 +249,6 @@ func parseDate(text string, local *time.Location) (*time.Time, bool) {
 }
 
 func queueModelError(err error) error {
-	switch {
-	case errors.Is(err, llmcall.ErrUnknownPrice):
-		return llmcall.ErrUnknownPrice
-	case errors.Is(err, llmcall.ErrBudgetExceeded):
-		return llmcall.ErrBudgetExceeded
-	}
 	var blocked *llmcall.ProviderBlockedError
 	if errors.As(err, &blocked) {
 		return blocked

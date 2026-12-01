@@ -2,7 +2,6 @@ package voice_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -38,12 +37,10 @@ type examiner struct {
 	calls   atomic.Int32
 	mu      sync.Mutex
 	lines   []followup.Line
-	cost    int64
 	end     string
 }
 
 func (e *examiner) Prepare(context.Context, followup.MockOptions) (int64, error) { return 1, nil }
-func (e *examiner) EstimateMicroCNY(context.Context, int64) (int64, error)       { return 1000, nil }
 func (e *examiner) Brief(context.Context, int64) (followup.Brief, error) {
 	return followup.Brief{
 		Role: "后端开发", Resume: `{"experience":"在[公司1]使用 Redis"}`,
@@ -51,10 +48,9 @@ func (e *examiner) Brief(context.Context, int64) (followup.Brief, error) {
 	}, nil
 }
 
-func (e *examiner) Heard(_ context.Context, _ int64, line followup.Line, cost int64) error {
+func (e *examiner) Heard(_ context.Context, _ int64, line followup.Line) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.cost = cost
 	if line.Text != "" {
 		e.lines = append(e.lines, line)
 	}
@@ -77,9 +73,8 @@ func (e *examiner) End(_ context.Context, _ int64, reason string) error {
 }
 
 type account struct {
-	noPrice bool
-	mu      sync.Mutex
-	rows    []sqlitegen.InsertUsageParams
+	mu   sync.Mutex
+	rows []sqlitegen.InsertUsageParams
 }
 
 func (a *account) InsertUsage(_ context.Context, row sqlitegen.InsertUsageParams) (int64, error) {
@@ -87,13 +82,6 @@ func (a *account) InsertUsage(_ context.Context, row sqlitegen.InsertUsageParams
 	defer a.mu.Unlock()
 	a.rows = append(a.rows, row)
 	return int64(len(a.rows)), nil
-}
-
-func (a *account) GetSetting(_ context.Context, key string) (json.RawMessage, error) {
-	if key != "models.prices" || a.noPrice {
-		return nil, sql.ErrNoRows
-	}
-	return json.RawMessage(`{"qwen3.8-omni-flash-realtime":{"Currency":"CNY","InputMicroPerMillion":1500000,"OutputMicroPerMillion":4500000,"InputAudioMicroPerMillion":6000000,"OutputAudioMicroPerMillion":12000000}}`), nil
 }
 
 type secret struct {
@@ -137,15 +125,13 @@ func setup(t *testing.T, e *examiner, timeout int, play bool) *harness {
 		h.events <- v
 	}, voice.Deps{
 		Examiner: e, DB: h.account, Secrets: h.secret,
-		Budget: voice.BudgetFunc(func(context.Context) (int64, error) { return 10_000_000, nil }),
 	})
 	t.Cleanup(func() { voice.Close(h.service) })
-	estimate, err := h.service.Prepare(voice.Options{MaxMinutes: 3})
-	if err != nil || !estimate.CanStart || !estimate.RealtimePriceKnown ||
-		estimate.VoiceMicroCNY <= 0 || estimate.TotalMicroCNY != estimate.VoiceMicroCNY+1000 {
-		t.Fatalf("Prepare = %+v, %v", estimate, err)
+	prepared, err := h.service.Prepare(voice.Options{MaxMinutes: 3})
+	if err != nil || prepared.InterviewID != 1 || prepared.RealtimeModel != voice.DefaultRealtimeModel {
+		t.Fatalf("Prepare = %+v, %v", prepared, err)
 	}
-	h.run, err = h.service.StartPrepared(estimate.InterviewID, voice.MicReady)
+	h.run, err = h.service.StartPrepared(prepared.InterviewID, voice.MicReady)
 	if err != nil || h.run.State != "voice" {
 		t.Fatalf("StartPrepared = %+v, %v", h.run, err)
 	}
@@ -232,13 +218,13 @@ func TestRealtimeRounds(t *testing.T) {
 	}
 	h.answer(4, true) // 未达到假 VAD 阈值，按空格后由 V 显式请求过渡语。
 	waitLine(h, i, "谢谢你的回答，面试到这里结束。")
-	_, ended := wait(h, i, func(v voice.EndEvent) bool { return v.Reason == "finished" })
+	wait(h, i, func(v voice.EndEvent) bool { return v.Reason == "finished" })
 	h.examiner.mu.Lock()
 	defer h.examiner.mu.Unlock()
 	h.account.mu.Lock()
 	defer h.account.mu.Unlock()
-	if len(h.account.rows) != 5 || ended.VoiceCostMicroCNY != 5*348 || h.examiner.cost != ended.VoiceCostMicroCNY {
-		t.Fatalf("应有 5 行实际用量，结束及 Heard 用同一累计：%+v / %d / %d", h.account.rows, ended.VoiceCostMicroCNY, h.examiner.cost)
+	if len(h.account.rows) != 5 {
+		t.Fatalf("应有 5 行实际用量：%+v", h.account.rows)
 	}
 	if h.examiner.end != "finished" || len(h.examiner.lines) != 7 ||
 		h.examiner.lines[1].Who != "you" || !strings.Contains(h.examiner.lines[1].Text, "Redis") ||
@@ -321,21 +307,5 @@ func TestRealtimeReconnectAndFallback(t *testing.T) {
 	defer h.examiner.mu.Unlock()
 	if h.examiner.end != "" || h.examiner.calls.Load() != 2 {
 		t.Fatalf("断线应保留面试以供切文字，实际结束为 %s、慢脑次数为 %d", h.examiner.end, h.examiner.calls.Load())
-	}
-}
-
-func TestRealtimeUnknownPriceAndBudget(t *testing.T) {
-	remaining := int64(999)
-	s := voice.New(voice.Config{}, nil, voice.Deps{
-		Examiner: &examiner{}, DB: &account{noPrice: true},
-		Budget: voice.BudgetFunc(func(context.Context) (int64, error) { return remaining, nil }),
-	})
-	defer voice.Close(s)
-	estimate, err := s.Prepare(voice.Options{})
-	if err != nil || estimate.RealtimePriceKnown || estimate.TotalMicroCNY != 1000 || estimate.CanStart {
-		t.Fatalf("缺价时保留已知金额和预算判断：%+v，%v", estimate, err)
-	}
-	if _, err := s.StartPrepared(estimate.InterviewID, voice.MicReady); !errors.Is(err, voice.ErrBudget) {
-		t.Fatalf("开场应重新检查预算：%v", err)
 	}
 }

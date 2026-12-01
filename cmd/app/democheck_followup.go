@@ -55,15 +55,15 @@ WHERE c.name = '字节跳动' ORDER BY a.id DESC LIMIT 1`)
 	}
 	conversation := num(`SELECT max(id) FROM conversations`)
 
-	// 设置 · 连接：还没有邮箱时直接是添加表单；授权码是密码框
-	visit("#/settings/connections")
+	// 设置 · 隐私：还没有邮箱时直接是添加表单；授权码是密码框
+	visit("#/settings/privacy")
 	form := t.waitText("授权码", 5*time.Second)
 	password, _ := t.eval(`return document.querySelector('input[type="password"][aria-label="授权码"]') !== null`)
 	t.shoot("40-settings-mail")
 	// 本机截图识别：识别这一页的截图（PRG-16，只在本机，不记识别出的文字）
 	shot, _ := win.CapturePage()
 	recognized, ocrErr := recognizeText(shot)
-	t.note("设置 · 连接：邮箱表单 %v、授权码是密码框 %v；本机识别这一页截图：%v（含「授权码」%v）",
+	t.note("设置 · 隐私：邮箱表单 %v、授权码是密码框 %v；本机识别这一页截图：%v（含「授权码」%v）",
 		form, password, ocrErr == nil, strings.Contains(recognized, "授权码"))
 
 	// 截图识别出的面试邀请 → 待处理卡片 → 确认
@@ -197,12 +197,14 @@ await new Promise((r) => setTimeout(r, 150)); document.querySelector('button[ari
 		t.note("面试页「近期安排」%v；文字模拟：开场 %v、答完 %d/3 轮、右栏经历覆盖 %v；结束后复盘生成 %v、页面有评级 %v", listed, opened, answered, coverage, reviewed, graded)
 	}
 
-	// 语音模拟只截报价页：真的开始要麦克风和百炼 key
+	// 语音模拟只截开场页（12-01 起不报价）：真的开始要麦克风和百炼 key
 	visit("#/interviews/mock/new?mode=voice&application=" + id(app))
-	quote := t.waitText("预计花费", 60*time.Second)
-	t.shoot("52-voice-quote")
+	ready := t.waitText("实时语音模拟面试", 60*time.Second)
+	quoted, _ := t.eval(`return document.body.innerText.includes("预计花费")`)
+	ready = ready && quoted != true
+	t.shoot("52-voice-start")
 	click("", "改用文字")
-	t.note("语音模拟报价页 %v", quote)
+	t.note("语音模拟开场页出来且不报价 %v", ready)
 
 	t.note("## Offer（PRG-18～21，原型 r7-offer、r7-offer-accept）")
 	offerText := "字节跳动 后端开发工程师 Offer：月薪 26k × 15，签字费 3 万，公积金 12%，试用期 3 个月，请于 12 月 22 日前答复。"
@@ -229,7 +231,7 @@ await new Promise((r) => setTimeout(r, 150)); document.querySelector('button[ari
 
 	t.note("## 进度页（PRG-17～20，原型 r5-progress）")
 	visit("#/progress")
-	funnel := t.waitText("投递漏斗", 8*time.Second) && t.waitText("花费", 2*time.Second)
+	funnel := t.waitText("投递漏斗", 8*time.Second) && t.waitText("用量", 2*time.Second)
 	t.shoot("56-progress")
-	t.note("进度页出现投递漏斗和花费 %v", funnel)
+	t.note("进度页出现投递漏斗和本月用量 %v", funnel)
 }

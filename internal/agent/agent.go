@@ -128,11 +128,10 @@ const (
 )
 
 type SendRequest struct {
-	External          []ExternalBlock `json:"external,omitempty"`
-	AllowUnknownPrice bool            `json:"allow_unknown_price,omitempty"`
-	ClientID          string          `json:"client_id"`
-	Mode              SendMode        `json:"mode"`
-	Text              string          `json:"text"`
+	External []ExternalBlock `json:"external,omitempty"`
+	ClientID string          `json:"client_id"`
+	Mode     SendMode        `json:"mode"`
+	Text     string          `json:"text"`
 }
 
 type SendResult struct {
@@ -150,11 +149,10 @@ type SentenceEvent struct {
 }
 
 type inboxMessage struct {
-	ExternalID        int64    `json:"external_id,omitempty"`
-	AllowUnknownPrice bool     `json:"allow_unknown_price,omitempty"`
-	ClientID          string   `json:"client_id"`
-	Mode              SendMode `json:"mode"`
-	Text              string   `json:"text"`
+	ExternalID int64    `json:"external_id,omitempty"`
+	ClientID   string   `json:"client_id"`
+	Mode       SendMode `json:"mode"`
+	Text       string   `json:"text"`
 }
 
 type mutation struct {
@@ -422,7 +420,7 @@ func (a *Agent) Send(ctx context.Context, id int64, input SendRequest) (SendResu
 			return err
 		}
 		m.inbox = append(m.inbox, inboxMessage{ClientID: input.ClientID, Mode: input.Mode, Text: masked,
-			ExternalID: externalID, AllowUnknownPrice: input.AllowUnknownPrice})
+			ExternalID: externalID})
 		if m.c.Status == statusActive {
 			turn, err := m.latestTurn()
 			if err != nil {

@@ -1,4 +1,4 @@
-// 进度（PRG-18、19，原型 r5/progress）：四个数、投递漏斗、按渠道和方向的回复率、近期安排、本月花费。
+// 进度（PRG-18、19，原型 r5/progress）：四个数、投递漏斗、按渠道和方向的回复率、近期安排、本月用量（12-01 起不计费）。
 // 图表只用墨色一种；右上角切成表格。结案满 20 个才有分数分布和过线分建议，过线分只由你调。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -25,7 +25,7 @@ import {
   type Report,
   type Upcoming,
 } from "@/mygo";
-import { hm, mdWeek, percent, yuan } from "@/pages/offers/format";
+import { hm, mdWeek, percent } from "@/pages/offers/format";
 import { message } from "@/pages/profile/catalog";
 
 type Period = "week" | "month" | "all";
@@ -170,7 +170,7 @@ function Charts({ report }: { report: Report }) {
       </div>
       <div className="mt-12 grid grid-cols-2 gap-16">
         <Schedule items={report.upcoming} />
-        <Cost report={report} />
+        <Usage report={report} />
       </div>
     </>
   );
@@ -323,38 +323,40 @@ function Schedule({ items }: { items: Upcoming[] }) {
   );
 }
 
-function Cost({ report }: { report: Report }) {
-  const c = report.monthly_cost;
-  const used = c.limit_micro_cny > 0 ? Math.min(c.total_micro_cny / c.limit_micro_cny, 1) : 0;
+// 本月用量（12-01 起不计费）：调用次数大字，下面按用途列次数和 token
+function Usage({ report }: { report: Report }) {
+  const u = report.monthly_usage;
   return (
     <div>
-      <Heading>花费</Heading>
+      <Heading>用量</Heading>
       <div className="text-[28px] leading-8 font-semibold tabular-nums">
-        {yuan(c.total_micro_cny)}
-        <span className="ml-1 text-sm leading-5 font-normal text-t2">/ {yuan(c.limit_micro_cny)} 本月上限</span>
+        {u.calls}
+        <span className="ml-1 text-sm leading-5 font-normal text-t2">次调用 · {tokenText(u.tokens)} token</span>
       </div>
-      <div className="mt-3 mb-4 h-2 overflow-hidden rounded bg-fill">
-        <i className={cn("block h-full rounded", used >= 1 ? "bg-seal" : "bg-t1")} style={{ width: `${used * 100}%` }} />
-      </div>
-      <div className="grid grid-cols-[1fr_auto] gap-y-1 text-t2">
-        {c.by_purpose.map((p) => (
-          <CostLine key={p.key} label={p.label} micro={p.cost_micro_cny} unknown={p.unknown_price_calls} />
+      <div className="mt-4 grid grid-cols-[1fr_auto] gap-y-1 text-t2">
+        {u.by_purpose.map((p) => (
+          <UsageLine key={p.key} label={p.label} calls={p.calls} tokens={p.tokens} />
         ))}
       </div>
     </div>
   );
 }
 
-function CostLine({ label, micro, unknown }: { label: string; micro: number; unknown: number }) {
+function UsageLine({ label, calls, tokens }: { label: string; calls: number; tokens: number }) {
   return (
     <>
       <span>{label}</span>
       <span className="num text-right text-xs leading-5 text-t1">
-        {yuan(micro)}
-        {unknown > 0 && <span className="text-t2">，另 {unknown} 次单价未知</span>}
+        {calls} 次{tokens > 0 && <span className="text-t2"> · {tokenText(tokens)}</span>}
       </span>
     </>
   );
+}
+
+function tokenText(n: number) {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+  return String(n);
 }
 
 // 看成表格：和图表同一份数，给读屏和要抄数的时候用
@@ -386,17 +388,11 @@ function Tables({ report }: { report: Report }) {
         rows={report.upcoming.map((u) => [mdWeek(u.starts_at), u.title, u.all_day ? "全天" : hm(u.starts_at)])}
       />
       <DataTable
-        title="本月花费"
-        head={["用途", "金额", "调用次数", "单价未知"]}
+        title="本月用量"
+        head={["用途", "调用次数", "token"]}
         rows={[
-          ...report.monthly_cost.by_purpose.map((p) => [
-            p.label,
-            yuan(p.cost_micro_cny),
-            String(p.calls),
-            String(p.unknown_price_calls),
-          ]),
-          ["合计", yuan(report.monthly_cost.total_micro_cny), "", ""],
-          ["本月上限", yuan(report.monthly_cost.limit_micro_cny), "", ""],
+          ...report.monthly_usage.by_purpose.map((p) => [p.label, String(p.calls), String(p.tokens)]),
+          ["合计", String(report.monthly_usage.calls), String(report.monthly_usage.tokens)],
         ]}
       />
     </div>

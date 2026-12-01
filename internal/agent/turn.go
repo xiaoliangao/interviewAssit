@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"regexp"
 	"strings"
 
@@ -32,38 +31,29 @@ const (
 	phaseOrganize    = "organize"
 	phaseFinished    = "finished"
 
-	maxToolCalls      = 20
-	defaultTurnBudget = 2_000_000
+	maxToolCalls = 20
 )
 
 var errReplacedTurn = errors.New("当前助手任务已结束或被接替")
 
 type turnProgress struct {
-	AllowUnknownPrice bool   `json:"allow_unknown_price,omitempty"`
-	ConversationID    int64  `json:"conversation_id"`
-	CompactUsageFloor int64  `json:"compact_usage_floor,omitempty"`
-	Phase             string `json:"phase,omitempty"`
-	RunToken          string `json:"run_token,omitempty"`
-	RequestID         string `json:"request_id,omitempty"`
-	ResponseID        int64  `json:"response_id,omitempty"`
-	ToolCalls         int    `json:"tool_calls,omitempty"`
-	AllowedCalls      int    `json:"allowed_calls,omitempty"`
-	CostMicro         int64  `json:"cost_micro_cny,omitempty"`
-	Retried           bool   `json:"retried,omitempty"`
-	AfterBatch        string `json:"after_batch,omitempty"`
-	Focus             string `json:"focus,omitempty"`
-	ResumeStatus      string `json:"resume_status,omitempty"`
-	StartAfterID      int64  `json:"start_after_id,omitempty"`
-	UserItemID        int64  `json:"user_item_id,omitempty"`
-	ExtractAt         *int64 `json:"extract_at,omitempty"`
+	ConversationID int64  `json:"conversation_id"`
+	Phase          string `json:"phase,omitempty"`
+	RunToken       string `json:"run_token,omitempty"`
+	RequestID      string `json:"request_id,omitempty"`
+	ResponseID     int64  `json:"response_id,omitempty"`
+	ToolCalls      int    `json:"tool_calls,omitempty"`
+	AllowedCalls   int    `json:"allowed_calls,omitempty"`
+	Retried        bool   `json:"retried,omitempty"`
+	AfterBatch     string `json:"after_batch,omitempty"`
+	Focus          string `json:"focus,omitempty"`
+	ResumeStatus   string `json:"resume_status,omitempty"`
+	StartAfterID   int64  `json:"start_after_id,omitempty"`
+	UserItemID     int64  `json:"user_item_id,omitempty"`
+	ExtractAt      *int64 `json:"extract_at,omitempty"`
 }
 
 func (m *mutation) enqueueTurn(p turnProgress, key string) (int64, error) {
-	floor, err := m.q.AgentCompactUsageFloor(m.ctx, sql.NullInt64{Int64: m.c.ID, Valid: true})
-	if err != nil {
-		return 0, err
-	}
-	p.CompactUsageFloor = floor
 	p.StartAfterID = m.c.LeafID.Int64
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -194,10 +184,6 @@ func (m *mutation) ownsTurn(current tasks.Task, id int64) bool {
 }
 
 func (t *turn) loop(ctx context.Context) error {
-	budget, err := t.a.turnBudget(ctx)
-	if err != nil {
-		return err
-	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -208,7 +194,7 @@ func (t *turn) loop(ctx context.Context) error {
 				return err
 			}
 		case phaseReady, phaseRetry:
-			if err := t.request(ctx, budget); err != nil {
+			if err := t.request(ctx); err != nil {
 				return err
 			}
 		case phaseCalling:
@@ -229,21 +215,6 @@ func (t *turn) loop(ctx context.Context) error {
 			return errors.New("助手任务的保存状态无效")
 		}
 	}
-}
-
-func (a *Agent) turnBudget(ctx context.Context) (int64, error) {
-	raw, err := a.deps.DB.GetSetting(ctx, "agent.turn_budget_cny")
-	if errors.Is(err, sql.ErrNoRows) {
-		return defaultTurnBudget, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	var amount float64
-	if json.Unmarshal(raw, &amount) != nil || amount < 0 || amount >= float64(math.MaxInt64)/1e6 {
-		return 0, errors.New("助手每轮预算须为非负人民币金额")
-	}
-	return int64(math.Round(amount * 1e6)), nil
 }
 
 func (t *turn) advance(ctx context.Context) error {
@@ -297,7 +268,6 @@ func (t *turn) advance(ctx context.Context) error {
 				text = externalOnlyText
 			}
 			message := textMessage(llm.RoleUser, text)
-			t.p.AllowUnknownPrice = t.p.AllowUnknownPrice || pending.AllowUnknownPrice
 			if h.date != date || h.direction != direction {
 				var note strings.Builder
 				note.WriteString("[当前对话附注]")
@@ -333,14 +303,7 @@ func (t *turn) advance(ctx context.Context) error {
 	})
 }
 
-func (t *turn) request(ctx context.Context, budget int64) error {
-	spent, err := t.spent(ctx)
-	if err != nil {
-		return err
-	}
-	if spent >= budget {
-		return t.stop(ctx, budgetNotice, statusStopped)
-	}
+func (t *turn) request(ctx context.Context) error {
 	h, err := t.a.history(ctx, t.p.ConversationID)
 	if err != nil {
 		return err
@@ -372,13 +335,6 @@ func (t *turn) request(ctx context.Context, budget int64) error {
 			}); err != nil {
 				return err
 			}
-		}
-		spent, err = t.spent(ctx)
-		if err != nil {
-			return err
-		}
-		if spent >= budget {
-			return t.stop(ctx, budgetNotice, statusStopped)
 		}
 	}
 	if err := t.change(ctx, func(m *mutation) error {
@@ -412,7 +368,7 @@ func (t *turn) request(ctx context.Context, budget int64) error {
 	}
 	var firstSentence = true
 	request := llmcall.Request{
-		Scope: scope(t.p.ConversationID), Background: !t.p.AllowUnknownPrice,
+		Scope: scope(t.p.ConversationID),
 		Call: llm.CallRequest{
 			Task: llm.TaskAssistant, PromptVersion: version, SystemPrompt: instructions, AboutYou: aboutYou,
 			Messages: h.messages, Tools: t.a.definitions(), PreviousModel: h.model,
@@ -434,22 +390,9 @@ func (t *turn) request(ctx context.Context, budget int64) error {
 	if errors.As(callErr, &lost) || ctx.Err() != nil || errors.Is(callErr, errReplacedTurn) {
 		return callErr
 	}
-	return t.saveResponse(ctx, result, callErr, upTo, budget-(spent-t.p.CostMicro), memoriesUsed)
+	return t.saveResponse(ctx, result, callErr, upTo, memoriesUsed)
 }
 
-func (t *turn) spent(ctx context.Context) (int64, error) {
-	var cost int64
-	err := t.a.read(ctx, func(q *sqlitegen.Queries) error {
-		var err error
-		cost, err = q.AgentCompactSpend(ctx, sqlitegen.AgentCompactSpendParams{
-			ConversationID: sql.NullInt64{Int64: t.p.ConversationID, Valid: true}, AfterID: t.p.CompactUsageFloor,
-		})
-		return err
-	})
-	return t.p.CostMicro + min(max(cost, 0), math.MaxInt64-t.p.CostMicro), err
-}
-
-const budgetNotice = "本轮花费已到上限。请确认是否继续。"
 const toolsNotice = "本轮已达到 20 次工具调用上限。请确认是否继续。"
 
 func (t *turn) sentence(ctx context.Context, sentence llm.Sentence) error {
@@ -495,12 +438,6 @@ func (t *turn) fault(point string) error {
 
 func (t *turn) recoverStream(ctx context.Context) error {
 	return t.change(ctx, func(m *mutation) error {
-		// 用量记录可能已提交，而模型回答尚未提交。
-		cost, err := m.q.AgentTurnUsage(ctx, sql.NullInt64{Int64: t.task.ID, Valid: true})
-		if err != nil {
-			return err
-		}
-		t.p.CostMicro = max(t.p.CostMicro, cost)
 		if _, err := m.insert("event", notice("上一次助手请求已中断，正在恢复。"),
 			itemMeta{RequestID: t.p.RequestID, Partial: true}, "", "", ""); err != nil {
 			return err
@@ -513,7 +450,7 @@ func (t *turn) recoverStream(ctx context.Context) error {
 	})
 }
 
-func (t *turn) saveResponse(ctx context.Context, result llmcall.Result, callErr error, upTo, budget int64, memoriesUsed []int64) error {
+func (t *turn) saveResponse(ctx context.Context, result llmcall.Result, callErr error, upTo int64, memoriesUsed []int64) error {
 	if callErr == nil {
 		switch result.StopReason {
 		case "max_tokens", "length", "model_context_window_exceeded":
@@ -538,12 +475,6 @@ func (t *turn) saveResponse(ctx context.Context, result llmcall.Result, callErr 
 		}
 	default:
 		explanation = modelStopNotice(callErr, "模型请求未能完成，当前一轮已停止。")
-	}
-	if result.CostMicroCNY != nil && *result.CostMicroCNY > 0 {
-		t.p.CostMicro += min(*result.CostMicroCNY, math.MaxInt64-t.p.CostMicro)
-	}
-	if t.p.CostMicro >= budget && explanation == "" {
-		explanation = budgetNotice
 	}
 	return t.change(ctx, func(m *mutation) error {
 		if result.ModelChange != nil {
@@ -603,12 +534,8 @@ func (t *turn) saveResponse(ctx context.Context, result llmcall.Result, callErr 
 func modelStopNotice(err error, fallback string) string {
 	var blocked *llmcall.ProviderBlockedError
 	switch {
-	case errors.Is(err, llmcall.ErrBudgetExceeded):
-		return "本月模型花费已到上限，当前一轮已停止。"
 	case errors.As(err, &blocked):
 		return "模型服务商的密钥或余额需要处理，当前一轮已停止。"
-	case errors.Is(err, llmcall.ErrUnknownPrice):
-		return "当前模型单价未知，不计入上限。请确认是否继续使用。"
 	default:
 		return fallback
 	}

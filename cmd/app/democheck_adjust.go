@@ -1,6 +1,6 @@
 package main
 
-// 第 13 步（方案调整，11-30）的端到端自检：选日期浮层（原型 r5/components）；设置 · 连接里填 Jev 密钥（ADJ-01）、
+// 第 13 步（方案调整，11-30）的端到端自检：选日期浮层（原型 r5/components）；设置 · 模型里填 Jev 密钥（ADJ-01）、
 // 设置 · 自动化的网申级别 3（APP-23、ADJ-06）；实时语音快慢脑（ADJ-11～14）经前端绑定跑一场：
 // 假实时接口（internal/voice/fakert）当快嘴，假模型（scripts/fake_model/interview.py）当主考官。
 // 网申的 Jev 小决定和提交闸门在 internal/applier 的夹具流程测试里跑（TestAutomaticSubmissionFixture），这里不重复。
@@ -66,14 +66,14 @@ return JSON.stringify({ before, after: p2.style.background, left: p2.style.left,
 	_, _ = t.eval(`document.querySelector('[aria-label="恢复默认颜色"]').click(); await new Promise((r) => setTimeout(r, 300)); return true`)
 	t.note("设置 · 外观：选色后拖动色点，颜色不变（拖前 / 拖后 / 位置）%v", theme)
 
-	// 设置 · 花费（11-30 按你给的样子改成看板）、数据与备份
-	visit("#/settings/spending")
-	spending := t.waitText("本月", 5*time.Second)
-	t.shoot("68-settings-spending")
+	// 设置 · 用量（12-01 由花费改来，不计费）、数据与备份
+	visit("#/settings/usage")
+	usage := t.waitText("次调用", 5*time.Second) && !has("¥")
+	t.shoot("68-settings-usage")
 	visit("#/settings/data")
 	data := t.waitText("立即备份", 5*time.Second)
 	t.shoot("69-settings-data")
-	t.note("设置 · 花费页出来 %v；数据与备份页出来 %v", spending, data)
+	t.note("设置 · 用量页出来且没有金额 %v；数据与备份页出来 %v", usage, data)
 
 	// 设置 · 通知（11-30 加）：关掉「日程提醒」再打开
 	visit("#/settings/notifications")
@@ -86,6 +86,23 @@ const on = await globalThis.mygo.call("Notices.Settings");
 return JSON.stringify({ afterOff: off.reminder, afterOn: on.reminder, others: off.hr_reply && off.contact_request && off.tray_dot });`)
 	t.shoot("70-settings-notifications")
 	t.note("设置 · 通知：关掉日程提醒后 / 再打开后 / 其他开关不受影响 %v", notify)
+
+	// 设置 · 模型「测试连接」（11-30 加）：读假服务的模型列表，展开列表
+	visit("#/settings/models")
+	_, _ = t.eval(`[...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "测试连接")?.click(); return true`)
+	tested := t.waitText("个模型", 10*time.Second) // 搜索那一节也有「已连接」，等测试结果里的模型数
+	_, _ = t.eval(`[...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "模型列表")?.click(); await new Promise((r) => setTimeout(r, 300)); return true`)
+	listed := has("fake-strong")
+	t.shoot("72-models-test")
+	t.note("设置 · 模型：测试连接显示「已连接」%v；模型列表里有假服务的两个型号 %v", tested, listed)
+
+	// 主模型（12-01 改，原「三档」）：一节「主模型」，主用是假模型；按任务的行默认写「主模型」；页面上不再有「三档」
+	mainShown, _ := t.eval(`const sec = [...document.querySelectorAll("section > h4")].find((h) => h.innerText.trim() === "主模型");
+const box = sec?.parentElement;
+return !!box && [...box.querySelectorAll("input")].some((i) => i.value === "fake-model") &&
+  !document.body.innerText.includes("三档") && [...document.querySelectorAll("button")].filter((b) => b.innerText.trim() === "主模型").length > 5`)
+	t.shoot("75-main-model")
+	t.note("设置 · 模型：主模型一节显示假模型，按任务默认跟主模型，没有三档 %v", mainShown)
 
 	// 侧栏收成图标列：窗口按钮、「显示侧栏」、搜索框在同一条工具栏上（11-30 改）
 	visit("#/settings/models")
@@ -111,9 +128,9 @@ return JSON.stringify({ today: ring, selected: !!sel && getComputedStyle(sel).ba
 	t.note("日程 · 添加的日期字段弹出选日期浮层 %v；今天描边、选中底色 %v", opened, marks)
 	_, _ = t.eval(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return true`)
 
-	// 2. 设置 · 连接：Jev 密钥（密码框、小提示、保存后显示末四位）
-	visit("#/settings/connections")
-	form := t.waitText("网申中的选项判断与提交闸门", 5*time.Second)
+	// 2. 设置 · 模型 · Jev（11-30 从「连接」挪来）：官方密钥（密码框、小提示、保存后显示末四位）
+	visit("#/settings/models")
+	form := t.waitText("网申决策", 5*time.Second)
 	password, _ := t.eval(`return document.querySelector('input[type="password"][aria-label="Jev 密钥"]') !== null`)
 	_, _ = t.eval(`const i = document.querySelector('input[aria-label="Jev 密钥"]');
 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ` + strconv.Quote(demoJevKey) + `);
@@ -127,7 +144,7 @@ await new Promise((r) => setTimeout(r, 100));
 	}
 	inDB := num(`SELECT count(*) FROM settings WHERE value LIKE ?`, "%"+demoJevKey+"%")
 	t.shoot("66-settings-jev")
-	t.note("设置 · 连接：Jev 表单 %v、密码框 %v；保存后显示「已配置」和末四位 %v；密钥在密钥文件 %v、数据库里出现 %d 次",
+	t.note("设置 · 模型 · Jev：表单 %v、密码框 %v；保存后显示「已配置」和末四位 %v；密钥在密钥文件 %v、数据库里出现 %d 次",
 		form, password == true, saved, inSecrets, inDB)
 
 	// 3. 设置 · 自动化：网申可选「有把握时提交」（级别 3），没有级别 2
@@ -150,6 +167,31 @@ await new Promise((r) => setTimeout(r, 100));
 	}
 	t.note("设置 · 自动化：网申选「有把握时提交」后级别为 3 %v（之后恢复为 1）", level3)
 
+	// 3b. Jev 和搜索的备用「通过 OpenRouter」（11-30 加）：借服务商里 OpenRouter 的 key（自检把假模型服务当 OpenRouter）
+	visit("#/settings/models")
+	pickVia := func(section, option string) {
+		_, _ = t.eval(`const s = [...document.querySelectorAll("section")].find((s) => s.querySelector("h4")?.innerText.startsWith(` + strconv.Quote(section) + `));
+[...(s?.querySelectorAll('[role="radio"]') ?? [])].find((b) => b.innerText.trim() === ` + strconv.Quote(option) + `)?.click(); return true`)
+	}
+	pickVia("Jev", "OpenRouter")
+	jevRouter := t.waitText("使用服务商 fake 的 key", 5*time.Second) && appCore.Jev.Configured(ctx)
+	pickVia("搜索", "OpenRouter")
+	searchRouter := t.waitText("OpenRouter 搜索", 5*time.Second)
+	_, _ = t.eval(`[...document.querySelectorAll("h4")].find((h) => h.innerText.startsWith("Jev"))?.scrollIntoView({ block: "start" }); await new Promise((r) => setTimeout(r, 300)); return true`)
+	t.shoot("73-models-openrouter")
+	pickVia("Jev", "官方")
+	pickVia("搜索", "DeepSeek")
+	backOfficial := t.waitText("DeepSeek 搜索", 5*time.Second) && has("••••ture")
+	t.note("设置 · 模型：Jev 通过 OpenRouter 显示借用的服务商且可用 %v；搜索备用切到 OpenRouter %v；切回官方和 DeepSeek %v",
+		jevRouter, searchRouter, backOfficial)
+
+	// 设置 · 隐私（11-30）：邮箱和 GitHub 从「连接」挪来，和发给模型、Jev 的内容清单放在一起
+	visit("#/settings/privacy")
+	privacy := t.waitText("账号", 5*time.Second) && has("授权码") && has("GitHub") && has("发送给 Jev 的内容") && has("通知中显示 HR 消息原文")
+	_, _ = t.eval(`[...document.querySelectorAll("h4")].find((h) => h.innerText === "账号")?.scrollIntoView({ block: "end" }); await new Promise((r) => setTimeout(r, 300)); return true`)
+	t.shoot("74-settings-privacy")
+	t.note("设置 · 隐私：账号（邮箱、GitHub）、发送内容清单和通知开关都在 %v", privacy)
+
 	// 4. 实时语音快慢脑：经绑定开一场，推约 1.2 秒静音 PCM，假快嘴转写出一段回答 → 过渡语 → 主考官提纲 → 注入后提问
 	app := num(`SELECT a.id FROM applications a JOIN jobs j ON j.id = a.job_id JOIN companies c ON c.id = j.company_id
 WHERE c.name = '字节跳动' ORDER BY a.id DESC LIMIT 1`)
@@ -159,13 +201,13 @@ WHERE c.name = '字节跳动' ORDER BY a.id DESC LIMIT 1`)
 	}
 	_, _ = t.eval(`globalThis.__voice = []; for (const name of ["voice:ready", "voice:transcript", "voice:examine", "voice:timing", "voice:error", "voice:ended"]) globalThis.mygo.on(name, (e) => globalThis.__voice.push([name, e])); return true`)
 	started, err := t.eval(`const call = globalThis.mygo.call;
-const est = await call("Voice.Prepare", { applicationId: ` + strconv.FormatInt(app, 10) + ` });
-const st = await call("Voice.StartPrepared", est.interviewId, "ready");
+const prepared = await call("Voice.Prepare", { applicationId: ` + strconv.FormatInt(app, 10) + ` });
+const st = await call("Voice.StartPrepared", prepared.interviewId, "ready");
 globalThis.__voiceSession = st.sessionId;
 const frame = btoa(String.fromCharCode(...new Uint8Array(3200)));
 await new Promise((r) => setTimeout(r, 1500));
 for (let i = 0; i < 12; i++) { await call("Voice.PushAudio", st.sessionId, frame); await new Promise((r) => setTimeout(r, 100)); }
-return JSON.stringify({ interview: est.interviewId, state: st.state, known: est.realtimePriceKnown, total: est.totalMicroCny });`)
+return JSON.stringify({ interview: prepared.interviewId, state: st.state, model: prepared.realtimeModel });`)
 	if err != nil {
 		t.note("实时语音没开起来：%v", err)
 		return
@@ -173,8 +215,7 @@ return JSON.stringify({ interview: est.interviewId, state: st.state, known: est.
 	var start struct {
 		Interview int64  `json:"interview"`
 		State     string `json:"state"`
-		Known     bool   `json:"known"`
-		Total     int64  `json:"total"`
+		Model     string `json:"model"`
 	}
 	_ = json.Unmarshal([]byte(started.(string)), &start)
 	// 等主考官的提纲注入快嘴（假模型的第一份提纲是「QPS 是怎么测的？」）
@@ -205,7 +246,7 @@ return JSON.stringify({ kinds, timing });`)
 		updates = strings.Count(string(raw), `"session.update"`)
 		keyInLog = strings.Contains(string(raw), "sk-") || strings.Contains(string(raw), demoJevKey)
 	}
-	usage := num(`SELECT count(*) FROM usage WHERE provider = 'bailian'`)
-	t.note("实时语音：开场报价单价已知 %v、预计 %d 微元；开语音 %q；主考官提纲经 session.update 注入快嘴 %v（共 %d 次）；事件 %v；停止后收尾 %v；百炼用量记账 %d 行；指令记录里出现密钥 %v",
-		start.Known, start.Total, start.State, injected, updates, seen, ended, usage, keyInLog)
+	voiceCalls := num(`SELECT count(*) FROM usage WHERE provider = 'bailian'`)
+	t.note("实时语音：实时模型 %q；开语音 %q；主考官提纲经 session.update 注入快嘴 %v（共 %d 次）；事件 %v；停止后收尾 %v；百炼用量 %d 行；指令记录里出现密钥 %v",
+		start.Model, start.State, injected, updates, seen, ended, voiceCalls, keyInLog)
 }

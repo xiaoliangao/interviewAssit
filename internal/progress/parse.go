@@ -50,7 +50,11 @@ type Signal struct {
 	EndsAt       int64  `json:"ends_at,omitempty"`
 	Deadline     int64  `json:"deadline,omitempty"`
 	PositiveKind string `json:"positive_kind,omitempty"`
-	note         string
+	// Summary 是主模型写的一两句摘要，助手用「最近的求职邮件」工具读
+	Summary string `json:"summary,omitempty"`
+	// Triage 为 "jev" 表示邮件分拣判为与求职无关，没交给主模型（不是模型输出的字段）
+	Triage string `json:"triage,omitempty"`
+	note   string
 }
 
 type externalMessage struct {
@@ -109,6 +113,7 @@ func (s *Service) parse(ctx context.Context, source externalMessage, at time.Tim
 	if json.Unmarshal(result.JSON, &parsed) != nil {
 		return Signal{}, errors.New("进度识别结果格式无效")
 	}
+	parsed.Triage = ""
 	for i, link := range links {
 		alias := prefix + strconv.Itoa(i+1) + "】"
 		parsed.Quote = strings.ReplaceAll(parsed.Quote, alias, link)

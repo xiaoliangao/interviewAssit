@@ -15,6 +15,7 @@ import (
 
 	"cv/internal/core/llmcall"
 	"cv/internal/jobs"
+	"cv/internal/llm"
 	"cv/internal/llm/redact"
 	"cv/internal/secrets"
 	"cv/internal/store"
@@ -136,10 +137,10 @@ func (m callMeta) scope() redact.Scope {
 }
 
 func (s *Service) usage(ctx context.Context, kind, task, provider string) error {
-	return s.recordUsage(ctx, kind, task, provider, "CNY", sql.NullInt64{})
+	return s.usageWithModel(ctx, kind, task, provider, "", llm.TokenUsage{})
 }
 
-func (s *Service) recordUsage(ctx context.Context, kind, task, provider, currency string, cost sql.NullInt64) error {
+func (s *Service) usageWithModel(ctx context.Context, kind, task, provider, model string, usage llm.TokenUsage) error {
 	m := meta(ctx)
 	if m.traceID == "" {
 		m.traceID = "web-" + rand.Text()
@@ -148,8 +149,12 @@ func (s *Service) recordUsage(ctx context.Context, kind, task, provider, currenc
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	_, err := s.deps.DB.InsertUsage(ctx, sqlitegen.InsertUsageParams{
-		Kind: kind, Task: task, Provider: provider, Currency: currency, CostMicro: cost, CostMicroCny: s.costInCNY(ctx, cost, currency),
-		Units: nullableID(1), ConversationID: nullableID(m.conversationID),
+		Kind: kind, Task: task, Provider: provider, Model: nullableText(model),
+		InputTokens:      sql.NullInt64{Int64: usage.InputTokens, Valid: usage.Reported},
+		OutputTokens:     sql.NullInt64{Int64: usage.OutputTokens, Valid: usage.Reported},
+		CacheReadTokens:  sql.NullInt64{Int64: usage.CacheReadTokens, Valid: usage.Reported},
+		CacheWriteTokens: sql.NullInt64{Int64: usage.CacheWriteTokens, Valid: usage.Reported},
+		Units:            nullableID(1), ConversationID: nullableID(m.conversationID),
 		TaskID: nullableID(m.taskID), TraceID: m.traceID, CreatedAt: s.deps.Now().UnixMilli(),
 	})
 	if err != nil && s.deps.Log != nil {

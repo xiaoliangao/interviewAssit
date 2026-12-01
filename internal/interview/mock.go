@@ -47,8 +47,6 @@ type mockState struct {
 	Visits       []visit              `json:"visits,omitempty"`
 	StartsAt     int64                `json:"starts_at,omitempty"`
 	NextTurn     int                  `json:"next_turn"`
-	ModelCost    int64                `json:"model_cost_micro_cny"`
-	VoiceCost    int64                `json:"voice_cost_micro_cny"`
 	GuidanceTurn int                  `json:"guidance_turn,omitempty"`
 	Guidance     string               `json:"guidance,omitempty"`
 	Reason       string               `json:"reason,omitempty"`
@@ -74,14 +72,11 @@ func defaults(opts followup.MockOptions) (followup.MockOptions, error) {
 		return opts, errors.New("模拟面试模式无效")
 	}
 	if opts.MaxMinutes < 0 || int64(opts.MaxMinutes) > int64(math.MaxInt64/int64(time.Minute)) ||
-		opts.MaxCostMicroCNY < 0 || opts.MaxFollowUps < 0 || (opts.ApplicationID != nil && *opts.ApplicationID <= 0) {
+		opts.MaxFollowUps < 0 || (opts.ApplicationID != nil && *opts.ApplicationID <= 0) {
 		return opts, errors.New("模拟面试设置超出范围")
 	}
 	if opts.MaxMinutes == 0 {
 		opts.MaxMinutes = 45
-	}
-	if opts.MaxCostMicroCNY == 0 {
-		opts.MaxCostMicroCNY = 5_000_000
 	}
 	if opts.MaxFollowUps == 0 {
 		opts.MaxFollowUps = 4
@@ -177,12 +172,10 @@ func (s *Service) prepare(ctx context.Context, opts followup.MockOptions, practi
 		network, cancel := context.WithTimeout(ctx, 45*time.Second)
 		pool := s.research(network, id, taskTrace(id), m.Job.Company, state.Searched, private)
 		cancel()
-		accounting, release := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		save, release := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer release()
-		cost := s.traceCost(accounting, taskTrace(id))
-		err = s.updateMock(accounting, id, false, func(state *mockState) {
+		err = s.updateMock(save, id, false, func(state *mockState) {
 			state.Pool = append(state.Pool, pool...)
-			state.ModelCost = addCost(state.ModelCost, cost)
 		})
 	}
 	return id, errors.Join(err, ctx.Err())
@@ -196,6 +189,16 @@ func mock(row sqlitegen.Interview) (mockState, error) {
 	if err := json.Unmarshal([]byte(row.Meta.String), &state); err != nil {
 		return state, errors.New("无法读取模拟面试设置")
 	}
+	// 旧版因费用停下的面试仍可继续，已结束的记录沿用正常结束状态。
+	if state.Reason == "cost_limit" {
+		state.Reason = ""
+		if row.EndedAt.Valid {
+			state.Reason = "finished"
+		}
+	}
+	state.VoiceExams = slices.DeleteFunc(state.VoiceExams, func(exam voiceExam) bool {
+		return exam.Outline.Reason == "cost_limit"
+	})
 	return state, nil
 }
 
@@ -243,37 +246,9 @@ func (s *Service) reserveTechnologies(ctx context.Context, id int64, tech []stri
 	return selected, err == nil && len(selected) > 0
 }
 
-func (s *Service) traceCost(ctx context.Context, trace string) (cost int64) {
-	if err := s.read(ctx, func(q *sqlitegen.Queries) error {
-		var err error
-		cost, err = q.InterviewTraceCost(ctx, trace)
-		return err
-	}); err != nil {
-		s.logWarning(ctx, 0, "读取模拟面试用量失败")
-	}
-	return cost
-}
-
-func (s *Service) billed(ctx context.Context, trace string, cost *int64) int64 {
-	if cost != nil {
-		return max(*cost, 0)
-	}
-	return s.traceCost(ctx, trace)
-}
-
-func addCost(a, b int64) int64 {
-	if b > math.MaxInt64-a {
-		return math.MaxInt64
-	}
-	return a + b
-}
-
 func (state mockState) limit(now time.Time) string {
 	if state.StartsAt != 0 && now.UnixMilli()-state.StartsAt >= int64(state.Options.MaxMinutes)*60_000 {
 		return "time_limit"
-	}
-	if addCost(state.ModelCost, state.VoiceCost) >= state.Options.MaxCostMicroCNY {
-		return "cost_limit"
 	}
 	return ""
 }
@@ -383,7 +358,6 @@ func (s *Service) beginTurn(ctx context.Context, id int64, answer followup.Answe
 		return row, state, nil, followup.TurnResult{}, ErrTurnInProgress
 	}
 	now := s.deps.Now()
-	state.VoiceCost = max(state.VoiceCost, answer.VoiceCostMicroCNY)
 	if state.StartsAt == 0 {
 		state.StartsAt = now.UnixMilli()
 	}
@@ -424,17 +398,9 @@ func (s *Service) beginTurn(ctx context.Context, id int64, answer followup.Answe
 func (s *Service) Turn(ctx context.Context, id int64, answer followup.Answer, emit func(followup.Sentence) error) (result followup.TurnResult, err error) {
 	row, state, turn, result, err := s.beginTurn(ctx, id, answer)
 	if err != nil || turn == nil {
-		if ctx.Err() != nil && answer.VoiceCostMicroCNY > 0 {
-			accounting, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			defer cancel()
-			err = errors.Join(err, s.updateMock(accounting, id, true, func(state *mockState) {
-				state.VoiceCost = max(state.VoiceCost, answer.VoiceCostMicroCNY)
-			}))
-		}
 		return result, err
 	}
 	trace := taskTrace(id) + "-turn-" + rand.Text()
-	var cost *int64
 	var userLines []SpokenLine
 	var evaluation material
 	var timedOut bool
@@ -446,7 +412,7 @@ func (s *Service) Turn(ctx context.Context, id int64, answer followup.Answer, em
 			stop = "time_limit"
 		}
 		accepted := err == nil && ctx.Err() == nil && !turn.partial && stop != "time_limit"
-		result, err = s.finishTurn(storeCtx, id, turn, result, userLines, accepted, s.billed(storeCtx, trace, cost), stop,
+		result, err = s.finishTurn(storeCtx, id, turn, result, userLines, accepted, stop,
 			errors.Join(err, ctx.Err()), func() {
 				if turn.mode == "text" && state.Practice == nil && len(userLines) > 0 {
 					s.afterAnswer(ctx, row, evaluation, turn.number, answer.Text)
@@ -508,8 +474,6 @@ func (s *Service) Turn(ctx context.Context, id int64, answer followup.Answer, em
 		return result, err
 	}
 	req.Call.TraceID, req.Call.MaxTokens = trace, 300
-	// 单价未知时无法执行本场的金额上限。
-	req.Background = true
 	var previousAttempt int
 	var header bool
 	req.Call.OnSentence = func(sentence llm.Sentence) error {
@@ -541,8 +505,7 @@ func (s *Service) Turn(ctx context.Context, id int64, answer followup.Answer, em
 		}
 		return s.emitLine(runCtx, turn, text, emit)
 	}
-	response, err := s.deps.Caller.Call(runCtx, req)
-	cost = response.CostMicroCNY
+	_, err = s.deps.Caller.Call(runCtx, req)
 	if err == nil && (!header || len(turn.output) == 0) {
 		err = errors.New("面试官没有给出完整的问题")
 	}
@@ -625,7 +588,7 @@ func parseVisit(text string, number int, lines []resumeLine, state mockState) (v
 }
 
 func (s *Service) finishTurn(ctx context.Context, id int64, turn *activeTurn, result followup.TurnResult, user []SpokenLine,
-	accepted bool, cost int64, stop string, turnErr error, afterCommit func()) (followup.TurnResult, error) {
+	accepted bool, stop string, turnErr error, afterCommit func()) (followup.TurnResult, error) {
 	lock := lockFor(s, id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -645,7 +608,6 @@ func (s *Service) finishTurn(ctx context.Context, id int64, turn *activeTurn, re
 	if err != nil {
 		return result, errors.Join(turnErr, err)
 	}
-	state.ModelCost = addCost(state.ModelCost, cost)
 	if accepted && !row.EndedAt.Valid {
 		lines := user
 		if turn.mode == "text" {

@@ -39,9 +39,8 @@ func useExaminerCaller(t *testing.T, h *harness, call callerFunc) *store.Registr
 	return h.db.Registry(sealer)
 }
 
-func examJSON(output string, cost int64) llmcall.Result {
-	return llmcall.Result{Masked: llm.Message{Role: llm.RoleAssistant, Parts: []llm.Part{{Text: output}}},
-		CostMicroCNY: &cost}
+func examJSON(output string) llmcall.Result {
+	return llmcall.Result{Masked: llm.Message{Role: llm.RoleAssistant, Parts: []llm.Part{{Text: output}}}}
 }
 
 func readExamState(t *testing.T, h *harness, id int64) mockState {
@@ -81,7 +80,7 @@ func TestVoiceExaminerRedaction(t *testing.T) {
 			t.Errorf("主考官请求设置不正确：%+v", req.Scope)
 		}
 		assertMasked(req.Call.Messages[0].Parts[0].Text)
-		result := examJSON(`{"gaps":["⟦NAME_1⟧ 统计口径不清楚"],"ask":"在金丝雀公司如何测量 QPS？","action":"followup","claim_code":"E05","pool_index":-1}`, 7)
+		result := examJSON(`{"gaps":["⟦NAME_1⟧ 统计口径不清楚"],"ask":"在金丝雀公司如何测量 QPS？","action":"followup","claim_code":"E05","pool_index":-1}`)
 		result.JSON = json.RawMessage(`{"gaps":["金丝雀甲"],"ask":"还原后的内容"}`)
 		return result, nil
 	}
@@ -127,7 +126,7 @@ func TestVoiceExaminerRedaction(t *testing.T) {
 	assertMasked(strings.Join(brief.Pool, " "))
 	assertMasked(brief.Opening.Ask)
 	for _, line := range []followup.Line{{Who: "interviewer", Text: "怎样验证 Redis？"}, {Who: "you", Text: canaries}} {
-		if err := voice.Heard(ctx, id, line, 0); err != nil {
+		if err := voice.Heard(ctx, id, line); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -154,7 +153,7 @@ func TestVoiceExaminerCoverageAndFinish(t *testing.T) {
 			t.Fatalf("意外的模型调用：%s", req.Call.Task)
 		}
 		calls++
-		return examJSON(outputs[calls-1], 5), nil
+		return examJSON(outputs[calls-1]), nil
 	}
 	h := makeHarness(t, caller, nil)
 	useExaminerCaller(t, h, caller)
@@ -169,7 +168,7 @@ func TestVoiceExaminerCoverageAndFinish(t *testing.T) {
 	}
 	hear := func(who, text string, start, end int64, interrupted bool) {
 		t.Helper()
-		if err := voice.Heard(ctx, id, followup.Line{Who: who, Text: text, StartMs: start, EndMs: end, Interrupted: interrupted}, 7); err != nil {
+		if err := voice.Heard(ctx, id, followup.Line{Who: who, Text: text, StartMs: start, EndMs: end, Interrupted: interrupted}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -196,7 +195,7 @@ func TestVoiceExaminerCoverageAndFinish(t *testing.T) {
 	}
 	state := readExamState(t, h, id)
 	items := coverage(state, 0)
-	if len(state.VoiceExams) != 3 || state.ModelCost != 15 || state.VoiceCost != 7 ||
+	if len(state.VoiceExams) != 3 ||
 		items[0].Questions != 2 || items[0].FollowUps != 1 || items[1].Questions != 1 {
 		t.Fatalf("状态 = %+v, 覆盖 = %+v", state, items)
 	}
@@ -212,7 +211,7 @@ func TestVoiceExaminerCoverageAndFinish(t *testing.T) {
 }
 
 func TestVoiceExaminerLimitsAndCancellation(t *testing.T) {
-	for _, reason := range []string{"time_limit", "cost_limit", "cancel"} {
+	for _, reason := range []string{"time_limit", "cancel"} {
 		t.Run(reason, func(t *testing.T) {
 			started := make(chan struct{})
 			caller := func(ctx context.Context, _ llmcall.Request) (llmcall.Result, error) {
@@ -222,13 +221,13 @@ func TestVoiceExaminerLimitsAndCancellation(t *testing.T) {
 				}
 				close(started)
 				<-ctx.Done()
-				return examJSON(`{"gaps":["迟到的结果"],"ask":"迟到的问题","action":"followup","claim_code":"E05","pool_index":-1}`, 12), nil
+				return examJSON(`{"gaps":["迟到的结果"],"ask":"迟到的问题","action":"followup","claim_code":"E05","pool_index":-1}`), nil
 			}
 			h := makeHarness(t, caller, nil)
 			useExaminerCaller(t, h, caller)
 			ctx := t.Context()
 			voice := h.service.Examiner()
-			id, err := voice.Prepare(ctx, followup.MockOptions{Mode: "voice", MaxMinutes: 1, MaxCostMicroCNY: 20})
+			id, err := voice.Prepare(ctx, followup.MockOptions{Mode: "voice", MaxMinutes: 1})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -236,19 +235,13 @@ func TestVoiceExaminerLimitsAndCancellation(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, line := range []followup.Line{{Who: "interviewer", Text: "怎样测量？"}, {Who: "you", Text: "有固定并发。"}} {
-				if err := voice.Heard(ctx, id, line, 5); err != nil {
+				if err := voice.Heard(ctx, id, line); err != nil {
 					t.Fatal(err)
 				}
 			}
 			switch reason {
 			case "time_limit":
 				h.now.Add(60_000)
-			case "cost_limit":
-				for _, cost := range []int64{20, 9} {
-					if err := voice.Heard(ctx, id, followup.Line{}, cost); err != nil {
-						t.Fatal(err)
-					}
-				}
 			case "cancel":
 				before := readExamState(t, h, id)
 				run, cancel := context.WithCancel(ctx)
@@ -267,9 +260,8 @@ func TestVoiceExaminerLimitsAndCancellation(t *testing.T) {
 					t.Fatalf("取消结果 = %v", err)
 				}
 				after := readExamState(t, h, id)
-				before.ModelCost = 12
 				if !reflect.DeepEqual(before, after) {
-					t.Fatalf("取消后未保留原状态或未记账：%+v", after)
+					t.Fatalf("取消后面试状态发生变化：%+v", after)
 				}
 				return
 			}
@@ -288,7 +280,7 @@ func TestVoiceExaminerSwitchToText(t *testing.T) {
 	caller := func(_ context.Context, req llmcall.Request) (llmcall.Result, error) {
 		switch req.Call.Task {
 		case llm.TaskExaminer:
-			return examJSON(`{"gaps":["缺少测量口径"],"ask":"QPS 是怎么测的？","action":"followup","claim_code":"E05","pool_index":-1}`, 2), nil
+			return examJSON(`{"gaps":["缺少测量口径"],"ask":"QPS 是怎么测的？","action":"followup","claim_code":"E05","pool_index":-1}`), nil
 		case llm.TaskInterviewer:
 			data := req.Call.Messages[0].Parts[0].Text
 			if !strings.Contains(data, "语音回答") || !strings.Contains(data, "缺少测量口径") {
@@ -311,14 +303,14 @@ func TestVoiceExaminerSwitchToText(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range []followup.Line{{Who: "interviewer", Text: "怎样测量？"}, {Who: "you", Text: "语音回答"}} {
-		if err := voice.Heard(ctx, id, line, 3); err != nil {
+		if err := voice.Heard(ctx, id, line); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := voice.Examine(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := voice.Heard(ctx, id, followup.Line{Who: "interviewer", Text: "QPS 是怎么测的？"}, 5); err != nil {
+	if err := voice.Heard(ctx, id, followup.Line{Who: "interviewer", Text: "QPS 是怎么测的？"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.service.SwitchToText(ctx, id); err != nil {
@@ -337,7 +329,7 @@ func TestVoiceExaminerSwitchToText(t *testing.T) {
 	}
 	state := readExamState(t, h, id)
 	items := coverage(state, 0)
-	if state.Options.Mode != "text" || state.VoiceCost != 5 || items[0].Questions != 2 || items[1].Questions != 1 {
+	if state.Options.Mode != "text" || items[0].Questions != 2 || items[1].Questions != 1 {
 		t.Fatalf("切换后状态 = %+v，覆盖 = %+v", state, items)
 	}
 }

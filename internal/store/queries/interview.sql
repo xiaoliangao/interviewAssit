@@ -94,9 +94,6 @@ SELECT CAST(json_extract(content, '$.brief') AS TEXT) AS brief
 FROM application_briefs
 WHERE application_id = ? AND json_type(content, '$.brief') = 'object';
 
--- name: InterviewTraceCost :one
-SELECT CAST(coalesce(sum(cost_micro_cny), 0) AS INTEGER) FROM usage
-WHERE trace_id = ? AND cost_micro_cny IS NOT NULL;
 
 -- name: InterviewSwitchText :exec
 UPDATE interviews SET mode = 'text', meta = sqlc.arg(meta), updated_at = max(updated_at, sqlc.arg(now_ms))

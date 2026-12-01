@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,9 +33,6 @@ func (db *DB) InsertUsage(ctx context.Context, input sqlitegen.InsertUsageParams
 	if input.CreatedAt == 0 {
 		input.CreatedAt = time.Now().UnixMilli()
 	}
-	if input.Currency == "" {
-		input.Currency = "CNY"
-	}
 	id, err := db.write.InsertUsage(ctx, input)
 	if err == nil {
 		db.publish(Change{Table: "usage", ID: id})
@@ -42,10 +40,33 @@ func (db *DB) InsertUsage(ctx context.Context, input sqlitegen.InsertUsageParams
 	return id, err
 }
 
-func (db *DB) MonthlyUsage(ctx context.Context, month time.Time) (int64, error) {
+func (db *DB) MonthlyModelUsage(ctx context.Context, month time.Time) (sqlitegen.MonthlyModelUsageRow, error) {
 	start := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, month.Location())
-	return db.read.UsageTotal(ctx, sqlitegen.UsageTotalParams{
+	return db.read.MonthlyModelUsage(ctx, sqlitegen.MonthlyModelUsageParams{
 		MonthStart: start.UnixMilli(), MonthEnd: start.AddDate(0, 1, 0).UnixMilli(),
+	})
+}
+
+// RemoveObsoleteBilling 清理旧设置，并撤下仍待处理的费用上限卡片。
+func (db *DB) RemoveObsoleteBilling(ctx context.Context, now time.Time) error {
+	return db.Write(ctx, func(tx *sql.Tx) ([]Change, error) {
+		q := sqlitegen.New(tx)
+		removed, err := q.DeleteObsoleteBillingSettings(ctx)
+		if err != nil {
+			return nil, err
+		}
+		ids, err := q.CloseObsoleteBudgetCards(ctx, sql.NullInt64{Int64: now.UnixMilli(), Valid: true})
+		if err != nil {
+			return nil, err
+		}
+		var changes []Change
+		if removed > 0 {
+			changes = append(changes, Change{Table: "settings"})
+		}
+		for _, id := range ids {
+			changes = append(changes, Change{Table: "proposals", ID: id})
+		}
+		return changes, nil
 	})
 }
 

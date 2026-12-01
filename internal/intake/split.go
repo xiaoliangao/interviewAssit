@@ -173,11 +173,6 @@ func (s *Service) splitSource(ctx context.Context, task tasks.Task, row sqlitege
 	switch {
 	case rejection != nil:
 		return d, rejection
-	case errors.Is(err, llmcall.ErrBudgetExceeded), errors.Is(err, llmcall.ErrUnknownPrice):
-		if errors.Is(err, llmcall.ErrBudgetExceeded) {
-			return d, llmcall.ErrBudgetExceeded
-		}
-		return d, llmcall.ErrUnknownPrice
 	case err != nil || !gateRan:
 		return d, errSplit
 	}

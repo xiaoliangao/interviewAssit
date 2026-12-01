@@ -3,10 +3,10 @@
 //	E 收信        internal/inbound      邮箱 IMAP 增量收取、BOSS 聊天轮询；存进 messages，交给 P 识别
 //	P 进度与日程  internal/progress     消息识别成进度卡片、归属、30 天没回复、截图文字、日程看板和提醒、面试护盾的时段
 //	O Offer 与看板 internal/offers       Offer 字段和出处、横向对比、接受后收尾
-//	              internal/dashboard    进度页：四个数、漏斗、回复率、本月花费、回流
+//	              internal/dashboard    进度页：四个数、漏斗、回复率、本月用量、回流
 //	I 备面与模拟  internal/interview    备面简报、写法对比、文字模拟面试、复盘、转写、速记
 //	K 面经与题库  internal/library      面经采集、题目提炼和去重、题库、个人面经导入、答疑加入题库
-//	V 实时语音    internal/voice        语音模拟面试：转写、断句、逐句合成、打断、重连、延迟、花费
+//	V 实时语音    internal/voice        语音模拟面试：转写、断句、逐句合成、打断、重连、延迟、用量
 //
 // 六人之间只通过这里的类型和接口互相调用，彼此的实现用依赖注入，测试里给假的。
 // 投递、状态迁移、快照仍走第 9 步的 internal/apply 约定。
@@ -153,13 +153,12 @@ type Prep interface {
 	SaveRecap(ctx context.Context, interviewID int64, recap Recap) error
 }
 
-// MockOptions 是一场模拟面试的设置（INT-05）。零值用默认：45 分钟、¥5、同一段经历最多追问 4 次。
+// MockOptions 是一场模拟面试的设置（INT-05）。零值用默认：45 分钟、同一段经历最多追问 4 次。
 type MockOptions struct {
-	ApplicationID   *int64 `json:"application_id,omitempty"` // 空：按主简历和当前方向
-	Mode            string `json:"mode"`                     // text、voice
-	MaxMinutes      int    `json:"max_minutes,omitempty"`
-	MaxCostMicroCNY int64  `json:"max_cost_micro_cny,omitempty"`
-	MaxFollowUps    int    `json:"max_follow_ups,omitempty"`
+	ApplicationID *int64 `json:"application_id,omitempty"` // 空：按主简历和当前方向
+	Mode          string `json:"mode"`                     // text、voice
+	MaxMinutes    int    `json:"max_minutes,omitempty"`
+	MaxFollowUps  int    `json:"max_follow_ups,omitempty"`
 }
 
 // Answer 是你的一段回答（转写稿或打字），原文；脱敏由 I 经 llmcall 做，V 不碰模型。
@@ -167,10 +166,8 @@ type Answer struct {
 	Text    string `json:"text"`
 	StartMs int64  `json:"start_ms,omitempty"` // Unix 毫秒；文字模式可空
 	EndMs   int64  `json:"end_ms,omitempty"`
-	// Partial：第一次停顿就拿临时转写预跑（设计「藏延迟」③）。你接着说，V 取消 ctx，这一轮作废，不进转写，花费照记。
+	// Partial：第一次停顿就拿临时转写预跑（设计「藏延迟」③）。你接着说，V 取消 ctx，这一轮作废，不进转写，用量照常记录。
 	Partial bool `json:"partial,omitempty"`
-	// VoiceCostMicroCNY 是到这一轮为止语音部分（转写、合成）的累计花费，V 记账后给；I 合进这一场的花费上限。
-	VoiceCostMicroCNY int64 `json:"voice_cost_micro_cny,omitempty"`
 }
 
 // Sentence 是面试官的一句，已还原占位符，可以直接合成或显示。V 不写日志。
@@ -182,8 +179,8 @@ type Sentence struct {
 
 type TurnResult struct {
 	Turn int  `json:"turn"`
-	Done bool `json:"done"` // 到了时长或花费上限，或面试官收尾；V 播完这一轮就结束
-	// Reason：time_limit、cost_limit、finished
+	Done bool `json:"done"` // 到了时长上限，或面试官收尾；V 播完这一轮就结束
+	// Reason：time_limit、finished
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -192,10 +189,8 @@ type Interviewer interface {
 	// Prepare 开场前：读这次投递的快照和 JD、按简历里的技术和目标公司联网找材料成问题池（INT-19），
 	// 建一行 interviews（kind mock）。要等它跑完才开场；面试中不等搜索。返回 interviews.id。
 	Prepare(ctx context.Context, opts MockOptions) (int64, error)
-	// EstimateMicroCNY 是开场前显示的预计花费（文字模型部分；语音部分 V 自己加）。
-	EstimateMicroCNY(ctx context.Context, interviewID int64) (int64, error)
 	// Turn 进行一轮：answer 为空表示要开场白。面试官的话按句经 emit 给出。
-	// ctx 被取消（你开口打断、或 Partial 作废）就停，已经花的照样记账。
+	// ctx 被取消（你开口打断、或 Partial 作废）就停，已返回的用量照常记录。
 	Turn(ctx context.Context, interviewID int64, answer Answer, emit func(Sentence) error) (TurnResult, error)
 	// Played 记面试官这一句实际播放的起止时间（语音模式）。语音模式下转写只收播过的句子，被打断的那一轮留播过的部分。
 	// 文字模式不调，emit 出去的都算。
@@ -226,8 +221,8 @@ type Outline struct {
 	Turn   int      `json:"turn"`             // 这份提纲是看完第几段回答写的；开场提纲为 0
 	Gaps   []string `json:"gaps,omitempty"`   // 这段回答的漏洞，一条一句
 	Ask    string   `json:"ask"`              // 下一问的提纲，一两句；快嘴据此口语化地问
-	Finish bool     `json:"finish,omitempty"` // 主考官认为该收尾了（覆盖够了，或到了时长、花费上限）
-	Reason string   `json:"reason,omitempty"` // finished、time_limit、cost_limit
+	Finish bool     `json:"finish,omitempty"` // 主考官认为该收尾了（覆盖够了，或到了时长上限）
+	Reason string   `json:"reason,omitempty"` // finished、time_limit
 }
 
 // Brief 是开场时写进快嘴指令的材料，已脱敏（同上）。
@@ -241,16 +236,15 @@ type Brief struct {
 
 // Examiner 是 I 给 V 的口子。
 type Examiner interface {
-	// Prepare、EstimateMicroCNY、End 同 Interviewer；EstimateMicroCNY 在 Mode 为 voice 时估的是慢脑部分。
+	// Prepare、End 同 Interviewer。
 	Prepare(ctx context.Context, opts MockOptions) (int64, error)
-	EstimateMicroCNY(ctx context.Context, interviewID int64) (int64, error)
 	End(ctx context.Context, interviewID int64, reason string) error
 	// Brief 开场前取一次；之后指令里的材料不变，只换提纲。
 	Brief(ctx context.Context, interviewID int64) (Brief, error)
-	// Heard 记一句定稿的话进本场转写（INT-07 的 JSON），按到达顺序。voiceCostMicroCNY 是 V 到此为止的累计花费，I 合进花费上限。
-	Heard(ctx context.Context, interviewID int64, line Line, voiceCostMicroCNY int64) error
+	// Heard 记一句定稿的话进本场转写（INT-07 的 JSON），按到达顺序。
+	Heard(ctx context.Context, interviewID int64, line Line) error
 	// Examine 是慢脑：读到目前为止的转写（经 llmcall 脱敏后发给「主考官」任务，强档），更新经历覆盖，返回下一问的提纲。
-	// 超时由 V 用 ctx 控制；取消后已花的照样记账，这次结果作废（不改覆盖）。
+	// 超时由 V 用 ctx 控制；取消后已返回的用量照常记录，这次结果作废（不改覆盖）。
 	Examine(ctx context.Context, interviewID int64) (Outline, error)
 }
 

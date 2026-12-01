@@ -26,11 +26,6 @@ SELECT id, label, text FROM narratives WHERE application_id = ? AND status = 'ap
 UPDATE narratives SET status = sqlc.arg(status), findings = sqlc.arg(findings), updated_at = sqlc.arg(now_ms)
 WHERE application_id = sqlc.arg(application_id) AND id = sqlc.arg(id) AND status = 'draft';
 
--- name: ApplierSpend :one
-SELECT CAST(coalesce(sum(cost_micro_cny), 0) AS INTEGER) AS cost,
-       CAST(coalesce(sum(u.kind = 'llm' AND cost_micro_cny IS NULL AND u.provider <> 'typesafe'), 0) AS INTEGER) AS unpriced
-FROM usage AS u WHERE u.trace_id = sqlc.arg(trace_id) AND u.kind IN ('llm', 'search')
-  AND u.task_id IN (SELECT tasks.id FROM tasks WHERE tasks.kind = 'apply.run');
 
 -- name: ApplierAction :one
 SELECT * FROM outward_actions WHERE kind = 'apply' AND target_ref = ?

@@ -220,8 +220,7 @@ func (s *Service) importJobs(ctx context.Context, input ImportInput, hits int) (
 			var blocked *browser.BlockedError
 			var provider *llmcall.ProviderBlockedError
 			if errors.As(err, &blocked) || errors.As(err, &provider) ||
-				errors.Is(err, browser.ErrPaused) || errors.Is(err, browser.ErrOffline) ||
-				errors.Is(err, llmcall.ErrBudgetExceeded) || errors.Is(err, llmcall.ErrUnknownPrice) {
+				errors.Is(err, browser.ErrPaused) || errors.Is(err, browser.ErrOffline) {
 				return result, err
 			}
 			failed++
@@ -380,8 +379,8 @@ func (s *Service) checkBrowserHost(ctx context.Context, u *url.URL) error {
 		return ErrAddress
 	}
 	for _, ip := range addresses {
-		if !allowedIP(ip) {
-			return ErrAddress
+		if err := checkTarget(ip, u.Scheme == "https"); err != nil {
+			return err
 		}
 	}
 	return nil

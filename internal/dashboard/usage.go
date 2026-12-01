@@ -2,10 +2,6 @@ package dashboard
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
-	"math"
 	"sort"
 	"time"
 
@@ -13,37 +9,23 @@ import (
 	"cv/internal/store/sqlitegen"
 )
 
-func monthlyCost(ctx context.Context, q *sqlitegen.Queries, now time.Time) (MonthlyCost, error) {
+func monthlyUsage(ctx context.Context, q *sqlitegen.Queries, now time.Time) (MonthlyUsage, error) {
 	month := monthStart(now)
-	result := MonthlyCost{StartAt: month.UnixMilli(), EndAt: month.AddDate(0, 1, 0).UnixMilli(), ByPurpose: []CostRow{}}
-	budget := float64(defaultBudgetCNY)
-	raw, err := q.GetSetting(ctx, budgetKey)
-	if err == nil {
-		if err := json.Unmarshal([]byte(raw), &budget); err != nil {
-			return result, err
-		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return result, err
-	}
-	micro := math.Round(budget * 1_000_000)
-	if budget < 0 || micro >= math.Exp2(63) {
-		return result, errors.New("月度上限须为有效的非负人民币金额")
-	}
-	result.LimitMicroCNY = int64(micro)
+	result := MonthlyUsage{StartAt: month.UnixMilli(), EndAt: month.AddDate(0, 1, 0).UnixMilli(), ByPurpose: []UsageRow{}}
 	rows, err := q.DashboardMonthlyUsage(ctx, sqlitegen.DashboardMonthlyUsageParams{StartAt: result.StartAt, EndAt: result.EndAt})
 	if err != nil {
 		return result, err
 	}
-	groups := map[string]CostRow{}
+	groups := map[string]UsageRow{}
 	for _, row := range rows {
-		key, label := costPurpose(row.Task, row.Kind)
+		key, label := usagePurpose(row.Task, row.Kind)
 		group := groups[key]
 		group.Key, group.Label = key, label
 		group.Calls += row.Calls
-		group.UnknownPriceCalls += row.UnknownPriceCalls
-		group.CostMicroCNY += row.CostMicroCny
+		group.Tokens += row.Tokens
 		groups[key] = group
-		result.TotalMicroCNY += row.CostMicroCny
+		result.Calls += row.Calls
+		result.Tokens += row.Tokens
 	}
 	for _, row := range groups {
 		result.ByPurpose = append(result.ByPurpose, row)
@@ -52,7 +34,7 @@ func monthlyCost(ctx context.Context, q *sqlitegen.Queries, now time.Time) (Mont
 	return result, nil
 }
 
-func costPurpose(task, kind string) (key, label string) {
+func usagePurpose(task, kind string) (key, label string) {
 	if kind == "speech" {
 		return "mock_interview", "模拟面试"
 	}
@@ -63,7 +45,7 @@ func costPurpose(task, kind string) (key, label string) {
 		return "resume", "改简历"
 	case llm.TaskScore, llm.TaskAssessment:
 		return "score", "打分"
-	case llm.TaskInterviewer, llm.TaskDebrief:
+	case llm.TaskInterviewer, llm.TaskExaminer, llm.TaskDebrief:
 		return "mock_interview", "模拟面试"
 	case llm.TaskBrief, llm.TaskInterviewNotes:
 		return "interview_prep", "备面"
@@ -71,7 +53,7 @@ func costPurpose(task, kind string) (key, label string) {
 		return "jobs", "岗位整理"
 	case llm.TaskParseChat, llm.TaskParseMail:
 		return "followup", "进度识别"
-	case llm.TaskApplier, llm.TaskGreeting:
+	case llm.TaskApplier, llm.TaskApplierPrecheck, llm.TaskGreeting, "applier.step", "applier.submit":
 		return "applications", "投递与回复草稿"
 	case llm.TaskGitHubEvidence:
 		return "profile", "资料整理"

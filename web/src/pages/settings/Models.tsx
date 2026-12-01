@@ -1,8 +1,8 @@
-// 设置 · 模型（LLM-12）：服务商和 key、三档绑定的模型、按任务指定模型和备用模型、单价、本月花费。
+// 设置 · 模型（LLM-12）：服务商和 key、主模型和备用模型（12-01 起不分三档）、按任务另指定、本月调用次数（12-01 起不计费）。
 // 数据来自 ModelSettings（internal/core/llmcall）。key 只进不出，界面最多看到末 4 位。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Cpu, Plus } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Avatar, Title } from "@/components/layout";
 import { Section } from "@/components/section";
 import { Segmented } from "@/components/segmented";
@@ -19,19 +19,13 @@ import { cn } from "@/lib/utils";
 import {
   type ModelRef,
   ModelSettings,
-  type Price,
+  type ProviderTest,
   type ProviderView,
   type SettingsView,
   type TaskView,
 } from "@/mygo";
-import { money } from "./money";
+import { JevSection, SearchSection, VoiceSection } from "./ModelServices";
 
-const tierNames: Record<string, string> = {
-  fast: "快",
-  standard: "标准",
-  strong: "强",
-};
-const tiers = ["fast", "standard", "strong"] as const;
 const kindNames: Record<string, string> = {
   openai: "OpenAI 兼容接口",
   anthropic: "Anthropic",
@@ -63,14 +57,7 @@ export function Models() {
   const v = view.data;
   return (
     <div>
-      <Title
-        meta={
-          v &&
-          `本月 ¥${v.monthly_cny}${v.monthly_usd_micro > 0 ? ` + ${money(v.monthly_usd_micro, "$")}` : ""} · 上限 ¥${v.limit_cny}`
-        }
-      >
-        模型
-      </Title>
+      <Title meta={v && `本月 ${v.monthly_calls} 次调用`}>模型</Title>
       {(error ?? view.error) && (
         <p className="mt-4 mb-0 text-seal">
           {error ?? `读不到设置：${String(view.error)}`}
@@ -79,16 +66,18 @@ export function Models() {
       {v && (
         <>
           <Providers view={v} act={act} />
-          <Tiers view={v} act={act} />
+          <MainModel view={v} act={act} />
+          <JevSection />
+          <SearchSection />
+          <VoiceSection />
           <Tasks view={v} act={act} />
-          <Prices view={v} act={act} />
         </>
       )}
     </div>
   );
 }
 
-// 第一次打开的「模型」一步（SET-08）：只要服务商和三档模型，按任务指定和单价留到设置里
+// 第一次打开的「模型」一步（SET-08）：只要服务商和主模型，按任务指定留到设置里
 export function ModelSetup() {
   const view = useQuery({
     queryKey: ["settings", "models"],
@@ -116,7 +105,7 @@ export function ModelSetup() {
       {v && (
         <>
           <Providers view={v} act={act} />
-          <Tiers view={v} act={act} />
+          <MainModel view={v} act={act} />
         </>
       )}
     </div>
@@ -162,27 +151,18 @@ function Providers({ view, act }: { view: SettingsView; act: Act }) {
                 </span>
               </span>
               <span className="flex items-center gap-2">
-                {p.blocked ? (
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      act(() => ModelSettings.retryConnection(p.name, ""))
-                    }
-                  >
-                    重试连接
-                  </Button>
-                ) : (
-                  p.key_hint && (
-                    <span className="inline-flex items-center gap-1 text-t2">
-                      <Check className="size-4 stroke-[1.5]" />
-                      已填 key
-                    </span>
-                  )
+                {!p.blocked && p.key_hint && (
+                  <span className="inline-flex items-center gap-1 text-t2">
+                    <Check className="size-4 stroke-[1.5]" />
+                    已填 key
+                  </span>
                 )}
+                <TestButton name={p.name} blocked={p.blocked} act={act} />
                 <Button variant="text" size="sm" onClick={() => setEditing(p)}>
                   修改
                 </Button>
               </span>
+              <TestResult name={p.name} />
             </div>
           ),
         )}
@@ -196,6 +176,80 @@ function Providers({ view, act }: { view: SettingsView; act: Act }) {
         )}
       </div>
     </Section>
+  );
+}
+
+// 测试连接：先读服务商的模型列表（不花 token）；接口不提供列表、或服务商被停用时，退回发一个 1 token 的请求。
+// 结果放在 React Query 里（按服务商），行下面显示；模型列表也给主模型、任务的型号输入框做候选。
+const testKey = (name: string) => ["settings", "provider-test", name];
+const modelsKey = (name: string) => ["settings", "provider-models", name];
+
+function TestButton({ name, blocked, act }: { name: string; blocked: boolean; act: Act }) {
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      const result = await ModelSettings.testProvider(name);
+      client.setQueryData(testKey(name), result);
+      if (result.listed) client.setQueryData(modelsKey(name), result.models);
+      if (result.ok && blocked) await act(async () => {}); // 停用解除了，刷新这一行
+    } catch (e) {
+      client.setQueryData(testKey(name), {
+        ok: false, latency_ms: 0, listed: false, models: [], message: e instanceof Error ? e.message : String(e),
+      } satisfies ProviderTest);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button variant={blocked ? "secondary" : "text"} size="sm" disabled={busy} onClick={() => void run()}>
+      {busy ? "测试中" : blocked ? "重试连接" : "测试连接"}
+    </Button>
+  );
+}
+
+function latency(ms: number) {
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+function TestResult({ name }: { name: string }) {
+  const result = useQuery<ProviderTest | null>({
+    queryKey: testKey(name),
+    queryFn: () => null,
+    enabled: false,
+    initialData: null,
+  }).data;
+  const [open, setOpen] = useState(false);
+  if (!result) return null;
+  if (!result.ok) {
+    return <p className="col-start-2 col-end-4 mt-1 mb-0 text-seal">{result.message}</p>;
+  }
+  return (
+    <div className="col-start-2 col-end-4 mt-1 flex min-w-0 flex-col gap-1">
+      <span className="flex items-center gap-2 text-t2">
+        <span className="tabular-nums">
+          {["已连接", latency(result.latency_ms), result.listed ? `${result.models.length} 个模型` : "不提供模型列表"].join(" · ")}
+        </span>
+        {result.listed && result.models.length > 0 && (
+          <Button variant="text" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? "收起模型列表" : "模型列表"}
+          </Button>
+        )}
+      </span>
+      {(result.missing ?? []).length > 0 && (
+        <span className="text-seal">不在模型列表里：{result.missing!.join("、")}</span>
+      )}
+      {open && (
+        <ul className="m-0 mt-1 flex max-h-50 list-none flex-wrap gap-1.5 overflow-y-auto rounded-lg bg-fill p-2">
+          {result.models.map((m) => (
+            <li key={m} className="rounded-md bg-raised px-2 py-0.5 font-mono text-xs leading-5">
+              {m}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -256,7 +310,11 @@ function ProviderForm({
           value={baseURL}
           onChange={(e) => setBaseURL(e.target.value)}
           placeholder={
-            kind === "anthropic" ? "留空用官方地址" : "https://api.deepseek.com"
+            kind === "anthropic"
+              ? "留空用官方地址"
+              : /openrouter/i.test(name)
+                ? "https://openrouter.ai/api/v1"
+                : "https://api.deepseek.com"
           }
           className="font-mono"
         />
@@ -305,38 +363,59 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-// 服务商 + 模型名：没有模型目录，型号照服务商文档填
+// 服务商 + 模型名：型号输入框的候选来自服务商的模型列表（读得到时），读不到就照服务商文档填
+// 选型号：先选服务商，再从它的模型列表里挑（输入框带候选，也可以照服务商文档手填）。
+// 服务商先记在本地，型号也填了才存；required 时没有「未设定」（主模型不能清空）。
 function ModelPicker({
   value,
   providers,
   onCommit,
   placeholder = "模型名",
+  required = false,
 }: {
   value: ModelRef;
   providers: ProviderView[];
   onCommit: (ref: ModelRef) => void;
   placeholder?: string;
+  required?: boolean;
 }) {
+  const [provider, setProvider] = useState(value.provider);
   const [model, setModel] = useState(value.model);
-  const commit = (provider: string, name: string) => {
-    if (provider === value.provider && name === value.model) return;
-    if ((provider === "") !== (name.trim() === "")) return; // 两样都填了才存，或者两样都清空
-    onCommit({ provider, model: name.trim() });
+  const [wanted, setWanted] = useState(false);
+  const listId = useId();
+  // 型号候选：选了服务商或点进输入框时读一次它的模型列表（不花 token）；读不到就手填
+  const models = useQuery({
+    queryKey: modelsKey(provider),
+    queryFn: () => ModelSettings.providerModels(provider),
+    enabled: wanted && provider !== "",
+    staleTime: 10 * 60_000,
+    retry: false,
+  }).data;
+  const commit = (nextProvider: string, name: string) => {
+    if (nextProvider === value.provider && name.trim() === value.model) return;
+    if ((nextProvider === "") !== (name.trim() === "")) return; // 两样都填了才存，或者两样都清空
+    onCommit({ provider: nextProvider, model: name.trim() });
   };
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Select
-        value={value.provider || NONE}
-        onValueChange={(p) =>
-          commit(p === NONE ? "" : p, p === NONE ? "" : model)
-        }
+        value={provider || NONE}
+        onValueChange={(p) => {
+          const next = p === NONE ? "" : p;
+          setProvider(next);
+          setWanted(next !== "");
+          // 换了服务商，原来的型号多半不在新服务商那里：清掉等重新挑
+          const name = next === "" || next !== value.provider ? "" : model;
+          setModel(name);
+          commit(next, name);
+        }}
         disabled={providers.length === 0}
       >
         <SelectTrigger className="w-full">
           <SelectValue placeholder="服务商" />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={NONE}>未设定</SelectItem>
+          {!required && <SelectItem value={NONE}>未设定</SelectItem>}
           {providers.map((p) => (
             <SelectItem key={p.name} value={p.name}>
               {p.name}
@@ -347,44 +426,60 @@ function ModelPicker({
       <Input
         value={model}
         placeholder={placeholder}
-        disabled={!value.provider}
+        disabled={!provider}
         className="font-mono"
+        list={models?.length ? listId : undefined}
+        onFocus={() => setWanted(true)}
         onChange={(e) => setModel(e.target.value)}
-        onBlur={() => commit(value.provider, model)}
-        onKeyDown={(e) => e.key === "Enter" && commit(value.provider, model)}
+        onBlur={() => commit(provider, model)}
+        onKeyDown={(e) => e.key === "Enter" && commit(provider, model)}
       />
+      {models && models.length > 0 && (
+        <datalist id={listId}>
+          {models.map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+      )}
     </div>
   );
 }
 
-function Tiers({ view, act }: { view: SettingsView; act: Act }) {
+// 主模型（12-01 改，原「三档」）：助手和所有没另指定的任务都用它；备用在主模型的服务商不可用时接手
+function MainModel({ view, act }: { view: SettingsView; act: Act }) {
   return (
-    <Section title="三档">
-      <div className="mt-3 grid grid-cols-3 gap-3">
-        {tiers.map((tier) => {
-          const ref = view.tiers[tier] ?? { provider: "", model: "" };
-          return (
-            <div
-              key={`${tier}:${ref.provider}/${ref.model}`}
-              className="flex min-w-0 flex-col gap-2"
-            >
-              <span className="text-t2">{tierNames[tier]}</span>
-              <ModelPicker
-                value={ref}
-                providers={view.providers}
-                onCommit={(next) =>
-                  act(() => ModelSettings.setTier(tier, next))
-                }
-              />
-            </div>
-          );
-        })}
+    <Section title="主模型">
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <div
+          key={`main:${view.main.provider}/${view.main.model}`}
+          className="flex min-w-0 flex-col gap-2"
+        >
+          <span className="text-t2">主用</span>
+          <ModelPicker
+            required
+            value={view.main}
+            providers={view.providers}
+            onCommit={(next) => act(() => ModelSettings.setMain(next))}
+          />
+        </div>
+        <div
+          key={`fallback:${view.fallback.provider}/${view.fallback.model}`}
+          className="flex min-w-0 flex-col gap-2"
+        >
+          <span className="text-t2">备用</span>
+          <ModelPicker
+            value={view.fallback}
+            providers={view.providers}
+            onCommit={(next) => act(() => ModelSettings.setFallbackModel(next))}
+          />
+        </div>
       </div>
     </Section>
   );
 }
 
 const CUSTOM = "__custom__";
+const MAIN = "__main__";
 
 function Tasks({ view, act }: { view: SettingsView; act: Act }) {
   const [open, setOpen] = useState<string>();
@@ -424,7 +519,7 @@ function TaskRow({
   onCustom: () => void;
 }) {
   const custom = t.model.model !== "";
-  const value = custom ? CUSTOM : t.tier || t.default_tier;
+  const value = custom ? CUSTOM : MAIN;
   return (
     <div className="-mx-3 grid h-9 grid-cols-[minmax(0,1fr)_auto_64px] items-center gap-3 rounded-[10px] px-3 transition-colors duration-120 ease-ui hover:bg-hover">
       <button
@@ -443,8 +538,7 @@ function TaskRow({
           if (next === CUSTOM) return onCustom();
           void act(() =>
             ModelSettings.setTask(t.task, {
-              tier: next === t.default_tier ? undefined : next,
-              fallback: t.fallback,
+              fallback: t.fallback.model ? t.fallback : undefined,
             }),
           );
         }}
@@ -453,19 +547,15 @@ function TaskRow({
           size="sm"
           className={cn("min-w-20 justify-self-start", custom && "font-mono")}
         >
-          <SelectValue>{custom ? t.model.model : tierNames[value]}</SelectValue>
+          <SelectValue>{custom ? t.model.model : "主模型"}</SelectValue>
         </SelectTrigger>
         <SelectContent>
-          {tiers.map((tier) => (
-            <SelectItem key={tier} value={tier}>
-              {tierNames[tier]}
-            </SelectItem>
-          ))}
+          <SelectItem value={MAIN}>主模型</SelectItem>
           <SelectItem value={CUSTOM}>指定模型…</SelectItem>
         </SelectContent>
       </Select>
       <span className="num text-right text-[13px] leading-5 text-t2">
-        ¥{t.monthly_cny}
+        {t.monthly_calls} 次
       </span>
     </div>
   );
@@ -494,7 +584,7 @@ function TaskEditor({
             value={model}
             providers={view.providers}
             onCommit={setModel}
-            placeholder={`留空用「${tierNames[t.tier || t.default_tier]}」档`}
+            placeholder="留空用主模型"
           />
         </div>
         <div className="flex flex-col gap-2">
@@ -511,7 +601,6 @@ function TaskEditor({
           variant="primary"
           onClick={async () => {
             const route = {
-              tier: t.tier || undefined,
               model: model.model ? model : undefined,
               fallback: fallback.model ? fallback : undefined,
             };
@@ -523,115 +612,6 @@ function TaskEditor({
         <Button variant="text" onClick={onDone}>
           取消
         </Button>
-      </div>
-    </div>
-  );
-}
-
-// 单价：每百万 token 的价钱，存成原币种的百万分之一。没填的模型花费记为空，不能跑后台任务。
-function Prices({ view, act }: { view: SettingsView; act: Act }) {
-  const inUse = new Map<string, ModelRef>();
-  const add = (ref?: ModelRef) =>
-    ref?.provider &&
-    ref.model &&
-    inUse.set(`${ref.provider}/${ref.model}`, ref);
-  for (const tier of tiers) add(view.tiers[tier]);
-  for (const t of view.tasks) {
-    add(t.model);
-    add(t.fallback);
-  }
-  if (inUse.size === 0) return null;
-  return (
-    <Section title="单价" aside="每百万 token">
-      <div className="mt-3 flex flex-col gap-4">
-        {[...inUse].map(([key, ref]) => (
-          <PriceRow
-            key={key}
-            label={key}
-            price={view.prices[key]}
-            onSave={(p) => act(() => ModelSettings.setPrice(ref, p))}
-          />
-        ))}
-      </div>
-    </Section>
-  );
-}
-
-const priceFields = [
-  ["InputMicroPerMillion", "输入"],
-  ["OutputMicroPerMillion", "输出"],
-  ["ReadMicroPerMillion", "缓存读"],
-  ["WriteMicroPerMillion", "缓存写"],
-] as const;
-
-function PriceRow({
-  label,
-  price,
-  onSave,
-}: {
-  label: string;
-  price?: Price;
-  onSave: (p: Price) => void;
-}) {
-  const [currency, setCurrency] = useState(price?.Currency || "CNY");
-  const [values, setValues] = useState(
-    () =>
-      Object.fromEntries(
-        priceFields.map(([k]) => [k, price ? String(price[k] / 1e6) : ""]),
-      ) as Record<string, string>,
-  );
-  const save = (nextCurrency = currency) => {
-    if (
-      priceFields.some(
-        ([k]) => values[k] === "" || Number.isNaN(Number(values[k])),
-      )
-    )
-      return;
-    onSave({
-      Currency: nextCurrency,
-      InputMicroPerMillion: Math.round(
-        Number(values.InputMicroPerMillion) * 1e6,
-      ),
-      OutputMicroPerMillion: Math.round(
-        Number(values.OutputMicroPerMillion) * 1e6,
-      ),
-      ReadMicroPerMillion: Math.round(Number(values.ReadMicroPerMillion) * 1e6),
-      WriteMicroPerMillion: Math.round(
-        Number(values.WriteMicroPerMillion) * 1e6,
-      ),
-    });
-  };
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-3">
-        <span className="truncate font-mono text-[13px]">{label}</span>
-        <Segmented
-          value={currency}
-          onChange={(c) => {
-            setCurrency(c);
-            save(c);
-          }}
-          options={[
-            { value: "CNY", label: "元" },
-            { value: "USD", label: "美元" },
-          ]}
-        />
-      </div>
-      <div className="grid grid-cols-4 gap-3">
-        {priceFields.map(([k, name]) => (
-          <label key={k} className="flex flex-col gap-1">
-            <span className="text-xs leading-4 text-t2">{name}</span>
-            <Input
-              inputMode="decimal"
-              value={values[k]}
-              className="num"
-              onChange={(e) =>
-                setValues((v) => ({ ...v, [k]: e.target.value }))
-              }
-              onBlur={() => save()}
-            />
-          </label>
-        ))}
       </div>
     </div>
   );

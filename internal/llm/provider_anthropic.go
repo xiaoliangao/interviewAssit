@@ -220,7 +220,11 @@ func anthropicStreamError(ctx context.Context, provider string, response *http.R
 		return providerError(provider, response.StatusCode, "", "", response)
 	}
 	if err != nil {
-		return providerError(provider, 0, "", "", response)
+		result := providerError(provider, 0, "", "", response)
+		if result.Kind == ErrorTransport {
+			result.Cause = transportCause(err)
+		}
+		return result
 	}
 	return nil
 }

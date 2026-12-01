@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -84,9 +85,15 @@ func (n *notifier) Notify(ctx context.Context, x followup.Notice) {
 	if x.Kind == "hr_reply" && x.Tailor {
 		opts.Subtitle = "可以为这个岗位定制简历"
 	}
-	if err := mygo.NewNotification(opts).Show(); err != nil {
-		logf("通知：%v", err)
-	}
+	// 送达要等系统（第一次还要等你在系统弹窗里允许通知），不能让调用方（后台任务）一直等：
+	// 另起一个去送，最多等一分钟（12-01：Show() 不设时限时把两条邮件识别任务挂住了）
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		if err := mygo.NewNotification(opts).ShowContext(ctx); err != nil {
+			logf("通知：%v", err)
+		}
+	}()
 	if (x.Kind == "hr_reply" || x.Kind == "contact_request") && n.enabled(ctx, settingTrayDot) {
 		n.setUnread(true)
 	}

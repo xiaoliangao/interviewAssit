@@ -72,9 +72,6 @@ func TestSearchFallbackAndAccounting(t *testing.T) {
 			if err := s.SetAnySearchKey(ctx, "sample-anysearch"); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.deps.DB.PutSetting(ctx, "fx.rates", json.RawMessage(`{"USD":7.2}`)); err != nil {
-				t.Fatal(err)
-			}
 			got, err := s.Search(ctx, "Go 官方文档", SearchOptions{Limit: 3, Site: "EXAMPLE.ORG", TraceID: "trace-search"})
 			if tc.want == "" {
 				if err == nil || !strings.Contains(err.Error(), "暂时都无法搜索") {
@@ -105,15 +102,6 @@ func TestSearchFallbackAndAccounting(t *testing.T) {
 				err := tx.QueryRowContext(ctx, "SELECT count(*) FROM usage WHERE kind='search' AND task='web.search' AND units=1 AND trace_id='trace-search'").Scan(&count)
 				if err != nil || count != 1+tc.wantDeep {
 					t.Fatalf("账本：%d 条，%v", count, err)
-				}
-				if tc.wantDeep > 0 {
-					var usd, cny int
-					var currency string
-					err := tx.QueryRowContext(ctx, "SELECT currency, cost_micro, cost_micro_cny FROM usage WHERE kind='search' AND provider='deepseek'").Scan(&currency, &usd, &cny)
-					if err != nil || currency != "USD" || (tc.want != "" && (usd != 750 || cny != 5400)) ||
-						(tc.want == "" && (usd != 0 || cny != 0)) {
-						t.Fatalf("备用服务价格：%q %d %d %v", currency, usd, cny, err)
-					}
 				}
 				return nil
 			}); err != nil {

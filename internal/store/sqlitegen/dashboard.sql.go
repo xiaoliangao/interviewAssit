@@ -114,8 +114,8 @@ func (q *Queries) DashboardCollected(ctx context.Context, arg DashboardCollected
 }
 
 const dashboardMonthlyUsage = `-- name: DashboardMonthlyUsage :many
-SELECT task, kind, CAST(coalesce(sum(cost_micro_cny), 0) AS INTEGER) AS cost_micro_cny,
-       count(*) AS calls, CAST(sum(cost_micro_cny IS NULL) AS INTEGER) AS unknown_price_calls
+SELECT task, kind, count(*) AS calls,
+       CAST(coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) AS INTEGER) AS tokens
 FROM usage WHERE created_at >= ?1 AND created_at < ?2
 GROUP BY task, kind ORDER BY task, kind
 `
@@ -126,11 +126,10 @@ type DashboardMonthlyUsageParams struct {
 }
 
 type DashboardMonthlyUsageRow struct {
-	Task              string
-	Kind              string
-	CostMicroCny      int64
-	Calls             int64
-	UnknownPriceCalls int64
+	Task   string
+	Kind   string
+	Calls  int64
+	Tokens int64
 }
 
 func (q *Queries) DashboardMonthlyUsage(ctx context.Context, arg DashboardMonthlyUsageParams) ([]DashboardMonthlyUsageRow, error) {
@@ -145,9 +144,8 @@ func (q *Queries) DashboardMonthlyUsage(ctx context.Context, arg DashboardMonthl
 		if err := rows.Scan(
 			&i.Task,
 			&i.Kind,
-			&i.CostMicroCny,
 			&i.Calls,
-			&i.UnknownPriceCalls,
+			&i.Tokens,
 		); err != nil {
 			return nil, err
 		}

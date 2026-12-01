@@ -133,7 +133,7 @@ export function ListDetail({
           <div
             className={cn(
               "min-h-0 flex-1 overflow-y-auto",
-              // 底部留出小墨的位置（64 + 距边 16 + 16），最后一行不被它盖住
+              // 底部留出朵朵的位置（64 + 距边 16 + 16），最后一行不被它盖住
               !bleed && "px-12 pt-4 pb-24 max-[720px]:px-8",
             )}
           >

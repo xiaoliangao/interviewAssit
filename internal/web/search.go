@@ -118,6 +118,13 @@ func (s *Service) Search(ctx context.Context, query string, opts SearchOptions) 
 	if err := ctx.Err(); err != nil {
 		return Results{}, err
 	}
+	fallback, err := s.Fallback(ctx)
+	if err != nil {
+		return Results{}, err
+	}
+	if fallback == OpenRouter {
+		return s.searchViaOpenRouter(ctx, fields, query, limit, site)
+	}
 	key, err = deepSeekKey(fields)
 	if errors.Is(err, errNoDeepSeekKey) {
 		return Results{}, errors.New("AnySearch 暂时不可用。请在模型设置里填写 DeepSeek 密钥，或稍后重试")
@@ -132,7 +139,7 @@ func (s *Service) Search(ctx context.Context, query string, opts SearchOptions) 
 	items, searchErr := s.searchDeepSeek(attempt, query, key, limit)
 	cancel()
 	s.setProviderError(DeepSeek, searchErr != nil && ctx.Err() == nil)
-	if err := s.recordDeepSeek(ctx, searchErr == nil && len(items) > 0); err != nil {
+	if err := s.usage(ctx, "search", "web.search", DeepSeek); err != nil {
 		return Results{}, errors.New("无法保存搜索用量")
 	}
 	if err := ctx.Err(); err != nil {
@@ -142,6 +149,30 @@ func (s *Service) Search(ctx context.Context, query string, opts SearchOptions) 
 		return Results{}, errors.New("AnySearch 和 DeepSeek 暂时都无法搜索，请稍后重试")
 	}
 	return Results{Provider: DeepSeek, Items: s.cleanItems(items, limit, site)}, nil
+}
+
+// searchViaOpenRouter 是备用选了 OpenRouter 时的那一次搜索：没有 OpenRouter 服务商就报错，
+// 每次搜索都记录用量。
+func (s *Service) searchViaOpenRouter(ctx context.Context, fields map[string]json.RawMessage, query string, limit int, site string) (Results, error) {
+	account, err := llm.FindOpenRouter(fields)
+	if errors.Is(err, llm.ErrNoOpenRouter) {
+		return Results{}, errors.New("AnySearch 暂时不可用。请在模型设置的服务商里添加 OpenRouter，或稍后重试")
+	}
+	if err != nil {
+		return Results{}, errors.New("AnySearch 暂时不可用，无法读取 OpenRouter 的配置")
+	}
+	items, usage, searchErr := s.searchOpenRouter(ctx, query, account, min(limit, 10))
+	s.setProviderError(OpenRouter, searchErr != nil && ctx.Err() == nil)
+	if err := s.usageWithModel(ctx, "search", "web.search", OpenRouter, openRouterSearchModel, usage); err != nil {
+		return Results{}, errors.New("无法保存搜索用量")
+	}
+	if err := ctx.Err(); err != nil {
+		return Results{}, err
+	}
+	if searchErr != nil {
+		return Results{}, errors.New("AnySearch 和 OpenRouter 暂时都无法搜索，请稍后重试")
+	}
+	return Results{Provider: OpenRouter, Items: s.cleanItems(items, limit, site)}, nil
 }
 
 func searchSite(raw string) (string, error) {

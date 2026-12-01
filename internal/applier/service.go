@@ -25,7 +25,6 @@ import (
 	"cv/internal/outward"
 	"cv/internal/profile"
 	"cv/internal/store"
-	"cv/internal/store/sqlitegen"
 	"cv/internal/tasks"
 	"cv/internal/web"
 )
@@ -112,9 +111,7 @@ const (
 	CardAttention  = "apply.attention"
 	CardNarrative  = "apply.narrative"
 	CardSubmission = "apply.submission"
-	CostCapSetting = "applier.cost_cap"
 	maxSteps       = 40
-	defaultCostCap = 500_000
 )
 
 type Field struct {
@@ -140,7 +137,6 @@ type Progress struct {
 	TotalPages    int           `json:"total_pages,omitempty"`
 	Steps         int           `json:"steps"`
 	MaxSteps      int           `json:"max_steps"`
-	CostMicroCNY  int64         `json:"cost_micro_cny"`
 	NextAt        int64         `json:"next_at,omitempty"`
 	ProposalID    int64         `json:"proposal_id,omitempty"`
 	NarrativeID   int64         `json:"narrative_id,omitempty"`
@@ -286,39 +282,6 @@ func (s *Service) pause(ctx context.Context, r *checkpoint, reason, message stri
 		return err
 	}
 	return s.save(ctx, r)
-}
-
-func (s *Service) costCap(ctx context.Context) (int64, error) {
-	raw, err := s.deps.DB.GetSetting(ctx, CostCapSetting)
-	if errors.Is(err, sql.ErrNoRows) {
-		return defaultCostCap, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	var cap int64
-	if json.Unmarshal(raw, &cap) != nil || cap < 0 {
-		return 0, errors.New("网申花费上限须为人民币百万分之一的非负整数")
-	}
-	return cap, nil
-}
-
-// spend 读这份网申到目前的人民币花费；有单价未知的模型调用就停。
-// Jev 按美元记、不折算，人民币一栏本来就空，ApplierSpend 不把它算作单价未知（provider = 'typesafe'）。
-func (s *Service) spend(ctx context.Context, r *checkpoint) error {
-	if r.Trace == "" {
-		return nil
-	}
-	return s.deps.DB.ReadTx(ctx, func(tx *sql.Tx) error {
-		bill, err := sqlitegen.New(tx).ApplierSpend(ctx, r.Trace)
-		if err == nil {
-			r.CostMicroCNY = max(r.CostMicroCNY, bill.Cost)
-			if bill.Unpriced > 0 {
-				return llmcall.ErrUnknownPrice
-			}
-		}
-		return err
-	})
 }
 
 func (s *Service) getJob(ctx context.Context, id int64) (apply.Application, jobs.JobView, error) {

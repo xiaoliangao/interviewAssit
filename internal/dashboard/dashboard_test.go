@@ -76,12 +76,11 @@ INSERT INTO job_scores (id,job_id,target_id,resume_score,target_score,detail,mod
  (1,1,1,58,90,'{}','示例','v1',?2),(2,1,1,82,80,'{}','示例','v2',?1),(3,2,1,70,80,'{}','示例','v1',?1),
  (4,3,2,60,90,'{}','示例','v1',?1),(5,4,2,81,79,'{}','示例','v1',?2),(6,5,1,80,75,'{}','示例','v1',?3),
  (7,6,1,99,90,'{}','示例','v1',?4),(8,6,1,59,90,'{}','示例','v1',?1);
-INSERT INTO usage (id,kind,task,provider,cost_micro_cny,trace_id,created_at) VALUES
+INSERT INTO usage (id,kind,task,provider,input_tokens,trace_id,created_at) VALUES
  (1,'llm','assistant','示例',1000000,'sample',?1),(2,'llm','resume_rewrite','示例',2000000,'sample',?1),
  (3,'llm','score','示例',3000000,'sample',?2),(4,'llm','interviewer','示例',4000000,'sample',?1),
  (5,'speech','voice.tts','示例',500000,'sample',?1),(6,'speech','voice.stt','示例',NULL,'sample',?1),
  (7,'llm','assistant','示例',9000000,'sample',?3);
-INSERT INTO settings (key,value,updated_at) VALUES ('budget.monthly_cny','45.50',?1);
 INSERT INTO agenda_items (id,kind,title,starts_at,done_at,created_at,updated_at) VALUES
  (1,'interview','示例一面',?4,NULL,?1,?1),(2,'offer_reply','已处理的截止时间',?4,?1,?1,?1),
  (3,'deadline','先前的截止时间',?2,NULL,?1,?1),(4,'assessment','示例测评',?4,NULL,?1,?1);`, weekDate, monthDate, oldDate, future)
@@ -147,21 +146,20 @@ INSERT INTO agenda_items (id,kind,title,starts_at,done_at,created_at,updated_at)
 					t.Fatalf("方向统计：%+v，SQL=%d/%d", row, replied, total)
 				}
 			}
-			var total, limit int64
+			var calls, tokens int64
 			startMonth := time.Date(2026, 12, 1, 0, 0, 0, 0, now.Location()).UnixMilli()
 			endMonth := time.Date(2027, 1, 1, 0, 0, 0, 0, now.Location()).UnixMilli()
-			readSQL(t, db, `SELECT sum(cost_micro_cny), (SELECT CAST(json_extract(value,'$') * 1000000 AS INTEGER)
- FROM settings WHERE key='budget.monthly_cny') FROM usage WHERE created_at >= ?1 AND created_at < ?2`, []any{startMonth, endMonth}, &total, &limit)
-			if got.MonthlyCost.TotalMicroCNY != total || got.MonthlyCost.LimitMicroCNY != limit || len(got.MonthlyCost.ByPurpose) != 4 {
-				t.Fatalf("月度花费：%+v SQL=%d/%d", got.MonthlyCost, total, limit)
+			readSQL(t, db, `SELECT count(*), sum(input_tokens) FROM usage WHERE created_at >= ?1 AND created_at < ?2`, []any{startMonth, endMonth}, &calls, &tokens)
+			if got.MonthlyUsage.Calls != calls || got.MonthlyUsage.Tokens != tokens || len(got.MonthlyUsage.ByPurpose) != 4 {
+				t.Fatalf("月度用量：%+v SQL=%d/%d", got.MonthlyUsage, calls, tokens)
 			}
 			filters := map[string]string{"assistant": "task='assistant'", "resume": "task='resume_rewrite'", "score": "task='score'", "mock_interview": "(kind='speech' OR task='interviewer')"}
-			for _, row := range got.MonthlyCost.ByPurpose {
-				var amount, calls, unknown int64
-				readSQL(t, db, `SELECT sum(cost_micro_cny),count(*),count(*) FILTER (WHERE cost_micro_cny IS NULL)
- FROM usage WHERE created_at >= ?1 AND created_at < ?2 AND `+filters[row.Key], []any{startMonth, endMonth}, &amount, &calls, &unknown)
-				if row.CostMicroCNY != amount || row.Calls != calls || row.UnknownPriceCalls != unknown {
-					t.Fatalf("按用途花费：%+v SQL=%d,%d,%d", row, amount, calls, unknown)
+			for _, row := range got.MonthlyUsage.ByPurpose {
+				var calls, tokens int64
+				readSQL(t, db, `SELECT count(*),sum(input_tokens)
+ FROM usage WHERE created_at >= ?1 AND created_at < ?2 AND `+filters[row.Key], []any{startMonth, endMonth}, &calls, &tokens)
+				if row.Calls != calls || row.Tokens != tokens {
+					t.Fatalf("按用途用量：%+v SQL=%d,%d", row, calls, tokens)
 				}
 			}
 			var upcoming int
