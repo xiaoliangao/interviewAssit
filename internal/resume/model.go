@@ -20,6 +20,7 @@ type Resume struct {
 	Projects  []Entry `json:"projects"`
 	Awards    []Entry `json:"awards"`
 	Skills    []Item  `json:"skills"`
+	Summary   []Item  `json:"summary,omitempty"`
 }
 
 type Entry struct {
@@ -97,6 +98,7 @@ type renderData struct {
 	Projects  []renderEntry `json:"projects"`
 	Awards    []renderEntry `json:"awards"`
 	Skills    []renderItem  `json:"skills"`
+	Summary   []renderItem  `json:"summary"`
 }
 
 func prepare(document Resume) (renderData, []Field) {
@@ -176,6 +178,7 @@ func prepare(document Resume) (renderData, []Field) {
 		Projects:  entries("projects", document.Projects),
 		Awards:    entries("awards", document.Awards),
 		Skills:    items("skills", document.Skills),
+		Summary:   items("summary", document.Summary),
 	}
 	return data, fields
 }

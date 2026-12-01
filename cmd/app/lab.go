@@ -70,7 +70,7 @@ func newResumeLab(resources string) *ResumeLab {
 	lab.hidden = hidden
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	lab.renderer, lab.initErr = resume.NewRenderer(ctx, filepath.Join(resources, "bin", "typst"), resume.MacFontPaths())
+	lab.renderer, lab.initErr = resume.NewRenderer(ctx, resume.ResourceTypst(resources), resume.PlatformFontPaths())
 	return lab
 }
 
@@ -149,6 +149,8 @@ var (
 	voiceTiming     = mygo.NewEvent[voice.Timing]("voice:timing")
 	voiceError      = mygo.NewEvent[voice.ErrorEvent]("voice:error")
 	voiceUsage      = mygo.NewEvent[voice.UsageEvent]("voice:usage")
+	voiceEnded      = mygo.NewEvent[voice.EndEvent]("voice:ended")
+	voiceExamine    = mygo.NewEvent[voice.ExamineEvent]("voice:examine")
 )
 
 // mainWindow 是语音事件发往的窗口；语音会话都由主窗口里的页面发起。
@@ -186,6 +188,10 @@ func publishVoice(name string, payload any) {
 		err = emitAs(voiceError, win, payload)
 	case "voice:usage":
 		err = emitAs(voiceUsage, win, payload)
+	case "voice:ended":
+		err = emitAs(voiceEnded, win, payload)
+	case "voice:examine":
+		err = emitAs(voiceExamine, win, payload)
 	default:
 		err = errors.New("未知的语音事件：" + name)
 	}

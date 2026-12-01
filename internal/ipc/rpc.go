@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -65,6 +64,10 @@ func StartWithMethods(ctx context.Context, dataDir string, jobsList func(context
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	path, err := channelPath(dataDir)
+	if err != nil {
+		return nil, err
+	}
 	handlers := make(map[string]Handler, len(extra))
 	for name, handler := range extra {
 		if name == "" || name == "status" || name == "jobs.list" || handler == nil {
@@ -79,10 +82,19 @@ func StartWithMethods(ctx context.Context, dataDir string, jobsList func(context
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() || info.Mode().Perm() != 0700 {
-		return nil, errors.New("本机通道需要权限 0700 的应用数据目录")
+	if !info.IsDir() {
+		return nil, errors.New("本机通道需要普通应用数据目录")
 	}
-	path := filepath.Join(dataDir, socketName)
+	release, err := prepareChannel(path, info)
+	if err != nil {
+		return nil, err
+	}
+	ready := false
+	defer func() {
+		if !ready {
+			release()
+		}
+	}()
 	if err := clearStaleSocket(ctx, path); err != nil {
 		return nil, err
 	}
@@ -90,7 +102,7 @@ func StartWithMethods(ctx context.Context, dataDir string, jobsList func(context
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(path, 0600); err != nil {
+	if err := protectSocket(path); err != nil {
 		listener.Close()
 		return nil, err
 	}
@@ -99,6 +111,7 @@ func StartWithMethods(ctx context.Context, dataDir string, jobsList func(context
 	server := &Server{cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(server.done)
+		defer release()
 		stop := context.AfterFunc(ctx, func() { _ = listener.Close() })
 		defer stop()
 		defer listener.Close()
@@ -113,6 +126,7 @@ func StartWithMethods(ctx context.Context, dataDir string, jobsList func(context
 			connections.Go(func() { serveRequest(ctx, conn, jobsList, handlers) })
 		}
 	}()
+	ready = true
 	return server, nil
 }
 
@@ -137,7 +151,7 @@ func clearStaleSocket(ctx context.Context, path string) error {
 		conn.Close()
 		return errors.New("App 的本机通道已启动")
 	}
-	if !errors.Is(err, syscall.ECONNREFUSED) {
+	if !missingSocket(err) {
 		return err
 	}
 	current, err := os.Lstat(path)
@@ -239,10 +253,24 @@ func Call(ctx context.Context, dataDir, method string) (json.RawMessage, error) 
 }
 
 func CallWithParams(ctx context.Context, dataDir, method string, params json.RawMessage) (json.RawMessage, error) {
+	path, err := channelPath(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNotRunning
+	}
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSocket == 0 {
+		return nil, errors.New("本机通道路径已被其他文件占用")
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(dataDir, socketName))
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
+	if missingSocket(err) {
 		return nil, ErrNotRunning
 	}
 	if err != nil {
@@ -269,4 +297,13 @@ func CallWithParams(ctx context.Context, dataDir, method string, params json.Raw
 		return nil, errors.New("App 返回的本机通道响应缺少结果")
 	}
 	return response.Result, nil
+}
+
+func channelPath(dataDir string) (string, error) {
+	dir, err := filepath.Abs(dataDir)
+	if err != nil {
+		return "", err
+	}
+	path := SocketPath(dir)
+	return path, checkSocketPath(path)
 }

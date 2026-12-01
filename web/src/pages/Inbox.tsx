@@ -21,6 +21,7 @@ import { OptionButtons } from "@/components/option-buttons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { inboxCards, inboxRowSubs } from "@/pages/inbox/registry";
 import {
   Browser,
   Inbox as InboxApi,
@@ -105,11 +106,12 @@ export function Inbox() {
                   }
                   title={p.title}
                   sub={
-                    platformKinds.has(p.kind)
+                    inboxRowSubs[p.kind]?.(p) ||
+                    (platformKinds.has(p.kind)
                       ? "已暂停，等你处理"
                       : p.items.length > 1 && !exclusiveKinds.has(p.kind)
                         ? `${p.items.length} 条 · ${sourceName(p)}`
-                        : sourceName(p)
+                        : sourceName(p))
                   }
                   meta={when(p.created_at)}
                   owed
@@ -173,6 +175,9 @@ function Card({ card }: { card: Proposal }) {
       InboxApi.approve(card.id, { updated_at: card.updated_at, edits: list }),
     );
   };
+
+  const Custom = inboxCards[card.kind];
+  if (Custom) return <Custom card={card} busy={busy} error={error} decide={decide} />;
 
   if (platformKinds.has(card.kind))
     return (

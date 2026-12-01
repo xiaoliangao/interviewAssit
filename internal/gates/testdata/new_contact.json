@@ -1,0 +1,151 @@
+{
+  "mark": [
+    {
+      "name": "新增邮箱",
+      "input": {
+        "text": "联系邮箱 name@example.com",
+        "original": "可通过站内联系"
+      },
+      "want": "name@example.com"
+    },
+    {
+      "name": "手机号号码改动",
+      "input": {
+        "text": "电话 199 0000 0001",
+        "original": "电话 138 0000 0000"
+      },
+      "want": "199 0000 0001"
+    },
+    {
+      "name": "新作品网址",
+      "input": {
+        "text": "作品见 https://example.com/demo",
+        "original": "作品见 https://example.com/docs"
+      },
+      "want": "https://example.com/demo"
+    },
+    {
+      "name": "新日期",
+      "input": {
+        "text": "2024年7月开始项目",
+        "original": "2024年6月开始项目"
+      },
+      "want": "2024年7月"
+    },
+    {
+      "name": "日期粒度超出来源",
+      "input": {
+        "text": "于 2024-06-18 到岗",
+        "original": "2024年6月到岗"
+      },
+      "want": "2024-06-18"
+    },
+    {
+      "name": "JD日期不能当我的日期",
+      "input": {
+        "text": "可于 2025-09-01 入职",
+        "original": "可尽快入职",
+        "jd": "入职日期 2025-09-01"
+      },
+      "want": "2025-09-01"
+    },
+    {
+      "name": "没有依据的届次",
+      "input": {
+        "text": "我是 27 届毕业生",
+        "original": "目前在读",
+        "jd": "招收 26 届同学"
+      },
+      "want": "27 届"
+    },
+    {
+      "name": "新微信号",
+      "input": {
+        "text": "微信号：wx_example",
+        "original": "可站内联系"
+      },
+      "want": "微信号：wx_example"
+    },
+    {
+      "name": "裸域名项目链接",
+      "input": {
+        "text": "作品见 github.com/username",
+        "original": "可提供作品说明"
+      },
+      "want": "github.com/username"
+    }
+  ],
+  "allow": [
+    {
+      "name": "邮箱域大小写一致",
+      "input": {
+        "text": "邮件联系 name@EXAMPLE.COM",
+        "original": "邮箱 name@example.com"
+      }
+    },
+    {
+      "name": "手机号格式转换",
+      "input": {
+        "text": "电话 +86 138-0000-0000",
+        "original": "电话 138 0000 0000"
+      }
+    },
+    {
+      "name": "网址格式转换",
+      "input": {
+        "text": "了解作品见 github.com/username",
+        "original": "作品主页 https://github.com/username"
+      }
+    },
+    {
+      "name": "同日期改格式",
+      "input": {
+        "text": "项目始于 2024-06-18",
+        "original": "项目于 2024年6月18日启动"
+      }
+    },
+    {
+      "name": "同日期粗化",
+      "input": {
+        "text": "2024年6月开始实习",
+        "original": "2024-06-18 开始实习"
+      }
+    },
+    {
+      "name": "JD提及届次",
+      "input": {
+        "text": "想咨询二〇二六届校招",
+        "original": "想咨询校招事项",
+        "jd": "岗位面向 26 届毕业生"
+      }
+    },
+    {
+      "name": "同微信资料",
+      "input": {
+        "text": "微信 ID：wx_example",
+        "original": "WeChat ID: wx_example"
+      }
+    },
+    {
+      "name": "小数与虚构邮箱片段不当联系方式",
+      "input": {
+        "text": "接口延迟达 0.5s，支持邮箱字段",
+        "original": "接口延迟为 500ms"
+      }
+    },
+    {
+      "name": "网址后的句号保留原比较",
+      "input": {
+        "text": "作品见 https://example.com/demo。",
+        "original": "作品见 https://example.com/demo"
+      }
+    },
+    {
+      "name": "岗位并列多届",
+      "input": {
+        "text": "想应聘 2025 届岗位",
+        "jd": "面向 25、26、27 届毕业生"
+      }
+    }
+  ]
+}

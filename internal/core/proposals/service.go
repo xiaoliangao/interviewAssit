@@ -74,6 +74,11 @@ type Item struct {
 	Checked         bool            `json:"checked"`
 	Edited          bool            `json:"edited"`
 	Result          *ItemResult     `json:"result,omitempty"`
+
+	// 不存不发：执行时 execute 在套用你的修改之前填好。Check 用原内容核对你改了哪些字段，
+	// Execute 用卡片编号把写出的记录（如日程的来源）连回这张卡片。
+	OriginalPayload json.RawMessage `json:"-"`
+	ProposalID      int64           `json:"-"`
 }
 
 type ItemResult struct {

@@ -4,6 +4,79 @@ import { bind, event } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface Account {
+  id: number;
+  address: string;
+  imap_host: string;
+  synced_at: number | null;
+  last_error: string;
+}
+
+export interface AccountInput {
+  provider: string;
+  address: string;
+  host?: string;
+  port?: number;
+  auth_code: string;
+}
+
+export interface AddInput {
+  url?: string;
+  jd?: string;
+  company?: string;
+  title?: string;
+  city?: string;
+  target_id?: number;
+  status?: ApplyStatus;
+  applied_at?: number;
+  channel?: string;
+  resume: ResumeChoice;
+  duplicate?: string;
+  job_id?: number;
+  request_key?: string;
+}
+
+export interface AddResult {
+  kind: string;
+  application?: Application;
+  candidates?: Candidate[];
+  pdf?: PDFReview;
+  task_id?: number;
+}
+
+export interface AgendaItem {
+  kind: string;
+  title: string;
+  starts_at: number;
+  ends_at?: number;
+  all_day?: boolean;
+  application_id?: number;
+  job_id?: number;
+  interview_id?: number;
+  source?: AgendaSource;
+  id: number;
+  remind_before_s: number;
+  reminded_at?: number;
+  done_at?: number;
+  updated_at: number;
+  shield_allowed: boolean;
+  shield_enabled: boolean;
+}
+
+export interface AgendaRange {
+  start: number;
+  end: number;
+  items: AgendaItem[];
+}
+
+export interface AgendaSource {
+  kind: string;
+  message_id?: number;
+  proposal_id?: number;
+  event_id?: number;
+  job_id?: number;
+}
+
 export interface AgentItem {
   id: number;
   conversation_id: number;
@@ -16,6 +89,113 @@ export interface AgentItem {
   client_id?: string;
   created_at: number;
 }
+
+export interface Answer {
+  text: string;
+  start_ms?: number;
+  end_ms?: number;
+  partial?: boolean;
+  voice_cost_micro_cny?: number;
+}
+
+export interface AnswerInput {
+  conversation_id: number;
+  turn_task_id: number;
+  citation_ids: number[];
+  kind: string;
+  text: string;
+  answer: string;
+}
+
+export interface Application {
+  id: number;
+  job_id: number;
+  target_id: number;
+  resume_version_id: number | null;
+  channel: string;
+  status: ApplyStatus;
+  applied_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface ApplicationBrief {
+  application_id: number;
+  company: string;
+  role: string;
+  recent_note_count: number;
+  first_round_flow?: FlowStage[];
+  first_round_flow_public?: boolean;
+  flow_model?: string;
+  flow_prompt_version?: string;
+  questions: QuestionDetail[];
+  question_count: number;
+  question_groups: QuestionGroup[];
+  personal_notes: PersonalNote[];
+  recaps: RecapItem[];
+}
+
+export interface ApplicationSummary {
+  application_id: number;
+  target_id: number;
+  company: string;
+  role: string;
+  status: string;
+  applied_at?: number;
+  next_interview_at?: number;
+  recent_note_count: number;
+  collecting: boolean;
+}
+
+export interface ApplicationsDetail {
+  id: number;
+  job_id: number;
+  target_id: number;
+  resume_version_id: number | null;
+  channel: string;
+  status: ApplyStatus;
+  applied_at: number | null;
+  created_at: number;
+  updated_at: number;
+  title: string;
+  company: string;
+  url?: string;
+  platform: string;
+  pdf_import_id?: number;
+  events: Event[];
+  versions: Versions[];
+}
+
+export interface Applied {
+  title: string;
+  applied_at: number;
+  status: string;
+}
+
+/** ApplyPanel 是当前站点页的网申进度，加上岗位名给面板标题。 */
+export interface ApplyPanel {
+  application_id: number;
+  status: string;
+  mode: string;
+  reason?: string;
+  message?: string;
+  domain?: string;
+  page: number;
+  total_pages?: number;
+  steps: number;
+  max_steps: number;
+  cost_micro_cny: number;
+  next_at?: number;
+  proposal_id?: number;
+  narrative_id?: number;
+  fields: Field[];
+  decisions: DecisionStats;
+  submit_gate?: GateResult;
+  company: string;
+  title: string;
+}
+
+export type ApplyStatus = string;
 
 export interface Approval {
   updated_at: number;
@@ -35,6 +215,7 @@ export type Attr = string;
 
 export interface AudioEvent {
   sessionId: string;
+  interviewId: number;
   roundId: string;
   utteranceId: string;
   seq: number;
@@ -42,6 +223,60 @@ export interface AudioEvent {
   sampleRate: number;
   filler: boolean;
   final: boolean;
+  turn: number;
+  index: number;
+}
+
+export interface Automation {
+  apply: Level;
+  greet: Level;
+  send_resume: Level;
+}
+
+export interface AutomationSettings {
+  apply: Level;
+  greet: Level;
+  send_resume: Level;
+  never_automatic: string[];
+}
+
+export interface BackfillInput {
+  company: string;
+  role: string;
+  target_id?: number;
+  jd?: string;
+}
+
+export type Basis = string;
+
+export interface Brief {
+  application_id: number;
+  interview_id?: number;
+  source: ResumeSource;
+  numbers: NumberCheck[];
+  deep_dives: DeepDive[];
+  questions: Question[];
+  prior_rounds: HistoryItem[];
+  consistency: Difference[];
+  model: string;
+  prompt_version: string;
+}
+
+export interface Candidate {
+  job_id: number;
+  application_id: number | null;
+  title: string;
+  company: string;
+  city?: string;
+  url?: string;
+  platform: string;
+}
+
+/** CareerSite 是采集清单里的一家校招官网（collect.Site）。换个名字：生成的前端类型里 Site 已是浏览器窗口的站点。 */
+export interface CareerSite {
+  name: string;
+  url: string;
+  source?: string;
 }
 
 /** Catalog 是资料的字段表：目标字段、登记字段、附件种类（随 App 发布）。 */
@@ -54,6 +289,15 @@ export interface Catalog {
 export interface Change {
   table: string;
   id: number;
+}
+
+export type CheckState = string;
+
+export interface Citation {
+  id: number;
+  url: string;
+  title: string;
+  excerpt: string;
 }
 
 export interface Claim {
@@ -69,10 +313,73 @@ export interface Claim {
   uses: number;
 }
 
+export interface ClaimCard {
+  interview_id: number;
+  experience_id: number;
+  claim_code: string;
+  title: string;
+  quote: string;
+  source: string;
+}
+
+export interface ClaimConfirmation {
+  mark: MarkRef;
+  claim_code: string;
+  text: string;
+}
+
 export interface ClaimEdit {
   title?: string;
   text?: string;
   involvement?: Involvement;
+}
+
+export interface ClaimLink {
+  id: number;
+  code: string;
+  title: string;
+  experience_id: number;
+  experience_title: string;
+  experience_org?: string;
+  experience_kind: string;
+  resume_uses: number;
+}
+
+export interface CloseoutItemResult {
+  index: number;
+  status: string;
+  text?: string;
+  task_id?: number;
+  action_id?: number;
+}
+
+export interface CloseoutResult {
+  card_id: number;
+  items: CloseoutItemResult[];
+}
+
+export interface CollectSettings {
+  schedule: Schedule;
+  daily_pages: number;
+  queries: Query[];
+}
+
+export interface Comparison {
+  columns: Offer[];
+  rows: ComparisonRow[];
+}
+
+export interface ComparisonCell {
+  offer_id: number;
+  value?: OffersField;
+  best?: boolean;
+  nearest_deadline?: boolean;
+}
+
+export interface ComparisonRow {
+  key: string;
+  label: string;
+  cells: ComparisonCell[];
 }
 
 export interface Confirmed {
@@ -82,6 +389,13 @@ export interface Confirmed {
   sources: number;
   registry: number;
   conflicts: number;
+}
+
+export interface Conflict {
+  id: number;
+  title: string;
+  starts_at: number;
+  ends_at?: number;
 }
 
 export interface Conversation {
@@ -113,10 +427,86 @@ export interface CopyFile {
   size: number;
 }
 
+export interface CostRow {
+  key: string;
+  label: string;
+  cost_micro_cny: number;
+  calls: number;
+  unknown_price_calls: number;
+}
+
+export interface Counts {
+  applied: number;
+  replied: number;
+  reply_rate: number;
+  interview: number;
+  offer: number;
+}
+
+export interface CoverageItem {
+  experience_id: number;
+  experience: string;
+  state: string;
+  questions: number;
+  follow_ups: number;
+}
+
+export interface Decision {
+  kind: string;
+  selected?: string;
+  source: string;
+  probability?: number;
+}
+
+export interface DecisionStats {
+  jev_steps: number;
+  model_steps: number;
+  recent?: Decision[];
+}
+
+export interface DeepDive {
+  claim_code: string;
+  question: string;
+  why: string;
+  metric_unbacked?: boolean;
+}
+
 export interface Detail {
   current: Memory;
   versions: Memory[];
   evidence: Evidence[];
+}
+
+export interface Difference {
+  claim_code: string;
+  kind: string;
+  current: string;
+  previous: string;
+  current_source: ResumeSource;
+  previous_source: ResumeSource;
+  experience: string;
+  previous_job: string;
+  previous_target: string;
+  current_ranges: RuneRange[];
+  previous_ranges: RuneRange[];
+}
+
+export interface Dimension {
+  key: string;
+  score: number | null;
+  claims?: string[];
+  reason?: string;
+}
+
+export interface DimensionDef {
+  key: string;
+  label: string;
+}
+
+export interface Distribution {
+  scored: number;
+  average?: number;
+  bins: ScoreBin[];
 }
 
 export interface DraftClaim {
@@ -158,6 +548,13 @@ export interface Edit {
   clear_valid: boolean;
 }
 
+export interface EndEvent {
+  sessionId: string;
+  interviewId: number;
+  reason: string;
+  voiceCostMicroCny: number;
+}
+
 export interface Entry {
   title: string;
   detail: string;
@@ -170,18 +567,69 @@ export interface Entry {
 
 export interface ErrorEvent {
   sessionId: string;
+  interviewId: number;
+  code: string;
   message: string;
   fallback: boolean;
   transcript?: string;
+  pendingAnswer: Answer;
+  voiceCostMicroCny: number;
 }
 
 export type ErrorKind = string;
+
+export interface Estimate {
+  interviewId: number;
+  realtimeModel: string;
+  realtimePriceKnown: boolean;
+  voiceMicroCny: number;
+  modelMicroCny: number;
+  totalMicroCny: number;
+  remainingMicroCny: number;
+  canStart: boolean;
+}
+
+export interface EvalCorrection {
+  resume_score: number | null;
+  target_score: number | null;
+  dimensions?: Record<string, number | null>;
+}
+
+export interface EvalInput {
+  job_id: number;
+  target_id: number;
+  corrected: EvalCorrection;
+  note: string;
+}
+
+export interface EvalStatus {
+  task: string;
+  count: number;
+  min_samples: number;
+  ready: boolean;
+}
+
+export interface Event {
+  id: number;
+  from_status?: ApplyStatus;
+  to_status: ApplyStatus;
+  basis: Basis;
+  message_id: number | null;
+  quote?: string;
+  confirmed_at: number;
+}
 
 export interface Evidence {
   source_kind: string;
   source_ref: string;
   quote: string;
   at: string;
+}
+
+export interface ExamineEvent {
+  sessionId: string;
+  interviewId: number;
+  state: string;
 }
 
 export interface Experience {
@@ -203,10 +651,39 @@ export interface ExperienceEdit {
 
 export type ExperienceKind = string;
 
+export interface ExperienceReview {
+  experience_id: number;
+  experience: string;
+  status: string;
+  questions: number;
+  gap?: string;
+}
+
 export interface ExternalBlock {
   text: string;
   source: string;
+  proposal_id?: number;
 }
+
+export interface Feedback {
+  closed: number;
+  interviewed: Distribution;
+  no_reply: Distribution;
+  suggested_threshold?: number;
+}
+
+export interface Field {
+  page: number;
+  label: string;
+  role: string;
+  key?: string;
+  narrative_id?: number;
+  state: FieldState;
+  read_back?: Match;
+  required?: boolean;
+}
+
+export type FieldState = string;
 
 export interface FieldView {
   ref: string;
@@ -218,7 +695,165 @@ export interface FieldView {
 
 export interface FileDragSlot {
   id: number;
-  rect: Rect;
+  rect: HostRect;
+}
+
+export interface Filter {
+  status?: string;
+  starred?: boolean;
+  query?: string;
+  category?: string;
+  target_id?: number;
+}
+
+/** FinalResult 是「定稿」的结果：不能定稿时列出原因；能定稿时存一份 PDF 到你选的位置（取消也算定稿通过）。 */
+export interface FinalResult {
+  ok: boolean;
+  reasons: string[];
+  overflow_lines: number;
+  saved_to: string;
+}
+
+export interface Finding {
+  gate: GateKind;
+  start: number;
+  end: number;
+  token: string;
+  detail: string;
+  hard: boolean;
+}
+
+export interface FlowStage {
+  label: string;
+  minutes?: number;
+}
+
+export interface FormatOption {
+  key: string;
+  name: string;
+  version: string;
+  available: boolean;
+  missing_fonts: string[];
+}
+
+export interface FunnelRow {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface Gate {
+  key: string;
+  reason: string;
+  from: string;
+}
+
+export type GateKind = string;
+
+export interface GateResult {
+  allowed: boolean;
+  reasons?: string[];
+  probability?: number;
+  threshold: number;
+  problems?: string[];
+}
+
+export interface GitHubCheck {
+  claim_id: number;
+  claim_code: string;
+  /** 要点里相关的那一句 */
+  text: string;
+  /** 没找到出处的数字所在的那一句 */
+  number: string;
+  backed: boolean;
+  /** 对上的出处显示名 */
+  source: string;
+}
+
+export interface GitHubClaim {
+  index: number;
+  text: string;
+  sources: GitHubSourceLabel[];
+}
+
+export interface GitHubDraft {
+  repo_id: number;
+  period: string;
+  /** 0～1；没有提交记录时为 -1 */
+  own_share: number;
+  claims: GitHubClaim[];
+  checks: GitHubCheck[];
+  files: number;
+  commits: number;
+  secrets: number;
+}
+
+export interface GitHubEstimate {
+  micro_cny: number;
+  remaining_micro_cny: number;
+  known: boolean;
+  files: number;
+  can_start: boolean;
+  message: string;
+}
+
+export interface GitHubRepo {
+  id: number;
+  /** github、upload */
+  kind: string;
+  name: string;
+  full_name: string;
+  language: string;
+  stars: number;
+  commits: number;
+  year: number;
+  size: number;
+  org: boolean;
+  selected: boolean;
+  synced_at: number;
+  has_draft: boolean;
+  /** 最近一次提取：queued、running；结束了为空 */
+  task: string;
+  progress: string;
+  error: string;
+  warning: string;
+}
+
+export interface GitHubSelection {
+  selected: boolean;
+  warning: string;
+  reasons: string[];
+}
+
+export interface GitHubSourceLabel {
+  label: string;
+}
+
+export interface GitHubStatus {
+  connected: boolean;
+  login: string;
+  token_hint: string;
+}
+
+export interface Group {
+  dedupe_key: string;
+  head: Job;
+  jobs: Job[];
+}
+
+export interface HistoryItem {
+  interview_id: number;
+  kind: string;
+  round?: string;
+  recap?: Recap;
+  review?: Review;
+}
+
+export interface HostRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface Import {
@@ -233,6 +868,12 @@ export interface Import {
   name_unmasked: boolean;
   created_at: number;
   updated_at: number;
+}
+
+export interface ImportResult {
+  added: number;
+  updated: number;
+  skipped: number;
 }
 
 export interface ImportView {
@@ -255,6 +896,14 @@ export interface IntakeEdit {
   ref: string;
   skip?: boolean;
   involvement?: Involvement;
+}
+
+/** interviewSentence 是文字模拟里面试官一句一句出来（Turn 还没返回就先显示）。 */
+export interface InterviewSentence {
+  interview_id: number;
+  turn: number;
+  index: number;
+  text: string;
 }
 
 export type Involvement = string;
@@ -282,7 +931,146 @@ export interface ItemResult {
   outward_action_id?: number;
 }
 
+export interface JDFields {
+  graduation?: number[];
+  degree?: string;
+  majors?: string[];
+  start_by?: string;
+  intern_months?: number;
+  days_per_week?: number;
+  cities?: string[];
+  salary?: Range;
+  daily_pay?: Range;
+  skills?: string[];
+  tags?: string[];
+  vague?: string[];
+}
+
+/**
+ * JevStatus 是设置 · 连接里 Jev 那一行（ADJ-01）：有没有可读的 key，和 key 的末四位。不回传 key。
+ * 没有 key 时网申不能选级别 3（ADJ-06），网申的小决定全交给大模型。
+ */
+export interface JevStatus {
+  configured: boolean;
+  key_hint: string;
+}
+
+export interface Job {
+  id: number;
+  platform: string;
+  external_id: string;
+  url?: string;
+  company_starred: boolean;
+  company_id: number;
+  company: string;
+  title: string;
+  city?: string;
+  job_type?: JobType;
+  category: string;
+  source: JobsSource;
+  source_ref?: string;
+  detail: JobsDetail;
+  deadline: number | null;
+  status: string;
+  starred_at: number | null;
+  check_state?: CheckState;
+  checked_at: number | null;
+  fetched_at: number;
+  created_at: number;
+  touched_at: number | null;
+  updated_at: number;
+  resume_score: number | null;
+  target_score: number | null;
+  resume_swing: number;
+  target_swing: number;
+  excluded: boolean;
+}
+
+/** JobDetail 是岗位详情：岗位库的 JobView 加上打分的维度名和引用要点的标题。 */
+export interface JobDetail {
+  id: number;
+  platform: string;
+  external_id: string;
+  url?: string;
+  company_starred: boolean;
+  company_id: number;
+  company: string;
+  title: string;
+  city?: string;
+  job_type?: JobType;
+  category: string;
+  source: JobsSource;
+  source_ref?: string;
+  detail: JobsDetail;
+  deadline: number | null;
+  status: string;
+  starred_at: number | null;
+  check_state?: CheckState;
+  checked_at: number | null;
+  fetched_at: number;
+  created_at: number;
+  touched_at: number | null;
+  updated_at: number;
+  resume_score: number | null;
+  target_score: number | null;
+  resume_swing: number;
+  target_swing: number;
+  excluded: boolean;
+  target_id: number;
+  jd?: string;
+  jd_fields: JDFields | null;
+  score_detail: ScoreDetail | null;
+  recent_application: Applied | null;
+  related: Job[];
+  labels: Record<string, string>;
+  claim_titles: Record<string, string>;
+}
+
 export type JobType = string;
+
+export type JobsDetail = string;
+
+export type JobsSource = string;
+
+export type Level = number;
+
+export interface LineChange {
+  line_id: string;
+  op: LineOp;
+  original?: string;
+  text?: string;
+  positions: Rect[];
+}
+
+/** LineClaim 是这一行引用的一条要点：「属实，补进经历要点」时在它上面改。 */
+export interface LineClaim {
+  code: string;
+  text: string;
+}
+
+export type LineOp = string;
+
+export interface ManualAgenda {
+  title: string;
+  starts_at: number;
+  ends_at?: number;
+  all_day?: boolean;
+  remind_before_s?: number;
+}
+
+export interface MarkPosition {
+  line_id: string;
+  finding: Finding;
+  positions: Rect[];
+}
+
+export interface MarkRef {
+  line_id: string;
+  gate: GateKind;
+  token: string;
+}
+
+export type Match = string;
 
 export interface Memory {
   id: number;
@@ -308,9 +1096,90 @@ export interface Memory {
 
 export type MemorySource = string;
 
+export interface MessageSource {
+  id: number;
+  channel: string;
+  sender?: string;
+  subject?: string;
+  body: string;
+  received_at: number;
+}
+
+export interface MockOptions {
+  application_id?: number;
+  mode: string;
+  max_minutes?: number;
+  max_cost_micro_cny?: number;
+  max_follow_ups?: number;
+}
+
+export interface MockRecord {
+  id: number;
+  application_id?: number;
+  company?: string;
+  job_title?: string;
+  mode: string;
+  started_at: number;
+  ended_at?: number;
+  questions: number;
+  practice: boolean;
+}
+
 export interface ModelRef {
   provider: string;
   model: string;
+}
+
+export interface MonthlyCost {
+  start_at: number;
+  end_at: number;
+  total_micro_cny: number;
+  limit_micro_cny: number;
+  by_purpose: CostRow[];
+}
+
+export interface NumberCheck {
+  claim_code?: string;
+  experience_id?: number;
+  text: string;
+  number: string;
+  range: RuneRange;
+  backed: boolean;
+  sources: ProfileSource[];
+}
+
+export interface Offer {
+  id: number;
+  application_id: number;
+  application_status: string;
+  job_type: JobType;
+  kind: string;
+  title: string;
+  company: string;
+  decision: string;
+  deadline?: number;
+  fields: Record<string, OffersField>;
+}
+
+export interface OffersField {
+  text: string;
+  number?: number;
+  unit?: string;
+  at?: number;
+  all_day?: boolean;
+  calculation?: string;
+  estimate?: boolean;
+  sources: OffersSource[];
+  observed_at?: number;
+}
+
+export interface OffersSource {
+  kind: string;
+  message_id?: number;
+  event_id?: number;
+  job_score_id?: number;
+  quote?: string;
+  excerpt?: string;
 }
 
 export interface OnboardingState {
@@ -321,15 +1190,12 @@ export interface OnboardingState {
 }
 
 export interface Options {
-  model: string;
-  deepModel: string;
-  voice: string;
-  question: string;
-  terms: string[];
-  opening: string;
-  asrSilenceMs: number;
-  thinkingPauseMs: number;
-  fillerAfterMs: number;
+  applicationId?: number;
+  maxMinutes?: number;
+  maxCostMicroCny?: number;
+  maxFollowUps?: number;
+  interviewId?: number;
+  microphone?: string;
 }
 
 export interface PDFFont {
@@ -342,6 +1208,13 @@ export interface PDFIssue {
   field?: string;
   itemId?: string;
   missingCharacters?: string;
+}
+
+export interface PDFLine {
+  number: number;
+  text: string;
+  claim_codes: string[];
+  needs_review: boolean;
 }
 
 export interface PDFLink {
@@ -365,6 +1238,13 @@ export interface PDFReadback {
   missingGlyphs: string[];
 }
 
+export interface PDFReview {
+  import_id: number;
+  attachment_id: number;
+  needs_review: boolean;
+  lines: PDFLine[];
+}
+
 export interface PDFTextRun {
   text: string;
   x: number;
@@ -378,9 +1258,23 @@ export interface PDFVerdict {
   issues: PDFIssue[];
 }
 
+export interface PageSize {
+  width: number;
+  height: number;
+}
+
 export interface Part {
   text: string;
   claimId: string;
+}
+
+export type Period = string;
+
+export interface PersonalNote {
+  id: number;
+  summary: string;
+  body?: string;
+  created_at: number;
 }
 
 export interface PlatformStatus {
@@ -399,6 +1293,27 @@ export interface PrefField {
   job_types?: JobType[];
 }
 
+export interface PreviewLine {
+  id: string;
+  positions: Rect[];
+}
+
+export interface PreviewResult {
+  version_id: number;
+  pdf?: string;
+  pages: PageSize[];
+  lines: PreviewLine[];
+  changes: LineChange[];
+  marks: MarkPosition[];
+  template?: string;
+  page_target?: number;
+  density: number;
+  overflow_lines: number;
+  rendering: boolean;
+  master_updated: boolean;
+  render_error?: string;
+}
+
 export interface Price {
   Currency: string;
   InputMicroPerMillion: number;
@@ -413,6 +1328,35 @@ export interface ProfileSource {
   ref: string;
   name: string;
   excerpt: string;
+}
+
+export interface Progress {
+  application_id: number;
+  status: string;
+  mode: string;
+  reason?: string;
+  message?: string;
+  domain?: string;
+  page: number;
+  total_pages?: number;
+  steps: number;
+  max_steps: number;
+  cost_micro_cny: number;
+  next_at?: number;
+  proposal_id?: number;
+  narrative_id?: number;
+  fields: Field[];
+  decisions: DecisionStats;
+  submit_gate?: GateResult;
+}
+
+export interface ProgressCandidate {
+  application_id: number;
+  job_id: number;
+  company: string;
+  role: string;
+  status: ApplyStatus;
+  updated_at: number;
 }
 
 export interface Proposal {
@@ -439,6 +1383,15 @@ export interface ProviderInput {
 
 export type ProviderKind = string;
 
+export interface ProviderStatus {
+  name: string;
+  role: string;
+  today: number;
+  daily_limit: number | null;
+  state: string;
+  detail: string;
+}
+
 export interface ProviderView {
   name: string;
   kind: ProviderKind;
@@ -449,11 +1402,119 @@ export interface ProviderView {
   block_kind: ErrorKind;
 }
 
+export interface Query {
+  keyword: string;
+  city?: string;
+  job_type?: JobType;
+}
+
+export interface Question {
+  id: number;
+  kind: string;
+  origin: string;
+  text: string;
+  answer?: string;
+  mentions: number;
+  claims?: string[];
+  sources?: string[];
+  weak?: boolean;
+}
+
+export interface QuestionDetail {
+  id: number;
+  kind: string;
+  origin: string;
+  text: string;
+  answer?: string;
+  mentions: number;
+  claims?: string[];
+  sources?: string[];
+  weak?: boolean;
+  company_id?: number;
+  role?: string;
+  last_seen_at: number;
+  mentioned_notes: number;
+  latest_source_at?: number;
+  weak_reason?: string;
+  weak_at?: number;
+  source_details: QuestionSource[];
+  claim_details: ClaimLink[];
+}
+
+export interface QuestionFilter {
+  kind?: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface QuestionGroup {
+  kind: string;
+  label: string;
+  count: number;
+}
+
+export interface QuestionInput {
+  application_id?: number;
+  kind: string;
+  text: string;
+  answer: string;
+  sources: string[];
+  claims?: string[];
+}
+
+export interface QuestionReview {
+  index: number;
+  turn: number;
+  experience_id?: number;
+  claim_code?: string;
+  library_id?: number;
+  question: string;
+  answer: string;
+  gap?: string;
+  weak?: boolean;
+}
+
+export interface QuestionSource {
+  origin: string;
+  url?: string;
+  site?: string;
+  title?: string;
+  summary?: string;
+  note_id?: number;
+  application_id?: number;
+  at?: number;
+}
+
+export interface Quota {
+  kind: string;
+  limit: number;
+  used: number;
+  remaining: number;
+}
+
+export interface Range {
+  min: number;
+  max: number;
+}
+
+export interface Recap {
+  asked: string[];
+  weak: string[];
+  revealed: string;
+  skipped?: boolean;
+}
+
+export interface RecapItem {
+  interview_id: number;
+  round?: string;
+  scheduled_at?: number;
+  recap: Recap;
+}
+
 export interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
+  page: number;
+  rect: number[];
 }
 
 export interface RegistryEntry {
@@ -471,6 +1532,13 @@ export interface RegistryField {
   label: string;
   group: string;
   identity: boolean;
+}
+
+export interface Reminder {
+  kind: string;
+  text: string;
+  source: string;
+  job_ids?: number[];
 }
 
 /** RenderAttempt 是一档收紧的结果。 */
@@ -504,6 +1572,29 @@ export interface RenderResponse {
   elapsedMs: number;
 }
 
+export interface ReplyRate {
+  key: string;
+  label: string;
+  target_id?: number;
+  total: number;
+  replied: number;
+  rate: number;
+}
+
+export interface Report {
+  period: Period;
+  start_at?: number;
+  as_of: number;
+  threshold: number;
+  counts: Counts;
+  funnel: FunnelRow[];
+  by_channel: ReplyRate[];
+  by_target: ReplyRate[];
+  monthly_cost: MonthlyCost;
+  upcoming: Upcoming[];
+  feedback?: Feedback;
+}
+
 export interface Resume {
   name: string;
   intent: string;
@@ -515,11 +1606,109 @@ export interface Resume {
   projects: Entry[];
   awards: Entry[];
   skills: ResumeItem[];
+  summary?: ResumeItem[];
+}
+
+export interface ResumeChoice {
+  mode?: string;
+  version_id?: number;
+  pdf_path?: string;
+  pdf_import_id?: number;
+  confirmed?: boolean;
 }
 
 export interface ResumeItem {
   id: string;
   parts: Part[];
+}
+
+export interface ResumeList {
+  master: ResumeMaster | null;
+  tailored: ResumeRow[];
+}
+
+export interface ResumeMaster {
+  id: number;
+  pages: number;
+  updated_at: number;
+}
+
+/** ResumeRow 是列表里的一份定制版：岗位和投递状态跟着版本一起给。 */
+export interface ResumeRow {
+  id: number;
+  job_id: number;
+  company: string;
+  title: string;
+  /** 投递状态；没有投递为空 */
+  status: string;
+  frozen: boolean;
+  /** 还没处理的朱红标记 */
+  marks: number;
+  master_updated: boolean;
+  updated_at: number;
+}
+
+export interface ResumeSource {
+  kind: string;
+  notice: string;
+  application_id?: number;
+  snapshot_id?: number;
+  version?: number;
+  created_at?: number;
+  target_id?: number;
+}
+
+export interface Review {
+  interview_id: number;
+  experiences: ExperienceReview[];
+  questions: QuestionReview[];
+  facts: ClaimCard[];
+  proposal_id?: number;
+  model: string;
+  prompt_version: string;
+}
+
+export interface RuneRange {
+  start: number;
+  end: number;
+}
+
+export interface Schedule {
+  id: number;
+  time: string;
+  rule: string;
+  enabled: boolean;
+}
+
+export interface ScheduleItem {
+  id: number;
+  application_id?: number;
+  kind: string;
+  round?: string;
+  format: string;
+  company?: string;
+  job_title?: string;
+  starts_at: number;
+  ends_at?: number;
+}
+
+export interface ScoreBin {
+  min: number;
+  max: number;
+  count: number;
+}
+
+export interface ScoreDetail {
+  excluded?: Gate[];
+  warnings?: Gate[];
+  resume: Dimension[];
+  target: Dimension[];
+  resume_swing: number;
+  target_swing: number;
+  tags?: string[];
+  claims?: string[];
+  summary: boolean;
+  weights: Weights;
 }
 
 export type SendMode = string;
@@ -548,6 +1737,7 @@ export interface SentenceEvent {
 
 export interface SessionEvent {
   sessionId: string;
+  interviewId: number;
 }
 
 export type SessionKind = string;
@@ -561,6 +1751,60 @@ export interface SettingsView {
   limit_cny: string;
 }
 
+export interface ShieldState {
+  on: boolean;
+  manual: boolean;
+  title: string;
+  starts_at: number;
+  until: number;
+  interview_id?: number;
+  real: boolean;
+}
+
+export interface SignalCard {
+  kind: string;
+  quote?: string;
+  company?: string;
+  role?: string;
+  round?: string;
+  format?: string;
+  place?: string;
+  link_note?: string;
+  url?: string;
+  starts_at?: number;
+  ends_at?: number;
+  deadline?: number;
+  positive_kind?: string;
+  source: SignalSource;
+  candidates: ProgressCandidate[];
+  application_id?: number;
+  from_status?: ApplyStatus;
+  to_status?: ApplyStatus;
+  requires_manual: boolean;
+  reply_allowed: boolean;
+  reply_hint?: string;
+  add_to_agenda: boolean;
+  remind_before_s?: number;
+  agenda_ends_at?: number;
+  conflicts: Conflict[];
+  edits?: SignalEdits;
+}
+
+export interface SignalEdits {
+  round?: string;
+  format?: string;
+  starts_at?: number;
+  ends_at?: number;
+  add_to_agenda?: boolean;
+  remind_before_s?: number;
+}
+
+export interface SignalSource {
+  kind: string;
+  message_id?: number;
+  conversation_id?: number;
+}
+
 export interface Site {
   id: string;
   session: SessionKind;
@@ -570,6 +1814,20 @@ export interface Site {
   fixed: boolean;
 }
 
+export interface Snapshot {
+  id: number;
+  application_id: number;
+  kind: string;
+  origin: string;
+  version: number;
+  sha256: string;
+  has_redacted_text: boolean;
+  has_typst_source: boolean;
+  template_version?: string;
+  engine_version?: string;
+  created_at: number;
+}
+
 export type Source = string;
 
 export type SourceKind = string;
@@ -577,6 +1835,23 @@ export type SourceKind = string;
 export interface Span {
   start: number;
   end: number;
+}
+
+export interface SpokenLine {
+  speaker: string;
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  turn: number;
+  index: number;
+  interrupted?: boolean;
+  transition?: boolean;
+}
+
+export interface StartResult {
+  sessionId: string;
+  interviewId: number;
+  state: string;
 }
 
 export interface State {
@@ -592,12 +1867,29 @@ export type Status = string;
 
 export interface StopEvent {
   sessionId: string;
+  interviewId: number;
   utteranceId: string;
   reason: string;
 }
 
 export interface StopResult {
   pending: SendRequest[];
+}
+
+export interface Summary {
+  id: number;
+  job_id: number;
+  target_id: number;
+  resume_version_id: number | null;
+  channel: string;
+  status: ApplyStatus;
+  applied_at: number | null;
+  created_at: number;
+  updated_at: number;
+  title: string;
+  company: string;
+  url?: string;
+  platform: string;
 }
 
 /** SystemInfo describes the machine the app runs on. */
@@ -688,55 +1980,94 @@ export type Tier = string;
 
 export interface Timing {
   sessionId: string;
+  interviewId: number;
   roundId: string;
-  utteranceId: string;
+  utteranceId?: string;
   saidDoneMs: number;
-  transcriptFinalMs: number;
-  redactionUs: number;
-  modelFirstMs: number;
-  firstClauseMs: number;
-  synthesisFirstMs: number;
-  confirmedMs: number;
-  fillerFirstMs: number;
-  playbackMs: number;
-  playbackFiller: boolean;
+  transcriptFinalMs?: number;
+  transitionFirstMs?: number;
+  questionFirstMs?: number;
+  transitionFirstPcmDelayMs?: number;
+  questionFirstPcmDelayMs?: number;
+  transitionPlaybackMs?: number;
+  questionPlaybackMs?: number;
   reason: string;
+}
+
+export interface Transcript {
+  interview_id: number;
+  lines: SpokenLine[];
 }
 
 export interface TranscriptEvent {
   sessionId: string;
+  interviewId: number;
   roundId: string;
   itemId: string;
   who: string;
   text: string;
   final: boolean;
+  interrupted?: boolean;
+}
+
+export interface TurnResult {
+  turn: number;
+  done: boolean;
+  reason?: string;
 }
 
 export type Type = string;
 
-export interface Usage {
-  input: number;
-  output: number;
-  cached: number;
-  reasoning: number;
-  total: number;
-  reported: boolean;
+export interface Upcoming {
+  id: number;
+  kind: string;
+  title: string;
+  starts_at: number;
+  ends_at?: number;
+  all_day: boolean;
+  application_id?: number;
+  job_id?: number;
+  interview_id?: number;
 }
 
 export interface UsageEvent {
   sessionId: string;
+  interviewId: number;
   roundId?: string;
-  attemptId?: string;
+  attemptId: string;
   service: string;
+  provider: string;
   billing: string;
   cancelled: boolean;
   reported: boolean;
-  tokens: Usage;
-  durationSeconds?: number;
-  characters?: number;
+  inputTokens: number;
+  outputTokens: number;
+  inputAudioTokens: number;
+  outputAudioTokens: number;
+  costMicroCny: number | null;
+  totalVoiceMicroCny: number;
 }
 
 export type Use = string;
+
+export interface Versions {
+  kind: string;
+  selected_id: number | null;
+  items: Snapshot[];
+}
+
+export interface WebStatus {
+  providers: ProviderStatus[];
+}
+
+/** Weights 返回维度表和当前权重（缺的按 1）；改了由打分排重算（JOB-16）。 */
+export interface WeightSettings {
+  resume: DimensionDef[];
+  target: DimensionDef[];
+  weights: Weights;
+}
+
+export type Weights = Record<string, number>;
 
 // ---- Services ----
 
@@ -868,6 +2199,228 @@ export const Background = {
   status: bind<[], TasksStatus>("Background.Status", () => []),
 } as const;
 
+/** JobsBinding 给岗位页和设置 ·「岗位与打分」用（第 8 步 J、R、S）。列表和详情读当前求职方向的最新分数。 */
+export const Jobs = {
+  /** AddEval 把你纠正后的分数连同当时的输入和模型输出存进评测集（JOB-21），返回已存条数。 */
+  addEval: bind<[EvalInput], EvalStatus>("Jobs.AddEval", (input: EvalInput) => [input]),
+  addSite: bind<[CareerSite], void>("Jobs.AddSite", (site: CareerSite) => [site]),
+  collectNow: bind<[], number>("Jobs.CollectNow", () => []),
+  collectSettings: bind<[], CollectSettings>("Jobs.CollectSettings", () => []),
+  dismiss: bind<[number], void>("Jobs.Dismiss", (id: number) => [id]),
+  get: bind<[number], JobDetail>("Jobs.Get", (id: number) => [id]),
+  /** ImportCSV 选一个 CSV 导入岗位（JOB-19）；取消选择时返回空结果。 */
+  importCSV: bind<[], ImportResult | null>("Jobs.ImportCSV", () => []),
+  list: bind<[Filter], Group[]>("Jobs.List", (filter: Filter) => [filter]),
+  /** OpenSource 在 App 的浏览器窗口里打开岗位原网页：BOSS 用 BOSS 的会话，网申系统和官网用「官网与网申」的会话。 */
+  openSource: bind<[string], void>("Jobs.OpenSource", (address: string) => [address]),
+  /** PageIsJob 判断浏览器窗口当前页是不是岗位详情：先看地址（网申系统、BOSS 详情），认不出再读页面里的 JobPosting。 */
+  pageIsJob: bind<[], boolean>("Jobs.PageIsJob", () => []),
+  removeSite: bind<[string], void>("Jobs.RemoveSite", (address: string) => [address]),
+  /** Rescore 按当前方向同步重打一次（新增一行，留历史）。 */
+  rescore: bind<[number], void>("Jobs.Rescore", (id: number) => [id]),
+  restore: bind<[number], void>("Jobs.Restore", (id: number) => [id]),
+  /** SaveCurrentPage 读当前页的岗位并收进岗位库（只读页面，不点任何按钮），返回岗位编号。新加的会自动打分。 */
+  saveCurrentPage: bind<[], number>("Jobs.SaveCurrentPage", () => []),
+  setCollectTime: bind<[string], void>("Jobs.SetCollectTime", (at: string) => [at]),
+  setDailyPages: bind<[number], void>("Jobs.SetDailyPages", (pages: number) => [pages]),
+  setQueries: bind<[Query[]], void>("Jobs.SetQueries", (queries: Query[]) => [queries]),
+  setWeights: bind<[Weights], void>("Jobs.SetWeights", (weights: Weights) => [weights]),
+  /** ShowJob 在主窗口打开这个岗位（浏览器窗口里点「已收进」时用）。 */
+  showJob: bind<[number], void>("Jobs.ShowJob", (id: number) => [id]),
+  sites: bind<[], CareerSite[]>("Jobs.Sites", () => []),
+  star: bind<[number], void>("Jobs.Star", (id: number) => [id]),
+  starCompany: bind<[number], void>("Jobs.StarCompany", (id: number) => [id]),
+  touch: bind<[number], void>("Jobs.Touch", (id: number) => [id]),
+  unstar: bind<[number], void>("Jobs.Unstar", (id: number) => [id]),
+  unstarCompany: bind<[number], void>("Jobs.UnstarCompany", (id: number) => [id]),
+  weights: bind<[], WeightSettings>("Jobs.Weights", () => []),
+} as const;
+
+/** WebBinding 给设置 ·「联网与工具」和助手回答里的引用用（第 8 步 W）。 */
+export const Web = {
+  citation: bind<[number], Citation>("Web.Citation", (id: number) => [id]),
+  clearAnySearchKey: bind<[], void>("Web.ClearAnySearchKey", () => []),
+  /** OpenOfficialPage 用系统浏览器打开小提示里的官方页面。 */
+  openOfficialPage: bind<[string], void>("Web.OpenOfficialPage", (key: string) => [key]),
+  setAnySearchKey: bind<[string], void>("Web.SetAnySearchKey", (key: string) => [key]),
+  status: bind<[], WebStatus>("Web.Status", () => []),
+} as const;
+
+export const Resume = {
+  confirmClaim: bind<[number, ClaimConfirmation], void>("Resume.ConfirmClaim", (id: number, confirmation: ClaimConfirmation) => [id, confirmation]),
+  final: bind<[number, string], FinalResult>("Resume.Final", (id: number, name: string) => [id, name]),
+  /** LineClaims 列出这一行引用的要点和当前文字（只在本机，不经模型）。 */
+  lineClaims: bind<[number, string], LineClaim[]>("Resume.LineClaims", (id: number, lineID: string) => [id, lineID]),
+  /** List 是当前方向的母版和定制版本，新的在前。 */
+  list: bind<[], ResumeList>("Resume.List", () => []),
+  preview: bind<[number], PreviewResult>("Resume.Preview", (id: number) => [id]),
+  releaseOnce: bind<[number, MarkRef], void>("Resume.ReleaseOnce", (id: number, mark: MarkRef) => [id, mark]),
+  returnOriginal: bind<[number, string], void>("Resume.ReturnOriginal", (id: number, lineID: string) => [id, lineID]),
+  setFormat: bind<[number, string, number], void>("Resume.SetFormat", (id: number, template: string, pages: number) => [id, template, pages]),
+  syncMaster: bind<[number], void>("Resume.SyncMaster", (id: number) => [id]),
+  /** Tailor 为这个岗位排一个定制简历任务，返回任务编号（岗位页「定制简历」）。 */
+  tailor: bind<[number], number>("Resume.Tailor", (jobID: number) => [jobID]),
+  templates: bind<[], FormatOption[]>("Resume.Templates", () => []),
+} as const;
+
+export const Applications = {
+  /** Add 是「添加投递」：结果的 kind 决定页面下一步（请贴 JD、补公司岗位、选更新已有或新建、核对 PDF、已添加）。 */
+  add: bind<[AddInput], AddResult>("Applications.Add", (in_: AddInput) => [in_]),
+  automationSettings: bind<[], AutomationSettings>("Applications.AutomationSettings", () => []),
+  /** BeforeApply 是投之前的提醒（限投、锁定其他岗位、内推码快过期）。 */
+  beforeApply: bind<[number], Reminder[]>("Applications.BeforeApply", (jobID: number) => [jobID]),
+  /** ChoosePDF 选一份已经投出去的简历 PDF（补录时用）；取消返回空串。 */
+  choosePDF: bind<[], string>("Applications.ChoosePDF", () => []),
+  detail: bind<[number], ApplicationsDetail>("Applications.Detail", (id: number) => [id]),
+  jevStatus: bind<[], JevStatus>("Applications.JevStatus", () => []),
+  /** List 是当前方向的全部投递，新的在前（页面按状态分组）。 */
+  list: bind<[], Summary[]>("Applications.List", () => []),
+  /** OpenSnapshot 用系统默认的程序打开一份快照（PDF 用预览，JD 和表单用文本）。 */
+  openSnapshot: bind<[number, number, string], void>("Applications.OpenSnapshot", (id: number, snapshotID: number, kind: string) => [id, snapshotID, kind]),
+  quota: bind<[string], Quota>("Applications.Quota", (kind: string) => [kind]),
+  /** RemoveJevKey 删掉本机的 key；网申级别若是 3，降回 1（没有 Jev 闸门不能自动提交）。 */
+  removeJevKey: bind<[], void>("Applications.RemoveJevKey", () => []),
+  /** SaveJevKey 把 key 写进 0600 的 secrets.json；不进数据库和日志，不调 Jev 校验（校验要花钱）。 */
+  saveJevKey: bind<[string], JevStatus>("Applications.SaveJevKey", (key: string) => [key]),
+  selectSnapshot: bind<[number, string, number], void>("Applications.SelectSnapshot", (id: number, kind: string, snapshotID: number) => [id, kind, snapshotID]),
+  setAutomation: bind<[Automation], void>("Applications.SetAutomation", (levels: Automation) => [levels]),
+  setQuota: bind<[string, number], void>("Applications.SetQuota", (kind: string, limit: number) => [kind, limit]),
+  /** StartApply 是投递详情的「网申」：你点了就排一份网申任务（级别 1：填到提交前停下，由你点提交）。 */
+  startApply: bind<[number], void>("Applications.StartApply", (id: number) => [id]),
+  updateStatus: bind<[number, ApplyStatus, string, number], void>("Applications.UpdateStatus", (id: number, status: ApplyStatus, quote: string, appliedAt: number) => [id, status, quote, appliedAt]),
+} as const;
+
+/** ApplyBinding 是填表面板的「Apply」。 */
+export const Apply = {
+  approveDomain: bind<[number, string], void>("Apply.ApproveDomain", (id: number, domain: string) => [id, domain]),
+  /** ConfirmSubmission 是「标为已投递」：冻结快照、记已投递。 */
+  confirmSubmission: bind<[number], Progress>("Apply.ConfirmSubmission", (id: number) => [id]),
+  /** Current 是浏览器窗口当前这一页的网申；这一页不是网申时返回空。 */
+  current: bind<[], ApplyPanel | null>("Apply.Current", () => []),
+  /** MarkSubmitted 是「我已提交」：打开确认卡（冻结 JD、简历和表单要你确认）。 */
+  markSubmitted: bind<[number], Progress>("Apply.MarkSubmitted", (id: number) => [id]),
+  resume: bind<[number], void>("Apply.Resume", (id: number) => [id]),
+} as const;
+
+/** NoticesBinding 给页面：看过「待处理」时熄灭红点；隐私设置里的「通知中显示 HR 消息原文」。 */
+export const Notices = {
+  seen: bind<[], void>("Notices.Seen", () => []),
+  setShowBody: bind<[boolean], void>("Notices.SetShowBody", (on: boolean) => [on]),
+  showBody: bind<[], boolean>("Notices.ShowBody", () => []),
+} as const;
+
+export const Mail = {
+  add: bind<[AccountInput], Account>("Mail.Add", (in_: AccountInput) => [in_]),
+  collectNow: bind<[number], number>("Mail.CollectNow", (id: number) => [id]),
+  delete: bind<[number], void>("Mail.Delete", (id: number) => [id]),
+  list: bind<[], Account[]>("Mail.List", () => []),
+} as const;
+
+export const Agenda = {
+  add: bind<[ManualAgenda], number>("Agenda.Add", (item: ManualAgenda) => [item]),
+  /** AddForCard 是进度卡片里「补录这份投递」：没有对得上的投递时先建一份。 */
+  addForCard: bind<[number, BackfillInput], Application>("Agenda.AddForCard", (proposalID: number, in_: BackfillInput) => [proposalID, in_]),
+  delete: bind<[number], void>("Agenda.Delete", (id: number) => [id]),
+  /** FromText 是截图识别：界面在本机识别出文字后交给这里出一张待处理卡片（PRG-16）。 */
+  fromText: bind<[string, number], number>("Agenda.FromText", (text: string, conversationID: number) => [text, conversationID]),
+  get: bind<[number], AgendaItem>("Agenda.Get", (id: number) => [id]),
+  /** Message 打开日程或进度卡片的来源原文（只在本机显示）。 */
+  message: bind<[number], MessageSource>("Agenda.Message", (id: number) => [id]),
+  month: bind<[number], AgendaRange>("Agenda.Month", (anchorMs: number) => [anchorMs]),
+  move: bind<[number, number, number | null], void>("Agenda.Move", (id: number, startsAt: number, endsAt: number | null) => [id, startsAt, endsAt]),
+  /** PreviewSignal 是进度卡片「修改」时的预览：选了哪份投递、改了时间后的新状态和冲突。 */
+  previewSignal: bind<[number, number, SignalEdits | null], SignalCard>("Agenda.PreviewSignal", (proposalID: number, applicationID: number, edits: SignalEdits | null) => [proposalID, applicationID, edits]),
+  /** Recognize 在本机识别截图里的文字（PRG-16）：图片不发给任何服务，识别结果按外部内容处理。 */
+  recognize: bind<[string], string>("Agenda.Recognize", (imageBase64: string) => [imageBase64]),
+  setDone: bind<[number, boolean], void>("Agenda.SetDone", (id: number, done: boolean) => [id, done]),
+  setShield: bind<[number, boolean], void>("Agenda.SetShield", (id: number, enabled: boolean) => [id, enabled]),
+  week: bind<[number], AgendaRange>("Agenda.Week", (anchorMs: number) => [anchorMs]),
+} as const;
+
+export const Shield = {
+  end: bind<[], void>("Shield.End", () => []),
+  extend: bind<[number], void>("Shield.Extend", (minutes: number) => [minutes]),
+  /** Start 手动打开，到 untilMs 自动关。 */
+  start: bind<[number], void>("Shield.Start", (untilMs: number) => [untilMs]),
+  state: bind<[], ShieldState>("Shield.State", () => []),
+} as const;
+
+export const Offers = {
+  closeoutCard: bind<[number], number>("Offers.CloseoutCard", (planID: number) => [planID]),
+  closeoutResult: bind<[number], CloseoutResult>("Offers.CloseoutResult", (planID: number) => [planID]),
+  compare: bind<[JobType, number], Comparison>("Offers.Compare", (jobType: JobType, targetID: number) => [jobType, targetID]),
+  editField: bind<[number, string, string], Offer>("Offers.EditField", (offerID: number, key: string, text: string) => [offerID, key, text]),
+  prepareCloseout: bind<[number], number>("Offers.PrepareCloseout", (offerID: number) => [offerID]),
+} as const;
+
+export const Dashboard = {
+  setThreshold: bind<[number], void>("Dashboard.SetThreshold", (score: number) => [score]),
+  summary: bind<[Period], Report>("Dashboard.Summary", (period: Period) => [period]),
+} as const;
+
+export const Interviews = {
+  brief: bind<[number], Brief | null>("Interviews.Brief", (applicationID: number) => [applicationID]),
+  captureFact: bind<[number, string, string], number>("Interviews.CaptureFact", (id: number, claimCode: string, quote: string) => [id, claimCode, quote]),
+  consistency: bind<[number], Difference[]>("Interviews.Consistency", (applicationID: number) => [applicationID]),
+  coverage: bind<[number], CoverageItem[]>("Interviews.Coverage", (id: number) => [id]),
+  end: bind<[number, string], void>("Interviews.End", (id: number, reason: string) => [id, reason]),
+  enqueueBrief: bind<[number, number | null], number>("Interviews.EnqueueBrief", (applicationID: number, interviewID: number | null) => [applicationID, interviewID]),
+  estimate: bind<[number], number>("Interviews.Estimate", (id: number) => [id]),
+  /** Mocks 是面试页「模拟记录」：新到旧。 */
+  mocks: bind<[], MockRecord[]>("Interviews.Mocks", () => []),
+  practice: bind<[number, number, MockOptions], number>("Interviews.Practice", (id: number, index: number, opts: MockOptions) => [id, index, opts]),
+  /** PracticeQuestion 是面经题目页的「练习此题」：用题库里这道题开一场单题练习。 */
+  practiceQuestion: bind<[number, number, MockOptions], number>("Interviews.PracticeQuestion", (applicationID: number, questionID: number, opts: MockOptions) => [applicationID, questionID, opts]),
+  prepare: bind<[MockOptions], number>("Interviews.Prepare", (opts: MockOptions) => [opts]),
+  recap: bind<[number], Recap | null>("Interviews.Recap", (id: number) => [id]),
+  review: bind<[number], Review | null>("Interviews.Review", (id: number) => [id]),
+  saveRecap: bind<[number, Recap], void>("Interviews.SaveRecap", (id: number, recap: Recap) => [id, recap]),
+  switchToText: bind<[number], void>("Interviews.SwitchToText", (id: number) => [id]),
+  transcript: bind<[number], Transcript>("Interviews.Transcript", (id: number) => [id]),
+  /** Turn 交一段打字回答（空回答开场）；面试官的句子边出边发 interview:sentence。 */
+  turn: bind<[number, Answer], TurnResult>("Interviews.Turn", (id: number, answer: Answer) => [id, answer]),
+  upcoming: bind<[number, number], ScheduleItem[]>("Interviews.Upcoming", (fromMs: number, untilMs: number) => [fromMs, untilMs]),
+} as const;
+
+export const Library = {
+  addAnswer: bind<[AnswerInput], number>("Library.AddAnswer", (input: AnswerInput) => [input]),
+  addQuestion: bind<[QuestionInput], number>("Library.AddQuestion", (input: QuestionInput) => [input]),
+  applications: bind<[number], ApplicationSummary[]>("Library.Applications", (targetID: number) => [targetID]),
+  brief: bind<[number], ApplicationBrief>("Library.Brief", (applicationID: number) => [applicationID]),
+  deleteQuestion: bind<[number], void>("Library.DeleteQuestion", (id: number) => [id]),
+  groups: bind<[], QuestionGroup[]>("Library.Groups", () => []),
+  importPersonal: bind<[number, string], number>("Library.ImportPersonal", (applicationID: number, raw: string) => [applicationID, raw]),
+  markWeak: bind<[number[]], void>("Library.MarkWeak", (ids: number[]) => [ids]),
+  personalNotes: bind<[number], PersonalNote[]>("Library.PersonalNotes", (applicationID: number) => [applicationID]),
+  question: bind<[number], QuestionDetail>("Library.Question", (id: number) => [id]),
+  questions: bind<[QuestionFilter], QuestionDetail[]>("Library.Questions", (filter: QuestionFilter) => [filter]),
+  refresh: bind<[number], number>("Library.Refresh", (applicationID: number) => [applicationID]),
+  updateQuestion: bind<[number, QuestionInput], void>("Library.UpdateQuestion", (id: number, input: QuestionInput) => [id, input]),
+} as const;
+
+export const GitHub = {
+  /** Accept 写入勾选的要点（下标从 0 开始）。 */
+  accept: bind<[number, number[]], void>("GitHub.Accept", (id: number, indexes: number[]) => [id, indexes]),
+  /** AcceptUnbacked 是「数字没找到出处」卡片的「已补充」：要点已有可作证的出处才完成。 */
+  acceptUnbacked: bind<[number, number], Proposal>("GitHub.AcceptUnbacked", (cardID: number, updatedAt: number) => [cardID, updatedAt]),
+  /** Connect 校验通过才保存令牌。令牌只经过这一个参数，不写日志。 */
+  connect: bind<[string], GitHubStatus>("GitHub.Connect", (token: string) => [token]),
+  disconnect: bind<[], void>("GitHub.Disconnect", () => []),
+  draft: bind<[number], GitHubDraft | null>("GitHub.Draft", (id: number) => [id]),
+  /** Estimate 提取前的报价（COST-10）：最多花多少、本月还剩多少；你确认后界面才调 Extract。 */
+  estimate: bind<[number], GitHubEstimate>("GitHub.Estimate", (id: number) => [id]),
+  extract: bind<[number], number>("GitHub.Extract", (id: number) => [id]),
+  /** Refresh 重新拉 GitHub 上的仓库列表。限频时已取得的部分照样落库，错误照样返回。 */
+  refresh: bind<[], GitHubRepo[]>("GitHub.Refresh", () => []),
+  repos: bind<[], GitHubRepo[]>("GitHub.Repos", () => []),
+  select: bind<[number, boolean, boolean], GitHubSelection>("GitHub.Select", (id: number, on: boolean, confirmed: boolean) => [id, on, confirmed]),
+  skip: bind<[number], void>("GitHub.Skip", (id: number) => [id]),
+  status: bind<[], GitHubStatus>("GitHub.Status", () => []),
+  sync: bind<[number], GitHubRepo>("GitHub.Sync", (id: number) => [id]),
+  /** Upload 选一个项目压缩包，解到新目录登记成「上传的项目」。取消返回 nil。 */
+  upload: bind<[], GitHubRepo | null>("GitHub.Upload", () => []),
+} as const;
+
 /**
  * BrowserBinding 是给界面的「Browser」：宿主自己的方法（窗口、站点、地址栏、复制模式、设置）
  * 再加一个系统版本提示（BRW-02）。
@@ -889,7 +2442,7 @@ export const Browser = {
   searchEngine: bind<[], string>("Browser.SearchEngine", () => []),
   setFileDragSlots: bind<[FileDragSlot[]], void>("Browser.SetFileDragSlots", (arg0: FileDragSlot[]) => [arg0]),
   setSearchEngine: bind<[string], void>("Browser.SetSearchEngine", (arg0: string) => [arg0]),
-  setSlot: bind<[Rect], void>("Browser.SetSlot", (arg0: Rect) => [arg0]),
+  setSlot: bind<[HostRect], void>("Browser.SetSlot", (arg0: HostRect) => [arg0]),
   show: bind<[], void>("Browser.Show", () => []),
   sites: bind<[], Site[]>("Browser.Sites", () => []),
   state: bind<[], State>("Browser.State", () => []),
@@ -910,9 +2463,14 @@ export const Voice = {
   answerDone: bind<[string], void>("Voice.AnswerDone", (arg0: string) => [arg0]),
   markPlayback: bind<[string, string, number], void>("Voice.MarkPlayback", (arg0: string, arg1: string, arg2: number) => [arg0, arg1, arg2]),
   markPlaybackDone: bind<[string, string], void>("Voice.MarkPlaybackDone", (arg0: string, arg1: string) => [arg0, arg1]),
+  markPlaybackDoneAt: bind<[string, string, number], void>("Voice.MarkPlaybackDoneAt", (arg0: string, arg1: string, arg2: number) => [arg0, arg1, arg2]),
+  prepare: bind<[Options], Estimate>("Voice.Prepare", (arg0: Options) => [arg0]),
   pushAudio: bind<[string, string], void>("Voice.PushAudio", (arg0: string, arg1: string) => [arg0, arg1]),
+  speechStarted: bind<[string], void>("Voice.SpeechStarted", (arg0: string) => [arg0]),
   start: bind<[Options], string>("Voice.Start", (arg0: Options) => [arg0]),
+  startPrepared: bind<[number, string], StartResult>("Voice.StartPrepared", (arg0: number, arg1: string) => [arg0, arg1]),
   stop: bind<[string], void>("Voice.Stop", (arg0: string) => [arg0]),
+  useText: bind<[string], void>("Voice.UseText", (arg0: string) => [arg0]),
 } as const;
 
 // ---- Events ----
@@ -928,6 +2486,8 @@ export const events = {
   browserState: event<State>("browser:state"),
   /** dataChanged 告诉界面哪张表的哪条变了，界面按表名让对应的查询失效重取；id 为 0 表示整表。 */
   dataChanged: event<Change>("data:changed"),
+  shieldChanged: event<ShieldState>("shield:changed"),
+  interviewSentence: event<InterviewSentence>("interview:sentence"),
   voiceReady: event<SessionEvent>("voice:ready"),
   voiceTranscript: event<TranscriptEvent>("voice:transcript"),
   voiceAudio: event<AudioEvent>("voice:audio"),
@@ -935,6 +2495,8 @@ export const events = {
   voiceTiming: event<Timing>("voice:timing"),
   voiceError: event<ErrorEvent>("voice:error"),
   voiceUsage: event<UsageEvent>("voice:usage"),
+  voiceEnded: event<EndEvent>("voice:ended"),
+  voiceExamine: event<ExamineEvent>("voice:examine"),
   /** shellOpen 让主窗口的页面去某处：路由（如 "/inbox"）或 "assistant"（打开助手浮窗）。托盘菜单用。 */
   shellOpen: event<string>("shell:open"),
 } as const;

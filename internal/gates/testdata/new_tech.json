@@ -1,0 +1,155 @@
+{
+  "mark": [
+    {
+      "name": "JD独有",
+      "input": {
+        "text": "使用 Kafka 处理消息",
+        "original": "使用 RabbitMQ 处理消息",
+        "jd": "熟悉 Kafka"
+      },
+      "want": "Kafka"
+    },
+    {
+      "name": "同履历其他经历不算",
+      "input": {
+        "text": "将缓存迁移到 Redis",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "维护数据库索引",
+            "involvement": "",
+            "experience": "使用 PostgreSQL 检查慢查询"
+          }
+        ]
+      },
+      "want": "Redis"
+    },
+    {
+      "name": "点号名称仍要依据",
+      "input": {
+        "text": "采用 Node.js 搭建接口",
+        "original": "用 Go 实现接口"
+      },
+      "want": "Node.js"
+    },
+    {
+      "name": "小写别名仍要依据",
+      "input": {
+        "text": "基于 k8s 部署服务",
+        "original": "在虚拟机部署服务"
+      },
+      "want": "k8s"
+    },
+    {
+      "name": "英文技术混合大小写",
+      "input": {
+        "text": "接入 OpenTelemetry 做链路统计",
+        "original": "接入 Prometheus 记录指标"
+      },
+      "want": "OpenTelemetry"
+    },
+    {
+      "name": "中文技术名",
+      "input": {
+        "text": "引入向量数据库做相似查询",
+        "original": "维护关系数据库"
+      },
+      "want": "向量数据库"
+    },
+    {
+      "name": "技术词边界",
+      "input": {
+        "text": "使用 Java 做联调",
+        "original": "用 JavaScript 做页面联调"
+      },
+      "want": "Java"
+    },
+    {
+      "name": "新技术词形识别",
+      "input": {
+        "text": "基于 BrightStore 做缓存拓展",
+        "original": "完成缓存升级"
+      },
+      "want": "BrightStore"
+    },
+    {
+      "name": "全角原词定位",
+      "input": {
+        "text": "😊使用 Ｒｅｄｉｓ 辅助排查",
+        "original": "排查服务日志"
+      },
+      "want": "Ｒｅｄｉｓ"
+    }
+  ],
+  "allow": [
+    {
+      "name": "同一经历其他要点",
+      "input": {
+        "text": "用 Redis 缓存查询结果",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "减少重复查询",
+            "involvement": "",
+            "experience": "使用 Redis 缓存查询结果"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Go和golang同义",
+      "input": {
+        "text": "使用 Go 编写压力脚本",
+        "original": "用 golang 编写压力脚本"
+      }
+    },
+    {
+      "name": "Kubernetes与k8s同义",
+      "input": {
+        "text": "通过 Kubernetes 部署服务",
+        "original": "用 K8S 发布服务"
+      }
+    },
+    {
+      "name": "大小写和点号",
+      "input": {
+        "text": "使用 Node.js 开发校验器",
+        "original": "用 NODEJS 开发校验器"
+      }
+    },
+    {
+      "name": "点号词不误认为网址",
+      "input": {
+        "text": "使用 .NET 维护客户端",
+        "original": "维护 dotnet 客户端"
+      }
+    },
+    {
+      "name": "服务架构确认",
+      "input": {
+        "text": "使用服务网格观察调用链",
+        "original": "维护服务网格监控"
+      }
+    },
+    {
+      "name": "专业缩写不判成技术栈",
+      "input": {
+        "text": "记录接口的 P95 延迟和 QPS",
+        "original": "完成接口压测"
+      }
+    },
+    {
+      "name": "长词有出处",
+      "input": {
+        "text": "接入 PostgreSQL 数据源",
+        "original": "接入 pgsql 数据源"
+      }
+    },
+    {
+      "name": "技术名称只出现在完整网址",
+      "input": {
+        "text": "项目主页是 https://github.com/username/kafka"
+      }
+    }
+  ]
+}

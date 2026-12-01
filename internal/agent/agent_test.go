@@ -14,10 +14,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"cv/internal/agent/agentapi"
 	"cv/internal/agent/compact"
 	"cv/internal/core/llmcall"
 	"cv/internal/core/proposals"
 	"cv/internal/ipc"
+	"cv/internal/jobs"
 	"cv/internal/llm"
 	"cv/internal/llm/faux"
 	"cv/internal/llm/redact"
@@ -580,11 +582,17 @@ func TestTreeExternalAndToolCatalog(t *testing.T) {
 	if externalCount != 1 {
 		t.Fatalf("外部内容块数目：%d", externalCount)
 	}
-	want := []string{"jobs.search", "jobs.get", "apps.list", "apps.get", "interviews.list", "offers.list",
+	want := []string{"jobs.search", "jobs.get", "web.search", "web.fetch", "jobs.import", "jobs.collect", "rank.score",
+		"applications.add", "resume.tailor", "apply.start", "outreach.greet", "apps.list", "apps.get", "interviews.list", "offers.list",
 		"profile.claims", "usage.summary", "tasks.list", "guide.read", "memory.search", "memory.read",
 		"propose.change", "propose.application", "propose.progress", "schedule.create"}
 	f.a.deps.Memory = struct{ memory.Store }{}
-	if !slices.Equal(ToolNames(), want) || len(f.a.IPCMethods()) != len(want)+1 {
+	f.a.deps.Web = struct{ WebTools }{}
+	f.a.deps.JobScorer = struct{ jobs.Scorer }{}
+	f.a.deps.CurrentTarget = func(context.Context) (int64, error) { return 1, nil }
+	f.a.deps.Applications = struct{ ApplicationTools }{}
+	f.a.deps.EnqueueGreetingDraft = func(context.Context, GreetingRequest, string) (int64, error) { return 1, nil }
+	if !slices.Equal(ToolNames(), want) || !slices.Equal(agentapi.ToolNames(), want) || len(f.a.IPCMethods()) != len(want)+1 {
 		t.Fatalf("对外的工具目录变化：%v", ToolNames())
 	}
 	for _, entry := range toolTable {
@@ -601,8 +609,31 @@ func TestTreeExternalAndToolCatalog(t *testing.T) {
 			}
 			continue
 		}
+		if entry.definition.Name == "applications.progress" {
+			if entry.parallel || entry.rerun || !entry.end || !entry.modelOnly {
+				t.Fatal("进度卡片需要核对本轮用户原话，再结束助手轮次等待确认")
+			}
+			continue
+		}
 		if !slices.Contains(want, entry.definition.Name) {
 			t.Fatalf("有未经列明的新工具：%s", entry.definition.Name)
+		}
+		switch entry.definition.Name {
+		case "web.search", "web.fetch":
+			if !entry.parallel || entry.rerun || entry.end || entry.modelOnly {
+				t.Fatal("联网读取可并行，崩溃后应由用户选择是否重新请求")
+			}
+			continue
+		case "jobs.import", "rank.score":
+			if entry.parallel || entry.rerun || entry.end || entry.modelOnly {
+				t.Fatal("岗位写入和打分要串行完成，崩溃后不能自动重跑")
+			}
+			continue
+		case "jobs.collect", "applications.add", "resume.tailor", "outreach.greet":
+			if entry.parallel || !entry.rerun || entry.end || entry.modelOnly {
+				t.Fatal("可以重试的写入工具须串行，并按调用编号去重")
+			}
+			continue
 		}
 		if entry.end == entry.parallel || entry.parallel != entry.rerun {
 			t.Fatalf("工具调度约定变化：%s", entry.definition.Name)

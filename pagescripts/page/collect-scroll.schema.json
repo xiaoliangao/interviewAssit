@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "properties": {
+    "can_scroll": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "can_scroll"
+  ],
+  "additionalProperties": false
+}

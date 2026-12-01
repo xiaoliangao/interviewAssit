@@ -125,7 +125,7 @@ func Open(ctx context.Context, dataDir string) (_ *DB, err error) {
 	}, nil
 }
 
-const latestMigration = 2
+const latestMigration = 5
 
 func upgrade(ctx context.Context, writer *sql.DB, layout Layout, existing bool) error {
 	source, err := fs.Sub(migrations, "migrations")

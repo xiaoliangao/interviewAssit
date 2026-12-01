@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"cv/internal/agent/agentapi"
 	"cv/internal/core/proposals"
 	"cv/internal/llm"
 	"cv/internal/llm/redact"
@@ -21,14 +22,16 @@ import (
 )
 
 type tool struct {
-	definition llm.ToolDefinition
-	schema     *jsonschema.Schema
-	parallel   bool
-	rerun      bool
-	end        bool
-	modelOnly  bool
-	memory     bool
-	run        func(context.Context, *Agent, invocation) (toolOutput, error)
+	definition       llm.ToolDefinition
+	schema           *jsonschema.Schema
+	parallel         bool
+	rerun            bool
+	end              bool
+	modelOnly        bool
+	memory           bool
+	available        func(Deps) bool
+	keepPlaceholders bool
+	run              func(context.Context, *Agent, invocation) (toolOutput, error)
 }
 
 type invocation struct {
@@ -36,6 +39,9 @@ type invocation struct {
 	CallKey        string
 	Args           json.RawMessage
 	UserItemID     int64
+	TaskID         int64
+	TraceID        string
+	Background     bool
 }
 
 type toolOutput struct {
@@ -55,9 +61,9 @@ type queryArgs struct {
 	Name          string `json:"name"`
 }
 
-var toolTable = buildToolTable()
+var toolTable = buildToolTable(false)
 
-func buildToolTable() []tool {
+func buildToolTable(withLibrary bool) []tool {
 	id := map[string]any{"type": "integer", "minimum": 1}
 	str := map[string]any{"type": "string", "minLength": 1}
 	limit := map[string]any{"type": "integer", "minimum": 1, "maximum": 100}
@@ -78,24 +84,34 @@ func buildToolTable() []tool {
 	rule := map[string]any{"type": "string", "pattern": "^daily ([01][0-9]|2[0-3]):[0-5][0-9]$"}
 
 	definitions := []tool{
-		readTool("jobs.search", "按关键词查岗位。返回岗位编号和摘要字段。", map[string]any{"query": str, "limit": limit}, "query"),
-		readTool("jobs.get", "按编号读取岗位及已解析的 JD 字段。", byID, "id"),
-		readTool("apps.list", "列出投递和状态。", list),
-		readTool("apps.get", "按编号读取投递和当前进度。", byID, "id"),
-		readTool("interviews.list", "读取面试安排，可按投递编号筛选。", appList),
-		readTool("offers.list", "读取 Offer，可按投递编号筛选。", appList),
-		readTool("profile.claims", "读取经历要点和要点编号。", list),
-		readTool("usage.summary", "读取本月已记账的人民币花费。", map[string]any{}),
-		readTool("tasks.list", "读取后台任务状态。", list),
-		readTool("guide.read", "按名称读取一份内置做法说明。", map[string]any{"name": str}, "name"),
+		readTool(agentapi.JobsSearch, "按关键词查岗位。返回岗位编号和摘要字段。", map[string]any{"query": str, "limit": limit}, "query"),
+		readTool(agentapi.JobsGet, "按编号读取岗位及已解析的 JD 字段。", byID, "id"),
+		webSearchTool(str, limit),
+		webFetchTool(str),
+		importJobsTool(str),
+		collectJobsTool(),
+		rankScoreTool(id),
+		addApplicationTool(str, id),
+		applicationProgressTool(str, id),
+		tailorResumeTool(id),
+		startApplyTool(str, id),
+		greetOutreachTool(id),
+		readTool(agentapi.AppsList, "列出投递和状态。", list),
+		readTool(agentapi.AppsGet, "按编号读取投递和当前进度。", byID, "id"),
+		readTool(agentapi.InterviewsList, "读取面试安排，可按投递编号筛选。", appList),
+		readTool(agentapi.OffersList, "读取 Offer，可按投递编号筛选。", appList),
+		readTool(agentapi.ProfileClaims, "读取经历要点和要点编号。", list),
+		readTool(agentapi.UsageSummary, "读取本月已记账的人民币花费。", map[string]any{}),
+		readTool(agentapi.TasksList, "读取后台任务状态。", list),
+		readTool(agentapi.GuideRead, "按名称读取一份内置做法说明。", map[string]any{"name": str}, "name"),
 		{
-			definition: definition("memory.search", "按需查用户的偏好、近况或面试表现，只查当前求职方向和全局。候选仅供参考。查求职目标或身份资料时不用。", map[string]any{
+			definition: definition(agentapi.MemorySearch, "按需查用户的偏好、近况或面试表现，只查当前求职方向和全局。候选仅供参考。查求职目标或身份资料时不用。", map[string]any{
 				"query": map[string]any{"type": "string"}, "attr": str, "limit": limit,
 			}, nil),
 			parallel: true, rerun: true, memory: true, run: memorySearch,
 		},
 		{
-			definition: definition("memory.read", "按记忆版本编号读取发送说法、来源、状态和证据片段。核对某条记忆时使用；只需查找条目时用 memory.search。", byID, []string{"id"}),
+			definition: definition(agentapi.MemoryRead, "按记忆版本编号读取发送说法、来源、状态和证据片段。核对某条记忆时使用；只需查找条目时用 memory.search。", byID, []string{"id"}),
 			parallel:   true, rerun: true, memory: true, run: memoryRead,
 		},
 		{
@@ -109,12 +125,15 @@ func buildToolTable() []tool {
 			modelOnly: true, memory: true, run: memoryCommit,
 		},
 		intakeDraftTool(str, id),
-		cardTool("propose.change", "提出修改资料、目标、经历、记忆或规则的确认卡片。kind 使用 change.target 等具体类型。", change, "title", "kind", "items"),
-		cardTool("propose.application", "提出添加投递的确认卡片。", props, "title", "items"),
-		cardTool("propose.progress", "提出更新投递进度或记录面试的确认卡片。", props, "title", "items"),
-		cardTool("schedule.create", "提出每日定时任务的确认卡片。rule 示例为 daily 08:00。", map[string]any{
+		cardTool(agentapi.ProposeChange, "提出修改资料、目标、经历、记忆或规则的确认卡片。kind 使用 change.target 等具体类型。", change, "title", "kind", "items"),
+		cardTool(agentapi.ProposeApplication, "提出添加投递的确认卡片。", props, "title", "items"),
+		cardTool(agentapi.ProposeProgress, "提出更新投递进度或记录面试的确认卡片。", props, "title", "items"),
+		cardTool(agentapi.ScheduleCreate, "提出每日定时任务的确认卡片。rule 示例为 daily 08:00。", map[string]any{
 			"title": str, "rule": rule, "task_kind": str, "params": object,
 		}, "rule", "task_kind"),
+	}
+	if withLibrary {
+		definitions = append(definitions, libraryAddQuestionTool(str, id))
 	}
 	for i := range definitions {
 		entry := &definitions[i]
@@ -192,10 +211,14 @@ func (a *Agent) definitions() []llm.ToolDefinition {
 }
 
 func (a *Agent) toolAvailable(entry tool) bool {
-	return !entry.memory || a.deps.Memory != nil
+	return (!entry.memory || a.deps.Memory != nil) && (entry.available == nil || entry.available(a.deps))
 }
 
 func (entry *tool) prepare(ctx context.Context, raw json.RawMessage, s *redact.Session) (json.RawMessage, error) {
+	if entry.keepPlaceholders {
+		// 联网参数由联网层逐项校验，不能先在助手层还原身份。
+		return entry.validate(raw)
+	}
 	if entry.memory {
 		// 记忆工具只处理脱敏文本，原话要与库内占位符直接比较。
 		masked, err := transformJSON(raw, func(text string) (string, error) {
@@ -282,7 +305,7 @@ func (a *Agent) readTool(ctx context.Context, name string, raw json.RawMessage) 
 		return toolOutput{}, err
 	}
 	switch name {
-	case "guide.read":
+	case agentapi.GuideRead:
 		for _, guide := range guides {
 			if guide.Name == args.Name {
 				content, err := instructions.ReadFile(guide.File)
@@ -290,13 +313,13 @@ func (a *Agent) readTool(ctx context.Context, name string, raw json.RawMessage) 
 			}
 		}
 		return toolOutput{}, errors.New("没有这份做法说明")
-	case "jobs.search":
+	case agentapi.JobsSearch:
 		rows, err := a.deps.DB.SearchJobs(ctx, args.Query, args.Limit)
 		if err != nil {
 			return toolOutput{}, err
 		}
 		return dataOutput(rows)
-	case "usage.summary":
+	case agentapi.UsageSummary:
 		cost, err := a.deps.DB.MonthlyUsage(ctx, a.deps.Now())
 		if err != nil {
 			return toolOutput{}, err
@@ -308,19 +331,19 @@ func (a *Agent) readTool(ctx context.Context, name string, raw json.RawMessage) 
 	err := a.read(ctx, func(q *sqlitegen.Queries) error {
 		var err error
 		switch name {
-		case "jobs.get":
+		case agentapi.JobsGet:
 			single, err = q.AgentJob(ctx, args.ID)
-		case "apps.get":
+		case agentapi.AppsGet:
 			single, err = q.AgentApp(ctx, args.ID)
-		case "apps.list":
+		case agentapi.AppsList:
 			rows, err = q.AgentApps(ctx, args.Limit)
-		case "interviews.list":
+		case agentapi.InterviewsList:
 			rows, err = q.AgentInterviews(ctx, sqlitegen.AgentInterviewsParams{ApplicationID: args.ApplicationID, MaxRows: args.Limit})
-		case "offers.list":
+		case agentapi.OffersList:
 			rows, err = q.AgentOffers(ctx, sqlitegen.AgentOffersParams{ApplicationID: args.ApplicationID, MaxRows: args.Limit})
-		case "profile.claims":
+		case agentapi.ProfileClaims:
 			rows, err = q.AgentClaims(ctx, args.Limit)
-		case "tasks.list":
+		case agentapi.TasksList:
 			rows, err = q.AgentTasks(ctx, args.Limit)
 		default:
 			return errors.New("没有这个工具")
@@ -371,13 +394,13 @@ func (a *Agent) cardTool(ctx context.Context, name string, call invocation) (too
 		Title: args.Title, Source: proposals.FromConversation, SourceID: call.ConversationID, DedupeKey: call.CallKey,
 	}
 	switch name {
-	case "propose.change":
+	case agentapi.ProposeChange:
 		draft.Kind = args.Kind
-	case "propose.application":
+	case agentapi.ProposeApplication:
 		draft.Kind = "application"
-	case "propose.progress":
+	case agentapi.ProposeProgress:
 		draft.Kind = "progress"
-	case "schedule.create":
+	case agentapi.ScheduleCreate:
 		draft.Kind = "schedule"
 		if draft.Title == "" {
 			draft.Title = "创建定时任务"
@@ -414,15 +437,9 @@ func (a *Agent) cardTool(ctx context.Context, name string, call invocation) (too
 
 type invalidToolArguments struct{ error }
 
-type ToolRequest struct {
-	ConversationID int64           `json:"conversation_id,omitempty"`
-	Args           json.RawMessage `json:"args"`
-}
+type ToolRequest = agentapi.ToolRequest
 
-type ToolResponse struct {
-	Text string          `json:"text"`
-	Data json.RawMessage `json:"data,omitempty"`
-}
+type ToolResponse = agentapi.ToolResponse
 
 // RunTool 给本机命令行使用，复用参数校验和工具实现。
 func (a *Agent) RunTool(ctx context.Context, name string, input ToolRequest) (ToolResponse, error) {

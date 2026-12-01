@@ -33,6 +33,14 @@ func New() *Site {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_ = framePage.Execute(w, child.URL+"/child.html")
 	})
+	mux.Handle("GET /job_detail/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fixture := r.Clone(r.Context())
+		fixture.URL.Path = "/collect" + r.URL.Path
+		serve.ServeHTTP(w, fixture)
+	}))
+	mux.HandleFunc("POST /J-success", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/success.html", http.StatusSeeOther)
+	})
 	mux.Handle("GET /", serve)
 	main := httptest.NewServer(mux)
 	return &Site{URL: main.URL, FrameURL: child.URL, main: main, frame: child}

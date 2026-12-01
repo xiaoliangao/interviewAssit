@@ -19,7 +19,7 @@ import (
 var files embed.FS
 
 func main() {
-	mode := flag.String("mode", "browser", "browser, seed, restart, sqlite, pagetools 或 host")
+	mode := flag.String("mode", "browser", "browser, seed, restart, sqlite, pagetools, host, collect, apply 或 greet")
 	run := flag.String("run", "manual", "两次启动之间共用的夹具会话名")
 	flag.Parse()
 	if err := execute(*mode, *run); err != nil {
@@ -34,6 +34,16 @@ func execute(mode, run string) error {
 			fmt.Printf("MYGO-11 SQLite %s FTS5 secure-delete=1 format=5 MATCH=0\n", version)
 		}
 		return err
+	}
+	if mode == "collect" {
+		return runStep8Collect()
+	}
+	// 第 9 步：A 网申助手、B BOSS 打招呼的真实 WebKit 验证，各自在 step9_A.go、step9_B.go 里
+	if mode == "apply" {
+		return runStep9A()
+	}
+	if mode == "greet" {
+		return runStep9B()
 	}
 	if mode == "pagetools" || mode == "host" {
 		return runStep6(mode)

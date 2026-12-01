@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["gaps", "ask", "action", "claim_code", "pool_index"],
+  "properties": {
+    "gaps": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {"type": "string", "minLength": 1, "maxLength": 100}
+    },
+    "ask": {"type": "string", "maxLength": 150},
+    "action": {"type": "string", "enum": ["followup", "new", "pool", "finish"]},
+    "claim_code": {"type": "string", "pattern": "^(E[0-9]{2,})?$"},
+    "pool_index": {"type": "integer", "minimum": -1}
+  }
+}

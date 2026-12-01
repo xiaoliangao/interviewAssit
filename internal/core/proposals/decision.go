@@ -178,6 +178,10 @@ func (s *Service) execute(ctx context.Context, tx *sql.Tx, q *sqlitegen.Queries,
 	if card.Kind == "schedule" && s.queue == nil {
 		return "", nil, fmt.Errorf("%w（%s）", ErrUnregistered, card.Kind)
 	}
+	for i := range card.Items {
+		card.Items[i].OriginalPayload = card.Items[i].Payload
+		card.Items[i].ProposalID = card.ID
+	}
 	if err := applyEdits(card.Items, approval.Edits); err != nil {
 		return "", nil, err
 	}

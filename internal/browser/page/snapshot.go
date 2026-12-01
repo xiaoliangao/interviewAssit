@@ -25,6 +25,7 @@ type Node struct {
 	Required bool    `json:"required,omitempty"`
 	Filled   *bool   `json:"filled,omitempty"`
 	Disabled bool    `json:"disabled,omitempty"`
+	Accept   string  `json:"accept,omitempty"`
 	Options  *int    `json:"options,omitempty"`
 	Children []*Node `json:"children,omitempty"`
 	Step     *Step   `json:"step,omitempty"`

@@ -393,3 +393,39 @@ func (q *Queue) clearProgress(id int64) {
 		q.notifyStatus()
 	}
 }
+
+// ReportPlatformIssue 记下一个平台的暂停并出平台暂停卡片，但不挂起当前任务（第 8 步 S 请求）：一个任务跑多个平台
+// （采集 BOSS 加官网）时，某个平台遇到验证或页面结构不符，其余平台照常跑完。issue 只能是 *browser.BlockedError
+// 或 *browser.StructureError；卡片的来源任务就是 taskID。恢复平台时只会重排处于 waiting_user 的任务，已跑完的不受影响。
+func (q *Queue) ReportPlatformIssue(ctx context.Context, taskID int64, issue error) error {
+	var blocked *browser.BlockedError
+	var structure *browser.StructureError
+	var platform string
+	var pause pausedPlatform
+	switch {
+	case errors.As(issue, &blocked):
+		platform, pause = blocked.Platform, pausedPlatform{Kind: blocked.Kind, Reason: blocked.Detail, Card: "blocked"}
+	case errors.As(issue, &structure):
+		platform, pause = structure.Platform, pausedPlatform{
+			Kind: "structure", Reason: classifyStructure, Card: "structure",
+			Expected: structure.Expected, Outline: structure.Outline,
+		}
+	default:
+		return errors.New("只能报告验证或页面结构问题")
+	}
+	platform = platformName(platform)
+	if platform == "" || taskID == 0 {
+		return errors.New("缺少平台或任务编号")
+	}
+	if pause.Reason == "" {
+		pause.Reason = browser.BlockedLabel(pause.Kind)
+	}
+	err := q.db.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+		return q.pausePlatformTx(ctx, sqlitegen.New(tx), platform, pause, taskID)
+	})
+	if err != nil {
+		return err
+	}
+	q.wakeGate()
+	return q.checkCompletions(ctx)
+}

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"cv/internal/resume"
+
 	"github.com/egoist/mygo"
 )
 
@@ -206,7 +208,7 @@ func demoResumePDF(ctx context.Context) (string, error) {
 	if err := os.WriteFile(typ, []byte(src.String()), 0o600); err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, filepath.Join(resources, "bin", "typst"), "compile",
+	cmd := exec.CommandContext(ctx, resume.ResourceTypst(resources), "compile",
 		"--font-path", "/System/Library/Fonts", typ, pdf)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("%v：%s", err, strings.TrimSpace(string(out)))

@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
+	"runtime"
 	"testing"
 
 	"cv/internal/ipc"
@@ -46,8 +46,8 @@ func TestCommandLineUsesAppSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer server.Close()
-	info, err := os.Lstat(filepath.Join(dir, "app.sock"))
-	if err != nil || info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0600 {
+	info, err := os.Lstat(ipc.SocketPath(dir))
+	if err != nil || info.Mode()&os.ModeSocket == 0 || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
 		t.Fatalf("socket 权限：%v, %v", info, err)
 	}
 	if err := run(ctx, []string{"status"}, dir, &output); err != nil {

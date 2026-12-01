@@ -40,9 +40,10 @@
 
 #align(center)[
   #block(above: 0pt, below: 7pt, text(size: (25pt, 25pt, 23pt).at(density), literal(data.name)))
-  #text(font: sans, size: 10.1pt, words((data.phone, data.email, data.intent, data.github), [ · ]))
+  #text(font: sans, size: 10.1pt, contact-words((("phone", data.phone), ("email", data.email), ("", data.intent), ("", data.github)), [ · ]))
 ]
 #v(14pt)
+#summary(data.summary)
 #group("教育背景", data.education)
 #group("实习经历", data.work)
 #group("项目经历", data.projects)

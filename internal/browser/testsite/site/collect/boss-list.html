@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>BOSS 直聘 · 搜索结果</title></head>
+<body>
+<main class="search-job-result" style="max-height: 260px; overflow: auto;"><h1>搜索结果</h1>
+<ul class="job-list" style="margin:0">
+  <li class="job-card-box" style="min-height:490px">
+    <a class="job-name" href="/collect/job_detail/placeholder.html" hidden></a>
+    <a class="job-name" href="/job_detail/alpha100.html?securityId=fixture-only">平台开发工程师</a>
+    <span class="boss-name">示例云</span><span class="job-area">杭州·余杭区</span><span class="job-salary">25-32K·14薪</span>
+    <ul class="tag-list"><li>本科</li><li>Go</li></ul>
+  </li>
+</ul></main>
+<script>
+document.querySelector(".search-job-result").addEventListener("scroll", () => {
+    const next = document.createElement("li");
+    next.className = "job-card-box";
+    next.innerHTML = '<a class="job-name" href="/job_detail/beta200.html">平台开发实习生</a><span class="boss-name">示例云</span><span class="job-area">杭州</span><span class="job-salary">200-300元/天</span><ul class="tag-list"><li>4天/周</li><li>Go</li></ul>';
+    document.querySelector(".job-list").append(next);
+}, { once: true });
+</script>
+</body>
+</html>

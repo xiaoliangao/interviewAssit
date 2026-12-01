@@ -20,6 +20,12 @@
   --shade: rgba(0, 0, 0, 0.08);
   --scroll: rgba(0, 0, 0, 0.22);
   --mark: rgba(0, 0, 0, 0.14);
+  --ring-b: #8a8a8a;
+  --ring-track: rgba(0, 0, 0, 0.09);
+  --ring-unknown: rgba(0, 0, 0, 0.22);
+  --paper: #ffffff;
+  --mark-changed: rgba(0, 0, 0, 0.07);
+  --scrim: rgba(0, 0, 0, 0.16);
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --sans: "Geist Variable", "PingFang SC", -apple-system, "Microsoft YaHei", sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, Menlo, monospace;
@@ -42,8 +48,12 @@
     --raised: #2c2c2c;
     --edge: rgba(255, 255, 255, 0.08);
     --shade: rgba(0, 0, 0, 0.4);
+    --scrim: rgba(0, 0, 0, 0.4);
     --scroll: rgba(255, 255, 255, 0.24);
     --mark: rgba(255, 255, 255, 0.18);
+    --ring-b: #7a7a7a;
+    --ring-track: rgba(255, 255, 255, 0.1);
+    --ring-unknown: rgba(255, 255, 255, 0.26);
   }
 }
 
@@ -90,6 +100,9 @@
   --color-on-ink: var(--on-ink);
   --color-ink-press: var(--ink-press);
   --color-raised: var(--raised);
+  --color-paper: var(--paper);
+  --color-mark-changed: var(--mark-changed);
+  --color-scrim: var(--scrim);
   --color-edge: var(--edge);
   --ease-ui: var(--ease);
 

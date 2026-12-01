@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"cv/internal/store"
 	"cv/internal/store/sqlitegen"
@@ -186,6 +187,9 @@ func sourceName(kind SourceKind, ref string) string {
 	case FromInterview:
 		return "真实面试"
 	case FromManual:
+		if ref == confirmedRef {
+			return "你确认的"
+		}
 		return "手动编辑"
 	default:
 		return "其他出处"
@@ -230,6 +234,42 @@ func (s *Service) UpdateClaim(ctx context.Context, id int64, edit ClaimEdit) err
 			HasMetric: claim.HasMetric, UpdatedAt: now,
 		})
 		return changes, err
+	})
+}
+
+// confirmedRef 标出「你确认的」：定制简历时在朱红标记上点「属实，补进经历要点」，把那处数字或技术补进要点。
+const confirmedRef = "confirmed"
+
+// ConfirmClaim 把要点改成你确认过的说法，出处记「你确认的」（APP-03）。oldText 是你看到的那一版，
+// 要点在这期间被改过就拒绝，免得覆盖别处的修改。
+func (s *Service) ConfirmClaim(ctx context.Context, id int64, oldText, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return errors.New("要点不能为空")
+	}
+	return s.write(ctx, func(q *sqlitegen.Queries) ([]store.Change, error) {
+		claim, err := q.ProfileClaim(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if claim.Text != oldText {
+			return nil, errors.New("这条要点刚被改过，请重新打开再确认")
+		}
+		now := max(s.now().UnixMilli(), claim.UpdatedAt+1)
+		hasMetric := int64(0)
+		if len(Metrics(text)) != 0 {
+			hasMetric = 1
+		}
+		sourceID, err := q.ProfileInsertSource(ctx, sqlitegen.ProfileInsertSourceParams{
+			ClaimID: id, Kind: string(FromManual), Ref: confirmedRef, Excerpt: optional(text), CreatedAt: now,
+		})
+		if err != nil {
+			return nil, err
+		}
+		err = q.ProfileUpdateClaim(ctx, sqlitegen.ProfileUpdateClaimParams{
+			ID: id, Title: claim.Title, Text: text, Involvement: claim.Involvement, HasMetric: hasMetric, UpdatedAt: now,
+		})
+		return []store.Change{{Table: "claims", ID: id}, {Table: "claim_sources", ID: sourceID}}, err
 	})
 }
 

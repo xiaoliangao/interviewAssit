@@ -14,6 +14,7 @@ import (
 	"cv/internal/agent/compact"
 	"cv/internal/core/llmcall"
 	"cv/internal/core/proposals"
+	"cv/internal/jobs"
 	"cv/internal/llm"
 	"cv/internal/llm/redact"
 	"cv/internal/memory"
@@ -52,8 +53,13 @@ type Deps struct {
 	Direction func(context.Context) (string, error)
 	Memory    memory.Store
 	Extractor memory.Extractor
+	Web       WebTools
+	Library   LibraryTools
+	JobScorer jobs.Scorer
 	// CurrentTarget 返回当前求职方向编号。没有方向时返回 0。
-	CurrentTarget func(context.Context) (int64, error)
+	CurrentTarget        func(context.Context) (int64, error)
+	Applications         ApplicationTools
+	EnqueueGreetingDraft func(context.Context, GreetingRequest, string) (int64, error)
 }
 
 type Agent struct {
@@ -71,7 +77,11 @@ func New(deps Deps) (*Agent, error) {
 	if deps.Now == nil {
 		deps.Now = time.Now
 	}
-	agent := &Agent{deps: deps, tools: toolTable, cancel: make(map[int64]*runningTurn)}
+	tools := toolTable
+	if deps.Library != nil {
+		tools = buildToolTable(true)
+	}
+	agent := &Agent{deps: deps, tools: tools, cancel: make(map[int64]*runningTurn)}
 	deps.Queue.Register(TurnKind, agent.run)
 	if deps.Extractor != nil {
 		deps.Queue.ObserveCompletion(agent.scheduleFinishedExtractions)

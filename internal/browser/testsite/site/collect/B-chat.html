@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>BOSS 聊天夹具</title>
+<main>
+  <nav aria-label="会话">
+    <a data-chat-thread data-thread-key="fixture-thread" data-job-key="fixture-job" href="">示例招聘方</a>
+  </nav>
+  <article data-boss-chat data-thread-key="fixture-thread" data-job-key="fixture-job">
+    <section aria-label="聊天记录"></section>
+    <div role="alert" data-chat-notice hidden></div>
+    <div data-image-lock hidden>对方回复后可以发送图片</div>
+    <label>消息 <textarea></textarea></label>
+    <button type="button" id="send-text">发送</button>
+    <button type="button" aria-controls="attach-resume">发简历</button>
+    <button type="button" aria-controls="attach-image">发图片</button>
+    <section id="attach-resume" data-chat-attachment="resume" data-attachment-mode="direct" hidden>
+      <input type="file" accept="application/pdf">
+      <button type="button">确认发送</button>
+    </section>
+    <section id="attach-image" data-chat-attachment="image" data-attachment-mode="direct" hidden>
+      <input type="file" accept="image/png">
+      <button type="button">确认发送</button>
+    </section>
+    <button type="button" id="reply">模拟对方回复</button>
+  </article>
+</main>
+<script>
+  const cases = new URLSearchParams(location.search);
+  const mode = cases.get("case");
+  const history = document.querySelector("[aria-label=聊天记录]");
+  const input = document.querySelector("textarea");
+  const link = document.querySelector("nav a");
+  link.href = location.href;
+  const notice = document.querySelector("[data-chat-notice]");
+  const imageLock = document.querySelector("[data-image-lock]");
+  if (["quota", "limit", "captcha", "slider", "restricted"].includes(mode)) {
+    notice.hidden = false;
+    notice.textContent = ({quota: "今日还剩 3 次", limit: "今日沟通已达上限", captcha: "请输入图形验证码",
+      slider: "请拖动滑块", restricted: "当前访问受限"})[mode];
+  }
+  if (mode === "locked") imageLock.hidden = false;
+  function append(direction, kind, text) {
+    const row = document.createElement("div");
+    row.dataset.messageDirection = direction;
+    row.dataset.messageKind = kind;
+    row.dataset.messageId = String(history.children.length + 1);
+    const body = document.createElement("p");
+    body.dataset.messageBody = "";
+    body.textContent = text;
+    row.append(body);
+    history.append(row);
+  }
+  document.querySelector("#send-text").onclick = () => {
+    if (mode !== "zero") append("out", "text", input.value);
+    if (mode === "two") append("out", "text", input.value);
+    input.value = "";
+  };
+  document.querySelector("#reply").onclick = () => {
+    append("in", "text", "请问方便发简历吗？");
+    imageLock.hidden = true;
+  };
+  for (const name of ["resume", "image"]) {
+    const panel = document.querySelector("#attach-" + name);
+    const file = panel.querySelector("input");
+    const account = name === "resume" && mode === "account";
+    if (account) {
+      panel.dataset.attachmentMode = "account";
+      const old = document.createElement("button");
+      old.dataset.attachmentId = "old";
+      old.dataset.fileName = "定制简历-7.pdf";
+      old.dataset.uploadState = "ready";
+      old.textContent = "此前的附件";
+      panel.prepend(old);
+    }
+    let selected = null;
+    document.querySelector('[aria-controls="' + panel.id + '"]').onclick = () => { panel.hidden = false; };
+    file.onchange = () => {
+      if (!account || file.files.length !== 1) return;
+      const choice = document.createElement("button");
+      choice.dataset.attachmentId = "new";
+      choice.dataset.fileName = file.files[0].name;
+      choice.dataset.uploadState = "ready";
+      choice.textContent = "选择刚上传的附件";
+      choice.onclick = () => { choice.setAttribute("aria-pressed", "true"); selected = file.files[0]; };
+      panel.prepend(choice);
+    };
+    panel.querySelector("button:last-child").onclick = () => {
+      const attachment = account ? selected : file.files[0];
+      if (attachment) append("out", name, attachment.name);
+      panel.hidden = true;
+    };
+  }
+  if (mode === "late_reply") input.addEventListener("input", () => document.querySelector("#reply").click(), {once:true});
+  if (mode === "new_reply") document.querySelector("#reply").click();
+</script>
+</html>

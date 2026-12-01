@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +12,7 @@ import (
 
 	"cv/internal/browser"
 	"cv/internal/voice"
+	"cv/internal/voice/fakert"
 )
 
 // Voice 是实时语音面试的服务，页面里叫 Voice.start、Voice.pushAudio……
@@ -58,6 +60,10 @@ func main() {
 		}
 		return
 	}
+	// Windows：WebView2 运行时不够新就先弹窗说明、退出（WIN-02）；其他平台什么也不做
+	if err := checkWebView2(); err != nil {
+		log.Fatal(err)
+	}
 	useOverlayScrollbars()
 	mygo.Bind(Greeter{})
 	var memoryCheck func(*mygo.Window)
@@ -73,13 +79,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if dir := os.Getenv("CV_DATA_DIR"); dir != "" {
+		// 开发、打包生成绑定时用另一份数据目录（和命令行的同名变量一致）；要在第一次取 PathUserData 之前设，
+		// 否则 MyGo 会先建默认的用户数据目录
+		mygo.App.SetPath(mygo.PathUserData, dir)
+	}
 	dataDir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
 		log.Fatal(err)
-	}
-	if dir := os.Getenv("CV_DATA_DIR"); dir != "" {
-		// 开发时用另一份数据目录，和命令行的同名变量一致
-		dataDir = dir
 	}
 	if checkDir := labCheckDir + demoCheckDir + memoryCheckDir; checkDir != "" {
 		// 自检用一次性的数据目录，不碰你真正的数据
@@ -87,6 +94,10 @@ func main() {
 		if err := os.MkdirAll(dataDir, 0o700); err != nil {
 			log.Fatal(err)
 		}
+	}
+	if demoCheckDir != "" {
+		// 第 8 步：本机招聘页和假搜索服务要在 openCore 之前起好，联网服务按它们的地址接
+		defer startDemoWeb()()
 	}
 	appCore, err = openCore(dataDir)
 	if err != nil {
@@ -107,6 +118,22 @@ func main() {
 	mygo.BindAs("Profile", ProfileBinding{appCore.Profile})
 	mygo.BindAs("Intake", IntakeBinding{appCore.Intake})
 	mygo.BindAs("Background", Background{appCore.Queue})
+	mygo.BindAs("Jobs", JobsBinding{appCore})
+	mygo.BindAs("Web", WebBinding{appCore})
+	mygo.BindAs("Resume", ResumeBinding{appCore})
+	mygo.BindAs("Applications", ApplicationsBinding{appCore})
+	mygo.BindAs("Apply", ApplyBinding{appCore})
+	notices.c = appCore
+	mygo.BindAs("Notices", NoticesBinding{appCore})
+	mygo.BindAs("Mail", MailBinding{appCore})
+	mygo.BindAs("Agenda", AgendaBinding{appCore})
+	mygo.BindAs("Shield", ShieldBinding{appCore})
+	mygo.BindAs("Offers", OffersBinding{appCore})
+	mygo.BindAs("Dashboard", DashboardBinding{appCore})
+	mygo.BindAs("Interviews", InterviewsBinding{appCore})
+	mygo.BindAs("Library", LibraryBinding{appCore})
+	mygo.BindAs("GitHub", GitHubBinding{appCore})
+	defer watchShield(appCore)()
 	browserBinding, offBrowser := openBrowserHost(appCore, labCheckDir != "" || demoCheckDir != "")
 	defer offBrowser()
 	mygo.BindAs("Browser", browserBinding)
@@ -116,7 +143,24 @@ func main() {
 		mygo.Theme.SetSource(mygo.ThemeSource(theme.Appearance))
 	}
 	mygo.Bind(newResumeLab(resources))
-	voiceService := voice.New(voice.Config{DataDir: dataDir}, publishVoice)
+	// 实时语音（11-30 改快慢脑）：快嘴是百炼 Qwen-Omni-Realtime，慢脑是 interview 的主考官。
+	// 自检不连真服务：快嘴换成本机假实时接口，收到的指令写进 realtime.jsonl，demo-check.sh 扫泄露。
+	if err := ensureRealtimePrice(context.Background(), appCore.DB); err != nil {
+		logf("写入实时语音单价：%v", err)
+	}
+	if err := ensureUSDRate(context.Background(), appCore.DB); err != nil {
+		logf("写入美元汇率：%v", err)
+	}
+	voiceConfig := voice.Config{DataDir: dataDir}
+	if demoCheckDir != "" {
+		fake := fakert.New(filepath.Join(demoCheckDir, "realtime.jsonl"))
+		defer fake.Close()
+		voiceConfig.Endpoint = fake.URL
+	}
+	voiceService := voice.New(voiceConfig, publishVoice, voice.Deps{
+		Examiner: appCore.Interview.Examiner(), DB: appCore.DB, Budget: appCore.Models, Settings: appCore.DB,
+		Secrets: appCore.Secrets, Log: slog.New(appLogHandler{appCore.Log}),
+	})
 	defer voice.Close(voiceService)
 	mygo.Bind(Voice{voiceService})
 
@@ -128,6 +172,8 @@ func main() {
 			openMainWindow("")
 		}
 	})
+	// 点通知：去它指的页面（App 退出后再点也走这里）
+	mygo.App.OnNotificationClick(func(id string) { openMainWindow(noticeTarget(id)) })
 	mygo.App.WhenReady(func() {
 		win := openMainWindow("")
 		if !checking {

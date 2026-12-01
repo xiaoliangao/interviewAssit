@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>示例科技 · 在招职位</title></head>
+<body>
+<main data-ats="feishu">
+  <h1>在招职位</h1>
+  <section class="position-list" data-job-list style="height: 230px; overflow-y: auto;">
+    <article class="position-item" style="min-height: 490px;"><a href="feishu-detail.html?positionId=FEI-1001">后端开发工程师</a><p>北京 · 校园招聘</p></article>
+  </section>
+  <button id="more">加载更多</button>
+</main>
+<script>
+const list = document.querySelector(".position-list");
+list.addEventListener("scroll", () => {
+    if (list.querySelectorAll("article").length !== 1) return;
+    const next = document.createElement("article");
+    next.className = "position-item";
+    next.innerHTML = '<a href="feishu-detail-two.html?positionId=FEI-1002">平台研发工程师</a><p>上海 · 校园招聘</p>';
+    list.append(next);
+}, { once: true });
+document.querySelector("#more").addEventListener("click", () => {
+    document.body.dataset.clicked = "yes";
+});
+</script>
+</body>
+</html>

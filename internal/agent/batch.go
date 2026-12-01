@@ -180,6 +180,7 @@ func (t *turn) runCalls(ctx context.Context, b batch, start, end int) error {
 		input := invocation{
 			ConversationID: t.p.ConversationID, CallKey: fmt.Sprintf("agent:tool:%d:%d:%s", t.p.ConversationID, b.responseID, call.call.ID),
 			Args: args[i-start], UserItemID: t.p.UserItemID,
+			TaskID: t.task.ID, TraceID: t.task.TraceID, Background: !t.p.AllowUnknownPrice,
 		}
 		running.Go(func() { call.result, call.err = call.entry.run(ctx, t.a, input) })
 	}

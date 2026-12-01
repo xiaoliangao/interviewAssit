@@ -1,0 +1,93 @@
+<!doctype html><meta charset="utf-8"><title>网申表单夹具</title>
+<main data-uploaded="0" data-parse-complete="0" data-added="0" data-submitted="0">
+<h1>研发工程师</h1>
+<ol id="progress"><li aria-current="step">基本资料</li><li>教育信息</li><li>核对</li></ol>
+<form action="success.html">
+  <section data-step="1">
+    <h2>基本资料</h2>
+    <div role="group" aria-controls="resume" aria-label="上传简历 PDF">拖放简历 PDF</div>
+    <input id="resume" type="file" accept="application/pdf" hidden required>
+    <h3 id="parse" hidden>正在解析简历</h3>
+    <label id="name-label" for="full-name">姓名</label>
+    <input id="full-name" required>
+    <label>期望薪资<input required></label>
+    <label>是否接受调剂<select required><option value="">请选择</option><option value="yes">是</option><option value="no">否</option></select></label>
+    <button type="button">下一步</button>
+  </section>
+  <section data-step="2" hidden>
+    <h2>教育信息</h2>
+    <label for="school">学校</label>
+    <input id="school" role="combobox" aria-autocomplete="list" aria-controls="schools" aria-expanded="false" required>
+    <div id="schools" role="listbox" hidden></div>
+    <label>毕业日期<input type="date" required></label>
+    <div id="projects"></div><button type="button" id="add-project">添加项目经历</button>
+    <iframe title="补充资料"></iframe>
+    <button type="button">下一步</button>
+  </section>
+  <section data-step="3" hidden>
+    <h2>核对表单</h2>
+    <button type="submit">提交申请</button>
+  </section>
+</form>
+</main>
+<script>
+ const params = new URLSearchParams(location.search);
+ const main = document.querySelector("main");
+ if (params.has("changed")) document.querySelector("#name-label").textContent = "候选人全名";
+
+ const stages = Array.from(document.querySelectorAll("[data-step]"));
+ const progress = Array.from(document.querySelector("#progress").children);
+ for (let i = 0; i < stages.length - 1; i++) {
+     stages[i].querySelector("button:last-child").addEventListener("click", () => {
+         stages[i].hidden = true;
+         stages[i+1].hidden = false;
+         if (i === 0) document.querySelector("iframe").src = "A-child.html";
+         progress[i].removeAttribute("aria-current");
+         progress[i+1].setAttribute("aria-current","step");
+     });
+ }
+ document.querySelector("#resume").addEventListener("change", async event => {
+     const pdf = event.target.files[0];
+     if (pdf && await pdf.slice(0,5).text() === "%PDF-") {
+         main.dataset.uploaded = "1";
+         document.querySelector("#parse").hidden = false;
+         setTimeout(() => {
+             document.querySelector("#full-name").value = "解析待覆盖";
+             document.querySelector("#parse").hidden = true;
+             main.dataset.parseComplete = "1";
+         }, 250);
+     }
+ });
+ document.querySelector("#add-project").addEventListener("click", () => {
+     main.dataset.added++;
+     const group = document.createElement("fieldset");
+     const caption = document.createElement("legend");
+     caption.textContent = "项目经历 "+main.dataset.added;
+     group.append(caption);
+     document.querySelector("#projects").append(group);
+ });
+ const school = document.querySelector("#school");
+ const options = document.querySelector("#schools");
+ let timer;
+ school.addEventListener("input", () => {
+     clearTimeout(timer);
+     options.replaceChildren();
+     timer = setTimeout(() => {
+         if (!school.value.includes("示例")) return;
+         for (const name of ["示例大学附属学院","示例大学"]) {
+             const entry = document.createElement("div");
+             entry.setAttribute("role","option");
+             entry.textContent = name;
+             entry.addEventListener("click", () => {
+                 school.value = name;
+                 school.setAttribute("aria-expanded","false");
+                 options.hidden = true;
+             });
+             options.append(entry);
+         }
+         options.hidden = false;
+         school.setAttribute("aria-expanded","true");
+     },80);
+ });
+ document.querySelector("form").addEventListener("submit", () => { main.dataset.submitted++; });
+</script>

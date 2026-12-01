@@ -94,6 +94,8 @@ func runBrowserDemo(ctx context.Context, main *mygo.Window, t demoTools) {
 		}
 		return false
 	}
+	// 浏览器窗口可能在前面（JOB-20）已经建好，面板开关按它自己的本机记录；没开就点工具栏的「复制资料」
+	_, _ = inBrowser(`if (!document.querySelector('[aria-label="复制手机"]')) document.querySelector('[aria-label="复制资料"]')?.click(); return true`)
 	masked := waitIn("199 **** 0001") && waitIn("简历_后端开发.pdf")
 	raw, _ := mygo.EvalAs[bool](chrome.Page(), `return document.body.innerText.includes("金丝雀甲") || document.body.innerText.includes("199 0000 0001")`)
 	time.Sleep(800 * time.Millisecond)

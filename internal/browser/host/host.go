@@ -233,7 +233,51 @@ func (h *Host) changed() {
 	}
 }
 
-func (h *Host) open(site Site, address string) error {
+func (h *Host) open(site Site, address string) error { return h.openTab(site, address, nil) }
+
+// OpenGuarded 在可见的浏览器窗口里打开一页给网申助手（第 9 步 A）：建好标签页后先装导航保护、
+// 挂好导航回调，再加载地址。release 撤掉保护和回调（页面留给你继续看）。
+func (h *Host) OpenGuarded(session browser.SessionKind, address string, permit func(string) bool, navigated func(browser.Page, string)) (browser.Page, func(), error) {
+	var page browser.Page
+	var off func()
+	err := errNoWindow
+	mygo.RunOnMain(func() {
+		if err = browser.ValidateURL(address, h.deps.TestMode); err != nil {
+			return
+		}
+		var site Site
+		if site, err = siteFor(session, address); err != nil {
+			return
+		}
+		err = h.openTab(site, address, func(t *tab) error {
+			page = t.page
+			if err := browser.SetNavigationGuard(t.page, permit); err != nil {
+				return err
+			}
+			if navigated == nil {
+				return nil
+			}
+			var err error
+			off, err = browser.AfterSiteNavigation(t.page, func(url string) { navigated(t.page, url) })
+			return err
+		})
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	release := func() {
+		mygo.RunOnMain(func() {
+			if off != nil {
+				off()
+			}
+			_ = browser.SetNavigationGuard(page, nil)
+		})
+	}
+	return page, release, nil
+}
+
+// openTab 打开（或切到）站点的标签页；before 在加载地址之前调用（装导航保护用）。
+func (h *Host) openTab(site Site, address string, before func(*tab) error) error {
 	if err := h.show(); err != nil {
 		return err
 	}
@@ -284,6 +328,11 @@ func (h *Host) open(site Site, address string) error {
 	h.active = site.ID
 	h.fit(t)
 	h.win.Invalidate()
+	if before != nil {
+		if err := before(t); err != nil {
+			return err
+		}
+	}
 	if address == "" {
 		h.changed()
 		return nil

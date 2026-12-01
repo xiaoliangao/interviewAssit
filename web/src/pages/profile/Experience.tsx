@@ -149,6 +149,9 @@ export function ExperienceTab({
         <DropdownMenuItem onSelect={() => shell.ask(INTERVIEW)}>
           访谈
         </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => navigate("/profile/github")}>
+          从 GitHub 导入
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

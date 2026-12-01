@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"cv/native/webkitworld"
@@ -31,12 +32,14 @@ func ValidateURL(rawURL string, testMode bool) error {
 }
 
 type sitePage struct {
-	kind     SessionKind
-	testMode bool
-	page     *mygo.Page
-	world    *World
-	closed   func() bool
-	done     chan struct{}
+	kind       SessionKind
+	testMode   bool
+	page       *mygo.Page
+	world      *World
+	closed     func() bool
+	done       chan struct{}
+	postHidden func(func())
+	navigation atomic.Pointer[navigationPolicy]
 }
 
 var _ Page = (*sitePage)(nil)
@@ -99,6 +102,10 @@ func CloseSiteView(view *mygo.WebView, page Page) {
 }
 
 func (s Sessions) OpenHidden(ctx context.Context, kind SessionKind, rawURL string, testMode bool) (Page, func(), error) {
+	return s.openHidden(ctx, kind, rawURL, testMode, nil)
+}
+
+func (s Sessions) openHidden(ctx context.Context, kind SessionKind, rawURL string, testMode bool, permit func(string) bool) (Page, func(), error) {
 	if err := ValidateURL(rawURL, testMode); err != nil {
 		return nil, nil, err
 	}
@@ -109,29 +116,75 @@ func (s Sessions) OpenHidden(ctx context.Context, kind SessionKind, rawURL strin
 	if err := acquireHidden(ctx); err != nil {
 		return nil, nil, err
 	}
-	win := mygo.NewWindow(mygo.WindowOptions{Hidden: true, Page: mygo.PageOptions{
-		Session: session, Untrusted: true, BackgroundThrottling: mygo.ThrottlingOff,
-	}})
-	var once sync.Once
-	release := func() {
-		once.Do(func() {
+	type openedPage struct {
+		page    *sitePage
+		release func()
+		err     error
+	}
+	opened := make(chan openedPage)
+	var start sync.Once
+	// 生成绑定时 MyGo 不启动 UI 循环，后台任务也必须能退出。
+	mygo.App.WhenReady(func() {
+		started := false
+		start.Do(func() { started = true })
+		if !started {
+			return
+		}
+		if ctx.Err() != nil {
+			releaseHidden()
+			return
+		}
+		win := mygo.NewWindow(mygo.WindowOptions{Hidden: true, Page: mygo.PageOptions{
+			Session: session, Untrusted: true, BackgroundThrottling: mygo.ThrottlingOff,
+		}})
+		world, err := AttachWorld(win, "")
+		if err != nil {
 			win.Destroy()
 			releaseHidden()
+			select {
+			case opened <- openedPage{err: err}:
+			case <-ctx.Done():
+			}
+			return
+		}
+		var released atomic.Bool
+		p := newSitePage(kind, testMode, win.Page(), world, func() bool {
+			return released.Load() || win.IsDestroyed()
 		})
+		p.postHidden = win.Update
+		win.OnClosed(func() {
+			close(p.done)
+			releaseHidden()
+		})
+		p.setNavigationGuard(permit)
+		p.setPolicy(nil)
+		release := func() {
+			if released.CompareAndSwap(false, true) {
+				// 立即停止使用页面，等原生窗口关闭后才归还后台名额。
+				win.Update(win.Destroy)
+			}
+		}
+		select {
+		case opened <- openedPage{page: p, release: release}:
+		case <-ctx.Done():
+			win.Destroy()
+		}
+	})
+	select {
+	case <-ctx.Done():
+		// UI 还未接手时归还名额，已接手时由 UI 回调清理。
+		start.Do(releaseHidden)
+		return nil, nil, ctx.Err()
+	case result := <-opened:
+		if result.err != nil {
+			return nil, nil, result.err
+		}
+		if err := result.page.Navigate(ctx, rawURL); err != nil {
+			result.release()
+			return nil, nil, err
+		}
+		return result.page, result.release, nil
 	}
-	world, err := AttachWorld(win, "")
-	if err != nil {
-		release()
-		return nil, nil, err
-	}
-	p := newSitePage(kind, testMode, win.Page(), world, win.IsDestroyed)
-	win.OnClosed(func() { close(p.done) })
-	p.setPolicy(nil)
-	if err := p.Navigate(ctx, rawURL); err != nil {
-		release()
-		return nil, nil, err
-	}
-	return p, release, nil
 }
 
 func newSitePage(kind SessionKind, testMode bool, page *mygo.Page, world *World, closed func() bool) *sitePage {
@@ -149,7 +202,7 @@ func (p *sitePage) close() {
 
 func (p *sitePage) setPolicy(parent *mygo.Window) {
 	p.page.OnWillNavigate(func(event *mygo.NavigateEvent) {
-		if ValidateURL(event.URL, p.testMode) != nil {
+		if ValidateURL(event.URL, p.testMode) != nil || !p.permitsNavigation(event.URL) {
 			event.PreventDefault()
 		}
 	})
@@ -157,7 +210,7 @@ func (p *sitePage) setPolicy(parent *mygo.Window) {
 		return
 	}
 	p.page.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
-		if !req.UserInitiated || ValidateURL(req.URL, p.testMode) != nil || !p.world.native.ConsumePopupGesture() {
+		if !req.UserInitiated || ValidateURL(req.URL, p.testMode) != nil || !p.permitsNavigation(req.URL) || !p.world.native.ConsumePopupGesture() {
 			return nil
 		}
 		// MyGo 用发起视图的会话与 WebKit 的弹窗配置，保留 opener。
@@ -168,7 +221,7 @@ func (p *sitePage) setPolicy(parent *mygo.Window) {
 			}
 			off()
 			child.Page().OnWillNavigate(func(event *mygo.NavigateEvent) {
-				if ValidateURL(event.URL, p.testMode) != nil {
+				if ValidateURL(event.URL, p.testMode) != nil || !p.permitsNavigation(event.URL) {
 					event.PreventDefault()
 				}
 			})
@@ -191,6 +244,9 @@ func (p *sitePage) Navigate(ctx context.Context, address string) error {
 	if err := ValidateURL(address, p.testMode); err != nil {
 		return err
 	}
+	if !p.permitsNavigation(address) {
+		return ErrLeaveSite
+	}
 	result := make(chan error, 1)
 	notify := func(err error) {
 		select {
@@ -203,9 +259,15 @@ func (p *sitePage) Navigate(ctx context.Context, address string) error {
 	defer p.page.OnWillNavigate(func(event *mygo.NavigateEvent) {
 		if err := ValidateURL(event.URL, p.testMode); err != nil {
 			notify(err)
+		} else if !p.permitsNavigation(event.URL) {
+			notify(ErrLeaveSite)
 		}
 	})()
-	if err := p.page.LoadURL(address); err != nil {
+	var loadErr error
+	if err := p.callPage(ctx, func() { loadErr = p.page.LoadURL(address) }); err != nil {
+		return err
+	}
+	if loadErr != nil {
 		return errLoad
 	}
 	select {
@@ -236,13 +298,47 @@ func (p *sitePage) Eval(ctx context.Context, frame FrameRef, body string, data a
 }
 
 func (p *sitePage) operationError(ctx context.Context, err error) error {
-	if p.closed() {
-		return ErrPageClosed
-	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if p.closed() {
+		return ErrPageClosed
+	}
 	return err
+}
+
+// 隐藏页的 UI 调用可能排在正在退出的主线程上，等待方需独立响应取消。
+func (p *sitePage) callPage(ctx context.Context, call func()) error {
+	if err := p.operationError(ctx, nil); err != nil {
+		return err
+	}
+	if p.postHidden == nil {
+		call()
+		return p.operationError(ctx, nil)
+	}
+	done := make(chan struct{})
+	p.postHidden(func() {
+		defer close(done)
+		if p.operationError(ctx, nil) == nil {
+			call()
+		}
+	})
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-p.done:
+		return p.operationError(ctx, ErrPageClosed)
+	case <-done:
+		return p.operationError(ctx, nil)
+	}
+}
+
+func (p *sitePage) loading(ctx context.Context) (bool, error) {
+	var loading bool
+	if err := p.callPage(ctx, func() { loading = p.page.IsLoading() }); err != nil {
+		return false, err
+	}
+	return loading, nil
 }
 
 func (p *sitePage) WaitIdle(ctx context.Context, quiet time.Duration) error {
@@ -251,18 +347,25 @@ func (p *sitePage) WaitIdle(ctx context.Context, quiet time.Duration) error {
 	tick := time.NewTicker(25 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		if err := p.operationError(ctx, nil); err != nil {
+		loading, err := p.loading(ctx)
+		if err != nil {
 			return err
 		}
-		if p.page.IsLoading() {
+		if loading {
 			start = time.Now()
 		} else {
 			result, err := p.Eval(ctx, "", `
 				if (document.readyState !== "complete" || !globalThis.__cvFrameToken) return null;
 				return {token: globalThis.__cvFrameToken, quietMs: performance.now() - globalThis.__cvLastMutation};
 			`, nil)
-			if err != nil && !p.page.IsLoading() {
-				return err
+			if err != nil {
+				loading, loadErr := p.loading(ctx)
+				if loadErr != nil {
+					return loadErr
+				}
+				if !loading {
+					return err
+				}
 			}
 			var doc struct {
 				Token   string  `json:"token"`
@@ -277,8 +380,11 @@ func (p *sitePage) WaitIdle(ctx context.Context, quiet time.Duration) error {
 				start = time.Now()
 			}
 			token = doc.Token
-			if token != "" && time.Since(start) >= quiet && time.Duration(doc.QuietMS*float64(time.Millisecond)) >= quiet && !p.page.IsLoading() {
-				return nil
+			if token != "" && time.Since(start) >= quiet && time.Duration(doc.QuietMS*float64(time.Millisecond)) >= quiet {
+				loading, err := p.loading(ctx)
+				if err != nil || !loading {
+					return err
+				}
 			}
 		}
 		select {

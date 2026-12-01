@@ -61,10 +61,26 @@ var trayLines = func(context.Context) []string { return nil }
 // trayPause 是「暂停全部后台任务」那一项：返回当前是否已暂停和切换函数；队列没接上时为 nil。
 var trayPause func(context.Context) (paused bool, toggle func())
 
+// trayShield 是「面试护盾」那一项（PRG-14）：开着时托盘不显示后台任务和待处理数，只留结束护盾和打开窗口。
+var trayShield func(context.Context) (on bool, toggle func())
+
 func refreshTray() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	var items []*mygo.MenuItem
+	shielded, toggleShield := false, func() {}
+	if trayShield != nil {
+		shielded, toggleShield = trayShield(ctx)
+	}
+	if shielded {
+		items = append(items,
+			&mygo.MenuItem{Label: "结束面试护盾", Click: func(*mygo.MenuItem, *mygo.Window) { go toggleShield() }},
+			mygo.Separator(),
+			&mygo.MenuItem{Label: "打开窗口", Click: func(*mygo.MenuItem, *mygo.Window) { openMainWindow("") }},
+			&mygo.MenuItem{Label: "退出", Role: mygo.RoleQuit, Accelerator: "CmdOrCtrl+Q"})
+		setTrayMenu(items)
+		return
+	}
 	for _, line := range trayLines(ctx) {
 		items = append(items, &mygo.MenuItem{Label: line, Disabled: true})
 	}
@@ -78,6 +94,9 @@ func refreshTray() {
 	items = append(items, pending,
 		&mygo.MenuItem{Label: "询问助手", Click: func(*mygo.MenuItem, *mygo.Window) { openMainWindow("assistant") }},
 		mygo.Separator())
+	if trayShield != nil {
+		items = append(items, &mygo.MenuItem{Label: "开启面试护盾", Click: func(*mygo.MenuItem, *mygo.Window) { go toggleShield() }})
+	}
 	if trayPause != nil {
 		paused, toggle := trayPause(ctx)
 		label := "暂停全部后台任务"
@@ -89,6 +108,10 @@ func refreshTray() {
 	items = append(items,
 		&mygo.MenuItem{Label: "打开窗口", Click: func(*mygo.MenuItem, *mygo.Window) { openMainWindow("") }},
 		&mygo.MenuItem{Label: "退出", Role: mygo.RoleQuit, Accelerator: "CmdOrCtrl+Q"})
+	setTrayMenu(items)
+}
+
+func setTrayMenu(items []*mygo.MenuItem) {
 	tray.Lock()
 	t := tray.tray
 	tray.Unlock()

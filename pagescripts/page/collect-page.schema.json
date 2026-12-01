@@ -1,0 +1,92 @@
+{
+  "type": "object",
+  "properties": {
+    "ats": {
+      "type": "string",
+      "maxLength": 10
+    },
+    "fixed": {
+      "type": "object",
+      "properties": {
+        "company": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "graduation": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "deadline": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "jd": {
+          "type": "string",
+          "maxLength": 26000
+        }
+      },
+      "required": [
+        "company",
+        "title",
+        "city",
+        "id",
+        "type",
+        "graduation",
+        "deadline",
+        "jd"
+      ],
+      "additionalProperties": false
+    },
+    "json_ld": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 96000
+      },
+      "maxItems": 24
+    },
+    "document_title": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "status_text": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "http_status": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 599
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 36000
+    }
+  },
+  "required": [
+    "ats",
+    "fixed",
+    "json_ld",
+    "document_title",
+    "status_text",
+    "http_status",
+    "text"
+  ],
+  "additionalProperties": false
+}

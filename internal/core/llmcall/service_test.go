@@ -236,7 +236,7 @@ func TestCallOrderRedactionAndAccounting(t *testing.T) {
 	}
 	view, err := app.s.Settings().View(ctx)
 	must(t, err)
-	if view.MonthlyCNY != "0.19" || view.LimitCNY != "100.00" || len(view.Tasks) != 16 {
+	if view.MonthlyCNY != "0.19" || view.LimitCNY != "100.00" || len(view.Tasks) != 18 {
 		t.Fatalf("设置页账本或任务列表错误 %+v", view)
 	}
 	for _, row := range view.Tasks {

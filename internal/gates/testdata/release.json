@@ -1,0 +1,317 @@
+{
+  "mark": [
+    {
+      "name": "异条目不处理",
+      "input": {
+        "text": "服务共处理 800 条任务",
+        "kind": "resume_line",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "new_number",
+            "token": "800",
+            "scope": "once",
+            "item_id": "v8:row2"
+          }
+        ]
+      },
+      "gate": "new_number"
+    },
+    {
+      "name": "异版本不处理",
+      "input": {
+        "text": "使用 Redis 管理缓存",
+        "kind": "resume_line",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "new_tech",
+            "token": "Redis",
+            "scope": "once",
+            "item_id": "v7:row1"
+          }
+        ]
+      },
+      "gate": "new_tech"
+    },
+    {
+      "name": "异闸门不处理",
+      "input": {
+        "text": "主导接口联调",
+        "kind": "resume_line",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "new_tech",
+            "token": "主导",
+            "scope": "once",
+            "item_id": "v8:row1"
+          }
+        ]
+      },
+      "gate": "overclaim"
+    },
+    {
+      "name": "不同原始标记不处理",
+      "input": {
+        "text": "处理 3,000 条回归数据",
+        "kind": "resume_line",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "new_number",
+            "token": "3k",
+            "scope": "once",
+            "item_id": "v8:row1"
+          }
+        ]
+      },
+      "gate": "new_number"
+    },
+    {
+      "name": "空条目无身份",
+      "input": {
+        "text": "牵头补充监控",
+        "kind": "resume_line",
+        "released": [
+          {
+            "gate": "overclaim",
+            "token": "牵头",
+            "scope": "once",
+            "item_id": ""
+          }
+        ]
+      },
+      "gate": "overclaim"
+    },
+    {
+      "name": "属实记录未补来源",
+      "input": {
+        "text": "用 Flink 清洗数据",
+        "kind": "resume_line",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "new_tech",
+            "token": "Flink",
+            "scope": "claim",
+            "item_id": "v8:row1"
+          }
+        ]
+      },
+      "gate": "new_tech"
+    },
+    {
+      "name": "长度不受人工放行",
+      "input": {
+        "text": "您好，我参与过下单服务的开发和维护，主要跟进接口联调，也参与线上故障排查和恢复，期待与您交流团队的后端开发岗位。期待沟通。",
+        "kind": "greeting",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "length",
+            "token": "。",
+            "scope": "once",
+            "item_id": "v8:row1"
+          }
+        ]
+      },
+      "gate": "length"
+    },
+    {
+      "name": "联系方式无人工放行入口",
+      "input": {
+        "text": "请联系 name@example.com",
+        "kind": "resume_line",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "new_contact",
+            "token": "name@example.com",
+            "scope": "once",
+            "item_id": "v8:row1"
+          }
+        ]
+      },
+      "gate": "new_contact"
+    },
+    {
+      "name": "指标对象无人工放行入口",
+      "input": {
+        "text": "系统整体 QPS 达 4k",
+        "original": "下单接口 QPS 达 4k",
+        "kind": "resume_line",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "metric_object",
+            "token": "4k",
+            "scope": "once",
+            "item_id": "v8:row1"
+          }
+        ]
+      },
+      "gate": "metric_object"
+    }
+  ],
+  "allow": [
+    {
+      "name": "同条目同数字",
+      "input": {
+        "text": "服务共处理 800 条任务",
+        "kind": "resume_line",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "new_number",
+            "token": "800",
+            "scope": "once",
+            "item_id": "v8:row1"
+          }
+        ]
+      },
+      "gate": "new_number"
+    },
+    {
+      "name": "同条目同技术",
+      "input": {
+        "text": "用 Docker 打包测试工具",
+        "kind": "resume_line",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "new_tech",
+            "token": "Docker",
+            "scope": "once",
+            "item_id": "v8:row1"
+          }
+        ]
+      },
+      "gate": "new_tech"
+    },
+    {
+      "name": "同条目同越级词",
+      "input": {
+        "text": "主导日志改造",
+        "kind": "resume_line",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "overclaim",
+            "token": "主导",
+            "scope": "once",
+            "item_id": "v8:row1"
+          }
+        ]
+      },
+      "gate": "overclaim"
+    },
+    {
+      "name": "补证后新数字来自要点",
+      "input": {
+        "text": "压测处理 800 次请求",
+        "kind": "resume_line",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "new_number",
+            "token": "800",
+            "scope": "claim",
+            "item_id": "v8:row1"
+          }
+        ],
+        "claims": [
+          {
+            "code": "E05",
+            "text": "压测处理 800 次请求",
+            "involvement": "",
+            "experience": ""
+          }
+        ]
+      },
+      "gate": "new_number"
+    },
+    {
+      "name": "补证后技术来自经历",
+      "input": {
+        "text": "使用 Redis 缓存字典",
+        "kind": "resume_line",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "new_tech",
+            "token": "Redis",
+            "scope": "claim",
+            "item_id": "v8:row1"
+          }
+        ],
+        "claims": [
+          {
+            "code": "E05",
+            "text": "缓存字典",
+            "involvement": "",
+            "experience": "使用 Redis 缓存字典"
+          }
+        ]
+      },
+      "gate": "new_tech"
+    },
+    {
+      "name": "补证后角色成立",
+      "input": {
+        "text": "牵头重构告警任务",
+        "kind": "resume_line",
+        "item_id": "v8:row1",
+        "released": [
+          {
+            "gate": "overclaim",
+            "token": "牵头",
+            "scope": "claim",
+            "item_id": "v8:row1"
+          }
+        ],
+        "claims": [
+          {
+            "code": "E05",
+            "text": "牵头重构告警任务",
+            "involvement": "lead",
+            "experience": ""
+          }
+        ]
+      },
+      "gate": "overclaim"
+    },
+    {
+      "name": "单位转换自动放行",
+      "input": {
+        "text": "接口延迟是 0.5s",
+        "original": "接口延迟为 500ms"
+      },
+      "gate": "new_number"
+    },
+    {
+      "name": "比例换算自动放行",
+      "input": {
+        "text": "接口延迟降低 80%",
+        "original": "接口延迟从 500ms 到 100ms"
+      },
+      "gate": "new_number"
+    },
+    {
+      "name": "退回原词",
+      "input": {
+        "text": "协助接口联调",
+        "original": "协助接口联调",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "协助接口联调",
+            "involvement": "member",
+            "experience": ""
+          }
+        ]
+      },
+      "gate": "overclaim"
+    }
+  ]
+}

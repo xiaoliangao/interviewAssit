@@ -2,9 +2,16 @@
 import { createHashRouter, Navigate } from "react-router";
 import { Empty, Page } from "@/components/layout";
 import { BrowserWindow } from "@/browser/BrowserWindow";
-import { ResumeLabView, VoiceLabView } from "@/labs/LabViews";
+import { Agenda } from "@/pages/agenda/Agenda";
+import { Applications } from "@/pages/applications/Applications";
+import { Interviews } from "@/pages/interviews/Interviews";
+import { Library } from "@/pages/library/Library";
+import { Offers } from "@/pages/offers/Offers";
+import { Progress } from "@/pages/progress/Progress";
 import { Inbox } from "@/pages/Inbox";
+import { Jobs } from "@/pages/jobs/Jobs";
 import { Profile } from "@/pages/profile/Profile";
+import { Resume } from "@/pages/resume/Resume";
 import { Settings } from "@/pages/settings/Settings";
 import { Shell } from "./Shell";
 
@@ -25,10 +32,16 @@ export const router = createHashRouter([
     children: [
       { index: true, element: <Navigate to="/inbox" replace /> },
       { path: "inbox/:id?", element: <Inbox /> },
+      { path: "jobs/:id?", element: <Jobs /> },
+      { path: "applications/:id?", element: <Applications /> },
       { path: "settings/:section?", element: <Settings /> },
       { path: "profile/:tab?/:id?", element: <Profile /> },
-      { path: "resume", element: <ResumeLabView /> },
-      { path: "interviews", element: <VoiceLabView /> },
+      { path: "resume/:id?", element: <Resume /> },
+      { path: "interviews/*", element: <Interviews /> },
+      { path: "agenda", element: <Agenda /> },
+      { path: "progress", element: <Progress /> },
+      { path: "offers", element: <Offers /> },
+      { path: "library/*", element: <Library /> },
       { path: "*", element: <NotYet /> },
     ],
   },

@@ -10,3 +10,9 @@ mygo_windows_*.syso
 /docs/spec/
 /.codex/
 /.res/
+
+# 假模型插件被 py_compile 后的字节码
+__pycache__/
+
+# 根目录误编出的主程序
+/app

@@ -8,7 +8,7 @@ export function Segmented<T extends string>({
   className,
 }: {
   value: T;
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; disabled?: boolean }[];
   onChange: (value: T) => void;
   className?: string;
 }) {
@@ -25,12 +25,13 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={on}
+            disabled={o.disabled}
             onClick={() => onChange(o.value)}
             className={cn(
               "h-7 rounded-md px-3 outline-none transition-colors duration-120 ease-ui focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-t1",
               on
                 ? "bg-raised font-medium text-t1 shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_var(--shade)]"
-                : "text-t2 hover:text-t1",
+                : "text-t2 hover:text-t1 disabled:opacity-40 disabled:hover:text-t2",
             )}
           >
             {o.label}

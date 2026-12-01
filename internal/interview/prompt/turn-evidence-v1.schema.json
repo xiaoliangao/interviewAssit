@@ -1,0 +1,4 @@
+{
+  "type":"object","additionalProperties":false,"required":["guidance"],
+  "properties":{"guidance":{"type":"string","maxLength":400}}
+}

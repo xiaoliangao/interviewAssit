@@ -38,9 +38,11 @@ import {
 import { useShell } from "@/app/shell-state";
 import { ResizeHandle } from "@/components/resize-handle";
 import { cn } from "@/lib/utils";
-import { Assistant, events, Inbox, Memories } from "@/mygo";
+import { ScoreRing } from "@/components/score-ring";
+import { Agenda, Assistant, events, Inbox, Memories, Web } from "@/mygo";
 import {
   type ExternalBlock,
+  type ImportedJob,
   type ItemView,
   type SendMode,
   toItems,
@@ -247,8 +249,17 @@ export function AssistantPanel({ open }: { open: boolean }) {
             onSend={async (input) => {
               const id = conversationId ?? (await Assistant.create("")).id;
               setConversationId(id);
+              // 截图识别出的文字先交给进度识别（PRG-16）：识别成进度变化就出一张待处理卡片，挂在这块外部内容后面
+              const external = await Promise.all(
+                input.external.map(async (block) =>
+                  block.source === "截图" && !block.proposal_id
+                    ? { ...block, proposal_id: (await Agenda.fromText(block.text, id)) || undefined }
+                    : block,
+                ),
+              );
               await Assistant.send(id, {
                 ...input,
+                external,
                 client_id: crypto.randomUUID(),
               });
               await client.invalidateQueries({
@@ -406,8 +417,9 @@ function Item({ item }: { item: ItemView }) {
       return (
         <div>
           <div className="whitespace-pre-wrap text-pretty select-text">
-            {item.text}
+            <WithCitations text={item.text} />
           </div>
+          {item.hits && <Hits jobs={item.hits} />}
           {item.memories && <UsedMemories ids={item.memories} />}
         </div>
       );
@@ -422,7 +434,12 @@ function Item({ item }: { item: ItemView }) {
           <span className="grid place-items-center">
             {toolIcon[item.state]}
           </span>
-          <span className="truncate">{item.label}</span>
+          <span className="flex min-w-0 justify-between gap-2">
+            <span className="truncate">{item.label}</span>
+            {item.count != null && (
+              <span className="num text-xs leading-5">{item.count}</span>
+            )}
+          </span>
         </div>
       );
     case "event":
@@ -624,7 +641,37 @@ function Composer({
     else void submit(e.metaKey ? "interrupt" : "append");
   };
 
+  // 截图：在本机识别成文字，按外部内容处理（PRG-16）；图片本身不留存、不发出
+  const [reading, setReading] = useState(false);
+  const addImages = async (files: File[]) => {
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    if (images.length === 0) return false;
+    setReading(true);
+    setError(undefined);
+    try {
+      for (const file of images) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 0x8000)
+          binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        const text = await Agenda.recognize(btoa(binary));
+        setExternal((list) => [...list, { text, source: "截图" }]);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setReading(false);
+    }
+    return true;
+  };
+
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = [...e.clipboardData.files];
+    if (files.some((f) => f.type.startsWith("image/"))) {
+      e.preventDefault();
+      void addImages(files);
+      return;
+    }
     const pasted = e.clipboardData.getData("text/plain");
     if (
       pasted.length < EXTERNAL_MIN_CHARS &&
@@ -675,7 +722,20 @@ function Composer({
           ))}
         </div>
       )}
-      <div className="flex min-h-11 items-end gap-2 rounded-[22px] bg-fill py-1.5 pr-1.5 pl-4">
+      {reading && <p className="m-0 mb-2 px-4 text-xs leading-4 text-t2">正在识别截图</p>}
+      <div
+        className="flex min-h-11 items-end gap-2 rounded-[22px] bg-fill py-1.5 pr-1.5 pl-4"
+        onDragOver={(e) => {
+          if ([...e.dataTransfer.items].some((i) => i.type.startsWith("image/"))) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          const files = [...e.dataTransfer.files];
+          if (files.some((f) => f.type.startsWith("image/"))) {
+            e.preventDefault();
+            void addImages(files);
+          }
+        }}
+      >
         <textarea
           ref={field}
           rows={1}
@@ -754,6 +814,77 @@ function Key({
         {keys}
       </kbd>
       {label}
+    </span>
+  );
+}
+
+// 联网搜岗位得分最高的几条（原型 r8-agent-jobs）：点一条去岗位页
+function Hits({ jobs }: { jobs: ImportedJob[] }) {
+  const navigate = useNavigate();
+  return (
+    <div className="-mx-3 mt-2 flex flex-col gap-1">
+      {jobs.map((j) => (
+        <button
+          key={j.job_id}
+          type="button"
+          onClick={() => navigate(`/jobs/${j.job_id}`)}
+          className="grid grid-cols-[36px_1fr_auto] items-center gap-x-3 rounded-xl px-3 py-2 text-left outline-none transition-colors duration-120 ease-ui hover:bg-hover focus-visible:outline-2 focus-visible:outline-t1"
+        >
+          <span className="grid size-9 place-items-center rounded-[10px] bg-fill font-semibold text-t2">
+            {j.company.slice(0, 1)}
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate font-medium">{j.title}</span>
+            <span className="block truncate text-t2">
+              {[j.company, j.city, "官网"].filter(Boolean).join(" · ")}
+            </span>
+          </span>
+          <ScoreRing resume={j.resume_score} target={j.target_score} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// 回答里的「引用 #42」：点开看网页原文摘录和链接（摘录只在界面上，不回到助手）
+function WithCitations({ text }: { text: string }) {
+  const parts = text.split(/(引用 ?#\d+)/);
+  if (parts.length === 1) return <>{text}</>;
+  return (
+    <>
+      {parts.map((p, i) => {
+        const m = /^引用 ?#(\d+)$/.exec(p);
+        return m ? <CitationChip key={i} id={Number(m[1])} /> : p;
+      })}
+    </>
+  );
+}
+
+function CitationChip({ id }: { id: number }) {
+  const [open, setOpen] = useState(false);
+  const cite = useQuery({
+    queryKey: ["citation", id],
+    queryFn: () => Web.citation(id),
+    enabled: open,
+  });
+  return (
+    <span className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="num mx-0.5 rounded-md bg-fill px-1 text-xs leading-5 text-t2 outline-none hover:text-t1 focus-visible:outline-2 focus-visible:outline-t1"
+      >
+        {id}
+      </button>
+      {open && cite.data && (
+        <span className="mt-2 block rounded-xl bg-fill px-4 py-3 whitespace-normal">
+          <span className="block">{cite.data.excerpt}</span>
+          <span className="mt-1 block truncate text-xs leading-4 text-t2">
+            {cite.data.title || cite.data.url}
+          </span>
+        </span>
+      )}
     </span>
   );
 }

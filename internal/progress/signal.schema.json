@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "quote"],
+  "properties": {
+    "kind": {"type":"string","enum":["interview","assessment","rejection","intent","offer","positive","contact_request","other"]},
+    "quote": {"type":"string","maxLength":4000},
+    "company": {"type":"string","maxLength":200},
+    "role": {"type":"string","maxLength":200},
+    "round": {"type":"string","maxLength":100},
+    "format": {"type":"string","maxLength":100},
+    "place": {"type":"string","maxLength":500},
+    "link_note": {"type":"string","maxLength":500},
+    "url": {"type":"string","maxLength":2048},
+    "starts_at": {"type":"integer","minimum":0},
+    "ends_at": {"type":"integer","minimum":0},
+    "deadline": {"type":"integer","minimum":0},
+    "positive_kind": {"type":"string","enum":["resume","interview","question"]}
+  }
+}

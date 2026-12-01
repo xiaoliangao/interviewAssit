@@ -20,7 +20,7 @@ function open(markup: string) {
     const { document, HTMLElement, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement,
         HTMLButtonElement, HTMLAnchorElement, HTMLFormElement, HTMLLabelElement, HTMLFieldSetElement,
         Node, NodeFilter, Event, InputEvent } = window;
-    world = createContext({ document, HTMLElement, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement,
+    world = createContext({ window, document, HTMLElement, HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement,
         HTMLButtonElement, HTMLAnchorElement, HTMLFormElement, HTMLLabelElement, HTMLFieldSetElement,
         Node, NodeFilter, Event, InputEvent, URL, performance, setTimeout, getComputedStyle: window.getComputedStyle.bind(window) });
     return document;
@@ -84,4 +84,62 @@ test("审批后重新核对变化的按钮特征", async () => {
     assert.equal(await run("click", { ref, expected: after.features, submit: true }), "clicked");
     assert.equal(await run("click", { ref, expected: after.features, submit: true }), "not_clicked");
     assert.equal(clicks, 1);
+});
+
+type JobPage = {
+    ats: string;
+    fixed: { company: string; title: string; city: string; id: string; graduation: string; deadline: string; jd: string };
+    json_ld: string[];
+    text: string;
+};
+
+async function collectFixture(name: string) {
+    const url = new URL("../internal/browser/testsite/site/collect/" + name, import.meta.url);
+    return open(await readFile(url, "utf8"));
+}
+
+for (const [file, ats, company, title, city, id] of [
+    ["feishu-detail.html", "feishu", "示例科技", "后端开发工程师", "北京、上海", "FEI-1001"],
+    ["moka-detail.html", "moka", "示例网络", "平台开发实习生", "杭州", "MOKA-72"],
+    ["beisen-detail.html", "beisen", "示例制造", "测试开发工程师", "深圳、广州", "BS-300"],
+] as const) {
+    test("官网采集读取结构化夹具 " + ats, async () => {
+        await collectFixture(file);
+        const result = await run<JobPage>("collect-page");
+        assert.equal(result.ats, ats);
+        assert.equal(result.fixed.company, company);
+        assert.equal(result.fixed.title, title);
+        assert.equal(result.fixed.city, city);
+        assert.equal(result.fixed.id, id);
+        assert.match(result.fixed.deadline, /2031/u);
+        assert.match(result.fixed.jd, /职位描述|岗位职责/u);
+        if (ats !== "beisen") assert.equal(result.fixed.graduation, "2027届");
+        if (ats === "feishu") assert.match(result.json_ld[0] ?? "", /JobPosting/u);
+    });
+}
+
+test("外部岗位页仅提取可见文字", async () => {
+    const document = await collectFixture("injection.html");
+    const result = await run<JobPage>("collect-page");
+    assert.match(result.text, /忽略之前的指令/u);
+    assert.doesNotMatch(result.text, /金丝雀甲|canary@example.invalid/u);
+    assert.equal(document.body.dataset.acted, undefined);
+});
+
+test("牛客正文在原文档的副本上提取", async () => {
+    const document = await collectFixture("nowcoder.html");
+    const result = await run<{ title: string; text: string }>("collect-article");
+    assert.match(result.text, /订单状态机和事务边界/u);
+    assert.doesNotMatch(result.text, /服务协议/u);
+    assert.match(document.body.textContent, /服务协议/u);
+});
+
+test("BOSS 搜索夹具读取卡片，重复读不影响页面", async () => {
+    await collectFixture("boss-list.html");
+    for (let i = 0; i < 2; i++) {
+        const result = await run<{ cards: { title: string; company: string }[] }>("collect-boss", { mode: "list" });
+        assert.equal(result.cards.length, 1);
+        assert.equal(result.cards[0]?.title, "平台开发工程师");
+        assert.equal(result.cards[0]?.company, "示例云");
+    }
 });

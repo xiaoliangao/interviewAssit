@@ -1,0 +1,6 @@
+{
+  "type":"array","maxItems":12,"items":{
+    "type":"object","additionalProperties":false,"required":["index","text"],
+    "properties":{"index":{"type":"integer","minimum":1},"text":{"type":"string","minLength":1,"maxLength":300}}
+  }
+}

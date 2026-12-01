@@ -15,22 +15,40 @@ import (
 
 	"cv/internal/agent"
 	"cv/internal/agent/compact"
+	"cv/internal/applications"
+	"cv/internal/applier"
 	"cv/internal/applog"
 	"cv/internal/browser"
+	"cv/internal/browser/boss"
+	"cv/internal/browser/collect"
 	"cv/internal/browser/host"
 	"cv/internal/core/llmcall"
 	"cv/internal/core/proposals"
+	"cv/internal/dashboard"
+	"cv/internal/followup"
+	"cv/internal/github"
+	"cv/internal/inbound"
 	"cv/internal/intake"
+	"cv/internal/interview"
 	"cv/internal/ipc"
+	"cv/internal/jev"
+	"cv/internal/jobs"
+	"cv/internal/library"
 	"cv/internal/llm/redact"
 	"cv/internal/memory"
 	"cv/internal/memory/extract"
+	"cv/internal/offers"
+	"cv/internal/outreach"
 	"cv/internal/outward"
 	"cv/internal/profile"
+	"cv/internal/progress"
+	"cv/internal/rank"
 	"cv/internal/resume"
 	"cv/internal/secrets"
 	"cv/internal/store"
+	"cv/internal/tailor"
 	"cv/internal/tasks"
+	"cv/internal/web"
 )
 
 // dataChanged 告诉界面哪张表的哪条变了，界面按表名让对应的查询失效重取；id 为 0 表示整表。
@@ -46,8 +64,8 @@ type core struct {
 	Intake  *intake.Service
 	// 读 PDF 用 App 的隐藏页面（pdf.js），main 在 openCore 之后接上（setPDFReader）
 	pdfReader atomic.Pointer[resume.ReadPDF]
-	Browser *host.Host // 浏览器宿主，main 里建（要在 MyGo 起来之后用）
-	Log     *applog.Logger
+	Browser   *host.Host // 浏览器宿主，main 里建（要在 MyGo 起来之后用）
+	Log       *applog.Logger
 
 	// 第 3、4 步：调用编排（所有模型调用的入口）、确认卡片
 	Models    *llmcall.Service
@@ -55,6 +73,33 @@ type core struct {
 	Assistant *agent.Agent
 	// 第 5 步：记忆库（资料 · 记忆页、助手的记忆工具、后台抽取共用）
 	Memory *memory.Service
+	Jev    *jev.Client
+	// 第 8 步：岗位库（J）、打分（R）、采集（S，后台页面借浏览器宿主开）、联网（W）
+	Jobs         *jobs.Service
+	Rank         *rank.Service
+	Collect      *collect.Service
+	Web          *web.Service
+	Tailor       *tailor.Service       // 第 9 步：简历版本、定制、预览、定稿
+	Applications *applications.Service // 第 9 步：投递、快照、手动录入、自动化级别和额度
+	Boss         *boss.Client          // 第 9 步：BOSS 聊天页（后台开）
+	Outreach     *outreach.Service     // 第 9 步：BOSS 打招呼、发简历
+	Applier      *applier.Service      // 第 9 步：网申助手（填到提交前）
+	applyPages   applyPages            // 浏览器窗口里哪一页属于哪份网申
+	// 第 10、11 步：收信（E）、进度识别（P，接上前收进来的消息留着下次补）、面经与题库（K）
+	Inbound  *inbound.Service
+	Signals  followup.Signals
+	Library  *library.Service
+	Progress *progress.Service
+	Offers   followup.Offers // 给 P 的 Offer 抽取口（offersRef 经它转给 OfferService）
+	Prep     followup.Prep   // 给 P 的备面口（同上，指向 Interview）
+	// O：Offer 对比与收尾、进度页；I：备面简报、模拟面试、复盘
+	OfferService *offers.Service
+	Dashboard    *dashboard.Service
+	Interview    *interview.Service
+	offLibrary   func()
+	// 第 12 步：GitHub 仓库切要点、给数字找出处；自检时接假 GitHub 接口
+	GitHub    *github.Service
+	offGitHub func()
 	// decided 由助手接上：对话出的卡片处理完，把结果作为事件写回那段对话
 	decided proposals.DecidedFunc
 
@@ -153,6 +198,48 @@ func openCore(dataDir string) (_ *core, err error) {
 		},
 		Now: time.Now, Log: c.Log.Log,
 	})
+	// 第 8 步。顺序：打分 → 岗位库（过期检查交给采集，采集稍后建，用 checkLater 转一手）→ 采集 → 联网。
+	// 都要在队列开跑前注册好任务；采集开后台页面时浏览器宿主已经建好（main 在 MyGo 起来后接上 c.Browser）。
+	c.Rank = rank.New(rank.Deps{
+		DB: c.DB, Queue: queue, Caller: c.Models, Profile: c.Profile, Memory: c.Memory,
+		Evals: c.DB.Layout.Evals, Now: time.Now, Log: c.Log,
+	})
+	c.Jobs = jobs.New(jobs.Deps{DB: c.DB, Queue: queue, Proposals: c.Cards, Checker: checkLater{c}, Now: time.Now, Log: c.Log})
+	if err = c.Jobs.Register(); err != nil {
+		return nil, err
+	}
+	if err = c.Jobs.EnsureSchedules(ctx); err != nil {
+		return nil, err
+	}
+	if checkMode() {
+		// 自检不开自动采集：首次启动会补跑当天已过点的采集，去读真实的校招官网和 BOSS
+		if err = disableAutoCollect(ctx, c.DB); err != nil {
+			return nil, err
+		}
+	}
+	c.Collect = collect.New(collect.Deps{
+		DB: c.DB, Store: c.Jobs, Targets: c.Profile, Queue: queue, Caller: c.Models,
+		Sessions: browser.NewSessions(), Open: c.openHidden, TestMode: checkMode(),
+		BOSSSearchURL: demoBOSSSearchURL(),
+	})
+	if c.Web, err = web.New(web.Deps{
+		DB: c.DB, Layout: c.DB.Layout, Secrets: c.Secrets, Caller: c.Models, Redactor: c.Models,
+		Articles: c.Collect, Postings: c.Collect, Store: c.Jobs, Scorer: c.Rank,
+		CurrentTarget: c.Profile.CurrentTarget, Now: time.Now, Log: c.Log.Log, Options: webOptions(),
+	}); err != nil {
+		return nil, err
+	}
+	c.Web.Register(queue)
+	if err = c.openApply(ctx, queue); err != nil {
+		return nil, err
+	}
+	startFollowup, err := c.openFollowup(ctx, queue)
+	if err != nil {
+		return nil, err
+	}
+	if err = c.openGitHub(queue); err != nil {
+		return nil, err
+	}
 	// 后台记忆抽取：读对话用助手的 Transcript（只取当前分支上你说的话），写入交给记忆库裁决
 	extractor, err := extract.New(extract.Deps{
 		DB: c.DB, Queue: queue, Caller: c.Models, Store: c.Memory,
@@ -165,15 +252,20 @@ func openCore(dataDir string) (_ *core, err error) {
 	// 助手要在队列开跑之前建好：它往队列里注册 agent_turn 和任务完成的回调
 	if c.Assistant, err = agent.New(agent.Deps{
 		DB: c.DB, Queue: queue, Caller: c.Models,
-		Compactor:     compact.New(c.Models, compact.Options{}),
-		Proposals:     c.Cards,
-		Publish:       publishAgent,
-		Log:           c.Log.Log,
-		Memory:        c.Memory,
-		Extractor:     extractor,
-		CurrentTarget: c.Profile.CurrentTarget,
-		ContextWindow: func(context.Context) (int, error) { return 0, nil }, // 未知就按软上限压缩
-		Direction:     c.direction,
+		Compactor:            compact.New(c.Models, compact.Options{}),
+		Proposals:            c.Cards,
+		Publish:              publishAgent,
+		Log:                  c.Log.Log,
+		Memory:               c.Memory,
+		Extractor:            extractor,
+		CurrentTarget:        c.Profile.CurrentTarget,
+		Web:                  c.Web,
+		JobScorer:            c.Rank,
+		Applications:         c.Applications,
+		EnqueueGreetingDraft: c.greetingDraft,
+		Library:              c.Library,
+		ContextWindow:        func(context.Context) (int, error) { return 0, nil }, // 未知就按软上限压缩
+		Direction:            c.direction,
 	}); err != nil {
 		return nil, err
 	}
@@ -192,6 +284,7 @@ func openCore(dataDir string) (_ *core, err error) {
 			logf("任务队列停了：%v", err)
 		}
 	}()
+	startFollowup()
 
 	if c.server, err = ipc.StartWithMethods(ctx, c.DB.Layout.Root, func(ctx context.Context) (any, error) {
 		return c.DB.ListJobs(ctx)
@@ -209,6 +302,12 @@ func (c *core) Close() {
 	if c.unsubscribe != nil {
 		c.unsubscribe()
 	}
+	if c.offLibrary != nil {
+		c.offLibrary()
+	}
+	if c.offGitHub != nil {
+		c.offGitHub()
+	}
 	c.cancel()
 	if c.server != nil {
 		c.server.Close()
@@ -221,6 +320,9 @@ func (c *core) Close() {
 				logf("后台服务 5 秒内没停下")
 			}
 		}
+	}
+	if c.Interview != nil {
+		c.Interview.Close() // 等模拟面试的补搜、评证记完账
 	}
 	if c.Models != nil {
 		c.Models.Close()

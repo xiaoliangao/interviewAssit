@@ -1,5 +1,6 @@
 // 资料（设计「资料」，第 7 步 SET-04～09）：经历、目标、记忆、登记、附件五段，列表工具栏里切换。
 // 导入的草稿（/profile/import/<编号>）占满列表和详情两栏：左边原文、右边条目（SET-02）。
+// 从 GitHub 导入在 /profile/github/<仓库编号>。
 import { ChevronLeft } from "lucide-react";
 import { useNavigate, useParams } from "react-router";
 import { Page } from "@/components/layout";
@@ -7,6 +8,7 @@ import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import { AttachmentsTab } from "./Attachments";
 import { ExperienceTab } from "./Experience";
+import { GitHubImport } from "./GitHubImport";
 import { ImportReview } from "./ImportReview";
 import { MemoryTab } from "./Memory";
 import { RegistryTab } from "./Registry";
@@ -49,6 +51,12 @@ export function Profile() {
         />
       </Page>
     );
+  }
+
+  // 从 GitHub 导入（GH-02～08，原型 r6/profile-github）：列表是仓库和上传的项目，详情是提取出的要点
+  if (params.tab === "github") {
+    const id = Number(params.id);
+    return <GitHubImport selected={Number.isFinite(id) && id > 0 ? id : undefined} />;
   }
 
   const tab = (tabs.find((t) => t.value === params.tab)?.value ??

@@ -21,9 +21,11 @@ function fileSize(bytes: number) {
 export function CopyPanel({
   title,
   onClose,
+  onSubmitted,
 }: {
   title?: string;
   onClose: () => void;
+  onSubmitted?: () => void; // 网申的复制模式：「我已提交」打开确认
 }) {
   const fields = useQuery({
     queryKey: ["browser", "copy"],
@@ -117,7 +119,7 @@ export function CopyPanel({
         {error && <p className="mx-3 mt-3 mb-0 text-seal">{error}</p>}
       </div>
       <div className="flex flex-none justify-end p-3">
-        <Button onClick={onClose}>我已提交</Button>
+        <Button onClick={onSubmitted ?? onClose}>我已提交</Button>
       </div>
     </aside>
   );

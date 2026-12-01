@@ -37,7 +37,9 @@ func (p ProfileBinding) UpdateClaim(ctx context.Context, id int64, edit profile.
 	return p.s.UpdateClaim(ctx, id, edit)
 }
 
-func (p ProfileBinding) DeleteClaim(ctx context.Context, id int64) error { return p.s.DeleteClaim(ctx, id) }
+func (p ProfileBinding) DeleteClaim(ctx context.Context, id int64) error {
+	return p.s.DeleteClaim(ctx, id)
+}
 
 func (p ProfileBinding) UpdateExperience(ctx context.Context, id int64, edit profile.ExperienceEdit) error {
 	return p.s.UpdateExperience(ctx, id, edit)
@@ -66,9 +68,13 @@ func (p ProfileBinding) RemoveSource(ctx context.Context, sourceID int64) error 
 
 // ---- 求职目标 ----
 
-func (p ProfileBinding) Targets(ctx context.Context) ([]profile.Target, error) { return p.s.Targets(ctx) }
+func (p ProfileBinding) Targets(ctx context.Context) ([]profile.Target, error) {
+	return p.s.Targets(ctx)
+}
 
-func (p ProfileBinding) CurrentTarget(ctx context.Context) (int64, error) { return p.s.CurrentTarget(ctx) }
+func (p ProfileBinding) CurrentTarget(ctx context.Context) (int64, error) {
+	return p.s.CurrentTarget(ctx)
+}
 
 func (p ProfileBinding) SetCurrentTarget(ctx context.Context, id int64) error {
 	return p.s.SetCurrentTarget(ctx, id)
@@ -82,7 +88,9 @@ func (p ProfileBinding) UpdateTarget(ctx context.Context, id int64, edit profile
 	return p.s.UpdateTarget(ctx, id, edit)
 }
 
-func (p ProfileBinding) ArchiveTarget(ctx context.Context, id int64) error { return p.s.ArchiveTarget(ctx, id) }
+func (p ProfileBinding) ArchiveTarget(ctx context.Context, id int64) error {
+	return p.s.ArchiveTarget(ctx, id)
+}
 
 // ---- 登记 ----
 
@@ -170,7 +178,9 @@ func (p ProfileBinding) Onboarding(ctx context.Context) (profile.OnboardingState
 	return p.s.Onboarding(ctx)
 }
 
-func (p ProfileBinding) DismissOnboarding(ctx context.Context) error { return p.s.DismissOnboarding(ctx) }
+func (p ProfileBinding) DismissOnboarding(ctx context.Context) error {
+	return p.s.DismissOnboarding(ctx)
+}
 
 // ---- 选文件 ----
 

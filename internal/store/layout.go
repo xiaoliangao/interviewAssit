@@ -7,6 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+
+	"cv/internal/ipc"
 )
 
 type Layout struct {
@@ -18,6 +21,7 @@ type Layout struct {
 	Attachments string
 	Imports     string
 	Cache       string
+	Evals       string // 「加入评测集」存的样例：evals/<任务>/<编号>.json，已脱敏
 	Logs        string
 	Socket      string
 	Backups     string
@@ -35,13 +39,13 @@ func PrepareLayout(dataDir string) (Layout, error) {
 		Root: root, Database: filepath.Join(root, "app.db"), Secrets: filepath.Join(root, "secrets.json"),
 		Snapshots: filepath.Join(root, "snapshots"), Transcripts: filepath.Join(root, "transcripts"),
 		Attachments: filepath.Join(root, "attachments"), Imports: filepath.Join(root, "imports"),
-		Cache: filepath.Join(root, "cache"), Logs: filepath.Join(root, "logs"),
-		Socket: filepath.Join(root, "app.sock"), Backups: filepath.Join(root, "backups"),
+		Cache: filepath.Join(root, "cache"), Evals: filepath.Join(root, "evals"), Logs: filepath.Join(root, "logs"),
+		Socket: ipc.SocketPath(root), Backups: filepath.Join(root, "backups"),
 	}
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return Layout{}, err
 	}
-	for _, dir := range []string{root, layout.Snapshots, layout.Transcripts, layout.Attachments, layout.Imports, layout.Cache, layout.Logs} {
+	for _, dir := range []string{root, layout.Snapshots, layout.Transcripts, layout.Attachments, layout.Imports, layout.Cache, layout.Evals, layout.Logs} {
 		if err := privateDirectory(dir); err != nil {
 			return Layout{}, err
 		}
@@ -60,7 +64,7 @@ func privateDirectory(dir string) error {
 	if !info.IsDir() {
 		return &os.PathError{Op: "检查数据目录", Path: dir, Err: fs.ErrInvalid}
 	}
-	if info.Mode().Perm() != 0700 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0700 {
 		return os.Chmod(dir, 0700)
 	}
 	return nil

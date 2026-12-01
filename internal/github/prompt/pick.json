@@ -1,0 +1,7 @@
+{
+  "type":"object","additionalProperties":false,"required":["files","experience_id"],
+  "properties":{
+    "files":{"type":"array","maxItems":20000,"items":{"type":"string","pattern":"^F[1-9][0-9]*$"}},
+    "experience_id":{"type":"integer","minimum":0}
+  }
+}

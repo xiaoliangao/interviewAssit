@@ -1,0 +1,7 @@
+{
+  "type":"object", "additionalProperties":false, "required":["deep_dives"],
+  "properties":{"deep_dives":{"type":"array","maxItems":8,"items":{
+    "type":"object","additionalProperties":false,"required":["claim_code","question","why"],
+    "properties":{"claim_code":{"type":"string","pattern":"^E[0-9]{2,}$"},"question":{"type":"string","minLength":1},"why":{"type":"string","minLength":1}}
+  }}}
+}

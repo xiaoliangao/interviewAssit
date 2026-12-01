@@ -73,6 +73,8 @@ var modelTasks = []modelTask{
 	{llm.TaskAssessment, "能力评估", llm.TierStandard},
 	{llm.TaskGitHubEvidence, "GitHub 要点提取", llm.TierStandard},
 	{llm.TaskInterviewer, "面试官", llm.TierStandard},
+	{llm.TaskApplier, "网申助手", llm.TierStandard},
+	{llm.TaskBrief, "备面简报", llm.TierStandard},
 	{llm.TaskResumeRewrite, "简历改写", llm.TierStrong},
 	{llm.TaskResumeReview, "简历审稿", llm.TierStrong},
 	{llm.TaskDebrief, "复盘", llm.TierStrong},
@@ -289,15 +291,24 @@ func (settings *Settings) SetPrice(ctx context.Context, model llm.ModelRef, pric
 	s := settings.service
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prices, err := s.readPrices(ctx)
-	if err != nil {
+	// 按原样读写别的条目：models.prices 里还有实时语音按模型名存的单价（带音频两项，见 internal/voice），
+	// 按 llm.Price 读回再写会把音频单价丢掉
+	prices := make(map[string]json.RawMessage)
+	if err := s.readSetting(ctx, priceKey, &prices); err != nil {
 		return err
+	}
+	if prices == nil {
+		prices = make(map[string]json.RawMessage)
 	}
 	key := model.Provider + "/" + model.Model
 	if price == nil {
 		delete(prices, key)
 	} else {
-		prices[key] = *price
+		raw, err := json.Marshal(*price)
+		if err != nil {
+			return err
+		}
+		prices[key] = raw
 	}
 	return s.putSetting(ctx, priceKey, prices)
 }

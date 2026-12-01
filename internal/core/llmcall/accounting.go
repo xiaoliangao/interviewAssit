@@ -113,3 +113,17 @@ func (s *Service) checkBudget(ctx context.Context) error {
 	})
 	return errors.Join(ErrBudgetExceeded, err)
 }
+
+// RemainingMicroCNY 是本月还能花的钱（微元，不低于 0）：月度上限减去本月 usage 合计。
+// 语音模拟面试开场前用它报余额，和模型调用共用一个月度上限。
+func (s *Service) RemainingMicroCNY(ctx context.Context) (int64, error) {
+	spent, err := s.deps.DB.MonthlyUsage(ctx, s.deps.Now())
+	if err != nil {
+		return 0, err
+	}
+	limit, err := s.readBudget(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return max(limit-spent, 0), nil
+}

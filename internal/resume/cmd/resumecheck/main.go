@@ -27,6 +27,7 @@ func main() {
 
 func run() error {
 	bun := flag.String("bun", "", "Bun 可执行文件的绝对路径")
+	binary := flag.String("typst", "", "随附的 Typst 可执行文件路径")
 	output := flag.String("output", "", "保存验收 PDF 的目录")
 	process := flag.Bool("process", false, "验证 30 秒期限、单进程和临时目录")
 	flag.Parse()
@@ -37,7 +38,15 @@ func run() error {
 		return err
 	}
 	typst := resume.BundledTypst(root)
-	renderer, err := resume.NewRenderer(ctx, typst, resume.MacFontPaths())
+	if *binary != "" {
+		typst = *binary
+	}
+	if *output != "" {
+		if err := os.MkdirAll(*output, 0700); err != nil {
+			return err
+		}
+	}
+	renderer, err := resume.NewRenderer(ctx, typst, resume.PlatformFontPaths())
 	if err != nil {
 		return err
 	}
@@ -301,8 +310,8 @@ func checkEdges(ctx context.Context, renderer *resume.Renderer, reader resume.Re
 }
 
 func checkMissingFont(ctx context.Context, typst string, sample resume.Resume, reader resume.ReadPDF) error {
-	fonts := resume.MacFontPaths()
-	fonts.Hiragino = filepath.Join(os.TempDir(), "cv-resume-missing-hiragino.ttc")
+	fonts := resume.PlatformFontPaths()
+	fonts.Hiragino = filepath.Join(os.TempDir(), "cv-resume-missing-sans.ttc")
 	renderer, err := resume.NewRenderer(ctx, typst, fonts)
 	if err != nil {
 		return err
@@ -317,6 +326,6 @@ func checkMissingFont(ctx context.Context, typst string, sample resume.Resume, r
 	if err == nil || !strings.Contains(err.Error(), "请选择其他版式") {
 		return fmt.Errorf("缺字体时没有提示更换版式")
 	}
-	fmt.Println("缺冬青黑体时现代和经典标为不可用，双栏和时序仍可用")
+	fmt.Println("缺指定黑体时现代和经典标为不可用，双栏和时序仍可用")
 	return nil
 }

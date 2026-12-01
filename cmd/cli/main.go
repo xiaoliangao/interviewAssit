@@ -13,13 +13,19 @@ import (
 )
 
 func main() {
-	if err := run(context.Background(), os.Args[1:], os.Getenv("CV_DATA_DIR"), os.Stdout); err != nil {
+	if err := runCommand(context.Background(), os.Args[1:], os.Getenv("CV_DATA_DIR"), os.Stdout, ipc.CallFromCLI); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
 func run(ctx context.Context, args []string, dataDir string, out io.Writer) error {
+	return runCommand(ctx, args, dataDir, out, ipc.CallWithParams)
+}
+
+func runCommand(ctx context.Context, args []string, dataDir string, out io.Writer,
+	call func(context.Context, string, string, json.RawMessage) (json.RawMessage, error),
+) error {
 	var method string
 	var params json.RawMessage
 	switch {
@@ -42,7 +48,7 @@ func run(ctx context.Context, args []string, dataDir string, out io.Writer) erro
 		// 这里与 mygo.config.ts 的应用名一致，命令行不启动 MyGo。
 		dataDir = filepath.Join(base, "CV")
 	}
-	result, err := ipc.CallWithParams(ctx, dataDir, method, params)
+	result, err := call(ctx, dataDir, method, params)
 	if err != nil {
 		return err
 	}

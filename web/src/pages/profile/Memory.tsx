@@ -7,6 +7,7 @@ import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { ConfirmButton } from "@/components/confirm-button";
+import { DateField } from "@/components/date-picker";
 import { FieldRow, FieldTable } from "@/components/field-table";
 import { Empty, GroupLabel, ListDetail, Row, Title } from "@/components/layout";
 import { OptionButtons } from "@/components/option-buttons";
@@ -468,12 +469,7 @@ function EditForm({
       <label className="text-t2" htmlFor="memory-valid">
         有效期至
       </label>
-      <Input
-        id="memory-valid"
-        type="date"
-        value={validTo}
-        onChange={(e) => setValidTo(e.target.value)}
-      />
+      <DateField id="memory-valid" className="w-44" clearable value={validTo} onChange={setValidTo} />
       <span />
       <div className="flex gap-2">
         <Button type="submit" disabled={busy || !content.trim()}>

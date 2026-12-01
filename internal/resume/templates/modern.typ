@@ -23,7 +23,7 @@
   } else { range-text(entry) }
 }
 #let bold-title(body) = text(font: sans, weight: "bold", body)
-#let project-title(body) = text(font: ("Times New Roman", "Hiragino Sans GB", "Songti SC"), weight: "bold", body)
+#let project-title(body) = text(font: project-font, weight: "bold", body)
 #let western-italic(body) = {
   show regex("[\\p{Latin}0-9]+(?:[ /+.#_-]+[\\p{Latin}0-9]+)*"): set text(style: "italic")
   body
@@ -56,10 +56,13 @@
     text(size: (17pt, 17pt, 16pt).at(density), fill: gray, western-italic(literal(data.intent)))
   },
   text(size: 10pt, style: "italic", fill: gray, (
-    ("M ", data.phone), ("E ", data.email), ("W ", data.github),
-  ).filter(pair => pair.at(1) != "").map(pair => literal(pair.join())).join(linebreak(), default: [])),
+    ("M ", "phone", data.phone), ("E ", "email", data.email), ("W ", "", data.github),
+  ).filter(pair => pair.at(2) != "").map(pair => literal(pair.at(0)) +
+    if pair.at(1) == "" { literal(pair.at(2)) } else { contact(pair.at(1), pair.at(2)) }
+  ).join(linebreak(), default: [])),
 )
 #v((53pt, 41pt, 34pt).at(density))
+#summary(data.summary)
 #group("教育经历", data.education, e => {
   let other = words((e.title, e.detail), [, ])
   if e.degree == "" { other }

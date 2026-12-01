@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "required": ["status"],
+  "additionalProperties": false,
+  "properties": {
+    "status": {"enum": ["ok", "missing", "wrong_thread", "changed", "occupied", "blocked", "not_clicked", "clicked", "image_locked"]},
+    "block": {"enum": ["quota", "slider", "captcha"]},
+    "job_key": {"type": "string"},
+    "image_locked": {"type": "boolean"},
+    "existing": {"type": "array", "items": {"type": "string"}},
+    "threads": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["key", "url", "job_key", "label"],
+      "properties": {"key": {"type": "string"}, "url": {"type": "string"},
+        "job_key": {"type": "string"}, "label": {"type": "string"},
+        "unread": {"type": "integer", "minimum": 0},
+        "last_message_id": {"type": "string"}}
+    }},
+    "message_signals": {"type": "object", "additionalProperties": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"peer_read": {"type": "boolean"}, "kind": {
+        "enum": ["resume_request", "interview_card", "contact_request", "auto_reply", "greeting_receipt"]
+      }}
+    }},
+    "messages": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["id", "direction", "kind", "text", "time"],
+      "properties": {"id": {"type": "string"}, "direction": {"enum": ["in", "out", "system"]},
+        "kind": {"enum": ["text", "image", "resume", "other"]}, "text": {"type": "string"},
+        "time": {"type": "integer", "minimum": 0}}
+    }}
+  }
+}

@@ -75,6 +75,7 @@ export function ListDetail({
   detailToolbar,
   hasSelection,
   onBack,
+  bleed,
 }: {
   list: ReactNode;
   listToolbar?: ReactNode;
@@ -82,6 +83,7 @@ export function ListDetail({
   detailToolbar?: ReactNode;
   hasSelection: boolean;
   onBack?: () => void;
+  bleed?: boolean; // 详情不留边距，自己铺底色（简历预览的画布）
 }) {
   const shell = useShell();
   const single = shell.layout === "single";
@@ -128,7 +130,13 @@ export function ListDetail({
             )}
             {detailToolbar}
           </Toolbar>
-          <div className="min-h-0 flex-1 overflow-y-auto px-12 pt-4 pb-12 max-[720px]:px-8">
+          <div
+            className={cn(
+              "min-h-0 flex-1 overflow-y-auto",
+              // 底部留出小墨的位置（64 + 距边 16 + 16），最后一行不被它盖住
+              !bleed && "px-12 pt-4 pb-24 max-[720px]:px-8",
+            )}
+          >
             {detail}
           </div>
         </main>

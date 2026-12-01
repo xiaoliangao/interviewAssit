@@ -1,8 +1,10 @@
 import {
   Bell,
+  Briefcase,
   Cpu,
   Database,
   Globe,
+  Info,
   Link as LinkIcon,
   type LucideIcon,
   Palette,
@@ -18,7 +20,13 @@ import { useShell } from "@/app/shell-state";
 import { cn } from "@/lib/utils";
 import { AppearanceSettings } from "./Appearance";
 import { BrowserSettings } from "./BrowserSettings";
+import { AboutSettings } from "./AboutSettings";
+import { AutomationSettings } from "./AutomationSettings";
+import { JobsSettings } from "./JobsSettings";
 import { Models } from "./Models";
+import { ConnectionsSettings } from "./ConnectionsSettings";
+import { PrivacySettings } from "./PrivacySettings";
+import { WebSettings } from "./WebSettings";
 
 const sections: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "models", label: "模型", icon: Cpu },
@@ -26,11 +34,13 @@ const sections: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "automation", label: "自动化", icon: Zap },
   { key: "privacy", label: "隐私", icon: Shield },
   { key: "connections", label: "连接", icon: LinkIcon },
+  { key: "jobs", label: "岗位与打分", icon: Briefcase },
   { key: "web", label: "联网与工具", icon: Plug },
   { key: "data", label: "数据与备份", icon: Database },
   { key: "browser", label: "浏览器", icon: Globe },
   { key: "notifications", label: "通知", icon: Bell },
   { key: "appearance", label: "外观", icon: Palette },
+  { key: "about", label: "关于", icon: Info },
 ];
 
 export function Settings() {
@@ -51,7 +61,9 @@ export function Settings() {
           {shown.map((s) => {
             const Icon = s.icon;
             // 一栏布局还没进任何一项时不高亮；宽的时候默认显示第一项
-            const selected = (current ?? (shell.layout === "single" ? undefined : sections[0]))?.key === s.key;
+            const selected =
+              (current ?? (shell.layout === "single" ? undefined : sections[0]))
+                ?.key === s.key;
             return (
               <button
                 key={s.key}
@@ -81,5 +93,11 @@ function Detail({ section }: { section: (typeof sections)[number] }) {
   if (section.key === "models") return <Models />;
   if (section.key === "appearance") return <AppearanceSettings />;
   if (section.key === "browser") return <BrowserSettings />;
+  if (section.key === "jobs") return <JobsSettings />;
+  if (section.key === "automation") return <AutomationSettings />;
+  if (section.key === "about") return <AboutSettings />;
+  if (section.key === "web") return <WebSettings />;
+  if (section.key === "privacy") return <PrivacySettings />;
+  if (section.key === "connections") return <ConnectionsSettings />;
   return <Title>{section.label}</Title>;
 }

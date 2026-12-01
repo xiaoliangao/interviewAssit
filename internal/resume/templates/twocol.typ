@@ -16,11 +16,12 @@
 
 #align(center)[
   #block(above: 0pt, below: 5pt, text(size: (30pt, 30pt, 28pt).at(density), fill: black, literal(data.name)))
-  #text(size: (10.75pt, 10.75pt, 10pt).at(density), words((data.intent, data.phone, data.email, data.github), [ | ] + h(2pt)))
+  #text(size: (10.75pt, 10.75pt, 10pt).at(density), contact-words((("", data.intent), ("phone", data.phone), ("email", data.email), ("", data.github)), [ | ] + h(2pt)))
 ]
 #v(5pt)
 #box(width: 100%, height: 0pt, place(dx: -margin, line(length: 595.28pt, stroke: 0.45pt + black)))
 #v(13pt)
+#summary(data.summary)
 
 #let sidebar = {
   if data.education.len() > 0 {

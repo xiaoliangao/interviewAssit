@@ -1,0 +1,281 @@
+{
+  "mark": [
+    {
+      "name": "Kafka动词漂移",
+      "input": {
+        "text": "主导 Kafka 迁移并更新消费配置",
+        "original": "用过 Kafka 消费端",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "用过 Kafka 消费端",
+            "involvement": "member",
+            "experience": ""
+          }
+        ]
+      },
+      "want": "主导"
+    },
+    {
+      "name": "了解写成搭建",
+      "input": {
+        "text": "使用 Go 搭建压测工具",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "了解 Go 压测工具",
+            "involvement": "aware",
+            "experience": ""
+          }
+        ]
+      },
+      "want": "使用"
+    },
+    {
+      "name": "参与写成牵头",
+      "input": {
+        "text": "牵头推动上线",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "协助验收上线",
+            "involvement": "member",
+            "experience": ""
+          }
+        ]
+      },
+      "want": "牵头"
+    },
+    {
+      "name": "参与即使原句有主导",
+      "input": {
+        "text": "主导库存服务改造",
+        "original": "主导库存服务改造",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "协助库存服务改造",
+            "involvement": "member",
+            "experience": ""
+          }
+        ]
+      },
+      "want": "主导"
+    },
+    {
+      "name": "了解即使原句有实做",
+      "input": {
+        "text": "开发数据清洗流程",
+        "original": "开发数据清洗流程",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "了解数据清洗流程",
+            "involvement": "aware",
+            "experience": ""
+          }
+        ]
+      },
+      "want": "开发"
+    },
+    {
+      "name": "从零搭建",
+      "input": {
+        "text": "从零搭建测试环境",
+        "original": "接入现有测试环境"
+      },
+      "want": "从零搭建"
+    },
+    {
+      "name": "独立交付",
+      "input": {
+        "text": "独立完成接口联调",
+        "original": "参与接口联调"
+      },
+      "want": "独立完成"
+    },
+    {
+      "name": "没有精通依据",
+      "input": {
+        "text": "精通缓存调优",
+        "original": "熟悉缓存调优"
+      },
+      "want": "精通"
+    },
+    {
+      "name": "架构设计贡献升级",
+      "input": {
+        "text": "架构设计及方案验收",
+        "original": "参与方案验收"
+      },
+      "want": "架构设计"
+    },
+    {
+      "name": "掌握写成负责",
+      "input": {
+        "text": "负责发布值班",
+        "original": "阅读发布手册"
+      },
+      "want": "负责"
+    },
+    {
+      "name": "按本分句技术关联参与程度",
+      "input": {
+        "text": "牵头 Redis 压测",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "了解 Redis 压测",
+            "involvement": "aware"
+          },
+          {
+            "code": "E08",
+            "text": "牵头 Docker 打包",
+            "involvement": "lead"
+          }
+        ]
+      },
+      "want": "牵头"
+    }
+  ],
+  "allow": [
+    {
+      "name": "保持参与动词",
+      "input": {
+        "text": "参与 Kafka 消费端配置",
+        "original": "使用 Kafka 消费端",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "用过 Kafka 消费端",
+            "involvement": "member",
+            "experience": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "有出处的主导",
+      "input": {
+        "text": "主导搜索接口的迭代",
+        "original": "梳理搜索服务",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "主导搜索接口迭代",
+            "involvement": "lead",
+            "experience": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "明确了解流程",
+      "input": {
+        "text": "了解服务部署和维护流程",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "了解服务运维流程",
+            "involvement": "aware",
+            "experience": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "跟读实现原理",
+      "input": {
+        "text": "跟读缓存实现原理",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "跟读缓存代码",
+            "involvement": "aware",
+            "experience": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "架构贡献保留限定",
+      "input": {
+        "text": "协助架构设计和验证",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "协助方案设计",
+            "involvement": "member",
+            "experience": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "独立是客体属性",
+      "input": {
+        "text": "为独立服务补充告警",
+        "original": "给单独服务补告警",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "补充告警",
+            "involvement": "member",
+            "experience": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "原文明确负责",
+      "input": {
+        "text": "负责通知模块维护",
+        "original": "负责通知模块"
+      }
+    },
+    {
+      "name": "未亲手参与",
+      "input": {
+        "text": "未参与服务迁移",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "了解服务迁移",
+            "involvement": "aware",
+            "experience": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "经主导者贡献强度匹配",
+      "input": {
+        "text": "牵头协调联调",
+        "original": "牵头完成联调",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "牵头完成联调",
+            "involvement": "lead",
+            "experience": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "负责人是第三人",
+      "input": {
+        "text": "向负责人汇报发布结果",
+        "original": "整理发布结果",
+        "claims": [
+          {
+            "code": "E05",
+            "text": "汇报发布结果",
+            "involvement": "member",
+            "experience": ""
+          }
+        ]
+      }
+    }
+  ]
+}

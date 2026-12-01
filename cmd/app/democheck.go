@@ -1,6 +1,6 @@
 package main
 
-// --demo-check <目录> <假模型地址>：第 3～7 步的端到端自检。用一次性数据目录，在真窗口里经前端绑定配好本机假模型，
+// --demo-check <目录> <假模型地址>：第 3～8 步的端到端自检。用一次性数据目录，在真窗口里经前端绑定配好本机假模型，
 // 在助手面板里发消息、让助手提一张定时卡片、在对话里同意，每步截图，写 report.md，然后退出。
 // 假模型（scripts/fake-model.py）记下收到的每个请求；scripts/demo-check.sh 跑完扫一遍有没有明文的电话和邮箱。
 
@@ -20,7 +20,7 @@ var demoCheckDir, demoModelURL string
 
 func runDemoCheck(win *mygo.Window) {
 	defer mygo.App.Quit()
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 16*time.Minute)
 	defer cancel()
 	var report strings.Builder
 	note := func(format string, args ...any) {
@@ -76,6 +76,7 @@ return true`)
 await call("ModelSettings.SaveProvider", { name: "fake", kind: "openai", base_url: ` + strconv.Quote(demoModelURL) + `, api_key: "sk-test-00001234" });
 await call("ModelSettings.SetTier", "strong", { provider: "fake", model: "fake-model" });
 await call("ModelSettings.SetTier", "fast", { provider: "fake", model: "fake-model" });
+await call("ModelSettings.SetTier", "standard", { provider: "fake", model: "fake-model" });
 await call("ModelSettings.SetPrice", { provider: "fake", model: "fake-model" }, { Currency: "CNY", InputMicroPerMillion: 2000000, OutputMicroPerMillion: 8000000, ReadMicroPerMillion: 500000, WriteMicroPerMillion: 2000000 });
 location.hash = "#/settings/models";
 await new Promise((r) => setTimeout(r, 800));
@@ -146,6 +147,22 @@ document.querySelector('[aria-label="打开助手"]').click(); await new Promise
 	// 5. 记忆（第 5 步）
 	tools := demoTools{note: note, shoot: shoot, eval: eval, waitText: waitText}
 	runMemoryDemo(ctx, win, tools)
+
+	// 第 8 步放在第 6 步之前：第 6 步故意让联网任务断网（假任务一直报断网），之后的联网都会停
+	win.SetContentSize(1280, 800)
+	runJobsDemo(ctx, win, tools)
+	win.SetContentSize(1280, 800)
+	runResumeDemo(ctx, win, tools)
+	runApplicationsDemo(ctx, tools)
+	// 第 10、11 步放在第 6 步之前：要模型和本机测试站，第 6 步之后联网任务都停
+	win.SetContentSize(1280, 800)
+	runFollowupDemo(ctx, win, tools)
+	// 第 12 步：GitHub（假接口在本机，放在第 6 步断网之前）
+	win.SetContentSize(1280, 800)
+	runGitHubDemo(ctx, win, tools)
+	// 第 13 步：方案调整（选日期、Jev、网申级别 3、实时语音快慢脑）
+	win.SetContentSize(1280, 800)
+	runAdjustDemo(ctx, win, tools)
 
 	// 6. 浏览器层（第 6 步）
 	win.SetContentSize(1280, 800)

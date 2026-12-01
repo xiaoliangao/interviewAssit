@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -88,7 +89,7 @@ func TestMigrationOfSecretsFile(t *testing.T) {
 		t.Fatal("重新打开后主密钥发生变化", err)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0600 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
 		t.Fatalf("密钥文件权限错误：%v, %v", info, err)
 	}
 }

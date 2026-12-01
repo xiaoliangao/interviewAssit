@@ -14,8 +14,13 @@ sleep 1
 cat "$out/report.md"
 echo "## 发出去的请求"
 leaks=0
-for s in '199 0000 0001' '19900000001' 'canary@example.invalid' '金丝雀甲'; do
-  n=$(grep -c -- "$s" "$out/requests.jsonl" || true)
+# 第 12 步：自检用的 GitHub 令牌、夹具仓库里编造的密钥、夹具 .env 的内容；第 13 步：自检用的 Jev 密钥。
+# 第 13 步的实时语音不经假模型服务，快嘴收到的指令在 realtime.jsonl，一起扫。
+touch "$out/realtime.jsonl"
+for s in '199 0000 0001' '19900000001' 'canary@example.invalid' '金丝雀甲' \
+  'github_pat_fake_step12_fixture' 'ghp_NotARealTokenOnlyForFakeFixture12345' 'env-file-content-must-never-be-sent' \
+  'jev_fake_step13_fixture'; do
+  n=$(cat "$out/requests.jsonl" "$out/realtime.jsonl" | grep -c -- "$s" || true)
   echo "「${s}」出现 ${n} 次"
   leaks=$((leaks + n))
 done

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,10 +38,12 @@ var layouts = []layout{
 type FontPaths struct {
 	Songti      string
 	Hiragino    string
+	YaHei       string
 	Times       string
 	TimesBold   string
 	TimesItalic string
 	Menlo       string
+	windows     bool
 }
 
 func MacFontPaths() FontPaths {
@@ -53,6 +56,30 @@ func MacFontPaths() FontPaths {
 		TimesBold:   supplemental + "/Times New Roman Bold.ttf",
 		TimesItalic: supplemental + "/Times New Roman Italic.ttf",
 		Menlo:       fonts + "/Menlo.ttc",
+	}
+}
+
+func PlatformFontPaths() FontPaths {
+	return platformFontPaths(runtime.GOOS, os.Getenv("WINDIR"))
+}
+
+func platformFontPaths(goos, windowsDir string) FontPaths {
+	if goos != "windows" {
+		return MacFontPaths()
+	}
+	if windowsDir == "" {
+		windowsDir = `C:\Windows`
+	}
+	dir := filepath.Join(windowsDir, "Fonts")
+	return FontPaths{
+		Songti:      filepath.Join(dir, "simsun.ttc"),
+		Hiragino:    filepath.Join(dir, "simhei.ttf"),
+		YaHei:       filepath.Join(dir, "msyh.ttc"),
+		Times:       filepath.Join(dir, "times.ttf"),
+		TimesBold:   filepath.Join(dir, "timesbd.ttf"),
+		TimesItalic: filepath.Join(dir, "timesi.ttf"),
+		Menlo:       filepath.Join(dir, "consola.ttf"),
+		windows:     true,
 	}
 }
 
@@ -72,7 +99,19 @@ type Renderer struct {
 
 // BundledTypst 返回开发阶段随仓库放置的官方构建。打包时应传入 App 的资源路径。
 func BundledTypst(projectRoot string) string {
-	return filepath.Join(projectRoot, "third_party", "typst", "0.15.1-"+runtime.GOOS+"-"+runtime.GOARCH, "typst")
+	return filepath.Join(projectRoot, "third_party", "typst", "0.15.1-"+runtime.GOOS+"-"+runtime.GOARCH, typstExecutable(runtime.GOOS))
+}
+
+// ResourceTypst 取 MyGo 安装资源里的排版程序。
+func ResourceTypst(resources string) string {
+	return filepath.Join(resources, "bin", typstExecutable(runtime.GOOS))
+}
+
+func typstExecutable(goos string) string {
+	if goos == "windows" {
+		return "typst.exe"
+	}
+	return "typst"
 }
 
 func NewRenderer(ctx context.Context, typstPath string, fonts FontPaths) (*Renderer, error) {
@@ -85,7 +124,9 @@ func NewRenderer(ctx context.Context, typstPath string, fonts FontPaths) (*Rende
 	}
 	probe, cancel := context.WithTimeout(ctx, compileTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(probe, typstPath, "--version").Output()
+	cmd := exec.CommandContext(probe, typstPath, "--version")
+	hideTypstConsole(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("检查随附的 Typst：%w", err)
 	}
@@ -101,6 +142,9 @@ func (renderer *Renderer) fontFiles(layout layout) []string {
 	files := []string{fonts.Songti, fonts.Times, fonts.TimesBold}
 	if layout.needsSans {
 		files = append(files, fonts.Hiragino)
+		if fonts.windows {
+			files = append(files, fonts.YaHei)
+		}
 	}
 	if layout.needsItalic {
 		files = append(files, fonts.TimesItalic)
@@ -195,7 +239,7 @@ func (renderer *Renderer) render(ctx context.Context, document Resume, options O
 	data, _ := prepare(document)
 	result := Result{TemplateVersion: selected.version, TypstVersion: renderer.version}
 	for density := first; density <= last; density++ {
-		source, err := sourceFor(data, selected, density, options.Preview)
+		source, err := sourceFor(data, selected, density, options.Preview, renderer.fonts.windows)
 		if err != nil {
 			return Result{}, err
 		}
@@ -232,7 +276,22 @@ func nextDensity(density, last, pages, target int) bool {
 	return density < last && pages > target
 }
 
+func (renderer *Renderer) FirstPagePNG(ctx context.Context, result Result) ([]byte, error) {
+	for _, candidate := range layouts {
+		if candidate.version == result.TemplateVersion {
+			png, _, _, err := renderer.compileOutput(ctx, renderer.fontFiles(candidate), result.Source, "resume.png",
+				"--format", "png", "--pages", "1", "--ppi", "144")
+			return png, err
+		}
+	}
+	return nil, errors.New("找不到首页图的版式")
+}
+
 func (renderer *Renderer) compile(ctx context.Context, fonts []string, source []byte) ([]byte, Attempt, string, error) {
+	return renderer.compileOutput(ctx, fonts, source, "resume.pdf")
+}
+
+func (renderer *Renderer) compileOutput(ctx context.Context, fonts []string, source []byte, output string, flags ...string) ([]byte, Attempt, string, error) {
 	select {
 	case compileSlot <- struct{}{}:
 		defer func() { <-compileSlot }()
@@ -254,7 +313,7 @@ func (renderer *Renderer) compile(ctx context.Context, fonts []string, source []
 		if err != nil {
 			return nil, Attempt{}, "", err
 		}
-		if err := os.Symlink(path, filepath.Join(fontDir, filepath.Base(font))); err != nil {
+		if err := stageFont(path, filepath.Join(fontDir, filepath.Base(font))); err != nil {
 			return nil, Attempt{}, "", fmt.Errorf("准备排版字体：%w", err)
 		}
 	}
@@ -264,11 +323,15 @@ func (renderer *Renderer) compile(ctx context.Context, fonts []string, source []
 
 	deadline, cancel := context.WithTimeout(ctx, compileTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(deadline, renderer.binary, "compile",
+	args := []string{"compile",
 		"--ignore-system-fonts", "--ignore-embedded-fonts", "--font-path", fontDir,
 		"--root", dir, "--package-path", filepath.Join(dir, "packages"),
 		"--package-cache-path", filepath.Join(dir, "cache"), "--creation-timestamp", "0",
-		"--diagnostic-format", "short", "resume.typ", "resume.pdf")
+		"--diagnostic-format", "short"}
+	args = append(args, flags...)
+	args = append(args, "resume.typ", output)
+	cmd := exec.CommandContext(deadline, renderer.binary, args...)
+	hideTypstConsole(cmd)
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
 	var diagnostics bytes.Buffer
@@ -281,6 +344,27 @@ func (renderer *Renderer) compile(ctx context.Context, fonts []string, source []
 		return nil, Attempt{}, "", fmt.Errorf("简历排版失败（%w）：%s", err, strings.TrimSpace(diagnostics.String()))
 	}
 	metrics := Attempt{Duration: time.Since(start), PeakRSSBytes: peakRSS(cmd.ProcessState)}
-	pdf, err := os.ReadFile(filepath.Join(dir, "resume.pdf"))
-	return pdf, metrics, diagnostics.String(), err
+	data, err := os.ReadFile(filepath.Join(dir, output))
+	return data, metrics, diagnostics.String(), err
+}
+
+func stageFont(source, target string) error {
+	if runtime.GOOS != "windows" {
+		return os.Symlink(source, target)
+	}
+	// Windows 普通用户不能默认创建符号链接，跨磁盘时也不能用硬链接。
+	if err := os.Link(source, target); err == nil {
+		return nil
+	}
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	return errors.Join(err, out.Close())
 }

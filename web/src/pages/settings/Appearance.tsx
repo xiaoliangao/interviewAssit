@@ -2,7 +2,15 @@
 // 色盘（上沿是浅色 / 深色 / 跟随系统，下沿是减、加色点）、一排预设色块，最下面是重置、明暗（波浪滑块）、颗粒（旋钮）。
 // 不写标签和说明：每个控件有无障碍名称，悬停显示名称。
 import { Contrast, Minus, Moon, Plus, RotateCcw, Sun } from "lucide-react";
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useId, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Title } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -33,11 +41,12 @@ const PRESETS: [string, string][] = [
   ["#5d6a8a", "青灰"],
 ];
 
-const MODES: { value: Theme["appearance"]; label: string; icon: typeof Sun }[] = [
-  { value: "system", label: "跟随系统", icon: Contrast },
-  { value: "light", label: "浅色", icon: Sun },
-  { value: "dark", label: "深色", icon: Moon },
-];
+const MODES: { value: Theme["appearance"]; label: string; icon: typeof Sun }[] =
+  [
+    { value: "system", label: "跟随系统", icon: Contrast },
+    { value: "light", label: "浅色", icon: Sun },
+    { value: "dark", label: "深色", icon: Moon },
+  ];
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -49,7 +58,11 @@ export function AppearanceSettings() {
 
   // 都在最新的主题上改（patchTheme），不用这次渲染时拿到的 theme
   const movePoint = (i: number, x: number, y: number) =>
-    patchTheme((t) => ({ points: t.points.map((p, j) => (j === i ? { x, y, color: colorAt(x, y) } : p)) }));
+    patchTheme((t) => ({
+      points: t.points.map((p, j) =>
+        j === i ? { x, y, color: colorAt(x, y) } : p,
+      ),
+    }));
 
   const add = () =>
     patchTheme((t) => {
@@ -57,7 +70,9 @@ export function AppearanceSettings() {
       if (n >= 3) return {};
       // 新色点放在上一个的斜对面，颜色按位置取
       const last = t.points[n - 1];
-      const angle = last ? Math.atan2(last.y - 0.5, last.x - 0.5) + (2 * Math.PI) / 3 : -Math.PI / 4;
+      const angle = last
+        ? Math.atan2(last.y - 0.5, last.x - 0.5) + (2 * Math.PI) / 3
+        : -Math.PI / 4;
       const x = 0.5 + 0.34 * Math.cos(angle);
       const y = 0.5 + 0.34 * Math.sin(angle);
       setSelected(n);
@@ -72,7 +87,9 @@ export function AppearanceSettings() {
     patchTheme((t) =>
       t.points.length === 0
         ? { points: [{ ...at, color }] }
-        : { points: t.points.map((p, i) => (i === sel ? { ...at, color } : p)) },
+        : {
+            points: t.points.map((p, i) => (i === sel ? { ...at, color } : p)),
+          },
     );
     if (theme.points.length === 0) setSelected(0);
   };
@@ -83,7 +100,13 @@ export function AppearanceSettings() {
       <Title>外观</Title>
       {/* 整个色盘放在一块浅底上（和 Seedmux 的弹出面板一样），白色的把手和旋钮才看得清 */}
       <div className="flex w-full max-w-[360px] flex-col gap-3 rounded-[20px] bg-fill p-2">
-        <Canvas theme={theme} dark={dark} selected={sel} onSelect={setSelected} onMove={movePoint}>
+        <Canvas
+          theme={theme}
+          dark={dark}
+          selected={sel}
+          onSelect={setSelected}
+          onMove={movePoint}
+        >
           <div className="absolute top-3 left-1/2 flex -translate-x-1/2 gap-1">
             {MODES.map((m) => {
               const Icon = m.icon;
@@ -101,16 +124,28 @@ export function AppearanceSettings() {
             })}
           </div>
           <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1">
-            <ChipButton label="去掉选中的色点" disabled={theme.points.length === 0} onClick={remove}>
+            <ChipButton
+              label="去掉选中的色点"
+              disabled={theme.points.length === 0}
+              onClick={remove}
+            >
               <Minus />
             </ChipButton>
-            <ChipButton label="加一个色点" disabled={theme.points.length >= 3} onClick={add}>
+            <ChipButton
+              label="加一个色点"
+              disabled={theme.points.length >= 3}
+              onClick={add}
+            >
               <Plus />
             </ChipButton>
           </div>
         </Canvas>
 
-        <div className="flex justify-between px-1.5 pt-1" role="radiogroup" aria-label="预设颜色">
+        <div
+          className="flex justify-between px-1.5 pt-1"
+          role="radiogroup"
+          aria-label="预设颜色"
+        >
           {PRESETS.map(([color, name]) => (
             <button
               key={color}
@@ -124,7 +159,10 @@ export function AppearanceSettings() {
                 "size-[22px] flex-none rounded-full outline-none transition-transform duration-120 ease-ui active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-t1",
                 current === color && "outline-2 outline-offset-2 outline-t1",
               )}
-              style={{ background: color, boxShadow: "inset 0 0 0 0.5px var(--edge)" }}
+              style={{
+                background: color,
+                boxShadow: "inset 0 0 0 0.5px var(--edge)",
+              }}
             />
           ))}
         </div>
@@ -134,7 +172,13 @@ export function AppearanceSettings() {
             variant="icon"
             aria-label="恢复默认颜色"
             title="恢复默认颜色"
-            onClick={() => patchTheme({ points: DEFAULT_THEME.points, lightness: DEFAULT_THEME.lightness, grain: DEFAULT_THEME.grain })}
+            onClick={() =>
+              patchTheme({
+                points: DEFAULT_THEME.points,
+                lightness: DEFAULT_THEME.lightness,
+                grain: DEFAULT_THEME.grain,
+              })
+            }
           >
             <RotateCcw />
           </Button>
@@ -152,7 +196,9 @@ export function AppearanceSettings() {
           />
         </div>
       </div>
-      {error && <p className="-mt-5 mb-0 text-xs leading-4 text-seal">{error}</p>}
+      {error && (
+        <p className="-mt-5 mb-0 text-xs leading-4 text-seal">{error}</p>
+      )}
     </div>
   );
 }
@@ -178,7 +224,10 @@ function Canvas({
   const dragging = useRef<number | null>(null);
   const at = (e: PointerEvent) => {
     const r = ref.current!.getBoundingClientRect();
-    return [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)] as const;
+    return [
+      clamp01((e.clientX - r.left) / r.width),
+      clamp01((e.clientY - r.top) / r.height),
+    ] as const;
   };
   const start = (i: number, e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -191,7 +240,12 @@ function Canvas({
   const keyMove = (i: number, e: KeyboardEvent) => {
     const p = theme.points[i]!;
     const step = e.shiftKey ? 0.08 : 0.02;
-    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    const d = {
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step],
+    }[e.key];
     if (!d) return;
     e.preventDefault();
     onMove(i, clamp01(p.x + d[0]!), clamp01(p.y + d[1]!));
@@ -202,7 +256,9 @@ function Canvas({
       ref={ref}
       className="relative aspect-[6/5] w-full touch-none overflow-hidden rounded-xl bg-bg shadow-[0_0_0_0.5px_var(--edge)]"
       onPointerDown={(e) => theme.points.length > 0 && start(selected, e)}
-      onPointerMove={(e) => dragging.current !== null && onMove(dragging.current, ...at(e))}
+      onPointerMove={(e) =>
+        dragging.current !== null && onMove(dragging.current, ...at(e))
+      }
       onPointerUp={() => (dragging.current = null)}
       onPointerCancel={() => (dragging.current = null)}
     >
@@ -212,7 +268,10 @@ function Canvas({
           className="theme-field absolute inset-0"
           style={{ "--field": fieldBackground(theme, dark) } as CSSProperties}
         >
-          <div className="theme-grain absolute inset-0" style={{ "--grain": grainOpacity(theme.grain) } as CSSProperties} />
+          <div
+            className="theme-grain absolute inset-0"
+            style={{ "--grain": grainOpacity(theme.grain) } as CSSProperties}
+          />
         </div>
       )}
       {theme.points.map((p, i) => (
@@ -273,7 +332,9 @@ function ChipButton({
       onClick={onClick}
       className={cn(
         "relative z-10 grid size-8 place-items-center rounded-full outline-none transition-colors duration-120 ease-ui focus-visible:outline-2 focus-visible:outline-t1 disabled:opacity-35 [&_svg]:size-4 [&_svg]:stroke-[1.75]",
-        pressed ? "bg-raised text-t1 shadow-[0_1px_2px_var(--shade),0_0_0_0.5px_var(--edge)]" : "text-t2 hover:text-t1",
+        pressed
+          ? "bg-raised text-t1 shadow-[0_1px_2px_var(--shade),0_0_0_0.5px_var(--edge)]"
+          : "text-t2 hover:text-t1",
       )}
     >
       {children}
@@ -324,16 +385,27 @@ function WavySlider({
       onPointerUp={() => (dragging.current = false)}
       onKeyDown={(e) => {
         const step = e.shiftKey ? 0.1 : 0.02;
-        if (e.key === "ArrowLeft" || e.key === "ArrowDown") onChange(clamp01(value - step));
-        else if (e.key === "ArrowRight" || e.key === "ArrowUp") onChange(clamp01(value + step));
+        if (e.key === "ArrowLeft" || e.key === "ArrowDown")
+          onChange(clamp01(value - step));
+        else if (e.key === "ArrowRight" || e.key === "ArrowUp")
+          onChange(clamp01(value + step));
         else return;
         e.preventDefault();
       }}
     >
-      <svg className="absolute inset-x-2 top-1/2 h-4 w-[calc(100%-16px)] -translate-y-1/2" aria-hidden>
+      <svg
+        className="absolute inset-x-2 top-1/2 h-4 w-[calc(100%-16px)] -translate-y-1/2"
+        aria-hidden
+      >
         <defs>
           <pattern id={id} width="16" height="16" patternUnits="userSpaceOnUse">
-            <path d="M0 8 Q4 2 8 8 T16 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            <path
+              d="M0 8 Q4 2 8 8 T16 8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
           </pattern>
         </defs>
         <rect width="100%" height="16" fill={`url(#${CSS.escape(id)})`} />
@@ -381,12 +453,17 @@ function Dial({
       }}
       onPointerMove={(e) => {
         const s = start.current;
-        if (s) onChange(clamp01(s.value + (e.clientX - s.x - (e.clientY - s.y)) / 160));
+        if (s)
+          onChange(
+            clamp01(s.value + (e.clientX - s.x - (e.clientY - s.y)) / 160),
+          );
       }}
       onPointerUp={() => (start.current = null)}
       onKeyDown={(e) => {
-        if (e.key === "ArrowLeft" || e.key === "ArrowDown") onChange(clamp01(value - 0.05));
-        else if (e.key === "ArrowRight" || e.key === "ArrowUp") onChange(clamp01(value + 0.05));
+        if (e.key === "ArrowLeft" || e.key === "ArrowDown")
+          onChange(clamp01(value - 0.05));
+        else if (e.key === "ArrowRight" || e.key === "ArrowUp")
+          onChange(clamp01(value + 0.05));
         else return;
         e.preventDefault();
       }}
@@ -397,8 +474,14 @@ function Dial({
         return (
           <i
             key={i}
-            className={cn("absolute size-[3px] rounded-full", on ? "bg-t1" : "bg-t2 opacity-40")}
-            style={{ left: `calc(50% + ${Math.cos(a) * 22}px - 1.5px)`, top: `calc(50% + ${Math.sin(a) * 22}px - 1.5px)` }}
+            className={cn(
+              "absolute size-[3px] rounded-full",
+              on ? "bg-t1" : "bg-t2 opacity-40",
+            )}
+            style={{
+              left: `calc(50% + ${Math.cos(a) * 22}px - 1.5px)`,
+              top: `calc(50% + ${Math.sin(a) * 22}px - 1.5px)`,
+            }}
           />
         );
       })}

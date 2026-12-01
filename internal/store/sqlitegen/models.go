@@ -8,6 +8,48 @@ import (
 	"database/sql"
 )
 
+type AgendaItem struct {
+	ID            int64
+	Kind          string
+	Title         string
+	StartsAt      int64
+	EndsAt        sql.NullInt64
+	AllDay        int64
+	ApplicationID sql.NullInt64
+	JobID         sql.NullInt64
+	InterviewID   sql.NullInt64
+	SourceEventID sql.NullInt64
+	RemindBeforeS sql.NullInt64
+	DoneAt        sql.NullInt64
+	CreatedAt     int64
+	UpdatedAt     int64
+	RemindedAt    sql.NullInt64
+}
+
+type AppEvent struct {
+	ID            int64
+	ApplicationID int64
+	FromStatus    sql.NullString
+	ToStatus      string
+	Basis         string
+	MessageID     sql.NullInt64
+	Quote         sql.NullString
+	ConfirmedAt   int64
+	CreatedAt     int64
+}
+
+type Application struct {
+	ID              int64
+	JobID           int64
+	TargetID        int64
+	ResumeVersionID sql.NullInt64
+	Channel         string
+	Status          string
+	AppliedAt       sql.NullInt64
+	CreatedAt       int64
+	UpdatedAt       int64
+}
+
 type Attachment struct {
 	ID        int64
 	Kind      string
@@ -29,6 +71,18 @@ type Claim struct {
 	Status       string
 	CreatedAt    int64
 	UpdatedAt    int64
+}
+
+type Company struct {
+	ID         int64
+	Name       string
+	Ats        sql.NullString
+	Rules      sql.NullString
+	Referral   sql.NullString
+	Aliases    string
+	StarredAt  sql.NullInt64
+	UpdatedAt  int64
+	CareersUrl sql.NullString
 }
 
 type Conversation struct {
@@ -66,6 +120,14 @@ type Experience struct {
 	UpdatedAt int64
 }
 
+type GithubRepo struct {
+	ID       int64
+	FullName string
+	Selected int64
+	Meta     string
+	SyncedAt sql.NullInt64
+}
+
 type Import struct {
 	ID             int64
 	Kind           string
@@ -78,6 +140,116 @@ type Import struct {
 	Error          sql.NullString
 	CreatedAt      int64
 	UpdatedAt      int64
+}
+
+type Interview struct {
+	ID             int64
+	ApplicationID  sql.NullInt64
+	Kind           string
+	Round          sql.NullString
+	ScheduledAt    sql.NullInt64
+	DurationS      sql.NullInt64
+	TranscriptPath sql.NullString
+	Recap          sql.NullString
+	Review         sql.NullString
+	CreatedAt      int64
+	UpdatedAt      int64
+	Mode           sql.NullString
+	Meta           sql.NullString
+	EndedAt        sql.NullInt64
+}
+
+type Job struct {
+	ID         int64
+	Platform   string
+	ExternalID string
+	Url        sql.NullString
+	CompanyID  int64
+	Title      string
+	City       sql.NullString
+	JobType    sql.NullString
+	JdText     sql.NullString
+	JdFields   sql.NullString
+	Status     string
+	StarredAt  sql.NullInt64
+	DedupeKey  string
+	FetchedAt  int64
+	CheckedAt  sql.NullInt64
+	CreatedAt  int64
+	UpdatedAt  int64
+	Source     string
+	SourceRef  sql.NullString
+	Detail     string
+	Deadline   sql.NullInt64
+	CheckState sql.NullString
+	TouchedAt  sql.NullInt64
+	Category   sql.NullString
+	PageFields sql.NullString
+}
+
+type JobScore struct {
+	ID            int64
+	JobID         int64
+	TargetID      int64
+	ResumeScore   sql.NullInt64
+	TargetScore   sql.NullInt64
+	Detail        string
+	Model         string
+	PromptVersion string
+	CreatedAt     int64
+}
+
+type MailAccount struct {
+	ID        int64
+	Address   string
+	ImapHost  string
+	Cursors   string
+	SyncedAt  sql.NullInt64
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+type Message struct {
+	ID            int64
+	Channel       string
+	ThreadKey     string
+	Direction     string
+	ApplicationID sql.NullInt64
+	Body          string
+	Parsed        sql.NullString
+	ReceivedAt    int64
+	CreatedAt     int64
+	SourceKey     sql.NullString
+	AccountID     sql.NullInt64
+	Sender        sql.NullString
+	Subject       sql.NullString
+	Flags         string
+	SignalAt      sql.NullInt64
+	NotifiedAt    sql.NullInt64
+}
+
+type Narrative struct {
+	ID            int64
+	ApplicationID int64
+	Label         string
+	Text          string
+	Claims        string
+	Findings      string
+	Status        string
+	CreatedAt     int64
+	UpdatedAt     int64
+}
+
+type Offer struct {
+	ID            int64
+	ApplicationID int64
+	JobType       string
+	Fields        string
+	Deadline      sql.NullInt64
+	Decision      string
+	DecidedAt     sql.NullInt64
+	CreatedAt     int64
+	UpdatedAt     int64
 }
 
 type OutwardAction struct {
@@ -109,12 +281,48 @@ type Proposal struct {
 	UpdatedAt int64
 }
 
+type Question struct {
+	ID           int64
+	CompanyID    sql.NullInt64
+	Role         sql.NullString
+	Kind         string
+	Text         string
+	Origin       string
+	Answer       sql.NullString
+	Sources      string
+	DueAt        sql.NullInt64
+	IntervalDays sql.NullFloat64
+	Ease         sql.NullFloat64
+	Reps         sql.NullInt64
+	Mentions     int64
+	LastSeenAt   int64
+	CreatedAt    int64
+	UpdatedAt    int64
+	WeakAt       sql.NullInt64
+}
+
 type RegistryField struct {
 	Key       string
 	Value     []byte
 	Encrypted int64
 	Source    sql.NullString
 	UpdatedAt int64
+}
+
+type ResumeVersion struct {
+	ID         int64
+	TargetID   int64
+	ParentID   sql.NullInt64
+	Kind       string
+	JobID      sql.NullInt64
+	Title      string
+	Content    string
+	PageTarget int64
+	Template   string
+	Density    sql.NullInt64
+	FrozenAt   sql.NullInt64
+	CreatedAt  int64
+	UpdatedAt  int64
 }
 
 type Schedule struct {

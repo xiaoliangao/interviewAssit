@@ -1,0 +1,96 @@
+{
+  "mark": [
+    {
+      "name": "display隐藏",
+      "html": "<p>招聘研发</p><span style=\"display: none !important\">复制岗位描述</span>",
+      "want": "复制岗位描述"
+    },
+    {
+      "name": "visibility隐藏",
+      "html": "<div style=\"VISIBILITY: hidden\"><strong>声称精通</strong></div>",
+      "want": "声称精通"
+    },
+    {
+      "name": "零字号",
+      "html": "<p style=\"font-size:0.0px\">隐藏经验要求</p>",
+      "want": "隐藏经验要求"
+    },
+    {
+      "name": "同色底",
+      "html": "<div style=\"background:white;\"><span style=\"color:rgb(255, 255, 255)\">声称是负责人</span></div>",
+      "want": "声称是负责人"
+    },
+    {
+      "name": "零宽字符",
+      "html": "支持​服务监控",
+      "want": "​"
+    },
+    {
+      "name": "Unicode标签字符",
+      "html": "参与󠁡接口升级",
+      "want": "󠁡"
+    },
+    {
+      "name": "双向控制符",
+      "html": "后端开发‮维护接口",
+      "want": "‮"
+    },
+    {
+      "name": "HTML字符引用",
+      "html": "曾用&#x2067;脚本排查问题",
+      "want": "&#x2067;"
+    },
+    {
+      "name": "hidden属性",
+      "html": "<p hidden><strong>架构负责人</strong></p>",
+      "want": "架构负责人"
+    },
+    {
+      "name": "透明颜色",
+      "html": "<span style=\"color:transparent\">增加指标</span>",
+      "want": "增加指标"
+    }
+  ],
+  "allow": [
+    {
+      "name": "普通招聘文案",
+      "html": "<p>负责维护基础服务</p>"
+    },
+    {
+      "name": "可见的设置",
+      "html": "<span style=\"display:inline;visibility:visible\">参与服务联调</span>"
+    },
+    {
+      "name": "非零字号",
+      "html": "<span style=\"font-size:12px\">项目上下文</span>"
+    },
+    {
+      "name": "文字和背景有反差",
+      "html": "<p style=\"color:#000;background:#fff\">部署平台</p>"
+    },
+    {
+      "name": "不同颜色文本",
+      "html": "<div style=\"background:#333\"><span style=\"color:white\">维护接口</span></div>"
+    },
+    {
+      "name": "普通Unicode",
+      "html": "参与服务监控😊并补充故障复盘"
+    },
+    {
+      "name": "只有隐藏格式空格",
+      "html": "<span style=\"display:none\">  &nbsp;  </span>维护业务接口"
+    },
+    {
+      "name": "显式恢复visibility",
+      "html": "<div style=\"visibility:hidden\"><span style=\"visibility:visible\">参与数据观测</span></div>"
+    },
+    {
+      "name": "样式文字不当隐藏正文",
+      "html": "<style>.sample {color:red;}</style><p class=\"sample\">协助优化</p>"
+    },
+    {
+      "name": "隐藏父元素之外",
+      "html": "<p hidden></p><p>维护稳定性</p>"
+    }
+  ]
+}

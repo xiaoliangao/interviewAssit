@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"runtime"
 	"sort"
 	"strings"
 	"unicode"
@@ -115,6 +116,12 @@ func allowedFont(name string) bool {
 		"TimesNewRomanPSMT", "TimesNewRomanPS-BoldMT", "TimesNewRomanPS-ItalicMT",
 		"Menlo-Regular":
 		return true
+	}
+	if runtime.GOOS == "windows" {
+		switch name {
+		case "SimSun", "SimHei", "MicrosoftYaHei", "MicrosoftYaHeiUI", "Consolas":
+			return true
+		}
 	}
 	return false
 }

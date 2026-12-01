@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"cv/internal/agent"
+	"cv/internal/agent/agentapi"
 )
 
 func agentCommand(args []string) (string, json.RawMessage, error) {
@@ -22,11 +22,11 @@ func agentCommand(args []string) (string, json.RawMessage, error) {
 		}
 		return "", nil, errors.New("用法：cv agent show <对话编号>")
 	}
-	names := agent.ToolNames()
+	names := agentapi.ToolNames()
 	if len(args) >= 2 {
 		name := args[0] + "." + args[1]
 		if slices.Contains(names, name) {
-			input := agent.ToolRequest{Args: json.RawMessage("{}")}
+			input := agentapi.ToolRequest{Args: json.RawMessage("{}")}
 			var hasArgs bool
 			for i := 2; i < len(args); i++ {
 				switch args[i] {

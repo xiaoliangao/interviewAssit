@@ -1,0 +1,143 @@
+{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "object",
+      "properties": {
+        "list_root": {
+          "type": "boolean"
+        },
+        "detail_root": {
+          "type": "boolean"
+        },
+        "login": {
+          "type": "boolean"
+        },
+        "empty": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "notice": {
+          "type": "string",
+          "maxLength": 4100
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "list_root",
+        "detail_root",
+        "login",
+        "empty",
+        "title",
+        "notice",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "cards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "href": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "company": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "salary": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "maxItems": 20
+          }
+        },
+        "required": [
+          "href",
+          "title",
+          "company",
+          "city",
+          "salary",
+          "tags"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 300
+    },
+    "detail": {
+      "type": "object",
+      "properties": {
+        "href": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "company": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "salary": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "maxItems": 20
+        },
+        "jd": {
+          "type": "string",
+          "maxLength": 26000
+        }
+      },
+      "required": [
+        "href",
+        "title",
+        "company",
+        "city",
+        "salary",
+        "tags",
+        "jd"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "state",
+    "cards",
+    "detail"
+  ],
+  "additionalProperties": false
+}

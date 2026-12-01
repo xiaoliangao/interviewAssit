@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   ClipboardList,
   Globe,
   PanelLeft,
@@ -20,7 +21,15 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { Browser, events, type State as BrowserState, type Site } from "@/mygo";
+import {
+  Browser,
+  Apply,
+  events,
+  Jobs,
+  type State as BrowserState,
+  type Site,
+} from "@/mygo";
+import { ApplyPanel } from "./ApplyPanel";
 import { CopyPanel } from "./CopyPanel";
 
 const PANEL_KEY = "cv.browser.panel";
@@ -98,6 +107,16 @@ export function BrowserWindow() {
 
   const list = sites.data ?? [];
   const current = list.find((s) => s.id === state?.site_id);
+  // 这一页是网申（网申助手打开的）：右边面板换成网申进度，自动展开；收起只收这一份
+  const apply = useQuery({
+    queryKey: ["browser", "apply", state?.url],
+    queryFn: () => Apply.current(),
+    meta: { tables: ["settings", "applications"] },
+    refetchInterval: 1500,
+  }).data;
+  const [hidden, setHidden] = useState<number>();
+  const showPanel = apply && apply.application_id !== hidden ? true : panel;
+
   // 「常规浏览」固定在最下面，其余（BOSS 和各家网申平台）在上面
   const fixed = list.filter((s) => s.session === "normal");
   const others = list.filter((s) => s.session !== "normal");
@@ -106,7 +125,7 @@ export function BrowserWindow() {
     <div
       className="grid h-full"
       style={{
-        gridTemplateColumns: `${rail ? 56 : 240}px minmax(0, 1fr)${panel ? " 320px" : ""}`,
+        gridTemplateColumns: `${rail ? 56 : 240}px minmax(0, 1fr)${showPanel ? " 320px" : ""}`,
       }}
     >
       <aside
@@ -167,6 +186,7 @@ export function BrowserWindow() {
             <ArrowRight />
           </Button>
           <AddressBar state={state} siteTitle={current?.title} />
+          <SaveJob state={state} />
           <Button
             variant="icon"
             className="no-drag"
@@ -188,7 +208,16 @@ export function BrowserWindow() {
         </div>
         <Slot />
       </main>
-      {panel && <CopyPanel title={current?.title} onClose={togglePanel} />}
+      {showPanel &&
+        (apply && apply.mode !== "copy" ? (
+          <ApplyPanel panel={apply} onClose={() => setHidden(apply.application_id)} />
+        ) : (
+          <CopyPanel
+            title={apply ? [apply.company, apply.title].filter(Boolean).join(" · ") : current?.title}
+            onClose={apply ? () => setHidden(apply.application_id) : togglePanel}
+            onSubmitted={apply ? () => void Apply.markSubmitted(apply.application_id) : undefined}
+          />
+        ))}
     </div>
   );
 }
@@ -331,5 +360,54 @@ function Slot() {
       ref={ref}
       className="min-h-0 flex-1 rounded-xl bg-bg shadow-[0_0_0_0.5px_var(--edge)]"
     />
+  );
+}
+
+// 「收进岗位库」（JOB-20）：当前页是岗位详情时才出现；读页面只读，不点任何按钮。收进后点一下在主窗口打开这个岗位。
+function SaveJob({ state }: { state?: BrowserState }) {
+  const url = state?.url ?? "";
+  const ready = !!url && !state?.loading;
+  const isJob = useQuery({
+    queryKey: ["browser", "job-page", url],
+    queryFn: () => Jobs.pageIsJob(),
+    enabled: ready,
+  });
+  const [saved, setSaved] = useState<{ url: string; id: number }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  useEffect(() => setError(undefined), [url]);
+  if (!ready || !isJob.data) return null;
+  const id = saved?.url === url ? saved.id : undefined;
+  if (id)
+    return (
+      <Button
+        variant="text"
+        className="no-drag flex-none gap-1"
+        onClick={() => Jobs.showJob(id)}
+      >
+        <Check className="size-4 stroke-[1.5]" />
+        已收进
+      </Button>
+    );
+  return (
+    <Button
+      variant="secondary"
+      className="no-drag flex-none"
+      disabled={busy}
+      title={error}
+      onClick={async () => {
+        setBusy(true);
+        setError(undefined);
+        try {
+          setSaved({ url, id: await Jobs.saveCurrentPage() });
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {busy ? "收进中" : error ? "未能读取，重试" : "收进岗位库"}
+    </Button>
   );
 }

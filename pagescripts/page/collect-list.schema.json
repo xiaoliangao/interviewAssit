@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "properties": {
+    "list": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "href": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "title",
+            "href"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 300
+      },
+      "maxItems": 12
+    },
+    "more": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "list",
+    "more"
+  ],
+  "additionalProperties": false
+}

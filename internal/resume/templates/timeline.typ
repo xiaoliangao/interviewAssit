@@ -44,11 +44,12 @@
 #block(above: 0pt, below: 8pt, text(size: (17pt, 17pt, 16pt).at(density), fill: navy, literal(data.name)))
 #block(above: 0pt, below: 12pt, text(size: 12pt, literal(data.intent)))
 #block(above: 0pt, below: 0pt)[
-  #text(size: 10pt, literal(data.phone))
+  #text(size: 10pt, contact("phone", data.phone))
   #if data.phone != "" and (data.email != "" or data.github != "") { h(13pt) }
-  #text(size: 8.9pt, font: mono, fill: navy, words((data.email, data.github), h(14pt)))
+  #text(size: 8.9pt, font: mono, fill: navy, contact-words((("email", data.email), ("", data.github)), h(14pt)))
 ]
 #v(15pt)
+#summary(data.summary)
 #group("教育背景", data.education, e => (
   block(above: 0pt, below: 4pt, strong(literal(e.title)) + if e.detail != "" { [ • ] + literal(e.detail) }),
   block(above: 0pt, below: 0pt, words((e.degree, e.note), [ • ])) + item-list(e.items, text(fill: navy, [›]), 16pt, 3pt),

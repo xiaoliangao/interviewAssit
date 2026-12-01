@@ -103,19 +103,7 @@ func parseMasterKey(fields map[string]json.RawMessage) ([]byte, error) {
 }
 
 func (f *File) read() (map[string]json.RawMessage, error) {
-	info, err := os.Lstat(f.path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("secrets.json 必须是普通文件")
-	}
-	if info.Mode().Perm() != 0600 {
-		if err := os.Chmod(f.path, 0600); err != nil {
-			return nil, err
-		}
-	}
-	data, err := os.ReadFile(f.path)
+	data, err := readPrivate(f.path)
 	if err != nil {
 		return nil, err
 	}
@@ -152,14 +140,11 @@ func (f *File) write(fields map[string]json.RawMessage) error {
 	}
 	data.WriteString("\n}\n")
 
-	tmp, err := os.CreateTemp(filepath.Dir(f.path), ".secrets-")
+	tmp, err := newPrivateTemp(filepath.Dir(f.path))
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0600); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
 	if _, err := tmp.Write(data.Bytes()); err != nil {
 		return errors.Join(err, tmp.Close())
 	}

@@ -7,6 +7,13 @@ import "strings"
 var kindLabels = map[string]string{
 	backupKind:     "备份",
 	"jobs.collect": "采集岗位",
+	// 第 8 步：岗位库、打分、联网（种类名见 internal/jobs、internal/web）
+	"jobs.check":     "检查岗位是否过期",
+	"rank.score":     "给岗位打分",
+	"web.job_search": "联网搜岗位",
+	// 助手和建档
+	"agent_turn":   "助手回答",
+	"intake.split": "整理导入的简历",
 	// 记忆（第 5 步，种类名见 internal/memory/contract.go）
 	"memory.extract": "整理记忆",
 	"memory.purge":   "清理删除的记忆",

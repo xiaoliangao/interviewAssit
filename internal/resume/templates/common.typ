@@ -1,6 +1,7 @@
-#let serif = ("Times New Roman", "Songti SC")
-#let sans = ("Hiragino Sans GB", "Times New Roman", "Songti SC")
-#let mono = ("Menlo", "Times New Roman", "Songti SC")
+#let serif = ("Times New Roman",) + cjk-serif
+#let sans = cjk-sans + serif
+#let mono = (latin-mono,) + serif
+#let project-font = ("Times New Roman",) + cjk-sans + cjk-serif
 
 #let literal(value) = value.split("\n").map(piece => text(piece)).join(linebreak(), default: [])
 
@@ -9,6 +10,12 @@
 }
 
 #let marked(uri, content) = if preview and uri != "" { link(uri, content) } else { content }
+
+#let contact(key, value) = marked("cv://item/contact-" + key + "/0", literal(value))
+
+#let contact-words(fields, separator) = fields.filter(pair => pair.at(1) != "").map(pair =>
+  if pair.at(0) == "" { literal(pair.at(1)) } else { contact(pair.at(0), pair.at(1)) }
+).join(separator, default: [])
 
 #let item-text(item) = item.parts.map(part => marked(part.uri, literal(part.text))).join(default: [])
 
@@ -29,6 +36,10 @@
   if item.markerUri == "" { item-text(item) }
   else { marked(item.markerUri, item-text(item)) }
 ).join(separator, default: [])
+
+#let summary(items) = if items.len() > 0 {
+  block(width: 100%, above: 0pt, below: 7pt, skills(items, linebreak()))
+}
 
 #let range-text(entry) = words((entry.start, entry.end), [ – ])
 

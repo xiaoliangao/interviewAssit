@@ -8,11 +8,13 @@ import { Launcher } from "@/assistant/Launcher";
 import { RAIL_WIDTH, ShellProvider, useShell } from "./shell-state";
 import { Onboarding, useOnboarding } from "./Onboarding";
 import { Rail, Sidebar } from "./Sidebar";
+import { ShieldLayer, useShieldState } from "./ShieldLayer";
 
 function Frame() {
   const shell = useShell();
   const navigate = useNavigate();
   const { togglePanel, openPanel } = shell;
+  const shielded = useShieldState()?.on ?? false;
 
   // 菜单栏里点「待处理」「询问助手」：主窗口开着时由后端发 shell:open 过来
   useEffect(
@@ -90,9 +92,11 @@ function Frame() {
       <div className="min-h-0 min-w-0">
         <Outlet />
       </div>
-      {/* 助手浮窗一直挂着，收起只是藏起来：再打开还是刚才那段对话、没发出去的草稿也在 */}
-      <AssistantPanel open={shell.panelOpen} />
-      <Launcher />
+      {/* 助手浮窗一直挂着，收起只是藏起来：再打开还是刚才那段对话、没发出去的草稿也在。
+          护盾开着时助手整个不出现（面试中不给提示） */}
+      {!shielded && <AssistantPanel open={shell.panelOpen} />}
+      {!shielded && <Launcher />}
+      <ShieldLayer />
     </div>
   );
 }

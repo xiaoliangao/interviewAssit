@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["url","frame_visible"],"properties":{"url":{"type":"string","maxLength":4096},"frame_visible":{"type":"boolean"}}}
