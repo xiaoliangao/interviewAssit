@@ -32,12 +32,19 @@ INSERT INTO claims (code, experience_id, text, has_metric, status, created_at, u
 VALUES ('pending:github', ?, ?, ?, 'confirmed', ?, ?) RETURNING id;
 
 -- name: GitHubInsertClaimSource :one
-INSERT INTO claim_sources (claim_id, kind, ref, excerpt, created_at)
-SELECT sqlc.arg(claim_id), sqlc.arg(kind), sqlc.arg(ref), sqlc.narg(excerpt), sqlc.arg(created_at)
+INSERT INTO claim_sources (claim_id, kind, ref, excerpt, created_at, ability_code_verified)
+SELECT sqlc.arg(claim_id), sqlc.arg(kind), sqlc.arg(ref), sqlc.narg(excerpt), sqlc.arg(created_at), sqlc.arg(ability_code_verified)
 WHERE NOT EXISTS (
   SELECT 1 FROM claim_sources
   WHERE claim_id = sqlc.arg(claim_id) AND kind = sqlc.arg(kind) AND ref = sqlc.arg(ref)
 )
+RETURNING id;
+
+-- name: GitHubVerifyClaimSource :one
+UPDATE claim_sources SET excerpt = sqlc.narg(excerpt), ability_code_verified = 1
+WHERE claim_sources.id = (SELECT min(found.id) FROM claim_sources AS found WHERE found.claim_id = sqlc.arg(claim_id)
+  AND found.kind = sqlc.arg(kind) AND found.ref = sqlc.arg(ref))
+AND (ability_code_verified <> 1 OR excerpt IS NOT sqlc.narg(excerpt))
 RETURNING id;
 
 -- name: GitHubClaimBacked :one

@@ -165,7 +165,7 @@ export function AppearanceSettings() {
               )}
               style={{
                 background: color,
-                boxShadow: "inset 0 0 0 0.5px var(--edge)",
+                boxShadow: "inset 0 0 0 var(--hair) var(--edge)",
               }}
             />
           ))}
@@ -263,7 +263,7 @@ function Canvas({
   return (
     <div
       ref={ref}
-      className="relative aspect-[6/5] w-full touch-none overflow-hidden rounded-xl bg-bg shadow-[0_0_0_0.5px_var(--edge)]"
+      className="relative aspect-[6/5] w-full touch-none overflow-hidden rounded-xl bg-bg shadow-[0_0_0_var(--hair)_var(--edge)]"
       onPointerDown={(e) => theme.points.length > 0 && start(selected, e)}
       onPointerMove={(e) =>
         dragging.current !== null && onMove(dragging.current, ...at(e))
@@ -304,7 +304,7 @@ function Canvas({
             top: `${p.y * 100}%`,
             background: p.color,
             borderColor: "#ffffff",
-            boxShadow: "0 1px 4px var(--shade), 0 0 0 0.5px var(--edge)",
+            boxShadow: "0 1px 4px var(--shade), 0 0 0 var(--hair) var(--edge)",
             zIndex: i === selected ? 2 : 1,
           }}
         />
@@ -372,7 +372,7 @@ function CustomColor({
             "size-[22px] flex-none rounded-full outline-none transition-transform duration-120 ease-ui active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-t1",
             checked && "outline-2 outline-offset-2 outline-t1",
           )}
-          style={{ background: WHEEL, boxShadow: "inset 0 0 0 0.5px var(--edge)" }}
+          style={{ background: WHEEL, boxShadow: "inset 0 0 0 var(--hair) var(--edge)" }}
         />
       </Popover.Trigger>
       <Popover.Portal>
@@ -381,7 +381,7 @@ function CustomColor({
           align="end"
           sideOffset={8}
           collisionPadding={16}
-          className="z-50 rounded-xl bg-raised p-3 shadow-[0_8px_24px_var(--shade),0_0_0_0.5px_var(--edge)] outline-none"
+          className="z-50 rounded-xl bg-raised p-3 shadow-[0_8px_24px_var(--shade),0_0_0_var(--hair)_var(--edge)] outline-none"
         >
           <div
             ref={ref}
@@ -407,7 +407,7 @@ function CustomColor({
                 top: `${at.y * 100}%`,
                 background: value,
                 borderColor: "#ffffff",
-                boxShadow: "0 1px 4px var(--shade), 0 0 0 0.5px var(--edge)",
+                boxShadow: "0 1px 4px var(--shade), 0 0 0 var(--hair) var(--edge)",
               }}
             />
           </div>
@@ -443,7 +443,7 @@ function ChipButton({
       className={cn(
         "relative z-10 grid size-8 place-items-center rounded-full outline-none transition-colors duration-120 ease-ui focus-visible:outline-2 focus-visible:outline-t1 disabled:opacity-35 [&_svg]:size-4 [&_svg]:stroke-[1.75]",
         pressed
-          ? "bg-raised text-t1 shadow-[0_1px_2px_var(--shade),0_0_0_0.5px_var(--edge)]"
+          ? "bg-raised text-t1 shadow-[0_1px_2px_var(--shade),0_0_0_var(--hair)_var(--edge)]"
           : "text-t2 hover:text-t1",
       )}
     >
@@ -521,7 +521,7 @@ function WavySlider({
         <rect width="100%" height="16" fill={`url(#${CSS.escape(id)})`} />
       </svg>
       <span
-        className="absolute top-1/2 h-8 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-raised shadow-[0_1px_3px_var(--shade),0_0_0_0.5px_var(--edge)] dark:bg-t1"
+        className="absolute top-1/2 h-8 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-raised shadow-[0_1px_3px_var(--shade),0_0_0_var(--hair)_var(--edge)] dark:bg-t1"
         style={{ left: `calc(8px + ${value} * (100% - 16px))` }}
       />
     </div>
@@ -596,7 +596,7 @@ function Dial({
         );
       })}
       <span
-        className="absolute inset-2.5 rounded-full bg-raised shadow-[0_1px_3px_var(--shade),0_0_0_0.5px_var(--edge)] dark:bg-t1"
+        className="absolute inset-2.5 rounded-full bg-raised shadow-[0_1px_3px_var(--shade),0_0_0_var(--hair)_var(--edge)] dark:bg-t1"
         style={{ transform: `rotate(${angle}deg)` }}
       >
         <i className="absolute top-1 left-1/2 size-1 -translate-x-1/2 rounded-full bg-t1 dark:bg-on-ink" />

@@ -75,7 +75,7 @@ func (b DataBinding) Backups(ctx context.Context) (BackupInfo, error) {
 
 // ChooseBackupFolder 弹出选文件夹；取消时什么都不改。不能选 App 的数据目录或它里面的文件夹。
 func (b DataBinding) ChooseBackupFolder(ctx context.Context) (BackupInfo, error) {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "选择备份文件夹", ButtonLabel: "选择", Directory: true, CreateDirectories: true})
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: mygo.CallerWindow(ctx), Title: "选择备份文件夹", ButtonLabel: "选择", Directory: true, CreateDirectories: true})
 	if err != nil || len(paths) == 0 {
 		info, readErr := b.Backups(ctx)
 		return info, errors.Join(err, readErr)

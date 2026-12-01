@@ -131,12 +131,12 @@ func runLabCheck(win *mygo.Window) {
 	time.Sleep(300 * time.Millisecond)
 	key(`document.querySelector('[aria-label="显示侧栏"]').click()`)
 
-	// 助手：右下角的朵朵点一下打开浮窗，浮窗不占栏宽
+	// 助手：右下角的 Xy 点一下打开浮窗，浮窗不占栏宽
 	visit("#/settings/models")
 	shoot("0-launcher")
 	key(`document.querySelector('[aria-label="打开助手"]').click()`)
 	launcherHidden, _ := mygo.EvalAs[bool](win.Page(), `return document.querySelector('[aria-label="打开助手"]').offsetParent === null && !!document.querySelector('aside[aria-label="助手"]').offsetParent`)
-	logf("lab-check 点朵朵打开浮窗、朵朵藏起：%v", launcherHidden)
+	logf("lab-check 点击 Xy 打开浮窗，入口隐藏：%v", launcherHidden)
 	// 输入框随内容长高、清空后缩回（输入法选词时不动高度，见 AssistantPanel 的 resize）
 	grow, _ := mygo.EvalAs[string](win.Page(), `const ta = document.querySelector('textarea[placeholder="消息"]');
 const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;

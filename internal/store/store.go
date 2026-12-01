@@ -125,7 +125,7 @@ func Open(ctx context.Context, dataDir string) (_ *DB, err error) {
 	}, nil
 }
 
-const latestMigration = 5
+const latestMigration = 6
 
 func upgrade(ctx context.Context, writer *sql.DB, layout Layout, existing bool) error {
 	source, err := fs.Sub(migrations, "migrations")
@@ -236,6 +236,9 @@ func (db *DB) Subscribe(fn func(Change)) (unsubscribe func()) {
 		db.changesMu.Unlock()
 	}
 }
+
+// Notify 只通知、不写库：给界面报内存里的状态变化（如助手正在整理对话）
+func (db *DB) Notify(changes ...Change) { db.publish(changes...) }
 
 func (db *DB) publish(changes ...Change) {
 	db.changesMu.Lock()

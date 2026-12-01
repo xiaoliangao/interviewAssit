@@ -102,3 +102,40 @@ func TestAttachmentPathStaysInLibrary(t *testing.T) {
 		})
 	}
 }
+
+// 附件右侧预览（12-01）：PDF、图片读出内容；其他格式、超过 20 MB、扩展名是 PDF 内容不是的都不预览；附件库外的文件读不到
+func TestAttachmentPreview(t *testing.T) {
+	ctx, s, db := profileFixture(t)
+	write := func(name string, body []byte) string {
+		path := filepath.Join(db.Layout.Attachments, name)
+		requireOK(t, os.WriteFile(path, body, 0600))
+		return name
+	}
+	big := make([]byte, maxPreviewSize+1)
+	copy(big, "%PDF-1.4")
+	for _, tc := range []struct {
+		name, path, kind string
+	}{
+		{"PDF", write("成绩单.pdf", []byte("%PDF-1.4 样例")), "pdf"},
+		{"图片", write("证书.PNG", []byte("\x89PNG 样例")), "image"},
+		{"Word 不预览", write("说明.docx", []byte("样例")), ""},
+		{"假 PDF 不预览", write("假的.pdf", []byte("样例")), ""},
+		{"太大不预览", write("作品集.pdf", big), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixtureSQL(t, db, `INSERT OR REPLACE INTO attachments (id, kind, title, path, sha256, size, created_at)
+				VALUES (1, 'other', '样例', ?, 'fixture', 1, 0)`, tc.path)
+			got, err := s.AttachmentPreview(ctx, 1)
+			if err != nil || got.Kind != tc.kind || (tc.kind == "") != (len(got.Data) == 0) {
+				t.Fatalf("预览 = %q（%d 字节），%v；期望 %q", got.Kind, len(got.Data), err, tc.kind)
+			}
+		})
+	}
+	outside := filepath.Join(t.TempDir(), "样例.pdf")
+	requireOK(t, os.WriteFile(outside, []byte("%PDF-1.4"), 0600))
+	fixtureSQL(t, db, `INSERT OR REPLACE INTO attachments (id, kind, title, path, sha256, size, created_at)
+		VALUES (1, 'other', '样例', ?, 'fixture', 1, 0)`, outside)
+	if got, err := s.AttachmentPreview(ctx, 1); err == nil || len(got.Data) > 0 {
+		t.Fatalf("读到了附件库外的文件：%d 字节，%v", len(got.Data), err)
+	}
+}

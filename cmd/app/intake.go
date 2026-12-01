@@ -14,7 +14,7 @@ type IntakeBinding struct{ s *intake.Service }
 
 // ChooseFile 选一份旧简历（PDF、Word、文本）导入。取消返回 nil。
 func (b IntakeBinding) ChooseFile(ctx context.Context) (*intake.Import, error) {
-	paths, err := chooseFiles("导入简历", false, []mygo.FileFilter{
+	paths, err := chooseFiles(ctx, "导入简历", false, []mygo.FileFilter{
 		{Name: "简历", Extensions: []string{"pdf", "docx", "txt", "md"}},
 	})
 	if err != nil || len(paths) == 0 {

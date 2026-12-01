@@ -86,8 +86,8 @@ export function Sidebar({ overlay }: { overlay?: boolean }) {
       className={cn(
         "flex h-full flex-col p-3",
         overlay
-          ? "absolute inset-y-0 left-0 z-20 bg-raised shadow-[0_16px_40px_var(--shade),0_0_0_0.5px_var(--edge)]"
-          : "relative bg-bg-side",
+          ? "absolute inset-y-0 left-0 z-20 bg-raised shadow-[0_16px_40px_var(--shade),0_0_0_var(--hair)_var(--edge)]"
+          : "relative bg-bg-side field:shadow-[inset_-1px_0_0_var(--divider)]",
       )}
       style={overlay ? { width: shell.widths.sidebar } : undefined}
     >
@@ -173,10 +173,10 @@ function Directions() {
 export function Rail() {
   const status = useBackground();
   return (
-    <aside className="flex h-full flex-col items-center bg-bg-side px-2 pb-3">
+    <aside className="flex h-full flex-col items-center bg-bg-side px-2 pb-3 field:shadow-[inset_-1px_0_0_var(--divider)]">
       {/* 顶上这条和列表栏同底：窗口按钮、「显示侧栏」和搜索框落在同一条工具栏上，
           不再横跨图标列和列表栏两种底色（11-30 改） */}
-      <div className="drag -mx-2 h-14 w-[calc(100%+16px)] flex-none bg-bg-list" />
+      <div className="drag -mx-2 h-14 w-[calc(100%+16px)] flex-none bg-page-list" />
       {navGroups.map((group, i) => (
         <nav
           key={i}

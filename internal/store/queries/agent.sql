@@ -1,12 +1,101 @@
 -- name: AgentCreateConversation :one
-INSERT INTO conversations (title, status, created_at, updated_at)
-VALUES (sqlc.arg(title), 'done', sqlc.arg(now_ms), sqlc.arg(now_ms)) RETURNING *;
+INSERT INTO conversations (id, title, status, created_at, updated_at)
+VALUES (max(coalesce((SELECT max(id) FROM conversations), 0),
+            coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'agent.deleted_conversation_id'), 0)) + 1,
+        sqlc.arg(title), 'done', sqlc.arg(now_ms), sqlc.arg(now_ms)) RETURNING *;
 
 -- name: AgentConversation :one
 SELECT * FROM conversations WHERE id = ?;
 
 -- name: AgentConversations :many
 SELECT * FROM conversations ORDER BY updated_at DESC, id DESC;
+
+-- name: AgentRememberDeletedID :exec
+INSERT INTO settings (key, value, updated_at)
+VALUES (sqlc.arg(key), sqlc.arg(value), sqlc.arg(now_ms))
+ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+WHERE CAST(excluded.value AS INTEGER) > CAST(settings.value AS INTEGER);
+
+-- name: AgentMaxItemID :one
+SELECT CAST(coalesce(max(id), 0) AS INTEGER) AS max_id FROM conversation_items WHERE conversation_id = ?;
+
+-- name: AgentConversationTasks :many
+SELECT id, kind, state FROM tasks
+WHERE json_extract(params, '$.conversation_id') = CAST(sqlc.arg(conversation_id) AS INTEGER)
+   OR idempotency_key GLOB 'agent:tool:' || sqlc.arg(conversation_id) || ':*'
+   OR idempotency_key GLOB 'agent:background:' || sqlc.arg(conversation_id) || ':*'
+   OR id IN (SELECT json_extract(details, '$.background_task_id') FROM conversation_items
+             WHERE conversation_id = sqlc.arg(conversation_id) AND kind = 'tool');
+
+-- name: AgentDetachTask :exec
+UPDATE tasks SET state = CASE WHEN state IN ('queued', 'waiting_user') THEN 'canceled' ELSE state END,
+    params = CASE WHEN kind IN ('agent_turn', 'agent_title', 'memory.extract') THEN '{}'
+                  ELSE json_remove(params, '$.conversation_id') END,
+    idempotency_key = NULL, updated_at = sqlc.arg(now_ms)
+WHERE id = sqlc.arg(id);
+
+-- name: AgentDeletePlaceholders :execrows
+DELETE FROM placeholder_map WHERE scope_kind = 'conversation' AND scope_id = ?;
+
+-- name: AgentDeleteCitations :execrows
+DELETE FROM web_citations WHERE conversation_id = CAST(sqlc.arg(conversation_id) AS INTEGER);
+
+-- name: AgentDeleteMemoryEvidence :execrows
+DELETE FROM memory_evidence WHERE source_kind = 'conversation_item' AND source_ref IN (
+    SELECT 'conversation_items/' || id FROM conversation_items WHERE conversation_id = ?
+);
+
+-- name: AgentDetachMemoryTombstones :execrows
+UPDATE memory_tombstones SET excluded_sources = (
+    SELECT json_group_array(value) FROM json_each(memory_tombstones.excluded_sources)
+    WHERE value NOT IN (SELECT 'conversation_items/' || id FROM conversation_items
+                        WHERE conversation_id = CAST(sqlc.arg(conversation_id) AS INTEGER))
+)
+WHERE EXISTS (SELECT 1 FROM json_each(memory_tombstones.excluded_sources)
+              WHERE value IN (SELECT 'conversation_items/' || id FROM conversation_items
+                              WHERE conversation_id = CAST(sqlc.arg(conversation_id) AS INTEGER)));
+
+-- name: AgentDetachUsage :execrows
+UPDATE usage SET conversation_id = NULL WHERE conversation_id = CAST(sqlc.arg(conversation_id) AS INTEGER);
+
+-- name: AgentDetachImports :execrows
+UPDATE imports SET conversation_id = NULL WHERE conversation_id = CAST(sqlc.arg(conversation_id) AS INTEGER);
+
+-- name: AgentDetachProposals :execrows
+UPDATE proposals SET source_id = NULL,
+    items = CASE
+        WHEN kind = 'progress.signal' THEN json_remove(items, '$.items[0].payload.source.conversation_id', '$[0].payload.source.conversation_id')
+        WHEN json_extract(items, '$.dedupe_key') GLOB 'agent:tool:' || source_id || ':*'
+            THEN json_remove(items, '$.dedupe_key')
+        ELSE items END
+WHERE source = 'conversation' AND source_id = CAST(sqlc.arg(conversation_id) AS INTEGER);
+
+-- name: AgentDeleteConversation :exec
+DELETE FROM conversations WHERE id = ?;
+
+-- name: AgentFirstFinalAnswer :one
+SELECT id FROM conversation_items
+WHERE conversation_id = ? AND kind = 'assistant'
+  AND coalesce(json_extract(details, '$.partial'), 0) = 0
+  AND coalesce(json_extract(details, '$.stream'), 0) = 0
+  AND NOT EXISTS (SELECT 1 FROM json_each(content, '$.parts') AS part
+                  WHERE json_type(part.value, '$.tool_call') = 'object')
+ORDER BY id LIMIT 1;
+
+-- name: AgentTitleItems :many
+SELECT item.* FROM conversation_items AS item WHERE item.conversation_id = sqlc.arg(conversation_id)
+  AND item.id IN (CAST(sqlc.arg(answer_id) AS INTEGER), (SELECT first.id FROM conversation_items AS first
+    WHERE first.conversation_id = item.conversation_id AND first.kind = 'user' ORDER BY first.id LIMIT 1))
+ORDER BY item.id;
+
+-- name: AgentClaimTitle :execrows
+UPDATE tasks SET params = json_set(params, '$.started', json('true'))
+WHERE id = sqlc.arg(id) AND kind = 'agent_title' AND state = 'running'
+  AND lease_until > sqlc.arg(now_ms) AND json_type(params, '$.started') IS NULL;
+
+-- name: AgentSetGeneratedTitle :execrows
+UPDATE conversations SET title = sqlc.arg(title)
+WHERE id = sqlc.arg(id) AND title = sqlc.arg(default_title);
 
 -- name: AgentUpdateConversation :one
 UPDATE conversations SET status = ?, leaf_id = ?, inbox = ?, updated_at = ?
@@ -16,8 +105,10 @@ WHERE id = ? RETURNING *;
 UPDATE conversations SET memory_opt_out = ?, updated_at = ? WHERE id = ? RETURNING *;
 
 -- name: AgentInsertItem :one
-INSERT INTO conversation_items (conversation_id, parent_id, kind, content, details, model, tool_state, client_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *;
+INSERT INTO conversation_items (id, conversation_id, parent_id, kind, content, details, model, tool_state, client_id, created_at)
+VALUES (max(coalesce((SELECT max(id) FROM conversation_items), 0),
+            coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'agent.deleted_item_id'), 0)) + 1,
+        ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *;
 
 -- name: AgentItems :many
 SELECT * FROM conversation_items WHERE conversation_id = ? ORDER BY id;

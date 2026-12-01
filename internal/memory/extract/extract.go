@@ -63,10 +63,16 @@ type params struct {
 
 func (e *Extractor) Schedule(ctx context.Context, conversationID int64, runAt time.Time) error {
 	cursor, err := e.cursor(ctx, conversationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	page, err := e.deps.Transcript.UserItems(ctx, conversationID, cursor)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
 	if err != nil || len(page.Items) == 0 {
 		return err
 	}
@@ -90,19 +96,24 @@ func (e *Extractor) enqueue(ctx context.Context, p params, runAt time.Time, trac
 		Kind: memory.TaskExtract, Params: body, RunAt: runAt, TraceID: traceID,
 		IdempotencyKey: fmt.Sprintf("%s:%d:%d-%d", memory.TaskExtract, p.ConversationID, p.Start, p.End),
 	}
-	if !p.Immediate {
-		_, err := e.deps.Queue.Enqueue(ctx, spec)
-		return err
-	}
-	// 压缩和静默计时用同一个幂等键，提交时一并提前已排队的范围。
 	return e.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+		q := sqlitegen.New(tx)
+		// 删除对话后，已经读过记录的调度回调不能重新加入任务。
+		if _, err := q.ExtractCursor(ctx, p.ConversationID); errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		} else if err != nil {
+			return nil, err
+		}
 		task, err := e.deps.Queue.EnqueueTx(ctx, tx, spec)
 		if err != nil {
 			return nil, err
 		}
-		_, err = sqlitegen.New(tx).PromoteExtractTask(ctx, sqlitegen.PromoteExtractTaskParams{
-			ID: task.ID, Params: string(body), RunAt: runAt.UnixMilli(), NowMs: e.deps.Now().UnixMilli(),
-		})
+		if p.Immediate {
+			// 压缩和静默计时共用幂等键，压缩时提前已排队的范围。
+			_, err = q.PromoteExtractTask(ctx, sqlitegen.PromoteExtractTaskParams{
+				ID: task.ID, Params: string(body), RunAt: runAt.UnixMilli(), NowMs: e.deps.Now().UnixMilli(),
+			})
+		}
 		return []store.Change{{Table: "tasks", ID: task.ID}}, err
 	})
 }

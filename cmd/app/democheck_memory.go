@@ -116,9 +116,14 @@ document.querySelector('[aria-label="新对话"]').click(); await new Promise((r
 	listed := t.waitText("面试只约线上", 3*time.Second)
 	var aboutYou bool
 	if raw, err := os.ReadFile(filepath.Join(demoCheckDir, "requests.jsonl")); err == nil {
+		// 第一轮答完后台还会起标题、刷新推荐问题（AGT-32、33），找最近一次助手对话的请求
 		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-		last := lines[len(lines)-1]
-		aboutYou = strings.Contains(last, "关于你的资料") && strings.Contains(last, "面试只约线上")
+		for i := len(lines) - 1; i >= 0; i-- {
+			if strings.Contains(lines[i], "你是本机求职助手 Xy。按用户") {
+				aboutYou = strings.Contains(lines[i], "关于你的资料") && strings.Contains(lines[i], "面试只约线上")
+				break
+			}
+		}
 	}
 	t.note("## 「关于你」和用了哪几条\n发给模型的请求里带着「关于你的资料」和刚记住的那条：%v；回答下面出现「用了 N 条记忆」：%v；展开后列出那条：%v", aboutYou, answered, listed)
 	t.shoot("11-panel-memories-used")

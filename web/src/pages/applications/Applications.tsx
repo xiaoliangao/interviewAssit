@@ -264,7 +264,7 @@ function Files({ d }: { d: ApplicationsDetail }) {
   });
   if (items.length === 0) return null;
   return (
-    <div className="mt-8 flex flex-col gap-1 pt-5 shadow-[inset_0_0.5px_0_var(--edge)]">
+    <div className="mt-8 flex flex-col gap-1 pt-5 shadow-[inset_0_var(--hair)_0_var(--edge)]">
       {items.map((s) => (
         <button
           key={s.id}

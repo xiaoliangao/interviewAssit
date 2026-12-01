@@ -100,7 +100,7 @@ export function ListDetail({
       }}
     >
       {showList && (
-        <section className="relative flex min-h-0 min-w-0 flex-col bg-bg-list">
+        <section className="relative flex min-h-0 min-w-0 flex-col bg-page-list field:shadow-[inset_-1px_0_0_var(--divider)]">
           {!single && (
             <ResizeHandle pane="list" edge="right" label="调整列表宽度" />
           )}
@@ -112,7 +112,7 @@ export function ListDetail({
         </section>
       )}
       {showDetail && (
-        <main className="flex min-h-0 min-w-0 flex-col bg-bg">
+        <main className="flex min-h-0 min-w-0 flex-col bg-page">
           <Toolbar className="justify-end">
             {single && (
               // 一栏时详情页顶在窗口左上角，同样给窗口按钮留出位置
@@ -133,7 +133,7 @@ export function ListDetail({
           <div
             className={cn(
               "min-h-0 flex-1 overflow-y-auto",
-              // 底部留出朵朵的位置（64 + 距边 16 + 16），最后一行不被它盖住
+              // 底部留出 Xy 的位置（64 + 距边 16 + 16），最后一行不被它盖住
               !bleed && "px-12 pt-4 pb-24 max-[720px]:px-8",
             )}
           >
@@ -154,7 +154,7 @@ export function Page({
   children: ReactNode;
 }) {
   return (
-    <main className="flex h-full min-h-0 min-w-0 flex-col bg-bg">
+    <main className="flex h-full min-h-0 min-w-0 flex-col bg-page">
       <Toolbar>
         <SidebarToggle />
         {toolbar}

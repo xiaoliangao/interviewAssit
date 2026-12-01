@@ -23,7 +23,7 @@ export type NavItem = {
 };
 
 // 侧栏两组，只靠留白分开：流程；素材（助手干活时读的东西）。见设计「页面」。
-// 助手不在侧栏：点窗口角上的朵朵或按 ⌘J 打开浮窗（web/src/assistant/Launcher.tsx）。
+// 助手不在侧栏：点窗口角上的 Xy 或按 ⌘J 打开浮窗（web/src/assistant/Launcher.tsx）。
 export const navGroups: NavItem[][] = [
   [
     { path: "/inbox", label: "待处理", icon: Inbox },

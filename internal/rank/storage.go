@@ -186,21 +186,25 @@ func (s *Service) History(ctx context.Context, jobID, targetID int64) ([]ScoreRo
 	return history, err
 }
 
-func (s *Service) latest(ctx context.Context, jobID, targetID int64) (ScoreRow, error) {
+func (s *Service) latest(ctx context.Context, jobID, targetID int64, live bool) (ScoreRow, error) {
 	var score ScoreRow
 	err := s.db.ReadTx(ctx, func(tx *sql.Tx) error {
-		row, err := sqlitegen.New(tx).RankLatest(ctx, sqlitegen.RankLatestParams{JobID: jobID, TargetID: targetID})
+		q := sqlitegen.New(tx)
+		row, err := q.RankLatest(ctx, sqlitegen.RankLatestParams{JobID: jobID, TargetID: targetID})
 		if err != nil {
 			return err
 		}
 		score, err = scoreFromDB(row)
+		if err == nil && live {
+			score.ResumeScore, err = jobs.NewResumeScoreReader(q, targetID).Refresh(ctx, &score.Detail, score.ResumeScore)
+		}
 		return err
 	})
 	return score, err
 }
 
 func (s *Service) Explain(ctx context.Context, jobID, targetID int64) (ScoreView, error) {
-	score, err := s.latest(ctx, jobID, targetID)
+	score, err := s.latest(ctx, jobID, targetID, true)
 	if err != nil {
 		return ScoreView{}, err
 	}

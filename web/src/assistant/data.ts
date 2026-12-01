@@ -27,7 +27,8 @@ export type ItemView =
     }
   | { key: string; kind: "proposal"; proposalId: number }
   | { key: string; kind: "event"; text: string }
-  | { key: string; kind: "divider"; text: string };
+  // detail：压缩摘要的正文，点分隔线展开看（12-01 加）
+  | { key: string; kind: "divider"; text: string; detail?: string };
 
 type Part = {
   text?: string;
@@ -227,12 +228,38 @@ export function toItems(view: ConversationView): ItemView[] {
           text: `已换用 ${m.event?.model_change?.to?.model ?? "其他模型"}`,
         });
         break;
-      case "compaction":
-        out.push({ key, kind: "divider", text: "以上对话已整理" });
+      case "compaction": {
+        // 摘要正文已由后端还原占位符；末尾记录编号块的标签去掉，只留内容
+        const summary = dropEmptySections(
+          String((row.content as { summary?: unknown } | null)?.summary ?? "")
+            .split("\n")
+            .filter((line) => !/^\s*<\/?records>\s*$/.test(line)),
+        );
+        out.push({ key, kind: "divider", text: "以上对话已整理", detail: summary || undefined });
         break;
+      }
     }
   }
   return out;
+}
+
+// 摘要里没写内容的小标题不显示：一个标题下面（到同级或更高一级的下一个标题为止）没有正文就去掉，
+// 子标题都空时上一级也去掉
+function dropEmptySections(lines: string[]): string {
+  const level = (line: string) => /^(#{1,6})\s/.exec(line)?.[1]?.length ?? 0;
+  return lines
+    .filter((line, i) => {
+      const own = level(line);
+      if (!own) return true;
+      for (const next of lines.slice(i + 1)) {
+        const lv = level(next);
+        if (lv && lv <= own) return false;
+        if (!lv && next.trim()) return true;
+      }
+      return false;
+    })
+    .join("\n")
+    .trim();
 }
 
 function parseJSON(

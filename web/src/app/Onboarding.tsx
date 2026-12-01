@@ -56,7 +56,7 @@ export function Onboarding({
   };
 
   return (
-    <div className="flex h-full flex-col bg-bg">
+    <div className="flex h-full flex-col bg-page">
       <header className="drag grid h-14 flex-none grid-cols-[1fr_auto_1fr] items-center px-5">
         <span />
         <ol className="m-0 flex list-none items-center gap-3 p-0 text-t2">
@@ -267,12 +267,12 @@ function TargetStep({
     setBusy(true);
     setError(undefined);
     try {
-      const t = await Profile.createTarget(
+      // 方向和目标字段在同一个事务里建（12-01 改）：原来先建再改，改失败时留下没有目标字段的方向
+      await Profile.createTarget(
         edit.name ?? "",
         edit.job_type ?? "campus",
+        edit.prefs ?? {},
       );
-      if (Object.keys(edit.prefs ?? {}).length > 0)
-        await Profile.updateTarget(t.id, { prefs: edit.prefs });
       await client.invalidateQueries({ queryKey: ["targets"] });
       onDone();
     } catch (e) {

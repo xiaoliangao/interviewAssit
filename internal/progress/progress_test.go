@@ -139,7 +139,7 @@ func (f *fixture) exec(t *testing.T, sqlText string, args ...any) {
 func (f *fixture) app(t *testing.T, company, role string, status apply.Status) apply.Application {
 	t.Helper()
 	ctx := t.Context()
-	target, err := f.profile.CreateTarget(ctx, company+"方向", profile.Campus)
+	target, err := f.profile.CreateTarget(ctx, company+role+"方向", profile.Campus)
 	must(t, err)
 	var id int64
 	must(t, f.db.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
@@ -393,6 +393,7 @@ func TestAttributionAndScreenshot(t *testing.T) {
 		}))
 	}
 	const name, phone = "金丝雀甲", "199 0000 0001"
+	f.exec(t, "INSERT INTO conversations(id,title,status,created_at,updated_at) VALUES (42,'测试对话','done',0,0)")
 	must(t, f.db.Registry(f.model.sealer).Put(ctx, "name", name, "test"))
 	f.model.output = Signal{Kind: interview, Quote: "邀请面试", Company: "示例公司"}
 	id, err := f.s.FromText(ctx, name+" "+phone+" 邀请面试", 42)

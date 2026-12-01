@@ -190,7 +190,7 @@ function FunnelBar({ row, max, prev }: { row: FunnelRow; max: number; prev?: Fun
           style={{ width: `${width}%` }}
         />
         <span className="num ml-2 text-xs leading-5">{row.count}</span>
-        <span className="pointer-events-none absolute -top-1.5 left-24 z-10 hidden rounded-lg bg-raised px-3 py-2 text-xs leading-4 whitespace-nowrap shadow-[0_0_0_0.5px_var(--edge),0_4px_12px_var(--shade)] group-hover:block group-focus-visible:block">
+        <span className="pointer-events-none absolute -top-1.5 left-24 z-10 hidden rounded-lg bg-raised px-3 py-2 text-xs leading-4 whitespace-nowrap shadow-[0_0_0_var(--hair)_var(--edge),0_4px_12px_var(--shade)] group-hover:block group-focus-visible:block">
           <b className="font-semibold">{row.count}</b> {row.label}
           {prev && prev.count > 0 && ` · 占${prev.label}的 ${percent(row.count / prev.count)}`}
         </span>

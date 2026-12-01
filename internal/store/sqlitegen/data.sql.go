@@ -162,8 +162,10 @@ func (q *Queries) GetSetting(ctx context.Context, key string) (string, error) {
 }
 
 const insertExternalItem = `-- name: InsertExternalItem :one
-INSERT INTO conversation_items (conversation_id, parent_id, kind, content, details, created_at)
-SELECT ?1, ?2, 'external', ?3, ?4, ?5
+INSERT INTO conversation_items (id, conversation_id, parent_id, kind, content, details, created_at)
+SELECT max(coalesce((SELECT max(id) FROM conversation_items), 0),
+           coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'agent.deleted_item_id'), 0)) + 1,
+       ?1, ?2, 'external', ?3, ?4, ?5
 WHERE ?2 IS NULL OR EXISTS (
     SELECT 1 FROM conversation_items AS parent
     WHERE parent.id = ?2 AND parent.conversation_id = ?1
@@ -194,7 +196,11 @@ func (q *Queries) InsertExternalItem(ctx context.Context, arg InsertExternalItem
 
 const insertPlaceholder = `-- name: InsertPlaceholder :one
 INSERT INTO placeholder_map (scope_kind, scope_id, token, category, plain, registry_key, sealed, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+SELECT ?1, ?2, ?3, ?4,
+       ?5, ?6, ?7, ?8
+WHERE ?1 <> 'conversation'
+   OR EXISTS (SELECT 1 FROM conversations WHERE id = ?2)
+RETURNING id
 `
 
 type InsertPlaceholderParams struct {

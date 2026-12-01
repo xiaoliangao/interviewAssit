@@ -10,6 +10,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"math"
 
 	"cv/internal/profile"
 )
@@ -116,16 +117,17 @@ type Scorer interface {
 
 // ScoreDetail 是 job_scores.detail。分数 0–100；resume_score / target_score 为空表示未知（含被硬门槛排除）。
 type ScoreDetail struct {
-	Excluded    []Gate      `json:"excluded,omitempty"` // 硬门槛不满足：排除并写明原因
-	Warnings    []Gate      `json:"warnings,omitempty"` // JD 写得含糊：只标警告
-	Resume      []Dimension `json:"resume"`             // JD 对简历（能力匹配）
-	Target      []Dimension `json:"target"`             // 岗位对目标（意愿匹配）
-	ResumeSwing int         `json:"resume_swing"`       // 未知项最多能把简历分改多少
-	TargetSwing int         `json:"target_swing"`
-	Tags        []string    `json:"tags,omitempty"`
-	Claims      []string    `json:"claims,omitempty"` // 引用的要点编号（E05），全部存在才写进来（JOB-15）
-	Summary     bool        `json:"summary"`          // 只有摘要：JD 相关维度一律未知
-	Weights     Weights     `json:"weights"`
+	Excluded     []Gate      `json:"excluded,omitempty"` // 硬门槛不满足：排除并写明原因
+	Warnings     []Gate      `json:"warnings,omitempty"` // JD 写得含糊：只标警告
+	Resume       []Dimension `json:"resume"`             // JD 对简历（能力匹配）
+	Target       []Dimension `json:"target"`             // 岗位对目标（意愿匹配）
+	ResumeSwing  int         `json:"resume_swing"`       // 未知项最多能把简历分改多少
+	TargetSwing  int         `json:"target_swing"`
+	Tags         []string    `json:"tags,omitempty"`
+	Claims       []string    `json:"claims,omitempty"` // 引用的要点编号（E05），全部存在才写进来（JOB-15）
+	Summary      bool        `json:"summary"`          // 只有摘要：JD 相关维度一律未知
+	Weights      Weights     `json:"weights"`
+	NeedsRescore bool        `json:"needs_rescore,omitempty"`
 }
 
 type Gate struct {
@@ -137,10 +139,50 @@ type Gate struct {
 // Dimension 是一个维度的得分。Score 为空表示未知，不进分母。能力维度给高分（≥ 70）必须引用要点编号，
 // 引不出就降成未知（JOB-14）。
 type Dimension struct {
-	Key    string   `json:"key"`
+	Key         string             `json:"key"`
+	Score       *int               `json:"score"`
+	Claims      []string           `json:"claims,omitempty"`
+	Reason      string             `json:"reason,omitempty"`
+	AbilityRefs []AbilityRef       `json:"ability_refs,omitempty"`
+	Original    *OriginalDimension `json:"original,omitempty"`
+}
+
+type AbilityRef struct {
+	GradeID int64    `json:"grade_id"`
+	SkillID int64    `json:"skill_id"`
+	Grade   string   `json:"grade"`
+	Claims  []string `json:"claims,omitempty"`
+}
+
+type OriginalDimension struct {
 	Score  *int     `json:"score"`
 	Claims []string `json:"claims,omitempty"`
 	Reason string   `json:"reason,omitempty"`
+}
+
+// AggregateScore 只用已知维度计算分数，并给出未知维度可能造成的最大变化。
+func AggregateScore(dimensions []Dimension, weights Weights) (*int, int) {
+	var known, unknown, weighted float64
+	for _, dimension := range dimensions {
+		weight, ok := weights[dimension.Key]
+		if !ok {
+			weight = 1
+		}
+		if dimension.Score == nil {
+			unknown += weight
+		} else if weight > 0 {
+			known += weight
+			weighted += float64(*dimension.Score) * weight
+		}
+	}
+	if known == 0 {
+		return nil, 0
+	}
+	base := weighted / known
+	low := weighted / (known + unknown)
+	high := (weighted + 100*unknown) / (known + unknown)
+	score := int(math.Round(base))
+	return &score, int(math.Round(max(base-low, high-base)))
 }
 
 // DimensionDef 是维度表：设置里的权重和详情里的行都按它排。

@@ -4,6 +4,89 @@ import { bind, event } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface AbilityBaselineInput {
+  target_id: number;
+  start: boolean;
+}
+
+export interface AbilityConfirmDraftInput {
+  target_id: number;
+  revision: number | null;
+  item_keys: string[];
+}
+
+export interface AbilityItem {
+  skill_id: number;
+  name: string;
+  aliases: string[];
+  grade: string | null;
+  assessment_state: string;
+  mentions: number;
+  applied_jobs: number;
+  priority: number;
+}
+
+export interface AbilityMergeInput {
+  target_id: number;
+  keep_skill_id: number;
+  remove_skill_id: number;
+  revision: number | null;
+}
+
+export interface AbilityOpenDocumentInput {
+  target_id: number;
+  skill_id: number;
+  doc_key: string;
+}
+
+export interface AbilityPracticeInput {
+  target_id: number;
+  skill_id: number;
+  suggestion_id: string;
+}
+
+export interface AbilityQuestionRef {
+  target_id: number;
+  skill_id: number;
+  rubric_version: number;
+}
+
+export interface AbilityRef {
+  grade_id: number;
+  skill_id: number;
+  grade: string;
+  claims?: string[];
+}
+
+export interface AbilitySaveDraftInput {
+  target_id: number;
+  revision: number | null;
+  items: DraftItem[];
+}
+
+export interface AbilitySetEnabledInput {
+  target_id: number;
+  skill_id: number;
+  revision: number | null;
+  enabled: boolean | null;
+}
+
+export interface AbilitySetEvidenceLinksInput {
+  target_id: number;
+  skill_id: number;
+  revision: number | null;
+  links: EvidenceLink[];
+}
+
+export interface AbilitySkillInput {
+  target_id: number;
+  skill_id: number;
+}
+
+export interface AbilityTargetInput {
+  target_id: number;
+}
+
 export interface Account {
   id: number;
   address: string;
@@ -209,6 +292,12 @@ export interface Attachment {
   created_at: number;
 }
 
+export interface AttachmentPreview {
+  kind?: string;
+  mime?: string;
+  data?: string;
+}
+
 export type Attr = string;
 
 export interface AudioEvent {
@@ -250,6 +339,20 @@ export interface BackupInfo {
   folder: string;
   count: number;
   last_at: number;
+}
+
+export interface BaselineQuestion {
+  text: string;
+  library_id?: number;
+  ability?: AbilityQuestionRef;
+  follow_ups?: string[];
+  target_name: string;
+  skill_name: string;
+}
+
+export interface BaselineResult {
+  questions: BaselineQuestion[];
+  interview_id?: number;
 }
 
 export type Basis = string;
@@ -387,6 +490,11 @@ export interface ComparisonRow {
   cells: ComparisonCell[];
 }
 
+export interface ConfirmDraftResult {
+  revision: number;
+  skill_ids: number[];
+}
+
 export interface Confirmed {
   experiences: number;
   reused: number;
@@ -417,6 +525,7 @@ export interface Conversation {
 export interface ConversationView {
   conversation: Conversation;
   items: AgentItem[];
+  compacting?: boolean;
 }
 
 export interface CopyField {
@@ -430,6 +539,21 @@ export interface CopyFile {
   id: number;
   title: string;
   size: number;
+}
+
+export interface CorrectGradeRequest {
+  target_id: number;
+  skill_id: number;
+  eval_epoch: number;
+  grade: string | null;
+  refs: EvidenceRef[];
+  add_to_eval: boolean;
+}
+
+export interface CorrectGradeResult {
+  eval_epoch: number;
+  grade_id: number;
+  eval_added: boolean;
 }
 
 export interface Counts {
@@ -447,6 +571,8 @@ export interface CoverageItem {
   questions: number;
   follow_ups: number;
 }
+
+export type Criteria = Record<string, string>;
 
 export interface Decision {
   kind: string;
@@ -474,6 +600,19 @@ export interface Detail {
   evidence: Evidence[];
 }
 
+export interface DetailResult {
+  item: AbilityItem;
+  rubric_version: number;
+  eval_epoch: number;
+  criteria: Criteria;
+  current_criterion: string;
+  next_criterion: string;
+  current_refs: ReferenceView[];
+  next_gaps: ReferenceView[];
+  suggestions: Suggestion[];
+  history: GradeHistoryEntry[];
+}
+
 export interface Difference {
   claim_code: string;
   kind: string;
@@ -493,11 +632,19 @@ export interface Dimension {
   score: number | null;
   claims?: string[];
   reason?: string;
+  ability_refs?: AbilityRef[];
+  original?: OriginalDimension;
 }
 
 export interface DimensionDef {
   key: string;
   label: string;
+}
+
+/** DisabledSkill 是停用的能力项（12-01 加）：能力页「管理能力项」里列出来，可以恢复。 */
+export interface DisabledSkill {
+  skill_id: number;
+  name: string;
 }
 
 export interface Distribution {
@@ -528,9 +675,33 @@ export interface DraftExperience {
   skip: boolean;
 }
 
+export interface DraftItem {
+  key: string;
+  skill_id?: number;
+  name: string;
+  aliases: string[];
+  refs: string[];
+  criteria: Criteria;
+  practice_question_ids: number[];
+  project_task: string;
+  doc_key: string;
+  needs_confirmation?: boolean;
+}
+
+export interface DraftRequest {
+  target_id: number;
+  skill_id?: number;
+}
+
+export interface DraftResult {
+  task_id?: number;
+  revision: number;
+}
+
 export interface DraftView {
-  experiences: DraftExperience[];
-  registry: FieldView[];
+  revision: number;
+  state: string;
+  items: DraftItem[];
 }
 
 export interface Edit {
@@ -608,6 +779,22 @@ export interface Evidence {
   source_ref: string;
   quote: string;
   at: string;
+}
+
+export interface EvidenceLink {
+  kind: string;
+  id: number;
+  sub_index?: number;
+}
+
+export interface EvidenceRef {
+  kind: string;
+  id: number;
+  sub_index: number;
+  source_hash: string;
+  offset: number;
+  length: number;
+  claim_id?: number;
 }
 
 export interface ExamineEvent {
@@ -810,10 +997,23 @@ export interface GitHubStatus {
   token_hint: string;
 }
 
+export interface GradeHistoryEntry {
+  id: number;
+  grade: string | null;
+  rubric_version: number;
+  eval_epoch: number;
+  model: string;
+  prompt_version: string;
+  trigger: string;
+  created_at: number;
+  criteria?: Criteria;
+  refs: ReferenceView[];
+}
+
 export interface Group {
-  dedupe_key: string;
-  head: Job;
-  jobs: Job[];
+  key: string;
+  count: number;
+  items: AbilityItem[];
 }
 
 export interface HistoryItem {
@@ -864,7 +1064,12 @@ export interface ImportView {
   created_at: number;
   updated_at: number;
   text: string;
-  draft: DraftView;
+  draft: IntakeDraftView;
+}
+
+export interface IntakeDraftView {
+  experiences: DraftExperience[];
+  registry: FieldView[];
 }
 
 export interface IntakeEdit {
@@ -962,6 +1167,7 @@ export interface Job {
   resume_swing: number;
   target_swing: number;
   excluded: boolean;
+  needs_rescore?: boolean;
 }
 
 /** JobDetail 是岗位详情：岗位库的 JobView 加上打分的维度名和引用要点的标题。 */
@@ -994,6 +1200,7 @@ export interface JobDetail {
   resume_swing: number;
   target_swing: number;
   excluded: boolean;
+  needs_rescore?: boolean;
   target_id: number;
   jd?: string;
   jd_fields: JDFields | null;
@@ -1007,6 +1214,12 @@ export interface JobDetail {
 export type JobType = string;
 
 export type JobsDetail = string;
+
+export interface JobsGroup {
+  dedupe_key: string;
+  head: Job;
+  jobs: Job[];
+}
 
 export type JobsSource = string;
 
@@ -1027,6 +1240,14 @@ export interface LineClaim {
 }
 
 export type LineOp = string;
+
+export interface ListResult {
+  target_id: number;
+  state: string;
+  revision: number;
+  draft_pending: boolean;
+  groups: Group[];
+}
 
 export interface ManualAgenda {
   title: string;
@@ -1182,6 +1403,12 @@ export interface Options {
   microphone?: string;
 }
 
+export interface OriginalDimension {
+  score: number | null;
+  claims?: string[];
+  reason?: string;
+}
+
 export interface PDFFont {
   name: string;
   embedded: boolean;
@@ -1268,6 +1495,17 @@ export interface PlatformStatus {
   tasks: TaskStatus[];
 }
 
+export interface PracticeResult {
+  interview_id: number;
+}
+
+export interface PracticeSetQuestion {
+  text: string;
+  library_id?: number;
+  ability?: AbilityQuestionRef;
+  follow_ups?: string[];
+}
+
 export interface PrefField {
   key: string;
   label: string;
@@ -1275,6 +1513,12 @@ export interface PrefField {
   unit?: string;
   options?: string[];
   job_types?: JobType[];
+}
+
+export interface Prefill {
+  name: string;
+  job_type: JobType;
+  prefs: Record<string, unknown>;
 }
 
 export interface PreparedInterview {
@@ -1467,6 +1711,9 @@ export interface QuestionReview {
   answer: string;
   gap?: string;
   weak?: boolean;
+  answer_verdict?: string;
+  answer_quote: string;
+  ability?: AbilityQuestionRef;
 }
 
 export interface QuestionSource {
@@ -1497,6 +1744,12 @@ export interface Recap {
   weak: string[];
   revealed: string;
   skipped?: boolean;
+  answers?: RecapAnswer[];
+}
+
+export interface RecapAnswer {
+  asked_index: number;
+  answer: string;
 }
 
 export interface RecapItem {
@@ -1506,9 +1759,43 @@ export interface RecapItem {
   recap: Recap;
 }
 
+export interface RecommendItem {
+  key: string;
+  name: string;
+  job_type: JobType;
+  source_target_id: number;
+  shared_skills: string[];
+  reasons: string[];
+  refs: Reference[];
+  score: number;
+  prefill: Prefill;
+}
+
+export interface RecommendationsGetInput {
+  source_target_id: number;
+}
+
 export interface Rect {
   page: number;
   rect: number[];
+}
+
+export interface Reference {
+  kind: string;
+  id: number;
+  label: string;
+}
+
+export interface ReferenceView {
+  kind: string;
+  id: number;
+  sub_index: number;
+  source_hash: string;
+  offset: number;
+  length: number;
+  claim_id?: number;
+  can_open: boolean;
+  label?: string;
 }
 
 export interface RegistryEntry {
@@ -1589,6 +1876,13 @@ export interface Report {
   feedback?: Feedback;
 }
 
+export interface Result {
+  source_target_id: number;
+  state: string;
+  fingerprint: string;
+  items: RecommendItem[];
+}
+
 export interface Resume {
   name: string;
   intent: string;
@@ -1662,6 +1956,10 @@ export interface Review {
   prompt_version: string;
 }
 
+export interface RevisionResult {
+  revision: number;
+}
+
 export interface RuneRange {
   start: number;
   end: number;
@@ -1703,6 +2001,7 @@ export interface ScoreDetail {
   claims?: string[];
   summary: boolean;
   weights: Weights;
+  needs_rescore?: boolean;
 }
 
 export type SendMode = string;
@@ -1869,6 +2168,20 @@ export interface StopEvent {
 
 export interface StopResult {
   pending: SendRequest[];
+}
+
+export interface Suggestion {
+  id: string;
+  kind: string;
+  title: string;
+  grade: string;
+  criterion: string;
+  action?: string;
+  questions?: PracticeSetQuestion[];
+  deliverable?: string;
+  verification?: string;
+  doc_key?: string;
+  chapter?: string;
 }
 
 export interface Summary {
@@ -2176,11 +2489,13 @@ export const Inbox = {
 /** Assistant 是助手面板用的方法；只露这几个，助手服务的其他导出方法不给页面。 */
 export const Assistant = {
   create: bind<[string], Conversation>("Assistant.Create", (title: string) => [title]),
+  delete: bind<[number], void>("Assistant.Delete", (id: number) => [id]),
   list: bind<[], Conversation[]>("Assistant.List", () => []),
   organize: bind<[number, string], number>("Assistant.Organize", (id: number, focus: string) => [id, focus]),
   send: bind<[number, SendRequest], SendResult>("Assistant.Send", (id: number, input: SendRequest) => [id, input]),
   show: bind<[number], ConversationView>("Assistant.Show", (id: number) => [id]),
   stop: bind<[number], StopResult>("Assistant.Stop", (id: number) => [id]),
+  suggestions: bind<[], string[]>("Assistant.Suggestions", () => []),
 } as const;
 
 /** Appearance 绑定给前端：Get 读、Save 存并立刻切换窗口的浅色 / 深色。 */
@@ -2237,9 +2552,11 @@ export const Profile = {
   /** AddEvidence 选一个证明材料（压测报告、获奖证书……），存进附件库并作为这条要点的出处。取消返回 false。 */
   addEvidence: bind<[number], boolean>("Profile.AddEvidence", (claimID: number) => [claimID]),
   archiveTarget: bind<[number], void>("Profile.ArchiveTarget", (id: number) => [id]),
+  /** AttachmentPreview 附件右侧预览的内容（12-01 加）：PDF、图片读给页面，其他格式返回空。 */
+  attachmentPreview: bind<[number], AttachmentPreview>("Profile.AttachmentPreview", (id: number) => [id]),
   attachments: bind<[], Attachment[]>("Profile.Attachments", () => []),
   catalog: bind<[], Catalog>("Profile.Catalog", () => []),
-  createTarget: bind<[string, JobType], Target>("Profile.CreateTarget", (name: string, jobType: JobType) => [name, jobType]),
+  createTarget: bind<[string, JobType, Record<string, unknown>], Target>("Profile.CreateTarget", (name: string, jobType: JobType, prefs: Record<string, unknown>) => [name, jobType, prefs]),
   currentTarget: bind<[], number>("Profile.CurrentTarget", () => []),
   deleteAttachment: bind<[number], void>("Profile.DeleteAttachment", (id: number) => [id]),
   deleteClaim: bind<[number], void>("Profile.DeleteClaim", (id: number) => [id]),
@@ -2264,6 +2581,28 @@ export const Profile = {
   updateClaim: bind<[number, ClaimEdit], void>("Profile.UpdateClaim", (id: number, edit: ClaimEdit) => [id, edit]),
   updateExperience: bind<[number, ExperienceEdit], void>("Profile.UpdateExperience", (id: number, edit: ExperienceEdit) => [id, edit]),
   updateTarget: bind<[number, TargetEdit], void>("Profile.UpdateTarget", (id: number, edit: TargetEdit) => [id, edit]),
+} as const;
+
+export const Ability = {
+  baseline: bind<[AbilityBaselineInput], BaselineResult>("Ability.Baseline", (in_: AbilityBaselineInput) => [in_]),
+  confirmDraft: bind<[AbilityConfirmDraftInput], ConfirmDraftResult>("Ability.ConfirmDraft", (in_: AbilityConfirmDraftInput) => [in_]),
+  correctGrade: bind<[CorrectGradeRequest], CorrectGradeResult>("Ability.CorrectGrade", (in_: CorrectGradeRequest) => [in_]),
+  detail: bind<[AbilitySkillInput], DetailResult>("Ability.Detail", (in_: AbilitySkillInput) => [in_]),
+  /** Disabled 列出这个方向停用的能力项。List 只给启用的，没有它停用后界面上就找不回来。 */
+  disabled: bind<[AbilityTargetInput], DisabledSkill[]>("Ability.Disabled", (in_: AbilityTargetInput) => [in_]),
+  draft: bind<[DraftRequest], DraftResult>("Ability.Draft", (in_: DraftRequest) => [in_]),
+  getDraft: bind<[AbilityTargetInput], DraftView>("Ability.GetDraft", (in_: AbilityTargetInput) => [in_]),
+  list: bind<[AbilityTargetInput], ListResult>("Ability.List", (in_: AbilityTargetInput) => [in_]),
+  merge: bind<[AbilityMergeInput], RevisionResult>("Ability.Merge", (in_: AbilityMergeInput) => [in_]),
+  openDocument: bind<[AbilityOpenDocumentInput], void>("Ability.OpenDocument", (in_: AbilityOpenDocumentInput) => [in_]),
+  practice: bind<[AbilityPracticeInput], PracticeResult>("Ability.Practice", (in_: AbilityPracticeInput) => [in_]),
+  saveDraft: bind<[AbilitySaveDraftInput], RevisionResult>("Ability.SaveDraft", (in_: AbilitySaveDraftInput) => [in_]),
+  setEnabled: bind<[AbilitySetEnabledInput], RevisionResult>("Ability.SetEnabled", (in_: AbilitySetEnabledInput) => [in_]),
+  setEvidenceLinks: bind<[AbilitySetEvidenceLinksInput], RevisionResult>("Ability.SetEvidenceLinks", (in_: AbilitySetEvidenceLinksInput) => [in_]),
+} as const;
+
+export const Recommendations = {
+  get: bind<[RecommendationsGetInput], Result>("Recommendations.Get", (in_: RecommendationsGetInput) => [in_]),
 } as const;
 
 /**
@@ -2300,7 +2639,7 @@ export const Jobs = {
   get: bind<[number], JobDetail>("Jobs.Get", (id: number) => [id]),
   /** ImportCSV 选一个 CSV 导入岗位（JOB-19）；取消选择时返回空结果。 */
   importCSV: bind<[], ImportResult | null>("Jobs.ImportCSV", () => []),
-  list: bind<[Filter], Group[]>("Jobs.List", (filter: Filter) => [filter]),
+  list: bind<[Filter], JobsGroup[]>("Jobs.List", (filter: Filter) => [filter]),
   /** OpenSource 在 App 的浏览器窗口里打开岗位原网页：BOSS 用 BOSS 的会话，网申系统和官网用「官网与网申」的会话。 */
   openSource: bind<[string], void>("Jobs.OpenSource", (address: string) => [address]),
   /** PageIsJob 判断浏览器窗口当前页是不是岗位详情：先看地址（网申系统、BOSS 详情），认不出再读页面里的 JobPosting。 */

@@ -1,6 +1,9 @@
 /* 颜色、字号、间距、圆角见仓库根目录的 DESIGN.md；这里只出现那份表里的颜色值。 */
 @import "tailwindcss";
 
+/* field:… 只在选了主题色时生效（区域之间的细线等） */
+@custom-variant field (&:where([data-field] *));
+
 :root {
   color-scheme: light dark;
   --t1: #181818;
@@ -8,6 +11,9 @@
   --bg: #ffffff;
   --bg-list: #fafafa;
   --bg-side: rgba(238, 238, 238, 0.86);
+  /* 页面底（详情区、列表栏）：默认同 --bg、--bg-list，选了主题色时透明。组件用 --bg、--bg-list，始终不透明 */
+  --page: var(--bg);
+  --page-list: var(--bg-list);
   --fill: #f2f2f2;
   --fill-hover: #e9e9e9;
   --hover: rgba(0, 0, 0, 0.025);
@@ -17,6 +23,9 @@
   --ink-press: #000000;
   --raised: #ffffff;
   --edge: rgba(0, 0, 0, 0.06);
+  /* 细线的粗细（12-01 加）：1x 屏画不出半像素，0.5px 的线时有时无，改成 1px；Retina 上照旧 0.5px */
+  --hair: 1px;
+  --divider: rgba(0, 0, 0, 0.12);
   --shade: rgba(0, 0, 0, 0.08);
   --scroll: rgba(0, 0, 0, 0.22);
   --mark: rgba(0, 0, 0, 0.14);
@@ -26,7 +35,7 @@
   --paper: #ffffff;
   --mark-changed: rgba(0, 0, 0, 0.07);
   --scrim: rgba(0, 0, 0, 0.16);
-  /* 朵朵（助手形象）：白云左上亮、右下渐灰，黑眼睛；深浅色都不变 */
+  /* Xy（助手形象）：白云左上亮、右下渐灰，黑眼睛；深浅色都不变 */
   --puff-hi: #ffffff;
   --puff-lo: #ced0dc;
   --puff-eye: #181818;
@@ -34,6 +43,12 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --sans: "Geist Variable", "PingFang SC", -apple-system, "Microsoft YaHei", sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, Menlo, monospace;
+}
+
+@media (min-resolution: 2dppx) {
+  :root {
+    --hair: 0.5px;
+  }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -52,6 +67,7 @@
     --ink-press: #ffffff;
     --raised: #2c2c2c;
     --edge: rgba(255, 255, 255, 0.08);
+    --divider: rgba(255, 255, 255, 0.12);
     --shade: rgba(0, 0, 0, 0.4);
     --scrim: rgba(0, 0, 0, 0.4);
     --scroll: rgba(255, 255, 255, 0.24);
@@ -62,15 +78,12 @@
   }
 }
 
-/* 选了主题色（设置 · 外观）：窗口底色由 --field 画，侧栏透出底色，列表栏和助手面板半透明；详情区照旧不透明 */
+/* 选了主题色（设置 · 外观）：主题色是整个 App 的底色（12-01 改）。侧栏、列表栏、详情区都透出它，区域之间用细线分开；
+   卡片、输入框、助手浮窗、菜单这些组件仍用中性色（--bg、--bg-list、--raised 不变） */
 :root[data-field] {
   --bg-side: transparent;
-  --bg-list: color-mix(in oklab, #fafafa 68%, transparent);
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-field] {
-    --bg-list: color-mix(in oklab, #232323 74%, transparent);
-  }
+  --page: transparent;
+  --page-list: transparent;
 }
 
 /* 窗口底色和色盘预览共用：主题色 + 一层本机生成的噪点 */
@@ -98,6 +111,9 @@
   --color-bg: var(--bg);
   --color-bg-list: var(--bg-list);
   --color-bg-side: var(--bg-side);
+  --color-page: var(--page);
+  --color-page-list: var(--page-list);
+  --color-divider: var(--divider);
   --color-fill: var(--fill);
   --color-fill-hover: var(--fill-hover);
   --color-hover: var(--hover);
@@ -195,7 +211,7 @@ textarea,
   background-color: var(--t2);
 }
 
-/* 助手的卡通形象朵朵（右下角的呼出按钮，web/src/assistant/Launcher.tsx）：轻轻浮动、影子跟着缩放、偶尔眨眼；
+/* 助手的卡通形象 Xy（右下角的呼出按钮，web/src/assistant/Launcher.tsx）：轻轻浮动、影子跟着缩放、偶尔眨眼；
    助手在干活时眼睛左右看，头上的「…」一闪一闪。悬停时歪一下头，按下缩到 95%。减少动态效果时全停（见文末） */
 @keyframes mascot-bob {
   0%,

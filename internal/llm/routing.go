@@ -13,26 +13,30 @@ const (
 type Task string
 
 const (
-	TaskParseJob        Task = "parse_job"
-	TaskParseMail       Task = "parse_mail"
-	TaskParseChat       Task = "parse_chat"
-	TaskReadWeb         Task = "web.fetch"
-	TaskMemoryUpdate    Task = "memory_update"
-	TaskScore           Task = "score"
-	TaskInterviewNotes  Task = "interview_notes"
-	TaskGreeting        Task = "greeting"
-	TaskAssessment      Task = "assessment"
-	TaskGitHubEvidence  Task = "github_evidence"
-	TaskInterviewer     Task = "interviewer"
-	TaskExaminer        Task = "examiner"
-	TaskResumeRewrite   Task = "resume_rewrite"
-	TaskResumeReview    Task = "resume_review"
-	TaskDebrief         Task = "debrief"
-	TaskAssistant       Task = "assistant"
-	TaskAgentCompact    Task = "assistant.compact"
-	TaskApplierPrecheck Task = "applier.precheck"
-	TaskApplier         Task = "applier" // 网申助手：读表单骨架、选元素和登记库的键（第 9 步）
-	TaskBrief           Task = "brief"   // 备面简报和写法对比（第 11 步）
+	TaskParseJob         Task = "parse_job"
+	TaskParseMail        Task = "parse_mail"
+	TaskParseChat        Task = "parse_chat"
+	TaskReadWeb          Task = "web.fetch"
+	TaskMemoryUpdate     Task = "memory_update"
+	TaskScore            Task = "score"
+	TaskInterviewNotes   Task = "interview_notes"
+	TaskGreeting         Task = "greeting"
+	TaskAssessment       Task = "assessment"
+	TaskAbilityDraft     Task = "ability.draft"
+	TaskTargetRecommend  Task = "target.recommend.candidates"
+	TaskGitHubEvidence   Task = "github_evidence"
+	TaskInterviewer      Task = "interviewer"
+	TaskExaminer         Task = "examiner"
+	TaskResumeRewrite    Task = "resume_rewrite"
+	TaskResumeReview     Task = "resume_review"
+	TaskDebrief          Task = "debrief"
+	TaskAssistant        Task = "assistant"
+	TaskAssistantTitle   Task = "assistant.title"
+	TaskAssistantSuggest Task = "assistant.suggest"
+	TaskAgentCompact     Task = "assistant.compact"
+	TaskApplierPrecheck  Task = "applier.precheck"
+	TaskApplier          Task = "applier" // 网申助手：读表单骨架、选元素和登记库的键（第 9 步）
+	TaskBrief            Task = "brief"   // 备面简报和写法对比（第 11 步）
 )
 
 type TaskRoute struct {
@@ -101,9 +105,9 @@ func defaultTier(task Task) Tier {
 	switch task {
 	case TaskParseJob, TaskParseMail, TaskParseChat, TaskReadWeb, TaskMemoryUpdate, TaskScore, TaskAgentCompact:
 		return TierFast
-	case TaskInterviewNotes, TaskGreeting, TaskAssessment, TaskGitHubEvidence, TaskInterviewer, TaskApplier, TaskApplierPrecheck, TaskBrief:
+	case TaskInterviewNotes, TaskGreeting, TaskAssessment, TaskAbilityDraft, TaskTargetRecommend, TaskGitHubEvidence, TaskInterviewer, TaskApplier, TaskApplierPrecheck, TaskBrief:
 		return TierStandard
-	case TaskResumeRewrite, TaskResumeReview, TaskDebrief, TaskAssistant, TaskExaminer:
+	case TaskResumeRewrite, TaskResumeReview, TaskDebrief, TaskAssistant, TaskAssistantTitle, TaskAssistantSuggest, TaskExaminer:
 		return TierStrong
 	}
 	return ""

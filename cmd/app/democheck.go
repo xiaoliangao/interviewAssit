@@ -81,22 +81,39 @@ return true`); err != nil {
 		note("配置假模型失败：%v", err)
 		return
 	}
-	// 第一次打开：三步（第 7 步）。做完才进 App，后面的步骤都在 App 里
-	if !runSetupDemo(ctx, demoTools{note: note, shoot: shoot, eval: eval, waitText: waitText}) {
+	// 独立能力场景需要保留无方向状态，其余场景仍先走三步建档。
+	only := os.Getenv("CV_DEMO_ONLY")
+	abilityOnly := strings.TrimSpace(only) == "ability"
+	if abilityOnly {
+		if err := appCore.Profile.DismissOnboarding(ctx); err != nil {
+			note("能力自检无法进入无方向状态：%v", err)
+			return
+		}
+	} else if !runSetupDemo(ctx, demoTools{note: note, shoot: shoot, eval: eval, waitText: waitText}) {
 		return
 	}
 	_, _ = eval(`location.hash = "#/settings/models"; await new Promise((r) => setTimeout(r, 800)); return true`)
 	note("## 设置 · 模型\n已经前端绑定保存服务商 fake 和主模型。")
 	shoot("1-settings-models")
 
-	// 只跑指定的几步（CV_DEMO_ONLY=adjust）：改界面时快速出图，不替代完整自检
-	if only := os.Getenv("CV_DEMO_ONLY"); only != "" {
+	// 只跑指定的几步，改界面时快速出图。
+	if only != "" {
 		quick := demoTools{note: note, shoot: shoot, eval: eval, waitText: waitText}
 		for _, name := range strings.Split(only, ",") {
 			switch strings.TrimSpace(name) {
 			case "adjust":
 				win.SetContentSize(1280, 800)
 				runAdjustDemo(ctx, win, quick)
+			case "followup":
+				runFollowupDemo(ctx, win, quick)
+			case "ability":
+				runAbilityDemo(ctx, win, quick, abilityOnly)
+			case "conversation":
+				// 先说一句，第一轮之后才有自动命名
+				_, _ = eval(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", metaKey: true })); await new Promise((r) => setTimeout(r, 300)); return true`)
+				if err := send("你好"); err == nil && waitText("收到。你刚才说的是", 30*time.Second) {
+					runConversationDemo(ctx, win, quick)
+				}
 			default:
 				note("CV_DEMO_ONLY 里的「%s」没有对应的步骤", name)
 			}
@@ -156,8 +173,12 @@ document.querySelector('[aria-label="打开助手"]').click(); await new Promise
 	time.Sleep(400 * time.Millisecond)
 	shoot("6-narrow")
 
-	// 5. 记忆（第 5 步）
+	// 会话：自动命名、推荐问题、删除（AGT-31、32、33）
+	win.SetContentSize(1280, 800)
 	tools := demoTools{note: note, shoot: shoot, eval: eval, waitText: waitText}
+	runConversationDemo(ctx, win, tools)
+
+	// 5. 记忆（第 5 步）
 	runMemoryDemo(ctx, win, tools)
 
 	// 第 8 步放在第 6 步之前：第 6 步故意让联网任务断网（假任务一直报断网），之后的联网都会停
@@ -175,6 +196,8 @@ document.querySelector('[aria-label="打开助手"]').click(); await new Promise
 	// 第 13 步：方案调整（选日期、Jev、网申级别 3、实时语音快慢脑）
 	win.SetContentSize(1280, 800)
 	runAdjustDemo(ctx, win, tools)
+	// 能力评估和方向推荐要访问本机假模型，在浏览器注入断网前运行。
+	runAbilityDemo(ctx, win, tools, false)
 
 	// 6. 浏览器层（第 6 步）
 	win.SetContentSize(1280, 800)

@@ -16,7 +16,13 @@ import (
 const (
 	socketName = "app.sock"
 	rpcVersion = "2.0"
-	timeout    = 5 * time.Second
+)
+
+// 连上、读请求和内置方法（status、jobs.list）最多 5 秒；App 注册的方法（助手的工具、agent.show）要等模型或
+// 内置浏览器，执行最多 3 分钟（12-01 改：原来一律 5 秒，读牛客这类要开内置浏览器的网页会被中途断开）。
+var (
+	timeout       = 5 * time.Second
+	methodTimeout = 3 * time.Minute
 )
 
 var ErrNotRunning = errors.New("App 没有运行")
@@ -169,13 +175,13 @@ func clearStaleSocket(ctx context.Context, path string) error {
 
 func serveRequest(parent context.Context, conn net.Conn, jobsList func(context.Context) (any, error), extra map[string]Handler) {
 	defer conn.Close()
-	ctx, cancel := context.WithTimeout(parent, timeout)
-	defer cancel()
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
-
+	readCtx, cancelRead := context.WithTimeout(parent, timeout)
+	stopRead := context.AfterFunc(readCtx, func() { _ = conn.Close() })
 	reader := bufio.NewScanner(conn)
-	if !reader.Scan() {
+	scanned := reader.Scan()
+	closed := !stopRead()
+	cancelRead()
+	if !scanned || closed {
 		return
 	}
 	response := rpcResponse{JSONRPC: rpcVersion, ID: json.RawMessage("null")}
@@ -189,6 +195,14 @@ func serveRequest(parent context.Context, conn net.Conn, jobsList func(context.C
 		if request.ID != nil {
 			response.ID = request.ID
 		}
+		limit := timeout
+		if extra[request.Method] != nil {
+			limit = methodTimeout
+		}
+		ctx, cancel := context.WithTimeout(parent, limit)
+		defer cancel()
+		stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+		defer stop()
 		response.Result, response.Error = call(ctx, request, jobsList, extra)
 		if request.ID == nil {
 			return
@@ -273,9 +287,12 @@ func CallWithParams(ctx context.Context, dataDir, method string, params json.Raw
 	if info.Mode()&os.ModeSocket == 0 {
 		return nil, errors.New("本机通道路径已被其他文件占用")
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	// 连接 5 秒内要建好；等结果按 App 那边最长的方法时限（多留 10 秒），超时由 App 那边先断
+	dialCtx, cancelDial := context.WithTimeout(ctx, timeout)
+	defer cancelDial()
+	ctx, cancel := context.WithTimeout(ctx, methodTimeout+10*time.Second)
 	defer cancel()
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
+	conn, err := (&net.Dialer{}).DialContext(dialCtx, "unix", path)
 	if missingSocket(err) {
 		return nil, ErrNotRunning
 	}

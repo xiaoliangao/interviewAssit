@@ -123,11 +123,19 @@ export function BrowserWindow() {
 
   return (
     <div
-      className="grid h-full"
+      className="relative isolate grid h-full"
       style={{
         gridTemplateColumns: `${rail ? 56 : 240}px minmax(0, 1fr)${showPanel ? " 320px" : ""}`,
       }}
     >
+      {/* 站点列表、工具栏、面板和网页四周是同一层底（12-01 改）：没选主题色时透出系统材质，选了就是主题色；
+          只有站点页面是一张卡片 */}
+      <div
+        aria-hidden
+        className="theme-field pointer-events-none absolute inset-0 -z-10"
+      >
+        <div className="theme-grain absolute inset-0" />
+      </div>
       <aside
         className={cn(
           "flex h-full min-w-0 flex-col bg-bg-side",
@@ -159,7 +167,7 @@ export function BrowserWindow() {
           ))}
         </nav>
       </aside>
-      <main className="flex min-w-0 flex-col bg-bg-list px-3 pb-3">
+      <main className="flex min-w-0 flex-col px-3 pb-3">
         <div
           className={cn(
             "drag flex h-14 flex-none items-center gap-1",
@@ -245,13 +253,12 @@ function SiteRow({
       )}
     >
       {site.session === "normal" ? (
-        rail ? (
+        // 展开和收起都用地球（12-01 改：原来展开时只留空位，像少了图标）
+        <span className="grid size-5 flex-none place-items-center">
           <Globe className="size-[18px] text-t2" strokeWidth={1.5} />
-        ) : (
-          <span className="size-5" />
-        )
+        </span>
       ) : (
-        <span className="grid size-5 flex-none place-items-center rounded-[5px] bg-raised text-[11px] leading-none font-semibold shadow-[0_0_0_0.5px_var(--edge)]">
+        <span className="grid size-5 flex-none place-items-center rounded-[5px] bg-raised text-[11px] leading-none font-semibold shadow-[0_0_0_var(--hair)_var(--edge)]">
           {site.title.slice(0, 1)}
         </span>
       )}
@@ -358,7 +365,7 @@ function Slot() {
   return (
     <div
       ref={ref}
-      className="min-h-0 flex-1 rounded-xl bg-bg shadow-[0_0_0_0.5px_var(--edge)]"
+      className="min-h-0 flex-1 rounded-xl bg-bg shadow-[0_0_0_var(--hair)_var(--edge)]"
     />
   );
 }

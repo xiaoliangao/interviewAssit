@@ -13,9 +13,9 @@ var (
 	poolSchema []byte
 	//go:embed prompt/interviewer-v1.txt
 	interviewerPrompt string
-	//go:embed prompt/debrief-v1.txt
+	//go:embed prompt/debrief-v2.txt
 	debriefPrompt string
-	//go:embed prompt/debrief-v1.schema.json
+	//go:embed prompt/debrief-v2.schema.json
 	debriefSchema []byte
 	//go:embed prompt/turn-evidence-v1.txt
 	evidencePrompt string

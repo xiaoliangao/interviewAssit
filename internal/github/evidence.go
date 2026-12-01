@@ -3,6 +3,7 @@ package github
 import (
 	"fmt"
 	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -10,15 +11,16 @@ import (
 )
 
 type Source struct {
-	Kind      string `json:"kind"`
-	Ref       string `json:"ref"`
-	Name      string `json:"name"`
-	Excerpt   string `json:"excerpt"`
-	Path      string `json:"path,omitempty"`
-	Section   string `json:"section,omitempty"`
-	Commit    string `json:"commit,omitempty"`
-	LineStart int    `json:"line_start,omitempty"`
-	LineEnd   int    `json:"line_end,omitempty"`
+	Kind                string `json:"kind"`
+	Ref                 string `json:"ref"`
+	Name                string `json:"name"`
+	Excerpt             string `json:"excerpt"`
+	Path                string `json:"path,omitempty"`
+	Section             string `json:"section,omitempty"`
+	Commit              string `json:"commit,omitempty"`
+	LineStart           int    `json:"line_start,omitempty"`
+	LineEnd             int    `json:"line_end,omitempty"`
+	AbilityCodeVerified bool   `json:"ability_code_verified,omitempty"`
 }
 
 type Point struct {
@@ -153,7 +155,19 @@ func (e evidenceSet) resolve(c citation) (Source, string, bool) {
 		return Source{}, "", false
 	}
 	source.Excerpt = clip(strings.TrimSpace(item.text), 1200)
+	source.AbilityCodeVerified = source.Kind == "file" && source.LineStart > 0 &&
+		source.LineEnd >= source.LineStart && source.Excerpt != "" && sourceCodePath(source.Path)
 	return source, item.text, true
+}
+
+func sourceCodePath(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".go", ".rs", ".py", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".java", ".kt", ".kts",
+		".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".swift", ".rb", ".php", ".scala", ".sh", ".ps1",
+		".sql", ".lua", ".zig", ".dart", ".ex", ".exs", ".vue", ".svelte", ".r", ".jl":
+		return true
+	}
+	return false
 }
 
 func (e evidenceSet) ref(path, fragment string, isCommit bool) string {

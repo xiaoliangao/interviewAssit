@@ -69,6 +69,11 @@ func (s *Service) readRouting(ctx context.Context) (llm.Routing, error) {
 	return routing, err
 }
 
+func (s *Service) HasMainModel(ctx context.Context) (bool, error) {
+	routing, err := s.readRouting(ctx)
+	return routing.Main.Provider != "" && routing.Main.Model != "", err
+}
+
 func (s *Service) readProviders() (map[string]llm.ProviderConfig, error) {
 	fields, err := s.deps.Secrets.Read()
 	if err != nil {

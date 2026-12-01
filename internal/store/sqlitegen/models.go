@@ -8,6 +8,24 @@ import (
 	"database/sql"
 )
 
+type AbilityDraft struct {
+	TargetID      int64
+	Revision      int64
+	Body          string
+	Model         string
+	PromptVersion string
+	UpdatedAt     int64
+}
+
+type AbilityRubricVersion struct {
+	SkillID       int64
+	Version       int64
+	Criteria      string
+	Model         string
+	PromptVersion string
+	ConfirmedAt   int64
+}
+
 type AgendaItem struct {
 	ID            int64
 	Kind          string
@@ -333,6 +351,19 @@ type Schedule struct {
 	Enabled   int64
 	CreatedAt int64
 	UpdatedAt int64
+}
+
+type SkillGrade struct {
+	ID            int64
+	SkillID       int64
+	Grade         sql.NullString
+	Evidence      string
+	Model         string
+	PromptVersion string
+	CreatedAt     int64
+	RubricVersion sql.NullInt64
+	EvalEpoch     sql.NullInt64
+	InputHash     sql.NullString
 }
 
 type Snapshot struct {

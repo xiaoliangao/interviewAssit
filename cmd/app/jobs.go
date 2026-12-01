@@ -100,7 +100,7 @@ func (b JobsBinding) OpenSource(ctx context.Context, address string) error {
 
 // ImportCSV 选一个 CSV 导入岗位（JOB-19）；取消选择时返回空结果。
 func (b JobsBinding) ImportCSV(ctx context.Context) (*jobs.ImportResult, error) {
-	paths, err := chooseFiles("导入岗位", false, []mygo.FileFilter{{Name: "CSV", Extensions: []string{"csv"}}})
+	paths, err := chooseFiles(ctx, "导入岗位", false, []mygo.FileFilter{{Name: "CSV", Extensions: []string{"csv"}}})
 	if err != nil || len(paths) == 0 {
 		return nil, err
 	}

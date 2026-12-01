@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -34,13 +35,16 @@ import (
 	"cv/internal/jev"
 	"cv/internal/jobs"
 	"cv/internal/library"
+	"cv/internal/llm"
 	"cv/internal/llm/redact"
 	"cv/internal/memory"
+	"cv/internal/memory/ability"
 	"cv/internal/memory/extract"
 	"cv/internal/offers"
 	"cv/internal/outreach"
 	"cv/internal/outward"
 	"cv/internal/profile"
+	"cv/internal/profile/recommend"
 	"cv/internal/progress"
 	"cv/internal/rank"
 	"cv/internal/resume"
@@ -97,6 +101,8 @@ type core struct {
 	Dashboard    *dashboard.Service
 	Interview    *interview.Service
 	offLibrary   func()
+	Ability      *ability.Service
+	Recommend    *recommend.Service
 	// 第 12 步：GitHub 仓库切要点、给数字找出处；自检时接假 GitHub 接口
 	GitHub    *github.Service
 	offGitHub func()
@@ -136,7 +142,8 @@ func openCore(dataDir string) (_ *core, err error) {
 	}
 
 	// 日志打码：登记库里的姓名、拼音也遮上；登记库读不出来时退回只认常见格式的打码。
-	mask, err := redact.NewLogMasker(ctx, c.DB.Registry(c.Sealer), redact.Options{})
+	registry := c.DB.Registry(c.Sealer)
+	mask, err := redact.NewLogMasker(ctx, registry, redact.Options{})
 	if err != nil {
 		mask = redact.MaskForLog
 	}
@@ -237,6 +244,19 @@ func openCore(dataDir string) (_ *core, err error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.Ability, err = ability.New(ability.Deps{
+		DB: c.DB, Queue: queue, Caller: c.Models, Interview: c.Interview, Registry: registry,
+	}); err != nil {
+		return nil, err
+	}
+	if c.Recommend, err = recommend.New(recommend.Deps{
+		DB: c.DB, Queue: queue, Abilities: c.Ability, Memory: c.Memory, Caller: c.Models,
+		HasModel: func(ctx context.Context) (bool, error) {
+			return c.Models.HasModelForTask(ctx, llm.TaskTargetRecommend)
+		},
+	}); err != nil {
+		return nil, err
+	}
 	if err = c.openGitHub(queue); err != nil {
 		return nil, err
 	}
@@ -259,11 +279,15 @@ func openCore(dataDir string) (_ *core, err error) {
 		Memory:               c.Memory,
 		Extractor:            extractor,
 		CurrentTarget:        c.Profile.CurrentTarget,
+		HasMainModel:         c.Models.HasMainModel,
 		Web:                  c.Web,
 		JobScorer:            c.Rank,
 		Applications:         c.Applications,
 		EnqueueGreetingDraft: c.greetingDraft,
 		Library:              c.Library,
+		Ability:              c.Ability,
+		Recommendations:      c.Recommend,
+		Registry:             registry,
 		ContextWindow:        func(context.Context) (int, error) { return 0, nil }, // 未知就按软上限压缩
 		Direction:            c.direction,
 	}); err != nil {
@@ -286,9 +310,11 @@ func openCore(dataDir string) (_ *core, err error) {
 	}()
 	startFollowup()
 
+	methods := c.Assistant.IPCMethods()
+	maps.Copy(methods, uiDriveMethods()) // 只在 CV_UI_DRIVE=1 时有
 	if c.server, err = ipc.StartWithMethods(ctx, c.DB.Layout.Root, func(ctx context.Context) (any, error) {
 		return c.DB.ListJobs(ctx)
-	}, c.Assistant.IPCMethods()); err != nil {
+	}, methods); err != nil {
 		return nil, err
 	}
 
@@ -323,6 +349,9 @@ func (c *core) Close() {
 	}
 	if c.Interview != nil {
 		c.Interview.Close() // 等模拟面试的补搜、评证记完账
+	}
+	if c.Ability != nil {
+		c.Ability.Close()
 	}
 	if c.Models != nil {
 		c.Models.Close()

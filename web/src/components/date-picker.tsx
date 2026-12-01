@@ -91,7 +91,7 @@ export function DateField({
           sideOffset={4}
           collisionPadding={16}
           onOpenAutoFocus={(e) => e.preventDefault()} // 焦点交给日期格（Calendar 自己聚焦），方向键直接能用
-          className="z-50 w-70 rounded-xl bg-raised p-3 text-t1 shadow-[0_8px_24px_var(--shade),0_0_0_0.5px_var(--edge)] outline-none"
+          className="z-50 w-70 rounded-xl bg-raised p-3 text-t1 shadow-[0_8px_24px_var(--shade),0_0_0_var(--hair)_var(--edge)] outline-none"
         >
           <Calendar
             selected={selected}

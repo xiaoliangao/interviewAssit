@@ -77,6 +77,20 @@ export function remindLabel(seconds: number) {
   return `提前 ${Math.round(seconds / 60)} 分钟`;
 }
 
+// 切换周、月时停在哪（12-01 改）：周切月，这一周含今天就到今天所在的月，否则到周四所在的月（这一周大半天数所在的月）；
+// 月切周，这个月含今天就到本周，否则到 1 号所在的那一周。原来按周一定月份，跨月的一周切过去今天不在里面
+function switchAnchor(a: Date, to: View) {
+  const today = new Date();
+  if (to === "month") {
+    const week = startOfWeek(a);
+    const inWeek = today >= week && today < addDays(week, 7);
+    return startOfMonth(inWeek ? today : addDays(week, 3));
+  }
+  const month = startOfMonth(a);
+  const inMonth = today.getFullYear() === month.getFullYear() && today.getMonth() === month.getMonth();
+  return startOfWeek(inMonth ? today : month);
+}
+
 function startOfMonth(t: Date) {
   return new Date(t.getFullYear(), t.getMonth(), 1);
 }
@@ -207,7 +221,7 @@ export function Agenda() {
                 ]}
                 onChange={(v) => {
                   setView(v);
-                  setAnchor((a) => (v === "week" ? startOfWeek(a) : startOfMonth(a)));
+                  setAnchor((a) => switchAnchor(a, v));
                 }}
               />
               <Button variant="icon" aria-label={`上一${unit}`} onClick={() => step(-1)}>
@@ -240,7 +254,7 @@ export function Agenda() {
             <MonthGrid month={start} items={cal} selected={selected ? String(selected.id) : undefined} onSelect={select} />
           ))}
         {(!single || selected) && (
-          <aside className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-6 pt-2 pb-24 shadow-[inset_0.5px_0_0_var(--edge)]">
+          <aside className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-6 pt-2 pb-24 shadow-[inset_var(--hair)_0_0_var(--edge)]">
             {range.error && <p className="m-0 text-t2">{message(range.error)}</p>}
             {selected && (
               <Detail

@@ -297,6 +297,11 @@ func (s *Service) scorePair(ctx context.Context, id int64, target targetRun, edu
 			}
 		}
 	}
+	if parsed {
+		if err := s.applyAbility(ctx, target.ID, fields.Skills, &detail); err != nil {
+			return err
+		}
+	}
 	// 评测可记录纯本地结果，正文只保留脱敏版本。
 	capture.JD = model.localMask(cleanExternal(job.JdText.String))
 	modelName := strings.Join(models, ",")

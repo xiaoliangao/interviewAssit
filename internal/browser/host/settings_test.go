@@ -78,12 +78,17 @@ func TestCopyFieldOrder(t *testing.T) {
 	}
 }
 
+// BRW-17（12-01）：按「区域宽 ÷ 1280」等比缩小，最小 0.5、最大 1；量出来放不下的页面再按实际宽度缩小。
 func TestFitZoom(t *testing.T) {
-	for _, tc := range []struct{ width, want float64 }{
-		{0, 1}, {1200, 1}, {1080, 1}, {936, 0.87}, {810, 0.75}, {628, 0.6}, {400, 0.6},
+	for _, tc := range []struct{ slot, measured, want float64 }{
+		{0, 0, 1}, {1400, 0, 1}, {1280, 0, 1}, {1130, 0, 0.88}, {900, 0, 0.7}, {600, 0, 0.5}, {400, 0, 0.5},
+		{1130, 1240, 0.88}, // 1240 宽的页面在基准缩放下已经放得下
+		{1130, 1600, 0.7},  // 更宽的页面按实际宽度缩
+		{1400, 1600, 0.87}, // 区域比 1280 宽，但页面更宽，照样缩
+		{700, 3000, 0.5},   // 不小于 0.5
 	} {
-		if got := fitZoom(tc.width); got != tc.want {
-			t.Errorf("宽 %v：得到 %v，期望 %v", tc.width, got, tc.want)
+		if got := tabZoom(tc.slot, tc.measured); got != tc.want {
+			t.Errorf("区域 %v、页面 %v：得到 %v，期望 %v", tc.slot, tc.measured, got, tc.want)
 		}
 	}
 }

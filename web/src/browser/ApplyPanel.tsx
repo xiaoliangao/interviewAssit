@@ -36,7 +36,7 @@ export function ApplyPanel({ panel, onClose }: { panel: Panel; onClose: () => vo
   for (const f of fields) pages.set(f.page, [...(pages.get(f.page) ?? []), f]);
 
   return (
-    <aside aria-label="填表" className="flex h-full min-h-0 flex-col bg-bg-list shadow-[inset_0.5px_0_0_var(--edge)]">
+    <aside aria-label="填表" className="flex h-full min-h-0 flex-col shadow-[inset_var(--hair)_0_0_var(--edge)]">
       <div className="drag flex h-14 flex-none items-center gap-2 pr-3 pl-6">
         <span className="min-w-0 flex-1 truncate font-semibold">{[panel.company, panel.title].filter(Boolean).join(" · ") || "网申"}</span>
         {fields.length > 0 && (
@@ -94,7 +94,7 @@ function FieldMark({ f }: { f: Field }) {
 
 function Block({ dot, children, actions }: { dot?: boolean; children: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mx-0 mt-1 mb-2 rounded-xl bg-raised p-3 shadow-[0_0_0_0.5px_var(--edge)]">
+    <div className="mx-0 mt-1 mb-2 rounded-xl bg-raised p-3 shadow-[0_0_0_var(--hair)_var(--edge)]">
       <div className="flex items-start gap-2 font-medium">
         {dot && <span className="mt-2 size-2 flex-none rounded-full bg-seal" />}
         <span className="min-w-0">{children}</span>

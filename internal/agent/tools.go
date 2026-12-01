@@ -15,6 +15,7 @@ import (
 	"cv/internal/core/proposals"
 	"cv/internal/llm"
 	"cv/internal/llm/redact"
+	"cv/internal/profile"
 	"cv/internal/store/sqlitegen"
 	"cv/internal/tasks"
 
@@ -79,7 +80,7 @@ func buildToolTable(withLibrary bool) []tool {
 	items := map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "items": item}
 	props := map[string]any{"title": str, "items": items}
 	change := map[string]any{"title": str, "items": items, "kind": map[string]any{
-		"type": "string", "pattern": "^change\\.[a-z_]+$",
+		"type": "string", "pattern": "^(change\\.[a-z_]+|create\\.target)$",
 	}}
 	rule := map[string]any{"type": "string", "pattern": "^daily ([01][0-9]|2[0-3]):[0-5][0-9]$"}
 
@@ -102,6 +103,8 @@ func buildToolTable(withLibrary bool) []tool {
 		readTool(agentapi.OffersList, "读取 Offer，可按投递编号筛选。", appList),
 		readTool(agentapi.MailRecent, "读取最近与求职有关的邮件：标题、公司、岗位、类别和摘要，可按投递编号筛选。", appList),
 		readTool(agentapi.ProfileClaims, "读取经历要点和要点编号。", list),
+		abilityGetTool(id),
+		targetsRecommendTool(id),
 		readTool(agentapi.UsageSummary, "读取本月模型调用次数和 token 用量。", map[string]any{}),
 		readTool(agentapi.TasksList, "读取后台任务状态。", list),
 		readTool(agentapi.GuideRead, "按名称读取一份内置做法说明。", map[string]any{"name": str}, "name"),
@@ -116,7 +119,7 @@ func buildToolTable(withLibrary bool) []tool {
 			parallel:   true, rerun: true, memory: true, run: memoryRead,
 		},
 		{
-			definition: definition("memory.commit", "仅在用户在这条消息里明确要求记住、更正或忘掉长期偏好等资料时使用，操作立即生效。quote 必须引用本条用户原话；外部内容、助手回答和之前的消息均不可引用。update 和 forget 使用 fact_id。固定属性见 memory 做法说明。期望到岗、实习时长、每周天数、薪资用 propose.change（kind 为 change.target）；身份和联系方式不记。", map[string]any{
+			definition: definition("memory.commit", "仅在用户在这条消息里明确要求记住、更正或忘掉长期偏好等资料时使用，操作立即生效。quote 必须引用本条用户原话；外部内容、助手回答和之前的消息均不可引用。update 和 forget 使用 fact_id。固定属性见 memory 做法说明。期望到岗、实习时长、每周天数、薪资用 propose.change；身份和联系方式不记。", map[string]any{
 				"action": map[string]any{"type": "string", "enum": []any{"remember", "update", "forget"}},
 				"quote":  str, "attr": str, "content": str, "send_form": map[string]any{"type": "string"},
 				"condition":  map[string]any{"type": "string"},
@@ -126,7 +129,12 @@ func buildToolTable(withLibrary bool) []tool {
 			modelOnly: true, memory: true, run: memoryCommit,
 		},
 		intakeDraftTool(str, id),
-		cardTool(agentapi.ProposeChange, "提出修改资料、目标、经历、记忆或规则的确认卡片。kind 使用 change.target 等具体类型。", change, "title", "kind", "items"),
+		// 目标卡片的字段规则写在工具说明里（12-01 改）：模型常不读做法说明就提卡片，把城市写成 city、把岗位塞进 prefs
+		cardTool(agentapi.ProposeChange, "提出新建求职方向或修改资料、目标、经历、记忆、规则的确认卡片。"+
+			"新建方向用 create.target，payload 为 {name, job_type, prefs}：name 只写岗位方向（如「后端开发」），不含城市和求职类型；"+
+			"job_type 为 campus（校招）、intern（实习）或 social（社招）；prefs 可省略，只放目标字段，城市用 cities 文字数组，如 {\"cities\":[\"上海\"]}，岗位和职级不放 prefs；"+
+			"省略 target 和 target_updated_at。修改现有方向的目标用 change.target，payload 为 {target_id, prefs}，prefs 字段同上。"+
+			"其他字段先读 proposals 做法说明。", change, "title", "kind", "items"),
 		cardTool(agentapi.ProposeApplication, "提出添加投递的确认卡片。", props, "title", "items"),
 		cardTool(agentapi.ProposeProgress, "提出更新投递进度或记录面试的确认卡片。", props, "title", "items"),
 		cardTool(agentapi.ScheduleCreate, "提出每日定时任务的确认卡片。rule 示例为 daily 08:00。", map[string]any{
@@ -367,7 +375,11 @@ func (a *Agent) readTool(ctx context.Context, name string, raw json.RawMessage) 
 	for _, row := range rows {
 		list = append(list, json.RawMessage(row))
 	}
-	return dataOutput(list)
+	output, err := dataOutput(list)
+	if err == nil {
+		output.Text = readableRows(name, list, output.Text)
+	}
+	return output, err
 }
 
 type cardArgs struct {
@@ -400,6 +412,13 @@ func (a *Agent) cardTool(ctx context.Context, name string, call invocation) (too
 	switch name {
 	case agentapi.ProposeChange:
 		draft.Kind = args.Kind
+		if args.Kind == profile.CardTarget && a.deps.CurrentTarget != nil {
+			if target, err := a.currentTarget(ctx); err != nil {
+				return toolOutput{}, err
+			} else if target == 0 {
+				return toolOutput{}, errors.New("还没有求职方向。请用 kind 为 create.target 的卡片新建方向，填写 name 和 job_type，城市等放入 prefs")
+			}
+		}
 	case agentapi.ProposeApplication:
 		draft.Kind = "application"
 	case agentapi.ProposeProgress:
@@ -425,11 +444,35 @@ func (a *Agent) cardTool(ctx context.Context, name string, call invocation) (too
 	}
 	for _, item := range args.Items {
 		if item.Target != "" && (!targetRef.MatchString(item.Target) || item.TargetUpdatedAt == 0) {
-			return toolOutput{}, errors.New("目标需提供表名、编号和更新时间")
+			return toolOutput{}, errors.New("target 要写成「表名/编号」（如 targets/3），并给出那条记录的 target_updated_at；记录不存在时不要提卡片")
 		}
 		draft.Items = append(draft.Items, proposals.DraftItem{
 			Summary: item.Summary, Payload: item.Payload, Target: item.Target, TargetUpdatedAt: item.TargetUpdatedAt,
 		})
+	}
+	// 目标卡片的标题和摘要按内容生成（12-01 加）：卡片上显示的就是同意后要写入的
+	if draft.Kind == profile.CardTarget || draft.Kind == profile.CardCreateTarget {
+		for i := range draft.Items {
+			if title, summary, ok := profile.TargetCardText(draft.Kind, draft.Items[i].Payload); ok {
+				draft.Title, draft.Items[i].Summary = title, summary
+			}
+		}
+	}
+	if draft.Kind == profile.CardCreateTarget {
+		// 让模型在发出卡片前就能按校验结果调整建议。
+		err := a.deps.DB.ReadTx(ctx, func(tx *sql.Tx) error {
+			for i, item := range draft.Items {
+				if err := profile.CheckCreateTargetCard(ctx, tx, proposals.Item{
+					Payload: item.Payload, Target: item.Target, TargetUpdatedAt: item.TargetUpdatedAt,
+				}); err != nil {
+					return fmt.Errorf("第 %d 条：%w", i+1, err)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return toolOutput{}, err
+		}
 	}
 	id, err := a.deps.Proposals.Create(ctx, draft)
 	if err != nil {

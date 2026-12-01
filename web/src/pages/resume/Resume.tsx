@@ -15,7 +15,7 @@ import { Avatar, Empty, GroupLabel, ListDetail, Row } from "@/components/layout"
 import { type PdfMark, PdfView } from "@/components/pdf-view";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, fromBase64 } from "@/lib/utils";
 import {
   type LineChange,
   type LineClaim,
@@ -249,7 +249,7 @@ function FormatButton({
           align="end"
           sideOffset={8}
           aria-label="版式"
-          className="z-50 w-[480px] rounded-xl bg-raised p-4 text-t1 shadow-[0_16px_40px_var(--shade),0_0_0_0.5px_var(--edge)] outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+          className="z-50 w-[480px] rounded-xl bg-raised p-4 text-t1 shadow-[0_16px_40px_var(--shade),0_0_0_var(--hair)_var(--edge)] outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
           <div className="grid grid-cols-4 gap-3" role="radiogroup" aria-label="模板">
             {(templates ?? []).map((t) => {
@@ -274,7 +274,7 @@ function FormatButton({
                         "block aspect-[595/842] w-full rounded-[4px] bg-paper",
                         on
                           ? "shadow-[0_0_0_2px_var(--t1)]"
-                          : "shadow-[0_0_0_0.5px_var(--edge-strong,rgba(0,0,0,0.14))] group-hover:shadow-[0_0_0_1px_var(--t2)]",
+                          : "shadow-[0_0_0_var(--hair)_var(--edge-strong,rgba(0,0,0,0.14))] group-hover:shadow-[0_0_0_1px_var(--t2)]",
                       )}
                     />
                   )}
@@ -288,7 +288,7 @@ function FormatButton({
               );
             })}
           </div>
-          <div className="mt-4 flex items-center justify-between pt-4 shadow-[inset_0_0.5px_0_var(--edge)]">
+          <div className="mt-4 flex items-center justify-between pt-4 shadow-[inset_0_var(--hair)_0_var(--edge)]">
             <span>目标页数</span>
             <Segmented
               value={String(pages)}
@@ -368,7 +368,7 @@ function Canvas({ id, row }: { id: number; row?: ResumeRow }) {
     >
       {overflow && row && <Overflow id={id} preview={overflow} row={row} />}
       {p?.render_error && (
-        <div className="mx-auto mb-4 max-w-[600px] rounded-xl bg-raised px-4 py-3 shadow-[0_8px_24px_var(--shade),0_0_0_0.5px_var(--edge)]">
+        <div className="mx-auto mb-4 max-w-[600px] rounded-xl bg-raised px-4 py-3 shadow-[0_8px_24px_var(--shade),0_0_0_var(--hair)_var(--edge)]">
           {p.render_error}
         </div>
       )}
@@ -398,13 +398,6 @@ function Canvas({ id, row }: { id: number; row?: ResumeRow }) {
       )}
     </div>
   );
-}
-
-function fromBase64(s: string) {
-  const bin = atob(s);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
 }
 
 const releasable = new Set(["overclaim", "new_number", "new_tech"]);
@@ -462,7 +455,7 @@ function MarkCard({
       data-mark-card
       role="dialog"
       aria-label={hit.kind === "flag" ? "待核实" : "和母版不同"}
-      className="absolute z-10 w-[400px] rounded-xl bg-raised p-4 shadow-[0_8px_24px_var(--shade),0_0_0_0.5px_var(--edge)]"
+      className="absolute z-10 w-[400px] rounded-xl bg-raised p-4 shadow-[0_8px_24px_var(--shade),0_0_0_var(--hair)_var(--edge)]"
       style={style}
     >
       {(original || text) && (
@@ -580,7 +573,7 @@ function Overflow({ id, preview, row }: { id: number; preview: PreviewResult; ro
   const shell = useShell();
   const target = preview.page_target ?? 1;
   return (
-    <div className="sticky top-0 z-[5] mx-auto mb-4 flex max-w-[600px] items-center gap-3 rounded-xl bg-raised py-3 pr-3 pl-4 shadow-[0_8px_24px_var(--shade),0_0_0_0.5px_var(--edge)]">
+    <div className="sticky top-0 z-[5] mx-auto mb-4 flex max-w-[600px] items-center gap-3 rounded-xl bg-raised py-3 pr-3 pl-4 shadow-[0_8px_24px_var(--shade),0_0_0_var(--hair)_var(--edge)]">
       <span className="size-2 flex-none rounded-full bg-seal" />
       <span className="min-w-0 flex-1">
         <span className="block">

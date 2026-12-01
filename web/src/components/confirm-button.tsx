@@ -14,6 +14,7 @@ export function ConfirmButton({
   armedVariant = variant,
   disabled,
   onArmedChange,
+  size,
 }: {
   label: string;
   armedLabel: string;
@@ -24,6 +25,8 @@ export function ConfirmButton({
   armedVariant?: Variant;
   disabled?: boolean;
   onArmedChange?: (armed: boolean) => void;
+  // 行内用 sm（28 高）
+  size?: "default" | "sm";
 }) {
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -54,6 +57,7 @@ export function ConfirmButton({
   return (
     <Button
       variant={armed && !busy ? armedVariant : variant}
+      size={size}
       disabled={disabled || busy}
       onClick={click}
     >

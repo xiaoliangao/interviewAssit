@@ -230,3 +230,27 @@ SELECT kind, count(*) AS total FROM questions GROUP BY kind;
 
 -- name: LibraryAnswerSource :one
 SELECT title, excerpt, created_at FROM web_citations WHERE id = ? AND url = ?;
+
+-- name: LibraryAbilityMentions :many
+SELECT m.id AS note_id, q.id AS question_id, q.text,
+       q.company_id, q.role, m.company_id AS note_company_id, m.role AS note_role, m.application_id
+FROM question_sources qs
+JOIN questions q ON q.id = qs.question_id
+JOIN mianjing m ON m.id = qs.mianjing_id
+WHERE q.origin = 'mianjing'
+  AND COALESCE(m.published_at, m.created_at) BETWEEN CAST(sqlc.arg(since) AS INTEGER) AND CAST(sqlc.arg(now_ms) AS INTEGER)
+  AND ((m.origin = 'personal' AND EXISTS (
+    SELECT 1 FROM applications a WHERE a.id = m.application_id AND a.target_id = sqlc.arg(target_id)
+      AND a.status NOT IN ('draft','greeted') AND (a.applied_at IS NOT NULL OR a.status <> 'closed')
+  )) OR (m.origin = 'public' AND EXISTS (
+    SELECT 1 FROM applications a JOIN jobs j ON j.id = a.job_id
+    WHERE a.target_id = sqlc.arg(target_id) AND a.status NOT IN ('draft','greeted')
+      AND (a.applied_at IS NOT NULL OR a.status <> 'closed')
+      AND ((j.company_id = q.company_id AND j.title = q.role) OR (j.company_id = m.company_id AND j.title = m.role))
+  )))
+ORDER BY m.id, q.id;
+
+-- name: LibraryAbilityPracticeQuestions :many
+SELECT id, text, weak_at, last_seen_at
+FROM questions
+ORDER BY id;

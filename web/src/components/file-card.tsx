@@ -16,7 +16,7 @@ export function FileCard({
   return (
     <div
       className={cn(
-        "flex items-center gap-3 rounded-xl bg-raised p-3 shadow-[0_0_0_0.5px_var(--edge)]",
+        "flex items-center gap-3 rounded-xl bg-raised p-3 shadow-[0_0_0_var(--hair)_var(--edge)]",
         className,
       )}
       {...props}

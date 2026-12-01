@@ -1,0 +1,445 @@
+{
+  "skills": [
+    {
+      "key": "message-queue",
+      "name": "消息队列",
+      "aliases": [
+        "Kafka",
+        "RocketMQ",
+        "消息中间件",
+        "MQ",
+        "message queue",
+        "RabbitMQ"
+      ],
+      "criteria": {
+        "A": "设计并压测高可用消息管道，用故障注入证明顺序、积压和恢复目标。",
+        "B": "实现可重试和幂等的消费者，并用重复投递和进程重启验证。",
+        "C": "搭建生产者和消费者，演示提交偏移量及失败后重新消费。",
+        "D": "能运行生产消费示例并说明队列、消息和消费组的关系。",
+        "E": "在指导下发出一条消息，能辨认生产者和消费者。"
+      },
+      "project_task": "提交带幂等去重和重试的消费者及重复投递测试。",
+      "doc_key": "message-queue-guide"
+    },
+    {
+      "key": "sql",
+      "name": "SQL",
+      "aliases": [
+        "PostgreSQL",
+        "MySQL",
+        "SQLite",
+        "关系型数据库"
+      ],
+      "criteria": {
+        "A": "用执行计划和并发回放定位数据库瓶颈，验证索引收益及写入影响。",
+        "B": "设计可回滚的事务与索引，验证边界和并发更新。",
+        "C": "独立编写连接、聚合和子查询，并校验结果。",
+        "D": "使用 SELECT 和 WHERE 查询已有表并解释过滤结果。",
+        "E": "在指导下运行简单查询并辨认列和行。"
+      },
+      "project_task": "提交一组索引优化前后的执行计划和基准数据。",
+      "doc_key": "sql-guide"
+    },
+    {
+      "key": "go",
+      "name": "Go",
+      "aliases": [
+        "Golang",
+        "Go 语言"
+      ],
+      "criteria": {
+        "A": "分析并修复并发服务的延迟和资源泄漏，用剖析与负载回归验证。",
+        "B": "实现带取消、限流和错误处理的并发任务并验证退出。",
+        "C": "实现一个有错误处理及单元测试的 Go 命令或接口。",
+        "D": "能编写函数、使用结构体并运行 Go 测试。",
+        "E": "在指导下构建运行示例并修改一个函数。"
+      },
+      "project_task": "提交支持超时取消的工作池及竞态测试。",
+      "doc_key": "go-guide"
+    },
+    {
+      "key": "http",
+      "name": "HTTP",
+      "aliases": [
+        "REST",
+        "RESTful",
+        "HTTP API",
+        "HTTP 协议"
+      ],
+      "criteria": {
+        "A": "设计服务的兼容、缓存和失败恢复策略，并用流量回放验证。",
+        "B": "实现有幂等性、错误约定及端到端测试的接口。",
+        "C": "实现请求解析和状态码，以及正确的客户端调用。",
+        "D": "根据方法、路径、状态码解释一次请求的结果。",
+        "E": "在指导下发出请求并辨认响应状态码。"
+      },
+      "project_task": "提交含幂等键和条件请求的接口及端到端测试。",
+      "doc_key": "http-guide"
+    },
+    {
+      "key": "react",
+      "name": "React",
+      "aliases": [
+        "React.js",
+        "ReactJS"
+      ],
+      "criteria": {
+        "A": "定位复杂交互的渲染瓶颈，并用性能分析与回归测试证明改善。",
+        "B": "实现有可访问交互、错误恢复和竞态处理的数据页面。",
+        "C": "拆分组件并用状态准确驱动交互和渲染。",
+        "D": "能用 JSX 渲染数据并在事件后更新状态。",
+        "E": "在指导下修改组件显示的内容并本地预览。"
+      },
+      "project_task": "提交有键盘交互和请求失败重试的列表页面。",
+      "doc_key": "react-guide"
+    },
+    {
+      "key": "typescript",
+      "name": "TypeScript",
+      "aliases": [
+        "TS"
+      ],
+      "criteria": {
+        "A": "为跨模块 API 建立兼容的静态契约并验证旧调用方。",
+        "B": "使用可辨识联合与运行时校验安全处理未知输入。",
+        "C": "使用接口和类型缩小实现有类型的函数及组件。",
+        "D": "能为常见输入和返回值加类型并修复诊断。",
+        "E": "在指导下识别并修复一个基本类型错误。"
+      },
+      "project_task": "提交含未知输入解析和边界测试的类型化客户端。",
+      "doc_key": "typescript-guide"
+    },
+    {
+      "key": "data-structures",
+      "name": "数据结构与算法",
+      "aliases": [
+        "数据结构",
+        "算法设计",
+        "data structures",
+        "algorithms"
+      ],
+      "criteria": {
+        "A": "比较规模化方案的复杂度和实际性能，构造反例并解释取舍。",
+        "B": "实现适合约束的算法并覆盖空输入、极值及规模边界。",
+        "C": "独立用常见数据结构解决问题并解释时间空间复杂度。",
+        "D": "能实现基本查找或遍历并举出复杂度。",
+        "E": "在指导下运行简单算法并跟踪中间结果。"
+      },
+      "project_task": "提交带基准和边界用例的有界缓存。",
+      "doc_key": "data-structures-guide"
+    },
+    {
+      "key": "machine-learning",
+      "name": "机器学习",
+      "aliases": [
+        "ML",
+        "machine learning",
+        "scikit-learn"
+      ],
+      "criteria": {
+        "A": "设计可复现的模型对照实验，分析数据漂移并检验稳健性。",
+        "B": "构建避免数据泄漏的验证流程并分析主要错误类别。",
+        "C": "训练基线模型，按正确拆分和指标比较结果。",
+        "D": "能运行训练和预测示例并说明训练集及测试集。",
+        "E": "在指导下运行分类示例并识别预测输出。"
+      },
+      "project_task": "提交包含泄漏检查、基线和误差分析的实验报告。",
+      "doc_key": "machine-learning-guide"
+    },
+    {
+      "key": "data-analysis",
+      "name": "数据分析",
+      "aliases": [
+        "pandas",
+        "探索性数据分析",
+        "EDA",
+        "data analysis"
+      ],
+      "criteria": {
+        "A": "设计可复现的指标分析，检验偏差和结论对口径的敏感性。",
+        "B": "构建可验证的分析流程并解释缺失值、异常值和样本边界。",
+        "C": "清洗、聚合并可视化数据，解释结果的口径。",
+        "D": "能读取表格、筛选记录并统计基本指标。",
+        "E": "在指导下加载数据并查看指定字段。"
+      },
+      "project_task": "提交从原始数据到可复现分析结果的脚本。",
+      "doc_key": "data-analysis-guide"
+    },
+    {
+      "key": "data-pipelines",
+      "name": "数据流水线",
+      "aliases": [
+        "ETL",
+        "ELT",
+        "Airflow",
+        "数据管道",
+        "data pipeline"
+      ],
+      "criteria": {
+        "A": "设计可恢复的数据流水线，并演练源延迟、回填和重放。",
+        "B": "构建能重试和回填的幂等任务，并验证数据质量。",
+        "C": "独立实现有明确依赖的抽取、转换和加载任务。",
+        "D": "能运行并解释流水线各阶段的数据流向。",
+        "E": "在指导下运行现成任务并辨认输入和输出。"
+      },
+      "project_task": "提交支持回填、幂等和数据质量检查的流水线。",
+      "doc_key": "data-pipelines-guide"
+    },
+    {
+      "key": "test-automation",
+      "name": "自动化测试",
+      "aliases": [
+        "测试自动化",
+        "自动化回归",
+        "Playwright",
+        "test automation",
+        "端到端测试"
+      ],
+      "criteria": {
+        "A": "设计可维护的回归策略，用缺陷和抖动数据检验覆盖收益。",
+        "B": "为高风险交互编写稳定测试，覆盖失败恢复并定位偶发失败。",
+        "C": "独立编写明确断言与边界用例，并从报告定位失败。",
+        "D": "能运行回归用例并在已有用例中加入断言。",
+        "E": "在指导下执行用例并辨认通过和失败。"
+      },
+      "project_task": "提交含错误恢复和边界用例的自动化回归。",
+      "doc_key": "test-automation-guide"
+    },
+    {
+      "key": "product-requirements",
+      "name": "需求管理",
+      "aliases": [
+        "产品需求",
+        "产品管理",
+        "用户故事",
+        "需求分析",
+        "product management"
+      ],
+      "criteria": {
+        "A": "把相互冲突的需求转成可验证的目标，记录取舍和复盘结果。",
+        "B": "用目标和验收条件排序需求并明确依赖、风险及边界。",
+        "C": "将用户问题写成可执行的需求和可核对的验收条件。",
+        "D": "能区分目标和待办任务，并描述一项用户需求。",
+        "E": "在指导下从用户描述中识别一个待办项目。"
+      },
+      "project_task": "提交一页含目标、排序依据和验收条件的产品待办。",
+      "doc_key": "product-requirements-guide"
+    },
+    {
+      "key": "cpp",
+      "name": "C++",
+      "aliases": [
+        "CPP",
+        "C++ 语言"
+      ],
+      "criteria": {
+        "A": "用剖析与压力回归解决原生程序的吞吐或内存问题。",
+        "B": "用 RAII 和明确的所有权实现安全组件并验证边界。",
+        "C": "独立编写使用标准容器和异常处理的 C++ 组件。",
+        "D": "能编译运行程序并解释局部对象的生命周期。",
+        "E": "在指导下编译示例并识别一个类型错误。"
+      },
+      "project_task": "提交具有明确所有权与单元测试的资源管理组件。",
+      "doc_key": "cpp-guide"
+    },
+    {
+      "key": "csharp",
+      "name": "C#",
+      "aliases": [
+        "C Sharp",
+        "CSharp"
+      ],
+      "criteria": {
+        "A": "在并发负载下定位异步处理的瓶颈并验证改动。",
+        "B": "实现有取消、异常处理及超时验证的异步组件。",
+        "C": "独立编写使用集合和类型化接口的 C# 组件。",
+        "D": "能编写类和方法并通过已有单元测试。",
+        "E": "在指导下运行 C# 示例并修改简单方法。"
+      },
+      "project_task": "提交带取消和超时测试的 C# 异步工作组件。",
+      "doc_key": "csharp-guide"
+    },
+    {
+      "key": "dotnet",
+      "name": ".NET",
+      "aliases": [
+        "dotnet",
+        "ASP.NET",
+        "ASP.NET Core"
+      ],
+      "criteria": {
+        "A": "设计可观测的 .NET 服务并用故障注入验证运行与恢复目标。",
+        "B": "配置依赖注入、日志和健康检查，并验证配置切换。",
+        "C": "独立构建 .NET 应用并正确使用基础运行时和库。",
+        "D": "能构建运行项目并解释运行时和 SDK 的用途。",
+        "E": "在指导下运行并检查项目输出。"
+      },
+      "project_task": "提交有健康检查与集成测试的 .NET 服务。",
+      "doc_key": "dotnet-guide"
+    },
+    {
+      "key": "java",
+      "name": "Java",
+      "aliases": [
+        "Java SE",
+        "Java 语言"
+      ],
+      "criteria": {
+        "A": "定位 Java 服务的并发或内存瓶颈，用负载回放和剖析验证修复。",
+        "B": "实现带并发边界、资源关闭和失败处理的 Java 组件，并验证异常路径。",
+        "C": "实现具有集合操作、异常处理和测试的 Java 模块。",
+        "D": "编写 Java 类和方法，能解释集合与异常的基本用法。",
+        "E": "在指导下运行 Java 程序并修改一个方法。"
+      },
+      "project_task": "提交有取消和异常路径测试的 Java 并发组件。",
+      "doc_key": ""
+    },
+    {
+      "key": "python",
+      "name": "Python",
+      "aliases": [
+        "Python 3",
+        "Python3",
+        "Python 语言"
+      ],
+      "criteria": {
+        "A": "定位 Python 程序的资源瓶颈，用基准和结果回放验证重构。",
+        "B": "实现具备输入校验、错误处理和可复现测试的 Python 数据处理程序。",
+        "C": "独立使用函数、集合与标准库实现并测试一个 Python 模块。",
+        "D": "能编写 Python 函数并使用列表和字典处理输入。",
+        "E": "在指导下运行 Python 脚本并修改一项输入。"
+      },
+      "project_task": "提交一个可重复运行的数据清洗命令及边界用例。",
+      "doc_key": ""
+    },
+    {
+      "key": "linux",
+      "name": "Linux",
+      "aliases": [
+        "Linux 系统",
+        "GNU/Linux"
+      ],
+      "criteria": {
+        "A": "结合进程、内存与 I/O 指标排查 Linux 服务故障，并用复现验证修复。",
+        "B": "搭建可重启的服务，核对进程权限、资源限制和故障日志。",
+        "C": "在 Linux 中独立管理进程、文件权限及日志并验证结果。",
+        "D": "能用常见命令查看文件、进程和基本系统状态。",
+        "E": "在指导下进入终端并查看指定目录。"
+      },
+      "project_task": "提交一项服务的安装、故障排查和重启验证记录。",
+      "doc_key": ""
+    },
+    {
+      "key": "containers",
+      "name": "容器与编排",
+      "aliases": [
+        "容器",
+        "容器编排",
+        "Docker",
+        "Kubernetes",
+        "K8s"
+      ],
+      "criteria": {
+        "A": "设计可滚动回退的容器部署，并通过故障演练验证恢复目标。",
+        "B": "配置容器服务的资源、健康探测和数据卷，验证重启和升级。",
+        "C": "构建应用镜像并通过编排配置在本地运行和更新服务。",
+        "D": "能运行镜像、检查容器日志并说明端口绑定。",
+        "E": "在指导下启动一个容器并核对其运行状态。"
+      },
+      "project_task": "提交含探测、资源约束及升级回退步骤的部署。",
+      "doc_key": ""
+    }
+  ],
+  "documents": [
+    {
+      "key": "message-queue-guide",
+      "title": "Apache Kafka",
+      "chapter": "Design",
+      "url": "https://kafka.apache.org/44/design/design/"
+    },
+    {
+      "key": "sql-guide",
+      "title": "PostgreSQL 文档",
+      "chapter": "The SQL Language",
+      "url": "https://www.postgresql.org/docs/current/tutorial-sql.html"
+    },
+    {
+      "key": "go-guide",
+      "title": "Go 文档",
+      "chapter": "Effective Go",
+      "url": "https://go.dev/doc/effective_go"
+    },
+    {
+      "key": "http-guide",
+      "title": "MDN Web 文档",
+      "chapter": "HTTP",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP"
+    },
+    {
+      "key": "react-guide",
+      "title": "React 文档",
+      "chapter": "Learn React",
+      "url": "https://react.dev/learn"
+    },
+    {
+      "key": "typescript-guide",
+      "title": "TypeScript Handbook",
+      "chapter": "The TypeScript Handbook",
+      "url": "https://www.typescriptlang.org/docs/handbook/intro.html"
+    },
+    {
+      "key": "data-structures-guide",
+      "title": "Python 教程",
+      "chapter": "Data Structures",
+      "url": "https://docs.python.org/3/tutorial/datastructures.html"
+    },
+    {
+      "key": "machine-learning-guide",
+      "title": "scikit-learn 文档",
+      "chapter": "User Guide",
+      "url": "https://scikit-learn.org/stable/user_guide.html"
+    },
+    {
+      "key": "data-analysis-guide",
+      "title": "pandas 文档",
+      "chapter": "User Guide",
+      "url": "https://pandas.pydata.org/docs/user_guide/index.html"
+    },
+    {
+      "key": "data-pipelines-guide",
+      "title": "Apache Airflow 文档",
+      "chapter": "Core Concepts",
+      "url": "https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/index.html"
+    },
+    {
+      "key": "test-automation-guide",
+      "title": "Playwright 文档",
+      "chapter": "Assertions",
+      "url": "https://playwright.dev/docs/test-assertions"
+    },
+    {
+      "key": "product-requirements-guide",
+      "title": "Scrum Guide",
+      "chapter": "Product Backlog",
+      "url": "https://www.scrum.org/resources/scrum-guide"
+    },
+    {
+      "key": "cpp-guide",
+      "title": "Microsoft Learn",
+      "chapter": "C++ Language Reference",
+      "url": "https://learn.microsoft.com/en-us/cpp/cpp/cpp-language-reference"
+    },
+    {
+      "key": "csharp-guide",
+      "title": "Microsoft Learn",
+      "chapter": "A tour of C#",
+      "url": "https://learn.microsoft.com/en-us/dotnet/csharp/tour-of-csharp/overview"
+    },
+    {
+      "key": "dotnet-guide",
+      "title": "Microsoft Learn",
+      "chapter": "Introduction to .NET",
+      "url": "https://learn.microsoft.com/en-us/dotnet/core/introduction"
+    }
+  ]
+}

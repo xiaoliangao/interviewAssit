@@ -343,7 +343,7 @@ function DiffCard({
     </button>
   );
   return (
-    <div className="grid grid-cols-[24px_1fr_auto] gap-x-3 gap-y-1 rounded-xl bg-bg-list py-3 pr-4 pl-3 shadow-[0_0_0_0.5px_var(--edge)]">
+    <div className="grid grid-cols-[24px_1fr_auto] gap-x-3 gap-y-1 rounded-xl bg-bg-list py-3 pr-4 pl-3 shadow-[0_0_0_var(--hair)_var(--edge)]">
       <Icon className="mt-0.5 size-[18px] stroke-[1.5] text-t2" />
       <span className="flex items-center gap-2 font-medium">
         {d.experience}

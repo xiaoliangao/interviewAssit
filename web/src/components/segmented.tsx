@@ -1,4 +1,4 @@
-// 分段控件（DESIGN.md「组件」）：底是 fill，选中块 raised + 0.5px 描边 + 一层投影，块圆角 6。
+// 分段控件（DESIGN.md「组件」）：底是 fill，选中块 raised + 细线描边（--hair） + 一层投影，块圆角 6。
 import { cn } from "@/lib/utils";
 
 export function Segmented<T extends string>({
@@ -30,7 +30,7 @@ export function Segmented<T extends string>({
             className={cn(
               "h-7 rounded-md px-3 outline-none transition-colors duration-120 ease-ui focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-t1",
               on
-                ? "bg-raised font-medium text-t1 shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_var(--shade)]"
+                ? "bg-raised font-medium text-t1 shadow-[0_0_0_var(--hair)_var(--edge),0_1px_2px_var(--shade)]"
                 : "text-t2 hover:text-t1 disabled:opacity-40 disabled:hover:text-t2",
             )}
           >

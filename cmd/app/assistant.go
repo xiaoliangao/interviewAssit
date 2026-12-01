@@ -46,8 +46,16 @@ type Assistant struct{ a *agent.Agent }
 
 func (s Assistant) List(ctx context.Context) ([]agent.Conversation, error) { return s.a.List(ctx) }
 
+func (s Assistant) Suggestions(ctx context.Context) ([]string, error) {
+	return s.a.Suggestions(ctx)
+}
+
 func (s Assistant) Create(ctx context.Context, title string) (agent.Conversation, error) {
 	return s.a.Create(ctx, title)
+}
+
+func (s Assistant) Delete(ctx context.Context, id int64) error {
+	return s.a.Delete(ctx, id)
 }
 
 func (s Assistant) Show(ctx context.Context, id int64) (agent.ConversationView, error) {

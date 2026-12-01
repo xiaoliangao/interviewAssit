@@ -2,6 +2,7 @@
 import { createHashRouter, Navigate } from "react-router";
 import { Empty, Page } from "@/components/layout";
 import { BrowserWindow } from "@/browser/BrowserWindow";
+import { Ability } from "@/pages/ability/Ability";
 import { Agenda } from "@/pages/agenda/Agenda";
 import { Applications } from "@/pages/applications/Applications";
 import { Interviews } from "@/pages/interviews/Interviews";
@@ -38,6 +39,7 @@ export const router = createHashRouter([
       { path: "profile/:tab?/:id?", element: <Profile /> },
       { path: "resume/:id?", element: <Resume /> },
       { path: "interviews/*", element: <Interviews /> },
+      { path: "ability/:id?", element: <Ability /> },
       { path: "agenda", element: <Agenda /> },
       { path: "progress", element: <Progress /> },
       { path: "offers", element: <Offers /> },

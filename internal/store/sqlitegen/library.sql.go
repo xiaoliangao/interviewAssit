@@ -10,6 +10,116 @@ import (
 	"database/sql"
 )
 
+const libraryAbilityMentions = `-- name: LibraryAbilityMentions :many
+SELECT m.id AS note_id, q.id AS question_id, q.text,
+       q.company_id, q.role, m.company_id AS note_company_id, m.role AS note_role, m.application_id
+FROM question_sources qs
+JOIN questions q ON q.id = qs.question_id
+JOIN mianjing m ON m.id = qs.mianjing_id
+WHERE q.origin = 'mianjing'
+  AND COALESCE(m.published_at, m.created_at) BETWEEN CAST(?1 AS INTEGER) AND CAST(?2 AS INTEGER)
+  AND ((m.origin = 'personal' AND EXISTS (
+    SELECT 1 FROM applications a WHERE a.id = m.application_id AND a.target_id = ?3
+      AND a.status NOT IN ('draft','greeted') AND (a.applied_at IS NOT NULL OR a.status <> 'closed')
+  )) OR (m.origin = 'public' AND EXISTS (
+    SELECT 1 FROM applications a JOIN jobs j ON j.id = a.job_id
+    WHERE a.target_id = ?3 AND a.status NOT IN ('draft','greeted')
+      AND (a.applied_at IS NOT NULL OR a.status <> 'closed')
+      AND ((j.company_id = q.company_id AND j.title = q.role) OR (j.company_id = m.company_id AND j.title = m.role))
+  )))
+ORDER BY m.id, q.id
+`
+
+type LibraryAbilityMentionsParams struct {
+	Since    int64
+	NowMs    int64
+	TargetID int64
+}
+
+type LibraryAbilityMentionsRow struct {
+	NoteID        int64
+	QuestionID    int64
+	Text          string
+	CompanyID     sql.NullInt64
+	Role          sql.NullString
+	NoteCompanyID int64
+	NoteRole      string
+	ApplicationID sql.NullInt64
+}
+
+func (q *Queries) LibraryAbilityMentions(ctx context.Context, arg LibraryAbilityMentionsParams) ([]LibraryAbilityMentionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, libraryAbilityMentions, arg.Since, arg.NowMs, arg.TargetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LibraryAbilityMentionsRow{}
+	for rows.Next() {
+		var i LibraryAbilityMentionsRow
+		if err := rows.Scan(
+			&i.NoteID,
+			&i.QuestionID,
+			&i.Text,
+			&i.CompanyID,
+			&i.Role,
+			&i.NoteCompanyID,
+			&i.NoteRole,
+			&i.ApplicationID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const libraryAbilityPracticeQuestions = `-- name: LibraryAbilityPracticeQuestions :many
+SELECT id, text, weak_at, last_seen_at
+FROM questions
+ORDER BY id
+`
+
+type LibraryAbilityPracticeQuestionsRow struct {
+	ID         int64
+	Text       string
+	WeakAt     sql.NullInt64
+	LastSeenAt int64
+}
+
+func (q *Queries) LibraryAbilityPracticeQuestions(ctx context.Context) ([]LibraryAbilityPracticeQuestionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, libraryAbilityPracticeQuestions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LibraryAbilityPracticeQuestionsRow{}
+	for rows.Next() {
+		var i LibraryAbilityPracticeQuestionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Text,
+			&i.WeakAt,
+			&i.LastSeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const libraryActiveCollection = `-- name: LibraryActiveCollection :many
 SELECT id FROM tasks WHERE kind = 'library.collect' AND state IN ('queued','running')
   AND json_extract(params, '$.application_id') = CAST(?1 AS INTEGER)

@@ -140,10 +140,16 @@ type Stopper interface {
 
 // Recap 是 3 分钟速记（INT-17）：三项都是文字，可以跳过。
 type Recap struct {
-	Asked    []string `json:"asked"`
-	Weak     []string `json:"weak"`
-	Revealed string   `json:"revealed"`
-	Skipped  bool     `json:"skipped,omitempty"`
+	Asked    []string      `json:"asked"`
+	Weak     []string      `json:"weak"`
+	Revealed string        `json:"revealed"`
+	Skipped  bool          `json:"skipped,omitempty"`
+	Answers  []RecapAnswer `json:"answers,omitempty"`
+}
+
+type RecapAnswer struct {
+	AskedIndex int    `json:"asked_index"`
+	Answer     string `json:"answer"`
 }
 
 // Prep 是 I 给 P 和宿主的口子。

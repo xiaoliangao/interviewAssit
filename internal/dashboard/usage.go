@@ -39,12 +39,16 @@ func usagePurpose(task, kind string) (key, label string) {
 		return "mock_interview", "模拟面试"
 	}
 	switch llm.Task(task) {
-	case llm.TaskAssistant, llm.TaskAgentCompact, llm.TaskMemoryUpdate:
+	case llm.TaskAssistant, llm.TaskAssistantTitle, llm.TaskAssistantSuggest, llm.TaskAgentCompact, llm.TaskMemoryUpdate:
 		return "assistant", "助手"
 	case llm.TaskResumeRewrite, llm.TaskResumeReview:
 		return "resume", "改简历"
-	case llm.TaskScore, llm.TaskAssessment:
+	case llm.TaskScore:
 		return "score", "打分"
+	case llm.TaskAbilityDraft, llm.TaskAssessment:
+		return "ability", "能力"
+	case llm.TaskTargetRecommend:
+		return "target_recommend", "方向推荐"
 	case llm.TaskInterviewer, llm.TaskExaminer, llm.TaskDebrief:
 		return "mock_interview", "模拟面试"
 	case llm.TaskBrief, llm.TaskInterviewNotes:

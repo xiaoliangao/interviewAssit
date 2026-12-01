@@ -146,7 +146,7 @@ func TestExportClaimsUsesDatabase(t *testing.T) {
 	sqlTestExec(ctx, t, db, `
 		INSERT INTO experiences VALUES (1, 'project', '示例经历', NULL, NULL, 1, 1);
 		INSERT INTO claims (id, code, experience_id, text, involvement, has_metric, status, created_at, updated_at) VALUES (1, 'E01', 1, '数据库里的经历要点', 'member', 0, 'confirmed', 1, 1);
-		INSERT INTO claim_sources VALUES (1, 1, 'manual', '示例出处', NULL, 1)
+		INSERT INTO claim_sources (id, claim_id, kind, ref, excerpt, created_at) VALUES (1, 1, 'manual', '示例出处', NULL, 1)
 	`)
 	var out bytes.Buffer
 	if err := db.ExportClaims(context.Background(), &out); err != nil {

@@ -24,7 +24,7 @@ func (r repoRecord) sourceKind() profile.SourceKind {
 func profileSources(sources []Source) []profile.GitHubSource {
 	out := make([]profile.GitHubSource, 0, len(sources))
 	for _, source := range sources {
-		out = append(out, profile.GitHubSource{Ref: source.Ref, Excerpt: source.Excerpt})
+		out = append(out, profile.GitHubSource{Ref: source.Ref, Excerpt: source.Excerpt, AbilityCodeVerified: source.AbilityCodeVerified})
 	}
 	return out
 }

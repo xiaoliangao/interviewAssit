@@ -123,7 +123,7 @@ func setupWithDeps(t *testing.T, customize func(*Deps), steps ...faux.Step) *fix
 
 func (f *fixture) conversation(t *testing.T) Conversation {
 	t.Helper()
-	c, err := f.a.Create(t.Context(), "")
+	c, err := f.a.Create(t.Context(), "测试对话")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,13 +571,15 @@ func TestTreeExternalAndToolCatalog(t *testing.T) {
 	}
 	want := []string{"jobs.search", "jobs.get", "web.search", "web.fetch", "jobs.import", "jobs.collect", "rank.score",
 		"applications.add", "resume.tailor", "apply.start", "outreach.greet", "apps.list", "apps.get", "interviews.list", "offers.list",
-		"mail.recent", "profile.claims", "usage.summary", "tasks.list", "guide.read", "memory.search", "memory.read",
+		"mail.recent", "profile.claims", "ability.get", "targets.recommend", "usage.summary", "tasks.list", "guide.read", "memory.search", "memory.read",
 		"propose.change", "propose.application", "propose.progress", "schedule.create"}
 	f.a.deps.Memory = struct{ memory.Store }{}
 	f.a.deps.Web = struct{ WebTools }{}
 	f.a.deps.JobScorer = struct{ jobs.Scorer }{}
 	f.a.deps.CurrentTarget = func(context.Context) (int64, error) { return 1, nil }
 	f.a.deps.Applications = struct{ ApplicationTools }{}
+	f.a.deps.Ability = struct{ AbilityReader }{}
+	f.a.deps.Recommendations = struct{ RecommendationReader }{}
 	f.a.deps.EnqueueGreetingDraft = func(context.Context, GreetingRequest, string) (int64, error) { return 1, nil }
 	if !slices.Equal(ToolNames(), want) || !slices.Equal(agentapi.ToolNames(), want) || len(f.a.IPCMethods()) != len(want)+1 {
 		t.Fatalf("对外的工具目录变化：%v", ToolNames())
@@ -686,10 +688,30 @@ func TestAgentIPCUsesSameRecordsAndTools(t *testing.T) {
 		t.Fatalf("CLI 和 App 返回的记录不同，err=%v", err)
 	}
 	raw, err = ipc.CallWithParams(ctx, path, "guide.read", json.RawMessage(`{"args":{"name":"proposals"}}`))
-	if err != nil || !strings.Contains(string(raw), "# 确认卡片 v1") {
+	if err != nil || !strings.Contains(string(raw), "# 确认卡片 v2") {
 		t.Fatalf("本地工具调用没有读到做法说明：%s，%v", raw, err)
 	}
-	if strings.Contains(f.provider.Requests()[0].SystemPrompt, "# 确认卡片 v1") {
+	if strings.Contains(f.provider.Requests()[0].SystemPrompt, "# 确认卡片 v2") {
 		t.Fatal("系统提示包含做法说明全文")
+	}
+}
+
+// 提卡片失败（12-01）：不结束本轮，再请求一次让助手说明，不能只剩一个失败的工具记录
+func TestFailedCardKeepsTurnGoing(t *testing.T) {
+	f := setup(t,
+		faux.Step{Parts: []llm.Part{call("bad", "propose.change",
+			`{"title":"改目标","kind":"change.target","items":[{"summary":"城市改为上海","payload":{"city":"上海"},"target":"job_search_target","target_updated_at":1}]}`)}},
+		faux.Step{Deltas: []string{"目标写法不对，改不了。"}},
+	)
+	c := f.conversation(t)
+	f.send(t, c.ID, "city", SendMessage, "我想找上海的工作")
+	f.run(t)
+	view := f.show(t, c.ID)
+	if len(f.provider.Requests()) != 2 || len(f.cards.drafts) != 0 || view.Conversation.Status != statusDone {
+		t.Fatalf("卡片失败后应再请求一次并正常结束：请求 %d 次，草案 %d 张，状态 %s",
+			len(f.provider.Requests()), len(f.cards.drafts), view.Conversation.Status)
+	}
+	if last := view.Items[len(view.Items)-1]; last.Kind != "assistant" || !strings.Contains(string(last.Content), "改不了") {
+		t.Fatalf("最后一条应是助手的说明：%s %s", last.Kind, last.Content)
 	}
 }

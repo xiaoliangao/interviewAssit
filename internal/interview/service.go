@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -240,6 +241,14 @@ func (s *Service) SaveRecap(ctx context.Context, id int64, recap followup.Recap)
 	}
 	if recap.Weak == nil {
 		recap.Weak = []string{}
+	}
+	seen := make(map[int]bool)
+	for _, answer := range recap.Answers {
+		if recap.Skipped || answer.AskedIndex < 0 || answer.AskedIndex >= len(recap.Asked) ||
+			strings.TrimSpace(recap.Asked[answer.AskedIndex]) == "" || strings.TrimSpace(answer.Answer) == "" || seen[answer.AskedIndex] {
+			return errors.New("补录的答法必须对应一道不同的已问题目")
+		}
+		seen[answer.AskedIndex] = true
 	}
 	raw, err := json.Marshal(recap)
 	if err != nil {

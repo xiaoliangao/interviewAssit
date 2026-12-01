@@ -60,7 +60,7 @@ export function CopyPanel({
   return (
     <aside
       aria-label="复制资料"
-      className="flex h-full min-h-0 flex-col bg-bg-list shadow-[inset_0.5px_0_0_var(--edge)]"
+      className="flex h-full min-h-0 flex-col shadow-[inset_var(--hair)_0_0_var(--edge)]"
     >
       <div className="drag flex h-14 flex-none items-center gap-2 pr-3 pl-6">
         <span className="min-w-0 flex-1 truncate font-semibold">
@@ -116,11 +116,23 @@ export function CopyPanel({
             ))}
           </section>
         )}
+        {/* 登记和简历附件都没有时说明为什么是空的（12-01 加） */}
+        {fields.isSuccess &&
+          files.isSuccess &&
+          groups.size === 0 &&
+          (files.data ?? []).length === 0 && (
+            <p className="m-0 px-3 py-8 text-center text-t2">
+              登记里还没有资料
+            </p>
+          )}
         {error && <p className="mx-3 mt-3 mb-0 text-seal">{error}</p>}
       </div>
-      <div className="flex flex-none justify-end p-3">
-        <Button onClick={onSubmitted ?? onClose}>我已提交</Button>
-      </div>
+      {/* 「我已提交」只在网申的复制模式下出现（12-01 改）：平时点了只是收起，容易误会 */}
+      {onSubmitted && (
+        <div className="flex flex-none justify-end p-3">
+          <Button onClick={onSubmitted}>我已提交</Button>
+        </div>
+      )}
     </aside>
   );
 }

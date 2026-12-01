@@ -594,6 +594,174 @@
         <p>代理软件开了 TUN 加 fake-ip 时，所有域名都解析到 198.18.0.0/15。原来这一段按保留地址拒绝，读网页和在内置浏览器打开招聘页都用不了。改为：域名解析出这一段的地址时，只对 https 放行，真实连接由代理按域名去建，证书按域名校验；http 拒绝并说明原因；网址里直接写这一段的地址照样拒绝。不改本机网络，也不加设置开关</p>
       </td>
     </tr>
+    <tr>
+      <td>
+        <p>助手回复的格式</p>
+      </td>
+      <td>
+        <p>模型习惯输出 Markdown，提示词管不住，由面板兜底：渲染链接、裸网址、加粗、行内代码、列表和代码块，标题按加粗的一段显示；不插 HTML，链接只认 http / https，点了用内置浏览器打开，牛客的链接走「官网与网申」会话（牛客的登录状态在那里）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>删除会话</p>
+      </td>
+      <td>
+        <p>对话记录里每条可以删除，删前确认；正在回答的会话先停下。删掉对话记录、占位符对照和网页引用；用量和导入记录保留统计、去掉和这段会话的关联；记忆保留，在记忆页整理，指向已删记录的证据去掉</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>会话自动命名</p>
+      </td>
+      <td>
+        <p>第一轮回答完以后，主模型按你的第一句话和助手的回答起一个不超过 16 字的标题，要求不含个人信息；发出去的内容本来就脱敏，标题里带占位符的按这段对话的对照还原后显示；没起成的先显示第一句话的开头。这次调用记入用量，任务记为「助手·命名」</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>内置浏览器的页面缩放</p>
+      </td>
+      <td>
+        <p>原来窄于 1080 才缩小，但不少招聘网站按 1200 以上的宽度排版，窗口不够宽时右边被切掉。改为按页面实际排版宽度等比缩小到刚好放下，最小 50%，窗口变宽时放大回去，最大 100%；只用网页视图自己的缩放</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>助手的名字</p>
+      </td>
+      <td>
+        <p>助手叫 Xy（原来叫朵朵）。窗口角上的白云形象不变，悬停提示、标题栏和提示词里的名字都改成 Xy</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>空对话的推荐问题</p>
+      </td>
+      <td>
+        <p>原来是固定的五句，资料是空的时候也问「本周有哪些面试安排」。改为按记忆和现状生成：主模型读当前方向的记忆和几个数（资料条数、是否定了方向、未来 7 天的面试、超过一周未回复的投递、近 3 天新收的岗位），给 4～5 句你可能想问的，只挑助手的工具能做到、而且按现状做了有结果的事（没有岗位不推荐查岗位，没有面试不推荐查面试），每句标明对应哪项能力，对不上的丢掉；不发身份和联系方式，只发数，不发岗位和投递的明细。结果缓存，记忆或这几个数变了、或者过了一天才重新生成；生成好之前按现状用规则挑几句。记入用量，任务记为「助手·推荐问题」</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>主题色铺满整个 App</p>
+      </td>
+      <td>
+        <p>主题色是整个 App 的底色，不是某个组件的颜色。原来只有侧栏透明，列表栏半透明、详情区不透明，主题色基本只在侧栏看得到。改为侧栏、列表栏、详情区都透出底色，区域之间用细线分开；卡片、输入框、按钮、助手浮窗、菜单仍用中性色；浏览器窗口同样铺这层底色</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>浏览器窗口的底色</p>
+      </td>
+      <td>
+        <p>站点列表透出系统材质，工具栏却是不透明的灰，两块拼出一道色差。改为站点列表、工具栏和网页四周用同一层底（系统材质或主题色），只有站点页面是一张卡片</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>助手输入框的按键说明</p>
+      </td>
+      <td>
+        <p>助手在回答时，输入框下面的三组按键说明在 400 宽的浮窗里被挤成一字一行。改为每组不折断，按键写成 ↩、⌘↩、⇧↩，说明是「本轮结束后发送」「插话」「换行」；Windows 上插话是 Ctrl+回车（原来只认 ⌘，Windows 上按不出插话）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>后台任务工具的返回</p>
+      </td>
+      <td>
+        <p>助手查后台任务时，工具原来返回内部任务名和毫秒时间戳，模型照抄内部名、自己换算时间还算错。改为返回任务的中文名和本机时间（如「助手·对话」「12-01 03:35」）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>压缩过程看得见</p>
+      </td>
+      <td>
+        <p>原来压缩时只有「正在回答」，完成后一条「以上对话已整理」，摘要看不到；设计里浮窗的「整理对话」也没做。改为：压缩进行中对话末尾显示「正在整理较早的对话」；「以上对话已整理」可以点开看摘要（目标、要求、进展、已定的事、下一步、涉及的记录；没写内容的小标题不显示）；标题栏加「整理对话」，点了在输入框上方展开一行，可以附一句重点；对话还在保留原文的范围内时回一句「对话还不长，不需要整理」</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>提卡片失败后照常回答</p>
+      </td>
+      <td>
+        <p>原来提卡片的工具报错也算「提过卡片」，这一轮直接结束，界面只剩一个失败的工具记录、助手不说话。改为：只有卡片真的提出来才结束本轮，失败时把原因交回模型接着回答；报错写清楚怎么改——目标写成「表名/编号」并带更新时间；还没有求职方向时不能提改目标的卡片，请用户先在「资料 · 目标」新建方向</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>选文件的系统对话框</p>
+      </td>
+      <td>
+        <p>导入简历、添加附件、证明材料、导入岗位、投递用的 PDF、GitHub 压缩包、备份文件夹、另存简历，原来调用系统对话框时没给窗口，macOS 上面板不出现、直接按取消返回，看起来点了没反应。改为：对话框都挂在发起操作的窗口上弹出；加一条测试，新的对话框调用没给窗口就报错</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>助手回答里的第二层列表</p>
+      </td>
+      <td>
+        <p>模型常写「1. 标题」再缩进列「- 出处」「- 摘要」，原来缩进的行原样接在后面，断行乱。改为：编号项下面缩进的「- 」行显示成第二层，带圆点、和正文对齐</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>附件右侧预览文件内容</p>
+      </td>
+      <td>
+        <p>原来附件右侧只有名称、大小、添加时间，要点「打开」才知道是哪份文件。改为：PDF 在右侧逐页显示，图片（PNG、JPG、HEIC）按宽度显示；Word、Excel、PPT、压缩包和超过 20 MB 的文件不预览，照旧显示大小、添加时间和「打开」。文件只在本机读给页面，不经过模型</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>浏览器「复制资料」面板</p>
+      </td>
+      <td>
+        <p>原来不在网申时面板底部也有「我已提交」，点了只是收起；登记里没有资料时面板一片空白。改为：「我已提交」只在网申的复制模式下出现；登记和简历附件都没有时显示「登记里还没有资料」</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>细线在 1x 屏上不丢</p>
+      </td>
+      <td>
+        <p>描边和格线原来写死 0.5px，在 1x 屏上画不出半像素：日程周视图的小时线和列线时有时无，日程右边详情区的分界线、浮层和卡片的描边看不见。改为：细线的粗细统一用 --hair，Retina 屏 0.5px，1x 屏 1px；Retina 上的样子不变</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>日程切换周和月</p>
+      </td>
+      <td>
+        <p>原来从周视图切到月视图按这一周的周一定月份，跨月的一周（如 11-30 到 12-06）切过去是 11 月，今天不在里面。改为：周切月时，这一周含今天就到今天所在的月，否则到这一周大半天数所在的月（周四所在的月）；月切周时，这个月含今天就到本周，否则到 1 号所在的那一周</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>助手能提「新建求职方向」</p>
+      </td>
+      <td>
+        <p>原来助手只有「改求职目标」卡片，只能改已有方向；没有方向时你说「我想找上海的工作」，它只能让你去「资料 · 目标」自己建。改为：加一种卡片「新建求职方向」（create.target），带名称、求职类型（校招、实习、社招）和可选的城市、到岗时间等目标字段，确认后建方向和它的简历母版，还没有当前方向时设为当前。改已有方向仍用「改求职目标」。推荐问题里「通过建档访谈梳理求职方向」做不到（建档访谈只整理经历），换成新建方向这项能力。两种目标卡片的标题和摘要都按卡片内容生成（如「后端开发 · 实习 · 城市 上海」），不用模型自己写的说法，卡片上显示的就是同意后写入的；字段写错时报错写明是哪个字段、可用哪些</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>能力进第一版</p>
+      </td>
+      <td>
+        <p>能力页从 1.5 版提前到第一版：按求职方向列能力项和 A–E 档，带评分标准、依据、提升建议和变化记录；摸底面试由你发起。细则见「能力与方向推荐（12-01 定）」</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>按方向推荐相关方向</p>
+      </td>
+      <td>
+        <p>「资料 · 目标」所选方向下列最多三个相关方向（如后端开发 · 实习 → 基础架构、数据开发），按技能重合、你的证据、库内岗位量和目标是否冲突打分；理由只引用已有的经历和岗位数据。模型只帮岗位分组起名，同一份输入每天至多一次。助手也能读这份推荐</p>
+      </td>
+    </tr>
   </table>
   <h2 id="Z4PoEt8l">Gemini 第二次审核怎么处理的（2026-11-29）</h2>
   <p id="4Z-2iir_">写完参考 Pi 的助手和新的记忆子系统后，再请 Gemini（Task 模式）审了一次，提出 12 条问题、9 处前后矛盾、8 条新点子。逐条对照原文核过，处理如下，正文已按此改。</p>
@@ -711,7 +879,7 @@
       </td>
     </tr>
   </table>
-  <p id="-lu4ZZOz"><b>九处前后矛盾都属实，已统一</b>：面试官的回复不过简历闸门（三处旧说法改掉）；命令行一律经 App；第一版的工具不提议发邮件；能力档位整块在 1.5 版，第一版不提供 <code>ability.get</code>，证据范围以「能力」一节为准；到岗时间、实习时长只存在求职目标里；助手的每一轮记成一条任务；备份改回每天一次；工具按顺序的规则统一；复盘用「未涉及」。</p>
+  <p id="-lu4ZZOz"><b>九处前后矛盾都属实，已统一</b>：面试官的回复不过简历闸门（三处旧说法改掉）；命令行一律经 App；第一版的工具不提议发邮件；能力档位整块在 1.5 版，第一版不提供 <code>ability.get</code>，证据范围以「能力」一节为准（12-01 改：能力进第一版，提供 <code>ability.get</code>，见「能力与方向推荐」）；到岗时间、实习时长只存在求职目标里；助手的每一轮记成一条任务；备份改回每天一次；工具按顺序的规则统一；复盘用「未涉及」。</p>
   <p id="veGe2nGf"><b>说得过头的两处</b>：它说事件后面直接接用户消息 Anthropic 会报 400，实际上 Anthropic 会合并相邻的同角色消息，但统一转换更稳，照样改；删除残留那条它称「实测」，其实没有跑过，不过「先清空内容再删索引会残留」的道理成立。</p>
   <p id="eNqMGaJe"><b>新点子</b>采纳的六条见「补充决定 · 新增功能」，其余放 1.5 版。</p>
   <h2 id="aQAl8-KZ">Gemini 审核怎么处理的（2026-11-29）</h2>
@@ -2300,7 +2468,7 @@
         <p><code>skills</code>、<code>rubrics</code></p>
       </td>
       <td>
-        <p>能力方向和同义词；每个方向 A–E 的评分标准、你确认的时间</p>
+        <p>能力方向和同义词；每个方向 A–E 的评分标准、你确认的时间（12-01：另加 <code>target_skills</code>、<code>ability_drafts</code>、<code>ability_rubric_versions</code>，见「能力与方向推荐 · 数据与接口」）</p>
       </td>
       <td>
         <p />
@@ -4280,7 +4448,7 @@ CREATE INDEX claim_sources_claim ON claim_sources(claim_id);</codeblock>
     <li><b>设置 · 用量</b>（12-01 由「花费」改来，不计费）：「本月」卡写调用次数、token 合计、缓存命中率、token 构成环图（未命中输入、缓存写入、缓存命中、输出）；另有每日趋势（按天叠柱，次数 / token 切换）、缓存命中（每天的命中率）、按任务、按模型（次数 / token 切换）、最近调用。不显示金额，不设上限。只用墨色四档深浅。宽的时候分两栏，窄了单栏。不记耗时，所以没有耗时构成</li>
     <li><b>设置 · 数据与备份</b>（11-30 加）：备份位置（默认位置或你选的文件夹，可打开、恢复默认）、最近一次备份和份数、「立即备份」；列出备份里有什么、没有什么（密钥文件不在里面）。导出 Markdown、导入 CSV 只在命令行</li>
     <li><b>设置 · 隐私</b>（11-30 改）：原来「连接」里的邮箱和 GitHub 挪到这里，放在「账号」一节；下面是「发送给模型的内容」「发送给 Jev 的内容」两份清单和「通知中显示 HR 消息原文」开关。授权码和令牌都存在本机密钥文件。「连接」和「联网与工具」两页去掉，旧地址分别落到隐私和模型</li>
-    <li><b>设置 · 模型</b>：服务商一行一个，每行能「测试连接」（11-30 加）：先读服务商的模型列表（只用 key，不花 token），显示已连接、耗时和模型数，能展开模型列表；主模型、备用和任务里绑定的型号不在列表里时朱红标出；接口不提供列表时发一个 1 token 的请求。型号输入框的候选来自这份列表，读不到就照服务商文档填。服务商下面是「主模型」，分主用、备用两栏，先选服务商，再从它的模型列表里挑（12-01 改，原三档）。再下面是另外三项（11-30 从「连接」「联网与工具」挪来）：<b>Jev</b> 右上角选「官方 / OpenRouter」：官方用本机填的 TypeSafe key；OpenRouter 借服务商里地址是 openrouter.ai 的那一个的 key，地址换成 <code>openrouter.ai/api/v1/systemone</code>，型号用 <code>typesafe/jev-1.14</code>；按所选的路用不了时网申级别 3 降回 1。<b>搜索</b>主用 AnySearch，右上角选备用「DeepSeek / OpenRouter」：OpenRouter 用它的联网搜索插件（Exa 引擎，每次约 0.007 美元，用 <code>deepseek/deepseek-chat</code> 把结果逐条列出），按响应里的花费记美元。<b>实时语音</b>只有百炼官方。服务商名称含 openrouter 时，地址框提示 <code>https://openrouter.ai/api/v1</code></li>
+    <li><b>设置 · 模型</b>：服务商一行一个，每行能「测试连接」（11-30 加）：先读服务商的模型列表（只用 key，不花 token），显示已连接、耗时和模型数，能展开模型列表；主模型、备用和任务里绑定的型号不在列表里时朱红标出；接口不提供列表时发一个 1 token 的请求。型号输入框的候选来自这份列表，读不到就照服务商文档填。服务商下面是「主模型」，分主用、备用两栏，先选服务商，再从它的模型列表里挑（12-01 改，原三档）。再下面是另外三项（11-30 从「连接」「联网与工具」挪来）：<b>Jev</b> 右上角选「官方 / OpenRouter」：官方用本机填的 TypeSafe key；OpenRouter 借服务商里地址是 openrouter.ai 的那一个的 key，地址换成 <code>openrouter.ai/api/v1/systemone</code>，型号用 <code>typesafe/jev-1.14</code>；按所选的路用不了时网申级别 3 降回 1。<b>搜索</b>主用 AnySearch，右上角选备用「DeepSeek / OpenRouter」：OpenRouter 用它的联网搜索插件（Exa 引擎，每次约 0.007 美元，用 <code>deepseek/deepseek-chat</code> 把结果逐条列出），按响应里的花费记美元。<b>实时语音</b>只有百炼官方。服务商名称含 openrouter 时，地址框提示 <a href="https://openrouter.ai/api/v1"><code>https://openrouter.ai/api/v1</code></a></li>
     <li><b>设置 · 通知</b>（11-30 加）：系统通知分三类各一个开关（招聘方回复、交换联系方式的请求、日程提醒），托盘「新回复时显示红点」一个开关，默认都开。关掉只是不弹系统通知，「待处理」里照样有；通知里显不显示原文在「隐私」；面试护盾开着时全部静音</li>
     <li><b>浏览器窗口</b>：左边站点列表，按三个会话分组；中间网页；右边填表面板，缺的字段在这里填，顺手存进资料</li>
     <li><b>进度</b>（第五轮加进侧栏流程组的最后）：投递、有回复、面试、offer 四个数；漏斗；按渠道和方向的回复率；接下来几天的面试和截止；本月用量。漏斗下面给一句回流结论，比如「有回复的岗位简历分平均 81，没回复的 72」，旁边一个按钮把过线分调上去</li>
@@ -4411,10 +4579,38 @@ CREATE INDEX claim_sources_claim ON claim_sources(claim_id);</codeblock>
     </tr>
     <tr>
       <td>
-        <p><code>mianjing.get</code>（<code>ability.get</code> 随能力评级放 1.5 版）</p>
+        <p><code>mianjing.get</code></p>
       </td>
       <td>
         <p>查面经归纳</p>
+      </td>
+      <td>
+        <p>不花</p>
+      </td>
+      <td>
+        <p>不用</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>ability.get</code></p>
+      </td>
+      <td>
+        <p>查能力档位、标准、依据和提升建议（12-01 加）</p>
+      </td>
+      <td>
+        <p>不花</p>
+      </td>
+      <td>
+        <p>不用</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>targets.recommend</code></p>
+      </td>
+      <td>
+        <p>查某个求职方向的相关方向推荐（12-01 加）</p>
       </td>
       <td>
         <p>不花</p>
@@ -4733,7 +4929,7 @@ CREATE INDEX claim_sources_claim ON claim_sources(claim_id);</codeblock>
   <ul id="Uvfxgzye">
     <li><b>搜岗位</b>：比如你说「找 2027 届还在招后端的校招公告，北京或上海」→ 搜索 → 读招聘官网或公告 → 解析成岗位（快档）→ 和已有岗位去重 → 打分 → 加进「岗位」，来源记为网页和链接。只读不投；BOSS 走 BOSS 模块，牛客这类要登录的站点在内置浏览器里读。可以设成定时任务，每天搜一次新公告</li>
     <li><b>技术答疑</b>：在任意页面唤起助手问，比如「ISR 是什么，和 ack=all 有什么关系」→ 搜索，优先官方文档，其次技术文章 → 读 2–3 个网页 → 回答，每段附出处。回答下面有「加入题库」，存题目、答案要点和出处链接，来源标为「答疑」</li>
-    <li><b>答疑不算能力证据</b>：问过什么不影响能力档位；档位按「记忆和能力」里「能力评估」一条的四种证据评（1.5 版）</li>
+    <li><b>答疑不算能力证据</b>：问过什么不影响能力档位；档位只按「能力与方向推荐 · 能力评级」里的四类证据评（12-01 改）</li>
   </ul>
   <h3 id="k-kmTKR0">参考 Pi 的地方</h3>
   <p id="qx8PPoEf">Pi（<code>earendil-works/pi</code>，原 <code>badlogic/pi-mono</code>，MIT）是一个开源的编程 agent，核心是一个 agent 循环、一棵会话树和一套上下文压缩。11-29 读了它的文档和源码，助手的运行方式按下表借用。Pi 是 TypeScript 写的，我们只借设计，用 Go 自己写，不引它的包。</p>
@@ -5032,6 +5228,7 @@ CREATE INDEX claim_sources_claim ON claim_sources(claim_id);</codeblock>
     <li><b>为什么不直接装 mem0</b>：它是 Python 写的，要另起一个服务；Go 里现成的记忆库都还很早期，用的人很少。核心就是抽取和比对两次调用，照它的流程和提示词用 Go 写</li>
   </ul>
   <h3 id="RBW8eXoZ">能力</h3>
+  <p id="MDYY-mSd">12-01 定：能力进第一版，细则见「能力与方向推荐（12-01 定）」一节。下面是 11-29 定的原则，和细则不一致时以细则为准。</p>
   <ul id="sf3hes3f">
     <li><b>能力评估</b>（11-29 定）：按方向列几项（后端：消息队列、MySQL、Redis、Go、算法与手写代码、操作系统、计算机网络……），每项 A–E 五档。每个方向一份评分标准，每档一句能检验的话，比如消息队列 B 是「能讲清 offset 提交时机、ack 与 ISR、幂等生产者」。标准由模型按你投的岗位的 JD 和面经起草，你确认后固定，可以改。之后模型按标准和证据评，每次都写出依据；证据只认四种：简历里的经历要点、GitHub 仓库或上传的项目、模拟面试的复盘、真实面试的复盘。没有证据的归入「缺少证据」，不猜。只有简历里的声明、没有其他证据时最高评到 C；B 以上要模拟面试答对，或仓库里有对应代码。只在有新证据时重评，留变化记录</li>
     <li><b>方向归一</b>：一张同义词表，JD 和面经里的「Kafka / RocketMQ / 消息中间件 / MQ」都算消息队列。新词由模型提议归到哪个方向，你确认</li>
@@ -5039,6 +5236,672 @@ CREATE INDEX claim_sources_claim ON claim_sources(claim_id);</codeblock>
     <li><b>该补什么</b>：用你投的岗位的面经算每项被问的次数，和你的档位一对，「问得多、档位低」的排前面；下一场面试近的再往前提</li>
     <li><b>怎么补</b>：每项给三类办法：针对性练题（开一场只问这几题的模拟面试）、做个小东西（放进 GitHub，经历就有出处）、读一节文档。每条写明做完能到哪一档；补完的结果回到证据里，档位跟着重评</li>
     <li><b>推荐岗位也用它</b>：打分的「简历分」把能力档位当证据；优势项多的方向，在岗位列表里自然排前面</li>
+  </ul>
+  <h2 id="7v9Kj29M">能力与方向推荐（12-01 定）</h2>
+  <p id="BTQbn2Z3">12-01 定：能力页从 1.5 版提前到第一版，另加「按方向推荐相关方向」。两件事共用「一个方向要哪些技能、你在这些技能上有什么证据」这层数据，一起设计。设计由 Codex 起草，Claude 核对了引用的现有函数、表和示例算式，并改了两处：目标页从推荐新建方向用预填表单，不走确认卡片；助手加只读工具 <code>targets.recommend</code>。「补充决定（2026-12-01）」「Gemini 第二次审核」「数据模型」「工具表」「答疑不算能力证据」「记忆和能力 · 能力」「第一版范围」「开发顺序」里的旧说法已同步改。</p>
+  <h3 id="uPHGw7QK">决定</h3>
+  <table id="xgw9S611">
+    <tr>
+      <th>
+        <p>问题</p>
+      </th>
+      <th>
+        <p>定了什么</p>
+      </th>
+      <th>
+        <p>理由</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>能力 · 第一版做到哪</p>
+      </td>
+      <td>
+        <p>按求职方向列出 A–E 档、标准、证据、提升建议和历史。摸底面试由用户发起</p>
+      </td>
+      <td>
+        <p>用户可以先判断现状，再决定是否练习</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>能力 · 谁决定条目与标准</p>
+      </td>
+      <td>
+        <p>JD、面经和预置清单提供草稿。每个方向的条目、别名和五档标准由用户确认</p>
+      </td>
+      <td>
+        <p>同一种技能在不同求职方向的要求可以不同</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>能力 · 怎样判档</p>
+      </td>
+      <td>
+        <p>只认四类证据。简历声明最高 C，A 和 B 另需正确的模拟回答或可定位的代码片段</p>
+      </td>
+      <td>
+        <p>每次判断可追溯，上限有 Go 规则可验</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>能力 · 何时更新</p>
+      </td>
+      <td>
+        <p>证据实质变化、首次确认标准或确认新标准后排评估。源证据撤回时立即停止使用受影响档位</p>
+      </td>
+      <td>
+        <p>降低重算和旧依据继续生效的风险</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>能力 · 先补什么</p>
+      </td>
+      <td>
+        <p>以 B 为第一版的准备目标。按真实需求频次、差档数和近期面试排序，补完重新取证</p>
+      </td>
+      <td>
+        <p>对齐能力原型的三组，并能解释排序</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>推荐 · 从哪里看</p>
+      </td>
+      <td>
+        <p>「资料 · 目标」所选方向的「相关方向」区块，最多三条。助手用只读工具 <code>targets.recommend</code> 读同一份</p>
+      </td>
+      <td>
+        <p>用户可以并排核对当前目标和推荐理由，在对话里问时答案一致</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>推荐 · 如何产生</p>
+      </td>
+      <td>
+        <p>本机生成并排序邻接候选。模型只补充岗位分组的命名和归属，冷启动可用预置图谱</p>
+      </td>
+      <td>
+        <p>排序可复算，外发数据可控</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>推荐 · 如何新建</p>
+      </td>
+      <td>
+        <p>目标页点「新建方向」打开预填的新建表单，保存时才写方向和母版。助手提出时用 <code>create.target</code> 确认卡片</p>
+      </td>
+      <td>
+        <p>用户自己点按钮已是确认，不再出卡片。确认卡片只用于助手提出的改动，两条路径共用同一个建方向函数</p>
+      </td>
+    </tr>
+  </table>
+  <h3 id="UsZ-jnY4">能力评级</h3>
+  <h4 id="rRckZmrc">方向清单、同义词和标准</h4>
+  <ul id="3sxHXV58">
+    <li>方向以未归档的 <code>targets.id</code> 为作用域。同一方向内技能唯一。跨方向通过稳定技能键比较，例如 <code>message-queue</code>。评分标准按「目标方向 × 能力项」独立。改方向名称不改键，也不搬历史。</li>
+    <li>创建方向后可在能力页点「起草能力清单」。规则按下列顺序收集候选：正式投递关联岗位的 <code>jd_fields.skills</code>（每个岗位去重键计一次），当前方向已收的同类型、同方向岗位技能，再取对应投递下的面经题、最后用编进 App 的本方向预置清单补齐（认不出方向时用整份预置目录）。使用最近 180 天的岗位和面经，岗位最多 100 条、面经题最多 50 道。来源不足时保留已有来源，可用手动录入。先按正式投递岗位命中数、面经题命中数、同向岗位命中数、预置顺序、名称排序，展示前 12 项草稿，允许用户增删改。</li>
+    <li>归一先做 NFKC、大小写折叠、边缘及连续空白整理，保留 <code>C++</code>、<code>C#</code>、<code>.NET</code> 等有意义的符号。按词边界查内置和本方向已确认别名，精确整词优先，重叠取最长匹配，碰到两种归属就留待确认。预置词表把 Kafka、RocketMQ、消息中间件和 MQ 归为消息队列。新词可以由模型带来源编号提议「并入 / 单列」，用户确认前只在草稿出现。已确认别名在该方向内冲突时须先解除旧归属或确认合并。</li>
+    <li>「管理能力项」支持确认、改显示名、增删别名、另添技能和停用。只有显示名变化时沿用评分。停用从当前列表、评分和推荐撤出，保留本机历史，可恢复。合并时用户明确选保留项，停用另一项并重新匹配证据，两份历史仍按原编号保存。用户在该方向停用的键不会被下次草稿自动加回。</li>
+    <li>与 JD、面经同批起草五档标准，每档一句可观察的任务或表现，逐级提高要求。用通用预置或手填补足。草稿也可带目标 B 所需的题库题号、项目练习和文档条目。全部五档须一次确认。确认后固定，确认新版本前原版本继续生效。只有用户点击「修改标准」或「重新起草」才生成替换草稿，来源变化只提示可重审。新版本保存各档文本、确认时间及提示词版本。历史档位仍指向当时的标准。</li>
+    <li>用同一条 <code>ability.draft</code> 后台任务处理一份方向草稿，合并已有草稿时保护用户已编辑内容。没有配置模型或任务失败时按预置和规则出清单，可填五档后直接确认。以方向编辑版本阻止旧的模型草稿覆盖用户的新草稿或确认。</li>
+  </ul>
+  <h4 id="KdaDLooH">证据和档位</h4>
+  <p id="PpWTvXzS">能力起草和评级均经 <code>llmcall</code> 脱敏、预算、结构校验及用量记录，调用不带工具。起草只发净化后的技能词、题面摘要及编号，评级只发五档标准与限量证据片段。姓名、联系方式、登记值、仓库账号和私有路径只在本机做遮盖与定位。代码先走现有仓库密钥及账号脱敏，真实速记仅取匹配问答并去除面试官个人信息和会议链接。模型可见的文本按资料处理。</p>
+  <table id="BN2PB_XK">
+    <tr>
+      <th>
+        <p>证据类型</p>
+      </th>
+      <th>
+        <p>来源和引用</p>
+      </th>
+      <th>
+        <p>代码允许的用法</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>经历声明</p>
+      </td>
+      <td>
+        <p>只取 <code>claims.status=&apos;confirmed&apos;</code>。引用 <code>claims.id</code>、E 编号及该句中的定位。手动或导入的已确认要点同属声明</p>
+      </td>
+      <td>
+        <p>可支撑 C、D 或 E。未确认草稿和简历中的自由改写不计</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>GitHub 或上传项目</p>
+      </td>
+      <td>
+        <p>由已确认要点关联 <code>claim_sources.id</code>，本机显示 README 节、提交哈希或文件和行号。复用 <code>internal/github</code> 已核对的出处</p>
+      </td>
+      <td>
+        <p>README、提交说明及普通附件本身最高 C。提取器验证过的、确能定位到源码行和片段的来源才可支撑 A、B</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>模拟面试复盘</p>
+      </td>
+      <td>
+        <p>已结束的 <code>interviews.kind=&apos;mock&apos;</code>，引用 <code>review.questions[]</code> 的问题轮次、题库题号（若有）及候选人最终回答片段。复用 <code>internal/interview.QuestionReview</code></p>
+      </td>
+      <td>
+        <p>A、B 必须有明确的逐题「正确」结果和可核对的回答摘录。旧版 <code>Weak=false</code> 或缺字段不代表答对。答弱可支撑低档或下一档缺项</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>真实面试复盘</p>
+      </td>
+      <td>
+        <p><code>interviews.kind=&apos;real&apos;</code>，基于 <code>followup.Recap</code>。新增可选 <code>answers</code>，用户按已问问题补录实际答法，引用面试编号和速记中的问题下标及答案片段</p>
+      </td>
+      <td>
+        <p>当作自报证据，最高 C。旧版只有「被问到」「答得不好」时可计需求和明确缺项，不能据此推出答对或会做。「透露的情况」不参与能力评分</p>
+      </td>
+    </tr>
+  </table>
+  <ul id="R3QjqXk1">
+    <li>证据必须命中技能。先按已确认的名称、别名、题号或用户在详情里确认的来源关联匹配。模型只从此轮给出的证据编号中逐档判断。无关材料、JD、公开面经、答疑、重复引文和未涉及的模拟题均不能单独评级。模拟和真实复盘只归其投递方向。无投递的模拟按开场就固定的目标方向或逐题方向归属。经历及其项目来源可以在多个方向分别匹配。</li>
+    <li>档位数值 <code>v(A,B,C,D,E)=(5,4,3,2,1)</code>。模型按已确认的五档逐项给「符合 / 部分符合 / 不符合 / 无法判断」，并引用确切摘录。Go 在已发送的脱敏片段中核对逐字引用、重查来源版本，再落成原始来源编号与位置。各档单独过闸门：C–E 至少有一条有效且支持该档的引用。A、B 的支持引用中，至少有一条 <code>mock_correct</code>（明确正确、已记录回答摘录且命中该档标准）或 <code>verified_code</code>（已核对源码行及片段且命中该档标准）。「部分符合」「不符合」引用只能解释差距。由高至低选首个通过的档，缺项或被挡时只能采用另一个独立通过的档。未经观察的条目返回空档，E 须有证据表明已核对的表现只满足 E。</li>
+    <li><code>internal/github</code> 在已核验代码类出处写入时标 <code>ability_code_verified=1</code>。只有实际源码、有效行范围以及非空摘录满足该标记。旧出处默认 0，可通过原有 GitHub 或项目出处核对流程补标。普通资料附件、README 和提交说明保留 0。新复盘结构给每题存 <code>answer_verdict</code> 和 <code>answer_quote</code>，服务只在候选人确实答过、摘录出现在该题回答、且没有答弱冲突时保留 <code>correct</code>。旧复盘照常可读。</li>
+    <li>首次确认标准评一次。有确认要点、核实项目来源、完成复盘或确认来源关联时，重新收集该项的实质证据。证据被编辑、撤回或标准换版时重算受影响项。岗位、面经频次变化只刷新排序和建议。后端通过 <code>store.DB.Subscribe</code> 收到提交后的变更，回调只记录待核对项，启动时补查。能力页读取复核当前引用及版本，变更通知延迟或进程中断时也不会显示被撤回的旧引用。</li>
+    <li>每项每次实质快照变化递增 <code>eval_epoch</code>。快照哈希包含标准版本、稳定排序的来源编号、有效摘录哈希、置信类别和关联。纯时间变化及相同内容重写不触发。以 <code>ability.evaluate:&lt;skill_id&gt;:&lt;eval_epoch&gt;</code> 排队，每技能防重。同一方向同时只评一项，每次最多送 12 个片段（每类先选最新两条，再按匹配强度、时间、编号补足，每段最多 400 字），实质快照覆盖其余候选的指纹。进程恢复及任务写回复核方向、标准、快照和租约。提交时写入当前唯一的快照结果，旧任务退出。暂缺模型或失败时显示「待评估」，重试用同一快照，遵从现有预算和任务重试规则。没有有效证据时本机落空档，不发模型。标准待确认、待评估、模型暂不可用、空档和已有档分别返回 <code>awaiting_rubric|pending|unavailable|missing|graded</code>。</li>
+    <li><code>skill_grades</code> 只追加，并记录当时的标准版本、模型、提示词、触发原因、可验证引用和毫秒时间。当前档只从当前版本及当前评估代次的结果读取。历史按时间和编号倒序，可展开标准与依据。编辑或删源后历史保留档位和时间，失效引用显示「依据已移除」，不复制或显示被删原文。可纠正评级并选「加入评测集」，本机脱敏保存，满 20 组时按原规范复评（至少 17 组同档，无跨两档差异）。</li>
+  </ul>
+  <h4 id="yKWmsZGP">该补什么、怎么补</h4>
+  <ul id="1L4SEuMR">
+    <li>按当前方向的正式投递取最近 180 天的对应面经题。利用 <code>question_sources</code> 去重，以「面经编号 × 归并后的题目编号」为一次提及，同一公司同一岗位对应多次投递时仍只计一次。公开和个人面经均计，时间取 <code>published_at</code>，缺省用 <code>created_at</code>。来源为答疑或手动的普通题目不计。旧速记中的问题进入个人面经或与题库归并后才计，避免重复。</li>
+    <li>设 <code>m(S)</code> 为技能 S 的上述提及集合。对每次提及 <code>x</code>，取与其公司、岗位对应且未结束的最近一场未来真实面试，距现在为 <code>h</code> 小时。<code>0≤h≤168</code> 则 <code>w(x)=1+(168-h)/168</code>，否则 <code>w(x)=1</code>。面试时间口径沿用 <code>LibraryApplicationRows</code> 的面试和日程去重。计算 <code>F(S)=Σw(x)</code>，<code>P(S)=F(S)×max(0,4−v(grade))</code>。例如 4 条中有 2 条各对应 84 小时后的面试，C 的优先值是 5，D 是 10。列表显示原始次数，近期加权只用于排序。</li>
+    <li>C/D/E 进「待提升」，按 <code>P</code>、原始提及数、技能编号排序（前两项降序）。A/B 进「优势项」，按档位、原始提及数、编号排序。无档进「缺少证据」，按 <code>F</code>、原始提及数、编号排序，进行中的条目另显示「待评估」。若下一档是 A，仍可在优势项详情看差距。</li>
+    <li>「练习」先按下一档缺项选最多 3 道已有题库题，优先匹配缺项、面经提及量、最近面试及弱题标记。题库没有对应题时，允许用户从预置题或已确认的标准草拟题面中选题。题面保存于能力练习参数，不当作公开面经。点击后只问选定题及其限定追问，复盘核对达标再回流。</li>
+    <li>「编写练习项目」用预置或已确认标准草稿中的练习项目，写一项可提交的产物和验证结果，例「提交一段带重试的消费者，并附重复消费测试」。可把任务带到助手继续拆解。GitHub 连接或上传后走出处确认，产物本身和引用才进评估。</li>
+    <li>「阅读文档」按缺项从随 App 的官方文档目录选标题和章节，显示对应档位及读后要验证的动作，点「打开」由后端按目录键取地址，调用现有 <code>host.Host.OpenURL</code> 路径。地址只由本地目录提供，目录没有对应项时仅列需查的主题。读完或点击均不当作证据。三类建议均标「对应 B 档标准」等目标准则。只有新证据符合标准才更新档位。</li>
+    <li>「做一场摸底面试」旁边提供题目预览。20 分钟，优先取最近 90 天正式投递最多的 3 个未归档方向（同数按方向编号），每方向取 1–2 个缺证据或优先值最高的技能，轮换取题，总数最多 6。无投递时只取当前方向和已确认标准。复用 <code>internal/interview</code> 的模拟状态、时限、转写和复盘。第一版的两种能力入口都用文字。普通模拟面试继续使用自己的文字或语音入口。</li>
+  </ul>
+  <h4 id="hQcqr0Zc">岗位评分与助手</h4>
+  <ul id="vZOIXfeE">
+    <li>在 <code>internal/rank.Service.scorePair</code>、<code>modelScores</code> 已有评分校验之后，按该岗位 <code>jd_fields.skills</code> 与该方向已确认的能力项匹配，只补充简历分的 <code>skills</code> 维度。令 <code>N</code> 为 JD 去重后的技能数，<code>k</code> 为匹配且具有现行档位的数量。能力分映射 A/B/C/D/E 为 95/80/60/40/20，取 <code>k</code> 项均值 <code>G</code>。原技能分有效时取 <code>round((1−k/(2N))×原分+k/(2N)×G)</code>。原技能分未知时仅在 <code>k/N≥0.5</code> 时使用 <code>round(G)</code>。<code>N=0</code> 或 <code>k=0</code> 沿用现有结果。只通过强证据但无有效 E 编号时，仍按 JOB-14 核验 ≥70 的结果，未通过则保留原已验证的技能维度或未知。岗位只有摘要、被硬门槛排除或尚无解析字段时走既有分支。</li>
+    <li>新增 <code>jobs.Dimension.ability_refs</code>（档位行编号、技能编号、档位、可验证的要点编号），写入原有 <code>job_scores.detail</code>。聚合沿用 <code>aggregate</code>，三项其他简历维度和目标分继续走当前各自规则。这一步使用本机读取得出的档位，不增加一次打分模型调用。当前档变化后标记含旧引用的岗位分为「待重新评分」，使用已有岗位评分动作按方向及岗位重算。旧引用撤回的维度在最新视图恢复写分时保存的原分和原有效要点，若原依据也失效则回到未知，并重算展示的简历分。历史仍按当时版本显示。</li>
+    <li>新增只读助手工具 <code>ability.get</code>。输入 <code>{target_id?:integer,skill_id?:integer,group?:&quot;improve&quot;|&quot;strength&quot;|&quot;missing&quot;,limit?:integer,offset?:integer}</code>，缺省为当前方向、全部分组、每页 12 条，范围 1–20，从偏移 0 开始，偏移取非负整数。有 <code>skill_id</code> 时取单项且检查方向归属，不能同时传分组或分页参数。输出 <code>{state,target_id,items:[{skill_id,name,group,grade,assessment_state,mentions,current_criterion,next_criterion,refs,suggestions}],has_more}</code>。档为空用 <code>null</code>，无方向用 <code>state=no_target</code>。工具仅返回经过脱敏的标准和建议要点、证据种类及可核对编号，不含原始回答、联系人、私有仓库路径和文件。读取不触发起草、评估或练习。</li>
+  </ul>
+  <h4 id="X7Gl6ZZH">界面</h4>
+  <ul id="W-nn2K6A">
+    <li>侧栏复用现有「能力」，顶部使用全局方向切换。宽屏按原型使用列表和详情，窄窗口按 <code>DESIGN.md</code> 合栏。列表支持按名称及别名搜索，分组显示标题和数量。行首为名称，次行「面经提及 N 次」，右侧等宽档位或「—」。按 <code>J/K</code> 移动、回车打开，焦点提示使用现有描边，跟随系统深浅配色，状态兼用文字。待用户确认时才用朱红。</li>
+    <li>详情标题区显示档位、正式投递中要求该技能的岗位数及面经次数。「评分标准」展示五档，当前档和下一档附引用或缺项。「提升建议」至多三条，绑定实际练习、助手和文档入口。「变化记录」显示时间、档位和触发来源，可展开依据。每一屏只有一个主要操作，可随状态切换为「确认标准」「练习这 N 题」或「做一场摸底面试」。</li>
+    <li>尚无方向时显示「尚未设置求职方向」和「新建方向」，跳「资料 · 目标」。已有方向但没有能力项时显示「尚未添加能力项」和「起草能力清单」，相邻次要操作为「手动添加」，草稿独立显示为待确认。已有清单但缺证据时，条目进「缺少证据」，详情显示「尚无能力证据」、标准和「做一场摸底面试」。有证据待算、待确认标准、模型暂不可用各有状态，避免与空白混用。</li>
+  </ul>
+  <h3 id="baAGnxlD">方向推荐</h3>
+  <h4 id="axc02NfI">输入、候选和评分</h4>
+  <ul id="5M914dEZ">
+    <li>本机快照读所有未归档 <code>targets</code> 的名称、<code>job_type</code>、<code>prefs</code>，已确认的经历要点和能力档位，生效且未过期的偏好，以及岗位库中的标题、<code>jd_fields</code>、现有分类和求职类型。以当前浏览的方向为主方向，每个已设方向可独立查询。所有方向参与候选排重。只读用户选择的作品来源和已确认能力的引用索引。偏好用 <code>memory.UseRank</code>，按目标、有效期和条件过滤，优先采用目标页明确填写的字段。取可判断的城市、工作内容和公司排除，用规则求值。无法解析的自由文本保持未知。用于推荐的模型无需看记忆正文。</li>
+    <li>候选继承主方向的求职类型。第一批由 App 自带方向图谱的直接邻居组成，图谱包含方向键、显示名、别名、邻接边和核心/常用技能权重 2/1。例如「后端开发 · 实习」可邻接「基础架构 · 实习」「数据开发 · 实习」。方向别名和技能别名沿用同一归一规则，各有词表。内置词表中的能力键在各方向一致，用户新增能力项可以显式关联已有键。</li>
+    <li>第二批来自岗位分组。按最近 90 天、<code>status=open</code>、截止未过、<code>fetched_at</code> 倒序及岗位编号降序，保留每个 <code>dedupe_key</code> 最新的记录，取前 300 条。优先按明确的标题别名落到图谱键，<code>jobs.category</code> 或 <code>jobs.Category</code> 仅作较宽的分桶。其余同类型、同宽分类的岗位按固定标题词和归一技能作聚类：去掉招聘类型、职级、地点等词表项，保留内置角色/技术词及剩余标题词（中文连续片段、英文词）。按岗位编号从小到大，以第一条作分组代表，将新岗位归入令 <code>0.5×J(标题词)+0.5×J(技能)</code> 最高且 ≥0.55 的组（<code>J</code> 为 Jaccard，单侧缺该向量时只用另一项，完全没有词则跳过），平分取代表编号较小者。只保留至少 3 个不同岗位且至少 2 家公司的组。取频次最高的净化后标题干作为规则候选名。求职类型未知的岗位只能提供标题和技能线索。</li>
+    <li>模型最多补充一次。仅在有达到阈值、规则无法可靠归名的分组时，把至多 12 组的本轮编号、每组最多 3 个已脱敏标题词组、前 8 个技能键、可归入的预置方向键及相邻方向键一起交给 <code>target.recommend.candidates</code>。模型只能选是否推荐该组以及用哪个同批标题标签或预置键。自造名称、岗位、经验、约束、分数或解释一律无效。Go 核验引用，按键合并同义分组，重算全部分数。没有模型结果时使用已通过本机命名与邻接校验的方向。</li>
+    <li>以 <code>(方向键,job_type)</code> 排除所有活跃方向。未入图谱的方向同时按归一名称排重。来源方向、候选方向均用相同的技能剖面：每技能权重 <code>w=max(预置权重,2×JD命中率,已确认能力项权重)</code>，确认项权重为 1，JD 命中率为要求该技能的已解析岗位数除以有有效技能列表的岗位数，空分母记 0。主方向至少与候选有一条预置邻接边，或加权技能重合度 ≥0.15。确认停用的技能仍可用于计算公开岗位需求，不能再贡献用户能力证据。</li>
+  </ul>
+  <p id="zTeJitk1">设主方向为 <code>T</code>、候选为 <code>C</code>。所有项都在 0–1 间。</p>
+  <table id="S-fDcOPY">
+    <tr>
+      <th>
+        <p>项</p>
+      </th>
+      <th>
+        <p>算法</p>
+      </th>
+      <th>
+        <p>权重</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>技能重合度 <code>O</code></p>
+      </td>
+      <td>
+        <p>对双方技能键并集求 <code>Σmin(wT,wC)/Σmax(wT,wC)</code>。空并集取 0</p>
+      </td>
+      <td>
+        <p>45</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>用户证据 <code>E</code></p>
+      </td>
+      <td>
+        <p>对 C 的需求权重求加权均值。每个技能优先用 T 的现行 A/B/C/D/E（1、0.8、0.6、0.4、0.2）。没有现行档位时，有经过核对的对应源码记 0.6，否则有命中该技能的已确认要点记 0.4。无有效依据记 0，空分母记 0。相同证据只记一份</p>
+      </td>
+      <td>
+        <p>30</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>库内岗位量 <code>M</code></p>
+      </td>
+      <td>
+        <p>同类型且无已知硬冲突的不同岗位数 <code>n</code>，取 <code>min(1,ln(1+n)/ln(21))</code></p>
+      </td>
+      <td>
+        <p>15</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>目标一致性 <code>F</code></p>
+      </td>
+      <td>
+        <p>每个已知类型的候选岗位判断一次。城市、明确排除、最晚到岗、届次、实习时长及每周天数的明确不满足属硬冲突。薪资区间无交集属软冲突。复用岗位评分已有可判定比较，补齐薪资和显式排除。含糊、缺字段或未设目标时记未知。分组内硬冲突数 <code>h</code>，无硬冲突但有软冲突数 <code>s</code>，有至少一项可判的岗位数 <code>k</code>，取 <code>1−(h+0.5s)/k</code>。<code>k=0</code> 取 0.5</p>
+      </td>
+      <td>
+        <p>10</p>
+      </td>
+    </tr>
+  </table>
+  <ul id="qRu5d8j-">
+    <li>总分 <code>45O+30E+15M+10F</code>。候选明确命中用户对方向的硬排除，或已知同类型岗位全部有硬冲突时，从结果移除。其余取前三，按原始分降序，平分按同类型无硬冲突岗位数、共享技能数降序，再按方向键升序。示例 <code>O=.6,E=.5,M≈.456（n=3）,F=.75</code> 得约 56.33 分。</li>
+    <li>理由由 Go 模板填已核对的数据。首句写和哪个方向相邻、共享哪些能力。其次按证据权重或岗位数选择一条可点开的依据。例如「与后端开发共用 SQL、消息队列。经历 E07 有消费端重试经验。」有市场依据时可显示「近 90 天已收录 3 个未发现硬冲突的相关实习岗位」，可展开查看岗位。按需附一项主要差距或目标冲突提示。未知信息显示为未知。显示名称、求职类型、来源方向、共享技能、理由、至多 3 个可点击引用，分数可核对但正文无需显示。已变更或删去的来源不再出现在推荐里。</li>
+  </ul>
+  <h4 id="5SUMgw65">隐私、缓存、入口</h4>
+  <ul id="6W-vmkvC">
+    <li>只用本地岗位库。不主动联网收岗位，不发身份、联系方式、登记库、浏览记录、cookie、登录态、简历原文件、个人仓库路径或面试原文。模型所见只有上文的分组编号、脱敏岗位标题词组、技能键、预置键，不含真实方向自定义名称、目标字段、经历和偏好原文。统一走 <code>llmcall</code> 脱敏和使用记录。岗位文字标作资料，调用不带工具。规则生成的理由只保存稳定引用，渲染时重新核对源数据。</li>
+    <li>参照 <code>internal/agent/suggestions.go</code> 的 <code>suggestionFingerprint</code> 和 <code>Suggestions</code>。排序并规范化全部有效输入后用 SHA-256：含算法、图谱、别名和提示词版本，所有活跃方向及有效目标字段、用途合规的记忆版本、确认要点和现行档位的实质摘要、岗位样本及分组版本。用应用本地日期做缓存窗口，并按当前时钟复核岗位截止和记忆有效期。界面先返回规则结果。同一全局指纹和日期只排一条模型任务，设置项 <code>target.recommend.cache</code> 只记最新匹配快照的候选标签和 ID、日期、任务号。当天同指纹失败不再请求，只有同指纹的上一日有效缓存可在刷新失败时继续使用。并发或重启恢复时检查任务是否已发、租约和当前指纹。输入变了则丢弃过时结果。模型任务设 <code>llm.CallRequest.NoRetry=true</code>，每个「指纹 × 日期」至多发一次。预算不允许或模型未设时始终可用本机候选。</li>
+    <li>主入口是「资料 · 目标」的「相关方向」，按正在浏览的方向加载。详情中的工作方向、求职类型和依据随该方向一起切换。新手向导保留现有三步。助手的空对话推荐问题照现有规则。它的 <code>assistant.suggest</code> 仍只收自己的原有资料。无方向时只显示「新建方向」，不生成相关方向。无岗位但有预置邻居时展示共享技能和相邻关系，提示「岗位数据不足」。无经历且无档位时标为「根据方向推荐」。规则无法判断关系时显示「暂无相关方向」，用户可补充目标或收录岗位。已收岗位但无匹配项时同样显示空态。</li>
+    <li>推荐项的「新建方向」打开目标页现有的新建表单，预填名称、求职类型和可继承的目标字段（城市、期望薪资、到岗日期、实习时长、每周天数，只取主方向明确设置的），逐项可改。不从岗位、经历或记忆推导目标值。保存走 <code>Profile.CreateTarget</code>，参数加可选的 <code>prefs</code>，后端用 <code>create.target</code> 卡片已在用的 <code>createTarget</code>：同一事务校验目标字段和同名，建方向和母版，无当前方向时设为当前。取消不写入。打开表单前复核推荐指纹和候选仍存在，数据已变则刷新区块。</li>
+    <li>助手新增只读工具 <code>targets.recommend</code>，输入 <code>{target_id?:integer}</code>，缺省为当前方向，输出 <code>{state,items:[{name,job_type,shared_skills,reasons}]}</code>，与目标页同源，不含分数和内部引用编号。用户在对话里问相关方向时，助手读这份结果回答；要新建时提 <code>create.target</code> 卡片，名称和求职类型取推荐项。读取不触发模型任务，模型结果未就绪时返回本机规则结果。</li>
+  </ul>
+  <h3 id="ib1InQdC">数据与接口</h3>
+  <h4 id="QLBx9-RI">SQLite</h4>
+  <p id="phf1LJPu"><code>skills</code>、<code>rubrics</code>、<code>skill_grades</code> 已由现有初始迁移建立。新增迁移在现有版本后顺延。新建方向能力项时 <code>skills.domain</code> 取 <code>target/&lt;id&gt;</code>，用新关联表归属实际方向，历史孤立行原样保留且无归属时不展示。现有 <code>rubrics</code> 保存当前五档快照，确认事务同步追加一个历史版本并更新当前版本号。版本 0 表示尚未确认。</p>
+  <details id="CMn8Gv8u" summary="新增迁移（草案）" open="false">
+    <codeblock lang="sql">CREATE TABLE target_skills (
+  target_id INTEGER NOT NULL REFERENCES targets(id),
+  skill_id INTEGER PRIMARY KEY REFERENCES skills(id),
+  skill_key TEXT NOT NULL,
+  rubric_version INTEGER NOT NULL DEFAULT 0 CHECK (rubric_version &gt;= 0),
+  eval_epoch INTEGER NOT NULL DEFAULT 0 CHECK (eval_epoch &gt;= 0),
+  eval_hash TEXT,
+  evidence_links TEXT NOT NULL DEFAULT &apos;[]&apos; CHECK (json_valid(evidence_links)),
+  disabled_at INTEGER,
+  updated_at INTEGER NOT NULL,
+  UNIQUE (target_id, skill_key)
+) STRICT;
+
+CREATE TABLE ability_drafts (
+  target_id INTEGER PRIMARY KEY REFERENCES targets(id),
+  revision INTEGER NOT NULL CHECK (revision &gt; 0),
+  body TEXT NOT NULL DEFAULT &apos;{}&apos; CHECK (json_valid(body)),
+  model TEXT NOT NULL,
+  prompt_version TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE ability_rubric_versions (
+  skill_id INTEGER NOT NULL REFERENCES target_skills(skill_id),
+  version INTEGER NOT NULL CHECK (version &gt; 0),
+  criteria TEXT NOT NULL CHECK (json_valid(criteria)),
+  model TEXT NOT NULL,
+  prompt_version TEXT NOT NULL,
+  confirmed_at INTEGER NOT NULL,
+  PRIMARY KEY (skill_id, version)
+) STRICT;
+
+ALTER TABLE claim_sources ADD COLUMN ability_code_verified INTEGER NOT NULL DEFAULT 0
+  CHECK (ability_code_verified IN (0,1) AND (ability_code_verified = 0 OR kind IN (&apos;github&apos;,&apos;upload&apos;)));
+ALTER TABLE skill_grades ADD COLUMN rubric_version INTEGER CHECK (rubric_version &gt; 0);
+ALTER TABLE skill_grades ADD COLUMN eval_epoch INTEGER CHECK (eval_epoch &gt; 0);
+ALTER TABLE skill_grades ADD COLUMN input_hash TEXT;
+CREATE UNIQUE INDEX ability_grade_epoch ON skill_grades(skill_id, eval_epoch)
+  WHERE eval_epoch IS NOT NULL;</codeblock>
+  </details>
+  <ul id="EfX9T_lC">
+    <li>按设计原则使用事务、Unix 毫秒及 <code>STRICT</code>。新增外键由主键、复合主键或唯一索引的首列覆盖。评分行的 <code>evidence</code> 新格式为 <code>{trigger,checks:[{grade,state,refs:[{kind,id,sub_index,source_hash,offset,length,claim_id?}]}]}</code>，结构和实际归属由 Go 验证，存可回读定位，不存复制来的证据正文。手动纠错记录为本地结果并递增一代，保留本轮依据与强证据上限，单独记录触发原因。下次证据变化时仍按新实质快照自动评级。</li>
+    <li>其他增量使用既有 JSON 字段：<code>interviews.recap.answers[]</code> 为 <code>{asked_index,answer}</code>。<code>interviews.review.questions[]</code> 加逐题结果、回答摘录和能力题关联。<code>interviews.meta</code> 加固定主方向与按题的 <code>{target_id,skill_id,rubric_version}</code>。<code>job_scores.detail.resume</code> 的技能维度加 <code>ability_refs</code> 及恢复用的原技能维度。向后读时允许缺字段。练习开始时记录标准版本作为历史来源，完成默认按当前有效标准重新评估，重新确认别名或题目归属后仍须重新核对。</li>
+    <li>预置目录以版本化 JSON 随程序打包，写在 <code>internal/memory/ability/catalog-v1.json</code>（能力、技能别名、文档与练习）和 <code>internal/profile/recommend/graph-v1.json</code>（方向图谱）。推荐缓存沿用 <code>settings</code>。使用记录沿用 <code>usage</code>。任务和卡片沿用 <code>tasks</code> 与 <code>proposals</code>。不引入向量库或新服务。</li>
+  </ul>
+  <h4 id="wUpMDCAC">Go 包、绑定和事件</h4>
+  <table id="TP_Pal4S">
+    <tr>
+      <th>
+        <p>归属</p>
+      </th>
+      <th>
+        <p>接口及职责</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>新增 <code>internal/memory/ability</code></p>
+      </td>
+      <td>
+        <p>清单、别名、标准版本、证据适配与评级、需求排序、建议和只读评级接口。<code>internal/store/queries</code> 加 sqlc 查询</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>internal/interview</code>、<code>internal/followup</code></p>
+      </td>
+      <td>
+        <p>复用 <code>Service.PracticeQuestion</code> 和 <code>Service.Practice</code> 的既有单题入口，抽出共用的固定题单执行路径。新增 <code>Service.PracticeSet(ctx, targetID, questions, opts)</code>，开场使用所指定主方向的母版。题面及限定追问逐项执行，不进入普通模拟的外部找题和自由换题分支，完成后走现有复盘。新路径使用文字模式，普通模拟及单题入口沿用现有调用。真实速记扩展仍走 <code>SaveRecap</code></p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>internal/github</code>、<code>internal/profile</code></p>
+      </td>
+      <td>
+        <p>通过现有 <code>AddGitHubSourcesTx</code> 保存已核对源码标志，回收旧出处按原删除路径。只读经历来源复用已确认过滤</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>internal/rank</code>、<code>internal/jobs</code></p>
+      </td>
+      <td>
+        <p>在已有岗位评分路径消费当前能力档位。供推荐复用的已知目标字段对比由 <code>internal/jobs</code> 提供小型纯逻辑入口，排除条件、工资和 JD 缺值沿用各自语义</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>新增 <code>internal/profile/recommend</code></p>
+      </td>
+      <td>
+        <p>依赖档位及局部岗位、偏好读取接口，负责候选、评分和缓存。新建方向复用 <code>internal/profile</code> 的 <code>createTarget</code></p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>cmd/app</code>、<code>internal/agent</code></p>
+      </td>
+      <td>
+        <p>MyGo 绑定及接线。助手工具 <code>ability.get</code>、<code>targets.recommend</code> 的注册、输入校验和输出脱敏，只读取已存在的能力状态和推荐结果</p>
+      </td>
+    </tr>
+  </table>
+  <p id="GxY68WNW">绑定名为 MyGo 名称，参数以下划线字段名传输。标识均由后端校验当前作用域。修改接口要求预期版本，冲突让界面刷新。</p>
+  <table id="cbTh0Ln2">
+    <tr>
+      <th>
+        <p>新增绑定</p>
+      </th>
+      <th>
+        <p>参数 → 返回</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p><code>Ability.List</code></p>
+      </td>
+      <td>
+        <p><code>target_id</code>（0 取当前）→ <code>{target_id,state,revision,draft_pending,groups:[{key,count,items:[{skill_id,name,aliases,grade,assessment_state,mentions,priority}]}]}</code></p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>Ability.Detail</code></p>
+      </td>
+      <td>
+        <p><code>target_id,skill_id</code> → <code>{item,rubric_version,criteria,current_refs,next_gaps,suggestions,history}</code>。引用带来源类别、编号、是否可打开。建议含目标准则、题号或文档键、可用动作，项目动作把建议填入助手输入框让用户自行发出。历史含变更时间、档位、标准版本和失效标记</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>Ability.Draft</code> / <code>Ability.GetDraft</code></p>
+      </td>
+      <td>
+        <p><code>target_id,skill_id?</code> → <code>{task_id?,revision}</code>。<code>target_id</code> → <code>{revision,state,items}</code>，单项起草不覆盖其他项</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>Ability.SaveDraft</code> / <code>Ability.ConfirmDraft</code></p>
+      </td>
+      <td>
+        <p><code>target_id,revision,items</code> → <code>{revision}</code>。<code>target_id,revision,item_keys</code> → <code>{revision,skill_ids}</code>，支持空模型场景下的手工填写</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>Ability.SetEnabled</code> / <code>Ability.SetEvidenceLinks</code> / <code>Ability.CorrectGrade</code></p>
+      </td>
+      <td>
+        <p><code>target_id,skill_id,revision,enabled</code>。<code>target_id,skill_id,revision,links</code>。<code>target_id,skill_id,eval_epoch,grade,refs,add_to_eval</code> → 新版本或代次</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>Ability.OpenDocument</code></p>
+      </td>
+      <td>
+        <p><code>target_id,skill_id,doc_key</code> → <code>void</code>，只打开该能力项建议所引用的本地目录地址</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>Ability.Practice</code></p>
+      </td>
+      <td>
+        <p><code>target_id,skill_id,suggestion_id</code> → <code>{interview_id}</code>。后端重取有效题单，界面跳现有文字模拟</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>Ability.Baseline</code></p>
+      </td>
+      <td>
+        <p><code>target_id,start</code> → <code>{questions,interview_id?}</code>。<code>start=false</code> 预览，<code>true</code> 以同一题单规则重新校验后开场</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>Recommendations.Get</code></p>
+      </td>
+      <td>
+        <p><code>source_target_id</code>（0 取当前）→ <code>{source_target_id,state,fingerprint,items:[{key,name,job_type,source_target_id,shared_skills,reasons,refs,score,prefill:{name,job_type,prefs}}]}</code>，<code>state</code> 为 <code>ready|refreshing|no_target|empty</code></p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>Profile.CreateTarget</code>（改）</p>
+      </td>
+      <td>
+        <p><code>name,job_type,prefs?</code> → <code>Target</code>。新增可选 <code>prefs</code>，与 <code>create.target</code> 卡片共用 <code>createTarget</code></p>
+      </td>
+    </tr>
+  </table>
+  <p id="6MjUp5n1"><code>data:changed</code> 沿用 <code>store.Change</code> 的 <code>{table,id}</code>。<code>target_skills</code>、<code>ability_drafts</code> 按方向编号使能力查询失效，<code>skill_grades</code> 带技能编号使详情和列表失效。推荐缓存在 <code>settings</code> 的 <code>target.recommend.cache</code>，这个键以及 <code>targets</code>、<code>jobs</code>、<code>memories</code>、<code>claims</code>、<code>claim_sources</code> 变动时使推荐查询失效。前端继续通过 TanStack Query 和事件刷新整段数据。</p>
+  <h4 id="iXJ2-6R6">模型任务和输出 JSON Schema</h4>
+  <table id="a1U9uJst">
+    <tr>
+      <th>
+        <p>模型任务和显示名</p>
+      </th>
+      <th>
+        <p>提示词、版本与调用</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>新增 <code>ability.draft</code> · 起草能力标准</p>
+      </td>
+      <td>
+        <p><code>internal/memory/ability/prompt/ability-draft-v1.md</code>，<code>ability-draft-v1</code>。用户触发，每方向一批，链路不带工具</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>现有 <code>llm.TaskAssessment</code>（<code>assessment</code>）· 能力评估</p>
+      </td>
+      <td>
+        <p><code>internal/memory/ability/prompt/ability-assess-v1.md</code>，<code>ability-assess-v1</code>。按已确认标准及有效证据，后台任务种类 <code>ability.evaluate</code></p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>新增 <code>target.recommend.candidates</code> · 整理相关方向</p>
+      </td>
+      <td>
+        <p><code>internal/profile/recommend/prompt/target-candidates-v1.md</code>，<code>target-candidates-v1</code>。后台任务同名，仅作候选命名与归属</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>现有 <code>llm.TaskDebrief</code>（<code>debrief</code>）· 复盘</p>
+      </td>
+      <td>
+        <p><code>internal/interview/prompt/debrief-v2.txt</code> 和同名 <code>.schema.json</code>，<code>debrief-v2</code>。在现有复盘调用内加入逐题结果，一场仍只复盘一次</p>
+      </td>
+    </tr>
+  </table>
+  <p id="a5W6Qu42">模型按设置的主模型及路由运行，新增任务兼容旧「标准」档。后台种类补 <code>internal/tasks/labels.go</code> 显示名，模型种类补 <code>internal/core/llmcall/settings.go</code>，用量在 <code>internal/dashboard/usage.go</code> 归入「能力」或「方向推荐」。Schema 同提示词打包，输出校验后还要过范围、来源与引用闸门。</p>
+  <details id="d5Up2s63" summary="ability-draft-v1.schema.json" open="false">
+    <codeblock lang="json">{
+  &quot;type&quot;:&quot;object&quot;,&quot;additionalProperties&quot;:false,&quot;required&quot;:[&quot;items&quot;],
+  &quot;properties&quot;:{&quot;items&quot;:{&quot;type&quot;:&quot;array&quot;,&quot;maxItems&quot;:12,&quot;items&quot;:{
+    &quot;type&quot;:&quot;object&quot;,&quot;additionalProperties&quot;:false,
+    &quot;required&quot;:[&quot;name&quot;,&quot;aliases&quot;,&quot;refs&quot;,&quot;criteria&quot;,&quot;practice_question_ids&quot;,&quot;project_task&quot;,&quot;doc_key&quot;],
+    &quot;properties&quot;:{
+      &quot;name&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;minLength&quot;:1,&quot;maxLength&quot;:40},
+      &quot;aliases&quot;:{&quot;type&quot;:&quot;array&quot;,&quot;maxItems&quot;:8,&quot;uniqueItems&quot;:true,&quot;items&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;minLength&quot;:1,&quot;maxLength&quot;:40}},
+      &quot;refs&quot;:{&quot;type&quot;:&quot;array&quot;,&quot;maxItems&quot;:8,&quot;items&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;pattern&quot;:&quot;^[JQP][1-9][0-9]*$&quot;}},
+      &quot;criteria&quot;:{&quot;type&quot;:&quot;object&quot;,&quot;additionalProperties&quot;:false,&quot;required&quot;:[&quot;A&quot;,&quot;B&quot;,&quot;C&quot;,&quot;D&quot;,&quot;E&quot;],
+        &quot;properties&quot;:{&quot;A&quot;:{&quot;$ref&quot;:&quot;#/$defs/criterion&quot;},&quot;B&quot;:{&quot;$ref&quot;:&quot;#/$defs/criterion&quot;},&quot;C&quot;:{&quot;$ref&quot;:&quot;#/$defs/criterion&quot;},&quot;D&quot;:{&quot;$ref&quot;:&quot;#/$defs/criterion&quot;},&quot;E&quot;:{&quot;$ref&quot;:&quot;#/$defs/criterion&quot;}}},
+      &quot;practice_question_ids&quot;:{&quot;type&quot;:&quot;array&quot;,&quot;maxItems&quot;:3,&quot;uniqueItems&quot;:true,&quot;items&quot;:{&quot;type&quot;:&quot;integer&quot;,&quot;minimum&quot;:1}},
+      &quot;project_task&quot;:{&quot;type&quot;:[&quot;string&quot;,&quot;null&quot;],&quot;maxLength&quot;:180},
+      &quot;doc_key&quot;:{&quot;type&quot;:[&quot;string&quot;,&quot;null&quot;],&quot;maxLength&quot;:64}
+    }
+  }}},
+  &quot;$defs&quot;:{&quot;criterion&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;minLength&quot;:1,&quot;maxLength&quot;:160}}
+}</codeblock>
+  </details>
+  <details id="ZV5JRj3x" summary="ability-assess-v1.schema.json" open="false">
+    <codeblock lang="json">{
+  &quot;type&quot;:&quot;object&quot;,&quot;additionalProperties&quot;:false,&quot;required&quot;:[&quot;checks&quot;],
+  &quot;properties&quot;:{&quot;checks&quot;:{&quot;type&quot;:&quot;array&quot;,&quot;minItems&quot;:5,&quot;maxItems&quot;:5,&quot;items&quot;:{
+    &quot;type&quot;:&quot;object&quot;,&quot;additionalProperties&quot;:false,&quot;required&quot;:[&quot;grade&quot;,&quot;state&quot;,&quot;refs&quot;],
+    &quot;properties&quot;:{
+      &quot;grade&quot;:{&quot;enum&quot;:[&quot;A&quot;,&quot;B&quot;,&quot;C&quot;,&quot;D&quot;,&quot;E&quot;]},
+      &quot;state&quot;:{&quot;enum&quot;:[&quot;pass&quot;,&quot;partial&quot;,&quot;fail&quot;,&quot;unknown&quot;]},
+      &quot;refs&quot;:{&quot;type&quot;:&quot;array&quot;,&quot;maxItems&quot;:4,&quot;items&quot;:{
+        &quot;type&quot;:&quot;object&quot;,&quot;additionalProperties&quot;:false,&quot;required&quot;:[&quot;id&quot;,&quot;quote&quot;],
+        &quot;properties&quot;:{&quot;id&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;pattern&quot;:&quot;^V[1-9][0-9]*$&quot;},&quot;quote&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;minLength&quot;:1,&quot;maxLength&quot;:400}}
+      }}
+    }
+  }}}
+}</codeblock>
+  </details>
+  <details id="0PINONmE" summary="target-candidates-v1.schema.json" open="false">
+    <codeblock lang="json">{
+  &quot;type&quot;:&quot;object&quot;,&quot;additionalProperties&quot;:false,&quot;required&quot;:[&quot;candidates&quot;],
+  &quot;properties&quot;:{&quot;candidates&quot;:{&quot;type&quot;:&quot;array&quot;,&quot;maxItems&quot;:12,&quot;items&quot;:{
+    &quot;type&quot;:&quot;object&quot;,&quot;additionalProperties&quot;:false,&quot;required&quot;:[&quot;cluster_id&quot;,&quot;name_ref&quot;],
+    &quot;properties&quot;:{
+      &quot;cluster_id&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;pattern&quot;:&quot;^G[1-9][0-9]*$&quot;},
+      &quot;name_ref&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;pattern&quot;:&quot;^[TP][1-9][0-9]*$&quot;}
+    }
+  }}}
+}</codeblock>
+  </details>
+  <p id="zYLBoK7b">草稿中的 J/Q/P 为本次输入的 JD、题库、预置条目编号。评级的 V 为本轮证据短编号。推荐中 G 为分组、T 为该组净化后标题标签、P 为允许的预置方向。Go 核验归属、去重并要求五档逐一出现，空引用不能标为评级通过。复盘 v2 在现有 <code>questions.items.properties</code> 和 <code>required</code> 加 <code>&quot;answer_verdict&quot;:{&quot;enum&quot;:[&quot;correct&quot;,&quot;partial&quot;,&quot;incorrect&quot;,&quot;unassessed&quot;]}</code>、<code>&quot;answer_quote&quot;:{&quot;type&quot;:&quot;string&quot;,&quot;maxLength&quot;:400}</code>。未评或未作答时摘录为空。既有转写和复盘记录仍按旧字段解码。</p>
+  <h3 id="Bsx4zyZI">开发拆分</h3>
+  <p id="wRApru8K">以下命令在相应工单落地后执行。第 1、2 块完成后，第 3、4 块可并行。第 5 块最后接线。测试使用小的表驱动用例和现有假模型。</p>
+  <table id="SZYBgWlD">
+    <tr>
+      <th>
+        <p>工单</p>
+      </th>
+      <th>
+        <p>路径范围</p>
+      </th>
+      <th>
+        <p>依赖和验收</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>1. 能力清单和评分标准</p>
+      </td>
+      <td>
+        <p><code>internal/memory/ability/{catalog*,draft*,rubric*,prompt/}</code>，<code>internal/store/migrations/</code>、<code>internal/store/queries/ability.sql</code> 及对应 sqlc 产物</p>
+      </td>
+      <td>
+        <p>起点。验证空库、旧库和五档版本，执行 <code>go test ./internal/store ./internal/memory/ability</code>（ABL-01/02）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>2. 证据、闸门及评级历史</p>
+      </td>
+      <td>
+        <p><code>internal/memory/ability/{evidence*,assess*,prompt/}</code>、<code>internal/github/</code>、<code>internal/profile/{claim_github.go,experience.go}</code>、<code>internal/interview/{debrief.go,service.go,prompts.go,prompt/}</code>、<code>internal/followup/contract.go</code> 及所需 <code>internal/store/queries/{ability,github,profile,interview}.sql</code> 和对应 sqlc 产物</p>
+      </td>
+      <td>
+        <p>依赖 1。数据库结构统一由 1 落地。执行 <code>go test ./internal/memory/ability ./internal/profile ./internal/github ./internal/interview</code>（ABL-03/04/05）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>3. 能力提升、训练及简历分</p>
+      </td>
+      <td>
+        <p><code>internal/memory/ability/{priority*,suggestions*,practice*}</code>、<code>internal/interview/{practice.go,mock.go,materials.go,examiner.go}</code>、<code>internal/rank/</code>、<code>internal/jobs/contract.go</code>、<code>internal/store/queries/{ability,library,rank}.sql</code> 和对应 sqlc 产物</p>
+      </td>
+      <td>
+        <p>依赖 1、2。执行 <code>go test ./internal/memory/ability ./internal/interview ./internal/rank ./internal/jobs</code>（ABL-06/07/08/09 的简历分）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>4. 方向推荐</p>
+      </td>
+      <td>
+        <p><code>internal/profile/recommend/</code>、<code>internal/jobs/</code> 中新增目标比较文件、<code>internal/profile/target.go</code>（<code>CreateTarget</code> 加 <code>prefs</code>）、<code>internal/store/queries/target_recommend.sql</code> 及相应 sqlc 产物</p>
+      </td>
+      <td>
+        <p>依赖 1、2。岗位通用比较与第 3 块在各自文件调整。执行 <code>go test ./internal/profile/recommend ./internal/profile ./internal/jobs</code>（REC-01–05）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>5. 绑定、助手、用量与任务接线</p>
+      </td>
+      <td>
+        <p><code>cmd/app/</code>、<code>internal/agent/{agentapi/,tools.go,guides/,prompt/}</code>、<code>internal/tasks/labels.go</code>、<code>internal/llm/routing.go</code>、<code>internal/core/llmcall/settings.go</code>、<code>internal/dashboard/usage.go</code></p>
+      </td>
+      <td>
+        <p>依赖 3、4。执行 <code>go test ./cmd/app ./internal/agent/... ./internal/tasks ./internal/llm ./internal/core/llmcall ./internal/dashboard</code>（ABL-09/10、REC-04/05/06）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>前端. 能力页和目标页</p>
+      </td>
+      <td>
+        <p>Claude 负责 <code>web/src/</code>，用 <code>bun run generate</code> 更新 MyGo 客户端</p>
+      </td>
+      <td>
+        <p>可按接口先做页面，接线依赖 5。需要方向、分组、列表和详情、草稿修订号、建议动作、证据链接、面试编号、推荐解释和预填的新建表单。执行 <code>bun run typecheck &amp;&amp; bun run check:design</code>，再用 <code>bun run dev</code> 验收目标页、三种能力空态、练习入口和预填的新建表单（ABL-07/08/10、REC-05/06）</p>
+      </td>
+    </tr>
+  </table>
+  <h3 id="PxkkK1a1">验收</h3>
+  <p id="ndOXmS6B">验收项 ABL-01～10、REC-01～06 在<ref document="job-app-acceptance" to="SUbCqH59e9lVOsJF1zHGZ">验收规范</ref>「第 14 步：能力与方向推荐（12-01）」。</p>
+  <h3 id="XD0k9iH5">已定的选择（12-01 你定，五项都按推荐）</h3>
+  <ul id="V_OoSANY">
+    <li>优势项的门槛：第一版统一以 B 为准，各方向的差别写进评分标准</li>
+    <li>能力练习和摸底面试：第一版先用文字，普通模拟面试照旧可用语音；固定题单验收稳定后再接语音</li>
+    <li>相关方向：只推荐和当前方向同一求职类型的，校招、实习、社招分开</li>
+    <li>从相关方向新建时：预填当前方向明确设置的城市、期望薪资、到岗时间、实习时长和每周天数，逐项可改</li>
+    <li>目标页上点「新建方向」：打开预填好的新建表单，保存即建；助手提出时仍出「新建求职方向」卡片</li>
   </ul>
   <h2 id="ezqwBN2t">六段</h2>
   <h3 id="mxAPwxjA">setup：个人资料</h3>
@@ -5422,7 +6285,7 @@ CREATE INDEX claim_sources_claim ON claim_sources(claim_id);</codeblock>
     <li>你自己浏览时识别岗位页：要：识别出岗位页时，地址栏旁出现「收进岗位库」（11-29 定）</li>
   </ul>
   <h2 id="wGTpjcRu">第一版范围</h2>
-  <p id="5W65Txlp">11-29 审核后定第一版覆盖哪些，下面右列推到 1.5 版。界面原型里已经画了的 1.5 版页面（能力评级）保留，作为后续设计；实时语音面试11-29 第三次审核后改进第一版。</p>
+  <p id="5W65Txlp">11-29 审核后定第一版覆盖哪些，下面右列推到 1.5 版。能力评级 12-01 改进第一版；实时语音面试11-29 第三次审核后改进第一版。</p>
   <table id="UetXzoSI">
     <tr>
       <th>
@@ -5506,10 +6369,10 @@ CREATE INDEX claim_sources_claim ON claim_sources(claim_id);</codeblock>
         <p>能力</p>
       </td>
       <td>
-        <p>—</p>
+        <p>能力 A–E 评级、摸底面试、相关方向推荐（12-01 改进第一版）</p>
       </td>
       <td>
-        <p>能力 A–E 评级、摸底面试</p>
+        <p>能力练习和摸底的实时语音</p>
       </td>
     </tr>
     <tr>
@@ -5575,8 +6438,9 @@ CREATE INDEX claim_sources_claim ON claim_sources(claim_id);</codeblock>
     <li><b>interview</b>：备面简报和一致性对比、面经与题库、实时语音模拟面试（第 11 步做的是分段拼，11-30 改为快慢脑，在第 13 步重做；联网找材料的问题池、追问；文字追问保留）与复盘、面试护盾与 3 分钟速记、技术答疑</li>
     <li><b>GitHub</b>：仓库扫描切经历要点、给数字找出处</li>
     <li><b>方案调整（11-30 加）</b>：网申接 Jev（下一步、键名、页面状态三类小决定，把握不够交回大模型）和级别 3 的提交闸门；实时语音改快慢脑（百炼 Qwen-Omni-Realtime 快嘴、强推理慢脑、Go 里的轻量调度和提词注入），删掉分段拼。按验收规范「方案调整（11-30）」一节验收</li>
+    <li><b>能力与方向推荐（12-01 加）</b>：按「能力与方向推荐 · 开发拆分」的五块后端工单和一块前端做，按验收规范「第 14 步：能力与方向推荐（12-01）」验收</li>
     <li><b>整体验收</b>：按验收规范的「发布前」一节全部跑一遍，再在本机用真实账号走完一次完整的求职流程</li>
-    <li><b>Windows 版</b>（11-29 第三次审核后加）：Mac 上验收完，用 MyGo 打包 Windows 版，在你的 Windows 电脑上测。要换的：网页引擎是 WebView2（Windows 11 自带，Windows 10 要装运行时；会话要 1.0.1185 以上的运行时，低了提示）；Typst 换成 Windows 版，模板字体换成 Windows 自带的（宋体 simsun.ttc、黑体 simhei.ttf、微软雅黑 msyh.ttc、Times New Roman、Consolas），每套模板重跑回读闸门；截图识别换系统自带的 Windows.Media.Ocr，调不通就 Windows 版先只支持贴文字；密钥文件改成只给当前用户读的文件权限；数据目录放在 %APPDATA%；命令行和 App 的本机通道仍用 Unix socket（Windows 10 1803 起支持）；托盘、通知、面试护盾、录音逐项实测；安装包不签名，第一次运行 SmartScreen 会拦。验收按验收规范「第 14 步」</li>
+    <li><b>Windows 版</b>（11-29 第三次审核后加）：Mac 上验收完，用 MyGo 打包 Windows 版，在你的 Windows 电脑上测。要换的：网页引擎是 WebView2（Windows 11 自带，Windows 10 要装运行时；会话要 1.0.1185 以上的运行时，低了提示）；Typst 换成 Windows 版，模板字体换成 Windows 自带的（宋体 simsun.ttc、黑体 simhei.ttf、微软雅黑 msyh.ttc、Times New Roman、Consolas），每套模板重跑回读闸门；截图识别换系统自带的 Windows.Media.Ocr，调不通就 Windows 版先只支持贴文字；密钥文件改成只给当前用户读的文件权限；数据目录放在 %APPDATA%；命令行和 App 的本机通道仍用 Unix socket（Windows 10 1803 起支持）；托盘、通知、面试护盾、录音逐项实测；安装包不签名，第一次运行 SmartScreen 会拦。验收按验收规范「第 16 步：Windows 版」</li>
   </ol>
 </doc>
 

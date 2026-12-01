@@ -53,6 +53,25 @@ func (q *Queries) AgentApps(ctx context.Context, limit int64) ([]string, error) 
 	return items, nil
 }
 
+const agentClaimTitle = `-- name: AgentClaimTitle :execrows
+UPDATE tasks SET params = json_set(params, '$.started', json('true'))
+WHERE id = ?1 AND kind = 'agent_title' AND state = 'running'
+  AND lease_until > ?2 AND json_type(params, '$.started') IS NULL
+`
+
+type AgentClaimTitleParams struct {
+	ID    int64
+	NowMs sql.NullInt64
+}
+
+func (q *Queries) AgentClaimTitle(ctx context.Context, arg AgentClaimTitleParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, agentClaimTitle, arg.ID, arg.NowMs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const agentClaims = `-- name: AgentClaims :many
 SELECT CAST(json_object('id', c.id, 'code', c.code, 'experience_id', c.experience_id,
   'title', coalesce(c.title, ''), 'text', c.text, 'involvement', c.involvement, 'status', c.status,
@@ -123,6 +142,44 @@ func (q *Queries) AgentConversation(ctx context.Context, id int64) (Conversation
 	return i, err
 }
 
+const agentConversationTasks = `-- name: AgentConversationTasks :many
+SELECT id, kind, state FROM tasks
+WHERE json_extract(params, '$.conversation_id') = CAST(?1 AS INTEGER)
+   OR idempotency_key GLOB 'agent:tool:' || ?1 || ':*'
+   OR idempotency_key GLOB 'agent:background:' || ?1 || ':*'
+   OR id IN (SELECT json_extract(details, '$.background_task_id') FROM conversation_items
+             WHERE conversation_id = ?1 AND kind = 'tool')
+`
+
+type AgentConversationTasksRow struct {
+	ID    int64
+	Kind  string
+	State string
+}
+
+func (q *Queries) AgentConversationTasks(ctx context.Context, conversationID int64) ([]AgentConversationTasksRow, error) {
+	rows, err := q.db.QueryContext(ctx, agentConversationTasks, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentConversationTasksRow{}
+	for rows.Next() {
+		var i AgentConversationTasksRow
+		if err := rows.Scan(&i.ID, &i.Kind, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const agentConversations = `-- name: AgentConversations :many
 SELECT id, title, status, leaf_id, memory_opt_out, inbox, memory_cursor, created_at, updated_at FROM conversations ORDER BY updated_at DESC, id DESC
 `
@@ -161,8 +218,10 @@ func (q *Queries) AgentConversations(ctx context.Context) ([]Conversation, error
 }
 
 const agentCreateConversation = `-- name: AgentCreateConversation :one
-INSERT INTO conversations (title, status, created_at, updated_at)
-VALUES (?1, 'done', ?2, ?2) RETURNING id, title, status, leaf_id, memory_opt_out, inbox, memory_cursor, created_at, updated_at
+INSERT INTO conversations (id, title, status, created_at, updated_at)
+VALUES (max(coalesce((SELECT max(id) FROM conversations), 0),
+            coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'agent.deleted_conversation_id'), 0)) + 1,
+        ?1, 'done', ?2, ?2) RETURNING id, title, status, leaf_id, memory_opt_out, inbox, memory_cursor, created_at, updated_at
 `
 
 type AgentCreateConversationParams struct {
@@ -185,6 +244,132 @@ func (q *Queries) AgentCreateConversation(ctx context.Context, arg AgentCreateCo
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const agentDeleteCitations = `-- name: AgentDeleteCitations :execrows
+DELETE FROM web_citations WHERE conversation_id = CAST(?1 AS INTEGER)
+`
+
+func (q *Queries) AgentDeleteCitations(ctx context.Context, conversationID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, agentDeleteCitations, conversationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const agentDeleteConversation = `-- name: AgentDeleteConversation :exec
+DELETE FROM conversations WHERE id = ?
+`
+
+func (q *Queries) AgentDeleteConversation(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, agentDeleteConversation, id)
+	return err
+}
+
+const agentDeleteMemoryEvidence = `-- name: AgentDeleteMemoryEvidence :execrows
+DELETE FROM memory_evidence WHERE source_kind = 'conversation_item' AND source_ref IN (
+    SELECT 'conversation_items/' || id FROM conversation_items WHERE conversation_id = ?
+)
+`
+
+func (q *Queries) AgentDeleteMemoryEvidence(ctx context.Context, conversationID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, agentDeleteMemoryEvidence, conversationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const agentDeletePlaceholders = `-- name: AgentDeletePlaceholders :execrows
+DELETE FROM placeholder_map WHERE scope_kind = 'conversation' AND scope_id = ?
+`
+
+func (q *Queries) AgentDeletePlaceholders(ctx context.Context, scopeID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, agentDeletePlaceholders, scopeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const agentDetachImports = `-- name: AgentDetachImports :execrows
+UPDATE imports SET conversation_id = NULL WHERE conversation_id = CAST(?1 AS INTEGER)
+`
+
+func (q *Queries) AgentDetachImports(ctx context.Context, conversationID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, agentDetachImports, conversationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const agentDetachMemoryTombstones = `-- name: AgentDetachMemoryTombstones :execrows
+UPDATE memory_tombstones SET excluded_sources = (
+    SELECT json_group_array(value) FROM json_each(memory_tombstones.excluded_sources)
+    WHERE value NOT IN (SELECT 'conversation_items/' || id FROM conversation_items
+                        WHERE conversation_id = CAST(?1 AS INTEGER))
+)
+WHERE EXISTS (SELECT 1 FROM json_each(memory_tombstones.excluded_sources)
+              WHERE value IN (SELECT 'conversation_items/' || id FROM conversation_items
+                              WHERE conversation_id = CAST(?1 AS INTEGER)))
+`
+
+func (q *Queries) AgentDetachMemoryTombstones(ctx context.Context, conversationID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, agentDetachMemoryTombstones, conversationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const agentDetachProposals = `-- name: AgentDetachProposals :execrows
+UPDATE proposals SET source_id = NULL,
+    items = CASE
+        WHEN kind = 'progress.signal' THEN json_remove(items, '$.items[0].payload.source.conversation_id', '$[0].payload.source.conversation_id')
+        WHEN json_extract(items, '$.dedupe_key') GLOB 'agent:tool:' || source_id || ':*'
+            THEN json_remove(items, '$.dedupe_key')
+        ELSE items END
+WHERE source = 'conversation' AND source_id = CAST(?1 AS INTEGER)
+`
+
+func (q *Queries) AgentDetachProposals(ctx context.Context, conversationID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, agentDetachProposals, conversationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const agentDetachTask = `-- name: AgentDetachTask :exec
+UPDATE tasks SET state = CASE WHEN state IN ('queued', 'waiting_user') THEN 'canceled' ELSE state END,
+    params = CASE WHEN kind IN ('agent_turn', 'agent_title', 'memory.extract') THEN '{}'
+                  ELSE json_remove(params, '$.conversation_id') END,
+    idempotency_key = NULL, updated_at = ?1
+WHERE id = ?2
+`
+
+type AgentDetachTaskParams struct {
+	NowMs int64
+	ID    int64
+}
+
+func (q *Queries) AgentDetachTask(ctx context.Context, arg AgentDetachTaskParams) error {
+	_, err := q.db.ExecContext(ctx, agentDetachTask, arg.NowMs, arg.ID)
+	return err
+}
+
+const agentDetachUsage = `-- name: AgentDetachUsage :execrows
+UPDATE usage SET conversation_id = NULL WHERE conversation_id = CAST(?1 AS INTEGER)
+`
+
+func (q *Queries) AgentDetachUsage(ctx context.Context, conversationID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, agentDetachUsage, conversationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const agentFinishedBackground = `-- name: AgentFinishedBackground :many
@@ -228,9 +413,28 @@ func (q *Queries) AgentFinishedBackground(ctx context.Context) ([]AgentFinishedB
 	return items, nil
 }
 
+const agentFirstFinalAnswer = `-- name: AgentFirstFinalAnswer :one
+SELECT id FROM conversation_items
+WHERE conversation_id = ? AND kind = 'assistant'
+  AND coalesce(json_extract(details, '$.partial'), 0) = 0
+  AND coalesce(json_extract(details, '$.stream'), 0) = 0
+  AND NOT EXISTS (SELECT 1 FROM json_each(content, '$.parts') AS part
+                  WHERE json_type(part.value, '$.tool_call') = 'object')
+ORDER BY id LIMIT 1
+`
+
+func (q *Queries) AgentFirstFinalAnswer(ctx context.Context, conversationID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, agentFirstFinalAnswer, conversationID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const agentInsertItem = `-- name: AgentInsertItem :one
-INSERT INTO conversation_items (conversation_id, parent_id, kind, content, details, model, tool_state, client_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, conversation_id, parent_id, kind, content, details, model, tool_state, client_id, created_at
+INSERT INTO conversation_items (id, conversation_id, parent_id, kind, content, details, model, tool_state, client_id, created_at)
+VALUES (max(coalesce((SELECT max(id) FROM conversation_items), 0),
+            coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'agent.deleted_item_id'), 0)) + 1,
+        ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, conversation_id, parent_id, kind, content, details, model, tool_state, client_id, created_at
 `
 
 type AgentInsertItemParams struct {
@@ -460,6 +664,17 @@ func (q *Queries) AgentMarkExtractionPending(ctx context.Context, arg AgentMarkE
 	return err
 }
 
+const agentMaxItemID = `-- name: AgentMaxItemID :one
+SELECT CAST(coalesce(max(id), 0) AS INTEGER) AS max_id FROM conversation_items WHERE conversation_id = ?
+`
+
+func (q *Queries) AgentMaxItemID(ctx context.Context, conversationID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, agentMaxItemID, conversationID)
+	var max_id int64
+	err := row.Scan(&max_id)
+	return max_id, err
+}
+
 const agentOffers = `-- name: AgentOffers :many
 SELECT CAST(json_object('id', id, 'application_id', application_id, 'job_type', job_type,
   'fields', json(fields), 'deadline', deadline, 'decision', decision) AS TEXT) AS data
@@ -532,6 +747,24 @@ func (q *Queries) AgentPendingExtractions(ctx context.Context) ([]AgentPendingEx
 	return items, nil
 }
 
+const agentRememberDeletedID = `-- name: AgentRememberDeletedID :exec
+INSERT INTO settings (key, value, updated_at)
+VALUES (?1, ?2, ?3)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+WHERE CAST(excluded.value AS INTEGER) > CAST(settings.value AS INTEGER)
+`
+
+type AgentRememberDeletedIDParams struct {
+	Key   string
+	Value string
+	NowMs int64
+}
+
+func (q *Queries) AgentRememberDeletedID(ctx context.Context, arg AgentRememberDeletedIDParams) error {
+	_, err := q.db.ExecContext(ctx, agentRememberDeletedID, arg.Key, arg.Value, arg.NowMs)
+	return err
+}
+
 const agentSaveTurn = `-- name: AgentSaveTurn :execrows
 UPDATE tasks SET params = ?1
 WHERE id = ?2 AND kind = 'agent_turn' AND state = 'running' AND lease_until > ?3
@@ -545,6 +778,25 @@ type AgentSaveTurnParams struct {
 
 func (q *Queries) AgentSaveTurn(ctx context.Context, arg AgentSaveTurnParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, agentSaveTurn, arg.Params, arg.ID, arg.NowMs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const agentSetGeneratedTitle = `-- name: AgentSetGeneratedTitle :execrows
+UPDATE conversations SET title = ?1
+WHERE id = ?2 AND title = ?3
+`
+
+type AgentSetGeneratedTitleParams struct {
+	Title        string
+	ID           int64
+	DefaultTitle string
+}
+
+func (q *Queries) AgentSetGeneratedTitle(ctx context.Context, arg AgentSetGeneratedTitleParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, agentSetGeneratedTitle, arg.Title, arg.ID, arg.DefaultTitle)
 	if err != nil {
 		return 0, err
 	}
@@ -597,6 +849,52 @@ func (q *Queries) AgentTasks(ctx context.Context, limit int64) ([]string, error)
 			return nil, err
 		}
 		items = append(items, data)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const agentTitleItems = `-- name: AgentTitleItems :many
+SELECT item.id, item.conversation_id, item.parent_id, item.kind, item.content, item.details, item.model, item.tool_state, item.client_id, item.created_at FROM conversation_items AS item WHERE item.conversation_id = ?1
+  AND item.id IN (CAST(?2 AS INTEGER), (SELECT first.id FROM conversation_items AS first
+    WHERE first.conversation_id = item.conversation_id AND first.kind = 'user' ORDER BY first.id LIMIT 1))
+ORDER BY item.id
+`
+
+type AgentTitleItemsParams struct {
+	ConversationID int64
+	AnswerID       int64
+}
+
+func (q *Queries) AgentTitleItems(ctx context.Context, arg AgentTitleItemsParams) ([]ConversationItem, error) {
+	rows, err := q.db.QueryContext(ctx, agentTitleItems, arg.ConversationID, arg.AnswerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ConversationItem{}
+	for rows.Next() {
+		var i ConversationItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConversationID,
+			&i.ParentID,
+			&i.Kind,
+			&i.Content,
+			&i.Details,
+			&i.Model,
+			&i.ToolState,
+			&i.ClientID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

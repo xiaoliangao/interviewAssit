@@ -20,26 +20,29 @@ import (
 )
 
 type visit struct {
-	Turn         int    `json:"turn"`
-	ExperienceID int64  `json:"experience_id,omitempty"`
-	ClaimCode    string `json:"claim_code,omitempty"`
-	Action       string `json:"action"`
-	LibraryID    int64  `json:"library_id,omitempty"`
-	PoolIndex    *int   `json:"pool_index,omitempty"`
+	Turn         int                 `json:"turn"`
+	ExperienceID int64               `json:"experience_id,omitempty"`
+	ClaimCode    string              `json:"claim_code,omitempty"`
+	Action       string              `json:"action"`
+	LibraryID    int64               `json:"library_id,omitempty"`
+	PoolIndex    *int                `json:"pool_index,omitempty"`
+	Ability      *AbilityQuestionRef `json:"ability,omitempty"`
 }
 
 type practiceQuestion struct {
-	Text         string `json:"text"`
-	ExperienceID int64  `json:"experience_id,omitempty"`
-	ClaimCode    string `json:"claim_code,omitempty"`
-	LibraryID    int64  `json:"library_id,omitempty"`
-	Verbatim     bool   `json:"verbatim,omitempty"`
+	Text         string                `json:"text"`
+	ExperienceID int64                 `json:"experience_id,omitempty"`
+	ClaimCode    string                `json:"claim_code,omitempty"`
+	LibraryID    int64                 `json:"library_id,omitempty"`
+	Verbatim     bool                  `json:"verbatim,omitempty"`
+	Questions    []PracticeSetQuestion `json:"questions,omitempty"`
 
 	candidateClaims []string
 }
 
 type mockState struct {
 	Options      followup.MockOptions `json:"options"`
+	TargetID     int64                `json:"target_id,omitempty"`
 	Source       ResumeSource         `json:"source"`
 	Experiences  []CoverageItem       `json:"experiences"`
 	Pool         []PoolQuestion       `json:"question_pool"`
@@ -85,10 +88,10 @@ func defaults(opts followup.MockOptions) (followup.MockOptions, error) {
 }
 
 func (s *Service) Prepare(ctx context.Context, opts followup.MockOptions) (int64, error) {
-	return s.prepare(ctx, opts, nil)
+	return s.prepare(ctx, opts, 0, nil)
 }
 
-func (s *Service) prepare(ctx context.Context, opts followup.MockOptions, practice *practiceQuestion) (int64, error) {
+func (s *Service) prepare(ctx context.Context, opts followup.MockOptions, targetID int64, practice *practiceQuestion) (int64, error) {
 	opts, err := defaults(opts)
 	if err != nil {
 		return 0, err
@@ -97,11 +100,15 @@ func (s *Service) prepare(ctx context.Context, opts followup.MockOptions, practi
 	if opts.ApplicationID != nil {
 		appID = *opts.ApplicationID
 	}
-	m, err := s.loadMaterial(ctx, appID, nil)
+	var source *ResumeSource
+	if targetID > 0 {
+		source = &ResumeSource{Kind: SourceMaster, TargetID: targetID, Notice: "按开场所选方向的主简历"}
+	}
+	m, err := s.loadMaterial(ctx, appID, source)
 	if err != nil {
 		return 0, err
 	}
-	state := mockState{Options: opts, Source: m.Source, Pool: []PoolQuestion{}, Experiences: []CoverageItem{}, Practice: practice}
+	state := mockState{Options: opts, TargetID: m.Target, Source: m.Source, Pool: []PoolQuestion{}, Experiences: []CoverageItem{}, Practice: practice}
 	seen := make(map[int64]bool)
 	for _, line := range m.Lines {
 		if !seen[line.ExperienceID] {
@@ -155,6 +162,11 @@ func (s *Service) prepare(ctx context.Context, opts followup.MockOptions, practi
 	}
 	err = s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
 		q := sqlitegen.New(tx)
+		if targetID > 0 {
+			if err := validatePracticeSet(ctx, q, targetID, practice.Questions); err != nil {
+				return nil, err
+			}
+		}
 		id, err = q.InterviewCreateMock(ctx, sqlitegen.InterviewCreateMockParams{
 			ApplicationID: intValue(opts.ApplicationID), Mode: jsonText([]byte(opts.Mode)), Meta: jsonText(raw), NowMs: s.deps.Now().UnixMilli(),
 		})
@@ -428,16 +440,11 @@ func (s *Service) Turn(ctx context.Context, id int64, answer followup.Answer, em
 		return result, err
 	}
 	if practice := state.Practice; practice != nil {
-		plan := visit{Turn: turn.number, Action: "new", ExperienceID: practice.ExperienceID,
-			ClaimCode: practice.ClaimCode, LibraryID: practice.LibraryID}
-		text := practice.Text
-		if len(state.Visits) != 0 {
-			if len(userLines) == 0 {
-				return result, errors.New("请先回答这道练习题")
-			}
-			plan = visit{Turn: turn.number, Action: "finish"}
-			text = "谢谢，这道题练习完毕。"
+		if len(state.Visits) > 0 && len(userLines) == 0 {
+			return result, errors.New("请先回答这道练习题")
 		}
+		plan, text := practice.prompt(len(state.Visits))
+		plan.Turn = turn.number
 		s.mu.Lock()
 		turn.plan = plan
 		s.mu.Unlock()

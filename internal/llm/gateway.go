@@ -73,11 +73,14 @@ func (gateway *Gateway) Call(ctx context.Context, request CallRequest) (CallResu
 					return result, nil
 				}
 				result.JSON, err = validateOutput(model, schema, result.Text())
-				if err == nil || structureRetried {
+				if err == nil || request.NoRetry || structureRetried {
 					return result, err
 				}
 				structureRetried = true
 				continue
+			}
+			if request.NoRetry {
+				return result, requestErr
 			}
 			var callbackErr sentenceError
 			var serviceErr *ProviderError

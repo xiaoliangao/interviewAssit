@@ -1,0 +1,15 @@
+{
+  "version": "graph-v1",
+  "directions": [
+    {"key":"backend","name":"后端开发","aliases":["后端","服务端","服务端开发","后台开发","服务器开发","backend","back end","server side","backend developer","back end developer","backend engineer","back end engineer","server side developer"],"neighbors":["infrastructure","data-engineering","fullstack","test-engineering","systems"],"skills":{"go":2,"java":2,"sql":2,"http":2,"message-queue":1,"linux":1,"data-structures":1}},
+    {"key":"infrastructure","name":"基础架构","aliases":["基础设施","基础架构开发","基础设施开发","云原生","平台工程","运维开发","devops","sre","infrastructure","platform engineering","platform engineer","site reliability","site reliability engineer"],"neighbors":["systems","data-engineering"],"skills":{"go":2,"linux":2,"containers":2,"message-queue":1,"http":1,"sql":1}},
+    {"key":"data-engineering","name":"数据开发","aliases":["数据工程","数仓","数仓开发","数据仓库","大数据开发","数据平台","data engineering","data engineer","data warehouse"],"neighbors":["data-analysis","machine-learning"],"skills":{"data-pipelines":2,"sql":2,"python":2,"message-queue":1,"linux":1}},
+    {"key":"data-analysis","name":"数据分析","aliases":["数据分析师","商业分析","商业数据分析","bi","商业智能","data analysis","data analyst","business intelligence"],"neighbors":["machine-learning","product"],"skills":{"data-analysis":2,"sql":2,"python":1,"product-requirements":1}},
+    {"key":"machine-learning","name":"算法工程","aliases":["算法","算法开发","算法工程师","机器学习","深度学习","机器学习工程","人工智能","推荐算法","搜索算法","计算机视觉","nlp","algorithm","machine learning","computer vision"],"neighbors":["systems"],"skills":{"machine-learning":2,"data-structures":2,"python":2,"cpp":1,"data-analysis":1,"data-pipelines":1}},
+    {"key":"frontend","name":"前端开发","aliases":["前端","web开发","web 开发","web前端","web 前端","小程序开发","frontend","front end","frontend developer","front end developer","frontend engineer","front end engineer"],"neighbors":["fullstack","test-engineering","product"],"skills":{"react":2,"typescript":2,"http":2,"test-automation":1}},
+    {"key":"fullstack","name":"全栈开发","aliases":["全栈","fullstack","full stack"],"neighbors":["test-engineering"],"skills":{"react":2,"typescript":2,"sql":2,"http":2,"go":1,"test-automation":1}},
+    {"key":"systems","name":"系统开发","aliases":["系统软件","系统软件开发","底层开发","嵌入式","嵌入式开发","嵌入式软件","systems software","embedded","embedded software"],"neighbors":["test-engineering"],"skills":{"cpp":2,"linux":2,"data-structures":2,"go":1,"test-automation":1}},
+    {"key":"test-engineering","name":"测试开发","aliases":["测试","软件测试","自动化测试","质量保障","测试工程","质量工程","test","qa","sdet","software testing","test automation","quality assurance","test engineer","software test engineer","qa engineer"],"neighbors":[],"skills":{"test-automation":2,"python":2,"http":1,"sql":1,"typescript":1}},
+    {"key":"product","name":"产品经理","aliases":["产品","产品管理","产品策划","产品设计","产品专员","product","product management","product manager"],"neighbors":[],"skills":{"product-requirements":2,"data-analysis":2,"sql":1,"http":1}}
+  ]
+}

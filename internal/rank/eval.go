@@ -120,7 +120,7 @@ func (s *Service) AddEval(ctx context.Context, input EvalInput) (string, error) 
 			return "", errors.New("评测样例包含未知维度或无效分数")
 		}
 	}
-	row, err := s.latest(ctx, input.JobID, input.TargetID)
+	row, err := s.latest(ctx, input.JobID, input.TargetID, false)
 	if err != nil {
 		return "", err
 	}

@@ -149,7 +149,7 @@ func (b GitHubBinding) Upload(ctx context.Context) (*GitHubRepo, error) {
 	if err != nil {
 		return nil, err
 	}
-	paths, err := chooseFiles("上传项目压缩包", false, []mygo.FileFilter{{Name: "ZIP", Extensions: []string{"zip"}}})
+	paths, err := chooseFiles(ctx, "上传项目压缩包", false, []mygo.FileFilter{{Name: "ZIP", Extensions: []string{"zip"}}})
 	if err != nil || len(paths) == 0 {
 		return nil, err
 	}

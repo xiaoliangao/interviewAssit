@@ -42,7 +42,7 @@
   background: var(--raised);
   color: var(--t1);
   font-weight: 500;
-  box-shadow: 0 0 0 0.5px var(--edge), 0 1px 2px var(--shade);
+  box-shadow: 0 0 0 var(--hair) var(--edge), 0 1px 2px var(--shade);
 }
 .lab .templates {
   display: flex;
@@ -122,7 +122,7 @@
 .lab .pdf .page {
   position: relative;
   width: 100%;
-  box-shadow: 0 0 0 0.5px var(--edge), 0 1px 2px var(--shade);
+  box-shadow: 0 0 0 var(--hair) var(--edge), 0 1px 2px var(--shade);
 }
 .lab .pdf .page.stale {
   opacity: 0.55;
@@ -242,7 +242,7 @@
 }
 .lab .timing tr + tr td,
 .lab .timing tbody tr td {
-  box-shadow: inset 0 0.5px 0 var(--edge);
+  box-shadow: inset 0 var(--hair) 0 var(--edge);
 }
 .lab .timing th:first-child,
 .lab .timing td:first-child,

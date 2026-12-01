@@ -51,7 +51,7 @@ func (p ProfileBinding) DeleteExperience(ctx context.Context, id int64) error {
 
 // AddEvidence 选一个证明材料（压测报告、获奖证书……），存进附件库并作为这条要点的出处。取消返回 false。
 func (p ProfileBinding) AddEvidence(ctx context.Context, claimID int64) (bool, error) {
-	paths, err := chooseFiles("选择证明材料", false, evidenceFilter)
+	paths, err := chooseFiles(ctx, "选择证明材料", false, evidenceFilter)
 	if err != nil || len(paths) == 0 {
 		return false, err
 	}
@@ -80,8 +80,8 @@ func (p ProfileBinding) SetCurrentTarget(ctx context.Context, id int64) error {
 	return p.s.SetCurrentTarget(ctx, id)
 }
 
-func (p ProfileBinding) CreateTarget(ctx context.Context, name string, jobType profile.JobType) (profile.Target, error) {
-	return p.s.CreateTarget(ctx, name, jobType)
+func (p ProfileBinding) CreateTarget(ctx context.Context, name string, jobType profile.JobType, prefs map[string]any) (profile.Target, error) {
+	return p.s.CreateTarget(ctx, name, jobType, prefs)
 }
 
 func (p ProfileBinding) UpdateTarget(ctx context.Context, id int64, edit profile.TargetEdit) error {
@@ -130,7 +130,7 @@ func (p ProfileBinding) AddAttachments(ctx context.Context, kind string) ([]prof
 	if kind == "resume" {
 		filter = []mygo.FileFilter{{Name: "PDF", Extensions: []string{"pdf"}}}
 	}
-	paths, err := chooseFiles("添加附件", true, filter)
+	paths, err := chooseFiles(ctx, "添加附件", true, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -163,6 +163,11 @@ func (p ProfileBinding) RevealAttachment(ctx context.Context, id int64) error {
 	return nil
 }
 
+// AttachmentPreview 附件右侧预览的内容（12-01 加）：PDF、图片读给页面，其他格式返回空。
+func (p ProfileBinding) AttachmentPreview(ctx context.Context, id int64) (profile.AttachmentPreview, error) {
+	return p.s.AttachmentPreview(ctx, id)
+}
+
 // OpenAttachment 用系统默认的程序打开（预览）。
 func (p ProfileBinding) OpenAttachment(ctx context.Context, id int64) error {
 	path, err := p.s.AttachmentPath(ctx, id)
@@ -188,8 +193,10 @@ var evidenceFilter = []mygo.FileFilter{
 	{Name: "文档和图片", Extensions: []string{"pdf", "png", "jpg", "jpeg", "heic", "docx", "xlsx", "pptx", "zip", "txt", "md"}},
 }
 
-func chooseFiles(title string, multiple bool, filters []mygo.FileFilter) ([]string, error) {
-	return mygo.Dialog.Open(mygo.OpenDialogOptions{Title: title, Filters: filters, Multiple: multiple})
+// chooseFiles 在发起调用的窗口上弹出选文件（12-01 改）：不给窗口时 macOS 走 App 级模态，
+// 从页面调用时面板不出现、直接按取消返回，导入简历、添加附件都选不了文件
+func chooseFiles(ctx context.Context, title string, multiple bool, filters []mygo.FileFilter) ([]string, error) {
+	return mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: mygo.CallerWindow(ctx), Title: title, Filters: filters, Multiple: multiple})
 }
 
 // fileTitle 取文件名去掉扩展名，作附件的标题。

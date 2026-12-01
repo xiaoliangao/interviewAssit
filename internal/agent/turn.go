@@ -523,6 +523,9 @@ func (t *turn) saveResponse(ctx context.Context, result llmcall.Result, callErr 
 			t.p.Phase = next
 		} else {
 			t.p.Phase = phaseAfterAnswer
+			if err := m.enqueueTitle(t.p.ResponseID); err != nil {
+				return err
+			}
 		}
 		if err := m.update(statusActive, false); err != nil {
 			return err
@@ -655,6 +658,9 @@ func (t *turn) organize(ctx context.Context) error {
 			if err := m.insertCompaction(compaction); err != nil {
 				return err
 			}
+		} else if _, err := m.insert("event", notice("对话还不长，不需要整理。"), nil, "", "", ""); err != nil {
+			// 手动整理时对话还在保留原文的范围内：给一句说明，免得点了没反应（12-01 加）
+			return err
 		}
 		if len(m.inbox) > 0 {
 			t.p.Phase = phaseBegin

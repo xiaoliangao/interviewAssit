@@ -121,6 +121,8 @@ func main() {
 	mygo.BindAs("DataSettings", DataBinding{appCore})
 	mygo.BindAs("Memories", Memories{appCore.Memory})
 	mygo.BindAs("Profile", ProfileBinding{appCore.Profile})
+	mygo.BindAs("Ability", AbilityBinding{appCore})
+	mygo.BindAs("Recommendations", RecommendationsBinding{appCore.Recommend})
 	mygo.BindAs("Intake", IntakeBinding{appCore.Intake})
 	mygo.BindAs("Background", Background{appCore.Queue})
 	mygo.BindAs("Jobs", JobsBinding{appCore})

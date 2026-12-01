@@ -6,9 +6,11 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"time"
 
 	"cv/internal/browser"
 	"cv/internal/store"
+	"cv/pagescripts"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -54,6 +56,9 @@ type tab struct {
 	page    browser.Page
 	title   string
 	loading bool
+	// width 是这一页量出来放不下时的排版宽度（CSS 像素），0 表示按基准缩放就放得下；每次换页清零重量。
+	width   float64
+	measure int // 量宽度的轮次，窗口拖动时只认最后一次
 }
 
 type Host struct {
@@ -156,6 +161,7 @@ func (h *Host) SetSlot(rect Rect) error {
 			h.slot = rect
 			if t := h.tabs[h.active]; t != nil {
 				h.fit(t)
+				h.measureLater(t, 300*time.Millisecond)
 			}
 			h.win.Invalidate()
 			err = nil
@@ -304,6 +310,7 @@ func (h *Host) openTab(site Site, address string, before func(*tab) error) error
 		p.OnWillNavigate(func(event *mygo.NavigateEvent) {
 			if browser.ValidateURL(event.URL, h.deps.TestMode) == nil {
 				t.loading = true
+				t.width = 0
 				h.changed()
 			}
 		})
@@ -311,6 +318,9 @@ func (h *Host) openTab(site Site, address string, before func(*tab) error) error
 		finished := func() {
 			t.loading = false
 			h.changed()
+			// 有的页面加载完还在补内容，过一会儿再量一次
+			h.measureLater(t, 0)
+			h.measureLater(t, 1500*time.Millisecond)
 		}
 		p.OnDidFinishLoad(finished)
 		p.OnDidFailLoad(func(*mygo.LoadError) { finished() })
@@ -437,19 +447,64 @@ func (h *Host) DebugViews() (chrome, site *mygo.WebView, slot Rect) {
 	return chrome, site, slot
 }
 
-// 站点页面按站点区域的宽度等比缩小：大多数招聘网站按 1080 左右的桌面宽度排版，区域窄了（开着填表面板、
-// 窗口拉小）右边会被切掉，又不好横着滚。窄于 fitWidth 时缩到刚好放下，最小 60%，再小字就看不清了。
+// 站点页面按站点区域的宽度等比缩放（12-01 改，BRW-17）：国内招聘网站大多按 1200～1280 的桌面宽度排版，
+// 区域比这窄时右边会被切掉，又不好横着滚。所以先按「区域宽 ÷ 1280」等比缩小，窗口一变就跟着变；
+// 页面加载完再量实际排版宽度，还放不下就缩到刚好放下。最小 50%，再小字就看不清了；最大 100%，不放大。
 // 用的是网页视图自己的缩放（和 Safari 的 ⌘−一样），不动页面里的任何东西。
 const (
-	fitWidth = 1080.0
-	minZoom  = 0.6
+	fitWidth = 1280.0
+	minZoom  = 0.5
 )
 
 func fitZoom(slotWidth float64) float64 {
-	if slotWidth <= 0 || slotWidth >= fitWidth {
+	return zoomFor(slotWidth, fitWidth)
+}
+
+// zoomFor：宽 layout 的页面放进宽 slotWidth 的区域要缩到多少，取两位小数，夹在 minZoom 和 1 之间。
+func zoomFor(slotWidth, layout float64) float64 {
+	if slotWidth <= 0 || layout <= 0 || slotWidth >= layout {
 		return 1
 	}
-	return max(minZoom, math.Round(slotWidth/fitWidth*100)/100)
+	return max(minZoom, math.Floor(slotWidth/layout*100)/100)
+}
+
+// tabZoom：基准缩放，量出来放不下的页面再按它的实际宽度缩小。
+func tabZoom(slotWidth, measured float64) float64 {
+	z := fitZoom(slotWidth)
+	if measured > 0 {
+		z = min(z, zoomFor(slotWidth, measured))
+	}
+	return z
+}
+
+// measureLater 过 delay 以后量一次当前页面的排版宽度；放不下就记下宽度、重新定缩放。
+// 量的脚本只读尺寸（pagescripts/page/layout-width.js），在隔离环境里跑，不经过平台限频。
+func (h *Host) measureLater(t *tab, delay time.Duration) {
+	t.measure++
+	round := t.measure
+	time.AfterFunc(delay, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		script := pagescripts.Script("page/layout-width")
+		raw, err := t.page.Eval(ctx, "", script.Body, nil)
+		var size struct {
+			Scroll float64 `json:"scroll"`
+			View   float64 `json:"view"`
+		}
+		if err != nil || script.Decode(raw, &size) != nil {
+			return
+		}
+		mygo.RunOnMain(func() {
+			if t.measure != round || h.tabs[h.active] != t {
+				return
+			}
+			// 多出几个像素多半是滚动条或取整，不算放不下
+			if size.Scroll > size.View+4 {
+				t.width = size.Scroll
+			}
+			h.fit(t)
+		})
+	})
 }
 
 // fit 在主线程调用：按当前站点区域给这个站点视图定缩放，没变就不动。
@@ -457,7 +512,7 @@ func (h *Host) fit(t *tab) {
 	if t == nil || t.view == nil || t.view.IsDestroyed() || !h.slot.visible() {
 		return
 	}
-	want := fitZoom(h.slot.Width)
+	want := tabZoom(h.slot.Width, t.width)
 	if page := t.view.Page(); math.Abs(page.ZoomFactor()-want) > 0.005 {
 		page.SetZoomFactor(want)
 	}

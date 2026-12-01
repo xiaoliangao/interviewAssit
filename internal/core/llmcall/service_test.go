@@ -228,14 +228,21 @@ func TestCallOrderRedactionAndAccounting(t *testing.T) {
 	must(t, err)
 	view, err := app.s.Settings().View(ctx)
 	must(t, err)
-	if view.MonthlyCalls != 2 || len(view.Tasks) != 18 ||
+	if view.MonthlyCalls != 2 || len(view.Tasks) != 22 ||
 		view.Main != mainModel {
 		t.Fatalf("设置页调用次数或任务列表错误 %+v", view)
 	}
+	var draftLabel string
 	for _, row := range view.Tasks {
 		if row.Task == llm.TaskReadWeb && row.MonthlyCalls != 2 {
 			t.Fatalf("读网页的调用次数错误 %+v", row)
 		}
+		if row.Task == llm.TaskAbilityDraft {
+			draftLabel = row.Label
+		}
+	}
+	if draftLabel != "起草能力标准" {
+		t.Fatalf("能力起草任务显示名 = %q", draftLabel)
 	}
 }
 

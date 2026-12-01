@@ -1,4 +1,4 @@
-// 助手浮窗（AGT-28）：点右下角的朵朵（Launcher.tsx）、⌘J 或侧栏「助手」打开，浮在朵朵那一角，不占栏宽；对话记录也在浮窗里。
+// 助手浮窗（AGT-28）：点右下角的 Xy（Launcher.tsx）、⌘J 或侧栏「助手」打开，浮在 Xy 那一角，不占栏宽；对话记录也在浮窗里。
 // Esc 收起。
 // 标题栏右边：对话记录、新对话、放大 / 还原、收起（收起后对话还在，再打开接着聊）。
 // 消息和粘贴外部内容的版式照原型第三轮方案 B（r3/panel）和第十轮（r10/agent-paste）。
@@ -9,6 +9,7 @@ import {
   Check,
   ChevronRight,
   CircleSlash,
+  FoldVertical,
   Clipboard,
   History,
   LoaderCircle,
@@ -28,7 +29,9 @@ import {
   useState,
 } from "react";
 import { useNavigate } from "react-router";
+import { ConfirmButton } from "@/components/confirm-button";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,7 +42,7 @@ import { useShell } from "@/app/shell-state";
 import { ResizeHandle } from "@/components/resize-handle";
 import { cn } from "@/lib/utils";
 import { ScoreRing } from "@/components/score-ring";
-import { Agenda, Assistant, events, Inbox, Memories, Web } from "@/mygo";
+import { Agenda, Assistant, type Conversation, events, Inbox, Memories, Web } from "@/mygo";
 import {
   type ExternalBlock,
   type ImportedJob,
@@ -47,18 +50,26 @@ import {
   type SendMode,
   toItems,
 } from "./data";
+import { message } from "@/pages/profile/catalog";
+import { Markdown } from "./Markdown";
+
+// 插话的修饰键：Windows 上是 Ctrl
+const MOD = /Windows/.test(navigator.userAgent) ? "Ctrl " : "⌘";
 
 // 粘贴超过这个长度或行数就当成外部内容（JD、邮件、聊天记录），不算你写的话
 const EXTERNAL_MIN_CHARS = 100;
 const EXTERNAL_MIN_LINES = 3;
 
-// 空对话时给几个能直接问的问题，点一下填进输入框（不直接发，发不发你定）
-const SUGGESTIONS = [
-  "本周有哪些面试安排",
-  "哪些投递超过一周未回复",
-  "最近收集了哪些新岗位",
-  "本月模型调用了多少次",
-  "后台正在运行哪些任务",
+// 空对话的推荐问题（AGT-33，12-01 改）：后端按当前方向的记忆和现状生成，有缓存；还没生成好时按现状用规则挑。
+// 点一下填进输入框（不直接发，发不发你定）。资料、方向、岗位、投递、面试、记忆变了都重取，后端据此判断要不要重新生成。
+const SUGGESTION_TABLES = [
+  "assistant_suggestions",
+  "claims",
+  "targets",
+  "jobs",
+  "applications",
+  "interviews",
+  "memories",
 ];
 
 export function AssistantPanel({ open }: { open: boolean }) {
@@ -66,6 +77,8 @@ export function AssistantPanel({ open }: { open: boolean }) {
   const client = useQueryClient();
   const [conversationId, setConversationId] = useState<number>();
   const [showHistory, setShowHistory] = useState(false);
+  // 「整理对话」（AGT-17 的手动入口）：输入框上方展开一行，可以附一句重点
+  const [organizing, setOrganizing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [fill, setFill] = useState<{ text: string; at: number }>();
   const side = shell.launcher.side;
@@ -84,6 +97,12 @@ export function AssistantPanel({ open }: { open: boolean }) {
   });
   const busy = conversation.data?.conversation.status === "active";
   const items = conversation.data ? toItems(conversation.data) : [];
+  const suggestions = useQuery({
+    queryKey: ["assistant_suggestions"],
+    queryFn: () => Assistant.suggestions(),
+    meta: { tables: SUGGESTION_TABLES },
+    enabled: open && !showHistory && items.length === 0,
+  });
   // 先落库再推：收到记录或状态就从库里重取这段对话
   useEffect(() => {
     const refresh = (id: number) =>
@@ -108,7 +127,7 @@ export function AssistantPanel({ open }: { open: boolean }) {
   return (
     <aside
       className={cn(
-        "panel-in absolute bottom-4 z-30 flex min-h-0 flex-col overflow-hidden rounded-2xl bg-raised shadow-[0_16px_40px_var(--shade),0_0_0_0.5px_var(--edge)]",
+        "panel-in absolute bottom-4 z-30 flex min-h-0 flex-col overflow-hidden rounded-2xl bg-raised shadow-[0_16px_40px_var(--shade),0_0_0_var(--hair)_var(--edge)]",
         // 开在呼出按钮那一边
         side === "left"
           ? "left-4 origin-bottom-left"
@@ -152,7 +171,7 @@ export function AssistantPanel({ open }: { open: boolean }) {
         <span className="ml-1 min-w-0 flex-1 truncate font-semibold">
           {showHistory
             ? "对话记录"
-            : (conversation.data?.conversation.title ?? "朵朵")}
+            : (conversation.data?.conversation.title ?? "Xy")}
         </span>
         <Button
           variant="icon"
@@ -164,6 +183,19 @@ export function AssistantPanel({ open }: { open: boolean }) {
         >
           <History />
         </Button>
+        {!showHistory && conversationId !== undefined && items.length > 0 && (
+          <Button
+            variant="icon"
+            className={cn(organizing && "bg-sel text-t1")}
+            aria-label="整理对话"
+            title="整理对话"
+            aria-pressed={organizing}
+            disabled={busy}
+            onClick={() => setOrganizing((v) => !v)}
+          >
+            <FoldVertical />
+          </Button>
+        )}
         <Button
           variant="icon"
           aria-label="新对话"
@@ -199,12 +231,15 @@ export function AssistantPanel({ open }: { open: boolean }) {
             setConversationId(id);
             setShowHistory(false);
           }}
+          onDeleted={(id) => {
+            if (id === conversationId) setConversationId(undefined);
+          }}
         />
       ) : (
         <>
           {items.length === 0 ? (
             <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 pt-2 pb-4">
-              {SUGGESTIONS.map((q) => (
+              {(suggestions.data ?? []).map((q) => (
                 <button
                   key={q}
                   type="button"
@@ -216,7 +251,10 @@ export function AssistantPanel({ open }: { open: boolean }) {
               ))}
             </div>
           ) : (
-            <Thread items={items} />
+            <Thread items={items} compacting={conversation.data?.compacting ?? false} />
+          )}
+          {organizing && conversationId !== undefined && !busy && (
+            <OrganizeBar id={conversationId} onClose={() => setOrganizing(false)} />
           )}
           <Composer
             key={conversationId ?? "new"}
@@ -254,32 +292,92 @@ export function AssistantPanel({ open }: { open: boolean }) {
   );
 }
 
-function HistoryList({ onPick }: { onPick: (id: number) => void }) {
+// 对话记录（AGT-31、32）：标题是第一轮回答后自动起的；行末「删除」悬停才出现，点一下变「确认删除」，再点才删。
+// 正在回答的先停下再删；删的是当前这段就回到新对话。
+function HistoryList({
+  onPick,
+  onDeleted,
+}: {
+  onPick: (id: number) => void;
+  onDeleted: (id: number) => void;
+}) {
+  const client = useQueryClient();
+  const [armed, setArmed] = useState<number>();
+  const [error, setError] = useState<string>();
   const list = useQuery({
     queryKey: ["conversations"],
     queryFn: () => Assistant.list(),
     meta: { tables: ["conversations"] },
   });
   const rows = list.data ?? [];
+  const remove = async (c: Conversation) => {
+    setError(undefined);
+    try {
+      if (c.status === "active") await Assistant.stop(c.id);
+      // 停下后后台任务要一会儿才退出，第一轮后的命名也可能还在跑：「正在进行」时稍等重试，最多约 5 秒
+      for (let i = 0; ; i++) {
+        try {
+          await Assistant.delete(c.id);
+          break;
+        } catch (e) {
+          if (i >= 16 || !message(e).includes("正在进行")) throw e;
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      }
+      onDeleted(c.id);
+      await client.invalidateQueries({ queryKey: ["conversations"] });
+    } catch (e) {
+      setError(message(e));
+    }
+  };
   if (rows.length === 0)
     return (
       <div className="grid flex-1 place-items-center text-t2">没有对话记录</div>
     );
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 pb-3">
-      {rows.map((c) => (
-        <button
-          key={c.id}
-          type="button"
-          onClick={() => onPick(c.id)}
-          className="flex h-9 items-center justify-between gap-3 rounded-lg px-3 text-left outline-none transition-colors duration-120 ease-ui hover:bg-hover focus-visible:outline-2 focus-visible:outline-t1"
-        >
-          <span className="truncate">{c.title}</span>
-          <span className="num flex-none text-xs leading-4 text-t2">
-            {formatDay(c.updated_at)}
-          </span>
-        </button>
-      ))}
+      {error && <p className="m-0 px-3 py-1 text-seal">{error}</p>}
+      {rows.map((c) => {
+        const holding = armed === c.id;
+        return (
+          <div
+            key={c.id}
+            data-conversation={c.id}
+            className="group flex h-9 flex-none items-center rounded-lg transition-colors duration-120 ease-ui focus-within:bg-hover hover:bg-hover"
+          >
+            <button
+              type="button"
+              onClick={() => onPick(c.id)}
+              className="flex h-full min-w-0 flex-1 items-center justify-between gap-3 rounded-lg px-3 text-left outline-none focus-visible:outline-2 focus-visible:outline-t1"
+            >
+              <span className="truncate">{c.title}</span>
+              <span
+                className={cn(
+                  "num flex-none text-xs leading-4 text-t2",
+                  holding ? "hidden" : "group-focus-within:hidden group-hover:hidden",
+                )}
+              >
+                {formatDay(c.updated_at)}
+              </span>
+            </button>
+            <div
+              className={cn(
+                "flex-none pr-1",
+                holding ? "block" : "hidden group-focus-within:block group-hover:block",
+              )}
+            >
+              <ConfirmButton
+                size="sm"
+                variant="text"
+                label="删除"
+                armedLabel="确认删除"
+                onArmedChange={(on) => setArmed(on ? c.id : undefined)}
+                onConfirm={() => remove(c)}
+              />
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -289,18 +387,25 @@ function formatDay(ms: number) {
   return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function Thread({ items }: { items: ItemView[] }) {
+function Thread({ items, compacting }: { items: ItemView[]; compacting: boolean }) {
   const end = useRef<HTMLDivElement>(null);
   // 新记录进来滚到底。用块体：较新的 Chromium 里 scrollIntoView 返回 Promise，不能当清理函数返回
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [items.length]);
+  }, [items.length, compacting]);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
       <div className="mt-auto flex flex-col gap-6 py-4">
         {items.map((item) => (
           <Item key={item.key} item={item} />
         ))}
+        {compacting && (
+          // 自动压缩或「整理对话」进行中（12-01 加）：完成后变成「以上对话已整理」那条分隔线
+          <div className="flex items-center justify-center gap-1.5 text-xs leading-4 text-t2">
+            <LoaderCircle className="size-3.5 animate-spin stroke-[1.5]" />
+            正在整理较早的对话
+          </div>
+        )}
         <div ref={end} />
       </div>
     </div>
@@ -392,8 +497,8 @@ function Item({ item }: { item: ItemView }) {
     case "assistant":
       return (
         <div>
-          <div className="whitespace-pre-wrap text-pretty select-text">
-            <WithCitations text={item.text} />
+          <div className="select-text">
+            <Markdown text={item.text} cite={(id) => <CitationChip id={id} />} />
           </div>
           {item.hits && <Hits jobs={item.hits} />}
           {item.memories && <UsedMemories ids={item.memories} />}
@@ -411,7 +516,10 @@ function Item({ item }: { item: ItemView }) {
             {toolIcon[item.state]}
           </span>
           <span className="flex min-w-0 justify-between gap-2">
-            <span className="truncate">{item.label}</span>
+            {/* 失败的写明「未成功」（12-01 加）：只有 ✕ 时容易看成「不能改」 */}
+            <span className="truncate">
+              {item.state === "error" ? `${item.label}未成功` : item.label}
+            </span>
             {item.count != null && (
               <span className="num text-xs leading-5">{item.count}</span>
             )}
@@ -430,10 +538,83 @@ function Item({ item }: { item: ItemView }) {
     case "proposal":
       return <ProposalCard id={item.proposalId} />;
     case "divider":
-      return (
+      return item.detail ? (
+        <Summary text={item.text} detail={item.detail} />
+      ) : (
         <div className="text-center text-xs leading-4 text-t2">{item.text}</div>
       );
   }
+}
+
+// 「以上对话已整理」：点开看压缩摘要（目标、要求、进展、已定的事、下一步、涉及的记录），默认收着
+function Summary({ text, detail }: { text: string; detail: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col items-center">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex h-6 items-center gap-1 rounded-md text-xs text-t2 outline-none hover:text-t1 focus-visible:outline-2 focus-visible:outline-t1"
+      >
+        <ChevronRight
+          className={cn("size-3.5 stroke-[1.5] transition-transform duration-120 ease-ui", open && "rotate-90")}
+        />
+        {text}
+      </button>
+      {open && (
+        <div className="mt-2 w-full rounded-xl bg-fill px-4 py-3 text-xs leading-5 text-t2 select-text">
+          <Markdown text={detail} cite={() => null} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 「整理对话」那一行：重点可以不填；点「整理」后后台把较早的对话总结成摘要
+function OrganizeBar({ id, onClose }: { id: number; onClose: () => void }) {
+  const client = useQueryClient();
+  const [focus, setFocus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const run = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await Assistant.organize(id, focus.trim());
+      await client.invalidateQueries({ queryKey: ["conversations", id] });
+      onClose();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-none flex-col gap-1 px-4 pb-2">
+      <div className="flex items-center gap-2">
+        <Input
+          aria-label="整理的重点"
+          placeholder="重点"
+          value={focus}
+          autoFocus
+          onChange={(e) => setFocus(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) void run();
+            if (e.key === "Escape") onClose();
+          }}
+          className="min-w-0 flex-1"
+        />
+        <Button size="sm" variant="primary" disabled={busy} onClick={() => void run()}>
+          整理
+        </Button>
+        <Button size="sm" variant="text" onClick={onClose}>
+          取消
+        </Button>
+      </div>
+      {error && <p className="m-0 text-xs leading-4 text-seal">{error}</p>}
+    </div>
+  );
 }
 
 // 确认卡片：对话里和「待处理」里是同一张（AGT-24），处理走同一套接口；要改条目去「待处理」。
@@ -527,7 +708,7 @@ function ExternalCard({
   return (
     <div
       className={cn(
-        "w-full max-w-[352px] rounded-2xl bg-raised px-4 py-3 shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_var(--shade)]",
+        "w-full max-w-[352px] rounded-2xl bg-raised px-4 py-3 shadow-[0_0_0_var(--hair)_var(--edge),0_1px_2px_var(--shade)]",
         className,
       )}
     >
@@ -614,7 +795,8 @@ function Composer({
       return;
     e.preventDefault();
     if (!busy) void submit("send");
-    else void submit(e.metaKey ? "interrupt" : "append");
+    // 插话：macOS 是 ⌘回车，Windows 是 Ctrl+回车（12-01 补：原来只认 ⌘，Windows 上按不出插话）
+    else void submit(e.metaKey || e.ctrlKey ? "interrupt" : "append");
   };
 
   // 截图：在本机识别成文字，按外部内容处理（PRG-16）；图片本身不留存、不发出
@@ -755,10 +937,11 @@ function Composer({
         )}
       </div>
       {busy && (
-        <div className="flex gap-5 px-4 pt-2 text-xs leading-4 text-t2">
-          <Key keys="回车" label="追加 · 本轮结束后发送" on />
-          <Key keys="⌘ 回车" label="插话" />
-          <Key keys="⇧ 回车" label="换行" />
+        // 三组都不许折断（12-01 改：原来 400 宽的浮窗里被挤成一字一行）；按键用符号，比「回车」窄
+        <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 pt-2 text-xs leading-4 text-t2">
+          <Key keys="↩" label="本轮结束后发送" on />
+          <Key keys={`${MOD}↩`} label="插话" />
+          <Key keys="⇧↩" label="换行" />
         </div>
       )}
       {error && (
@@ -778,13 +961,13 @@ function Key({
   on?: boolean;
 }) {
   return (
-    <span className={cn("inline-flex items-center gap-1.5", on && "text-t1")}>
+    <span className={cn("inline-flex flex-none items-center gap-1.5 whitespace-nowrap", on && "text-t1")}>
       <kbd
         className={cn(
-          "rounded px-1.5 font-mono text-[11px] leading-4 font-medium",
+          "rounded px-1.5 font-sans text-[11px] leading-4 font-medium",
           on
             ? "bg-t1 text-on-ink"
-            : "bg-fill text-t1 shadow-[inset_0_-0.5px_0_var(--edge)]",
+            : "bg-fill text-t1 shadow-[inset_0_calc(var(--hair)*-1)_0_var(--edge)]",
         )}
       >
         {keys}
@@ -823,19 +1006,6 @@ function Hits({ jobs }: { jobs: ImportedJob[] }) {
 }
 
 // 回答里的「引用 #42」：点开看网页原文摘录和链接（摘录只在界面上，不回到助手）
-function WithCitations({ text }: { text: string }) {
-  const parts = text.split(/(引用 ?#\d+)/);
-  if (parts.length === 1) return <>{text}</>;
-  return (
-    <>
-      {parts.map((p, i) => {
-        const m = /^引用 ?#(\d+)$/.exec(p);
-        return m ? <CitationChip key={i} id={Number(m[1])} /> : p;
-      })}
-    </>
-  );
-}
-
 function CitationChip({ id }: { id: number }) {
   const [open, setOpen] = useState(false);
   const cite = useQuery({

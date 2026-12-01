@@ -21,6 +21,8 @@ const (
 	OffersList         = "offers.list"
 	MailRecent         = "mail.recent"
 	ProfileClaims      = "profile.claims"
+	AbilityGet         = "ability.get"
+	TargetsRecommend   = "targets.recommend"
 	UsageSummary       = "usage.summary"
 	TasksList          = "tasks.list"
 	GuideRead          = "guide.read"
@@ -37,7 +39,7 @@ func ToolNames() []string {
 	return []string{
 		JobsSearch, JobsGet, WebSearch, WebFetch, JobsImport, JobsCollect, RankScore,
 		ApplicationsAdd, ResumeTailor, ApplyStart, OutreachGreet, AppsList, AppsGet,
-		InterviewsList, OffersList, MailRecent, ProfileClaims, UsageSummary, TasksList, GuideRead,
+		InterviewsList, OffersList, MailRecent, ProfileClaims, AbilityGet, TargetsRecommend, UsageSummary, TasksList, GuideRead,
 		MemorySearch, MemoryRead, ProposeChange, ProposeApplication, ProposeProgress, ScheduleCreate,
 	}
 }

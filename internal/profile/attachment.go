@@ -294,6 +294,65 @@ func (s *Service) AttachmentPath(ctx context.Context, id int64) (string, error) 
 	return path, err
 }
 
+// AttachmentPreview 是附件右侧预览的内容（12-01 加）。Kind 为空表示这种文件不预览，界面照旧显示「打开」。
+type AttachmentPreview struct {
+	Kind string `json:"kind,omitempty"` // pdf、image
+	Mime string `json:"mime,omitempty"`
+	Data []byte `json:"data,omitempty"`
+}
+
+// maxPreviewSize 以内的 PDF、图片才读给页面；更大的照旧用「打开」
+const maxPreviewSize = 20 << 20
+
+var previewTypes = map[string]AttachmentPreview{
+	".pdf":  {Kind: "pdf", Mime: "application/pdf"},
+	".png":  {Kind: "image", Mime: "image/png"},
+	".jpg":  {Kind: "image", Mime: "image/jpeg"},
+	".jpeg": {Kind: "image", Mime: "image/jpeg"},
+	".heic": {Kind: "image", Mime: "image/heic"},
+}
+
+// AttachmentPreview 读出能在右侧预览的附件：PDF 和常见图片、20 MB 以内。和 AttachmentPath 一样只读附件库里的普通文件；
+// 内容只给本机页面，不经过模型。
+func (s *Service) AttachmentPreview(ctx context.Context, id int64) (AttachmentPreview, error) {
+	root, err := os.OpenRoot(s.db.Layout.Attachments)
+	if err != nil {
+		return AttachmentPreview{}, errAttachmentDir
+	}
+	defer root.Close()
+	var rel string
+	err = s.read(ctx, func(q *sqlitegen.Queries) error {
+		row, err := q.ProfileAttachment(ctx, id)
+		if err != nil {
+			return err
+		}
+		rel, err = s.localAttachmentPath(row.Path)
+		return err
+	})
+	if err != nil {
+		return AttachmentPreview{}, err
+	}
+	preview, ok := previewTypes[strings.ToLower(filepath.Ext(rel))]
+	if !ok {
+		return AttachmentPreview{}, nil
+	}
+	info, err := regularAttachment(root, rel)
+	if err != nil {
+		return AttachmentPreview{}, errAttachmentFile
+	}
+	if info.Size() > maxPreviewSize {
+		return AttachmentPreview{}, nil
+	}
+	preview.Data, err = root.ReadFile(rel)
+	if err != nil {
+		return AttachmentPreview{}, errAttachmentFile
+	}
+	if preview.Kind == "pdf" && !strings.HasPrefix(string(preview.Data[:min(len(preview.Data), 5)]), "%PDF-") {
+		return AttachmentPreview{}, nil
+	}
+	return preview, nil
+}
+
 func (s *Service) RenameAttachment(ctx context.Context, id int64, title string) error {
 	title = strings.TrimSpace(title)
 	if title == "" {

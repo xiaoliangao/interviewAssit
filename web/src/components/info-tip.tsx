@@ -47,7 +47,7 @@ export function InfoTip({
       {open && (
         <div
           role="dialog"
-          className="absolute top-7 left-0 z-20 w-80 rounded-xl bg-raised p-4 font-normal shadow-[0_16px_40px_var(--shade),0_0_0_0.5px_var(--edge)]"
+          className="absolute top-7 left-0 z-20 w-80 rounded-xl bg-raised p-4 font-normal shadow-[0_16px_40px_var(--shade),0_0_0_var(--hair)_var(--edge)]"
         >
           <div className="font-semibold">{title}</div>
           <ol className="m-0 mt-2 flex list-decimal flex-col gap-1 pl-5">

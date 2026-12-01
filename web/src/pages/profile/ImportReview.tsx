@@ -320,7 +320,7 @@ function Original({
 
   return (
     <div className="min-h-0 overflow-y-auto bg-fill px-8 pt-4 pb-8">
-      <div className="mx-auto min-h-[620px] max-w-[560px] rounded bg-bg px-9 py-8 text-xs leading-5 whitespace-pre-wrap shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_var(--shade)]">
+      <div className="mx-auto min-h-[620px] max-w-[560px] rounded bg-bg px-9 py-8 text-xs leading-5 whitespace-pre-wrap shadow-[0_0_0_var(--hair)_var(--edge),0_1px_2px_var(--shade)]">
         {parts.map((p, n) =>
           p.item ? (
             <mark

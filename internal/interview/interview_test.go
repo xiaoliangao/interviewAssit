@@ -172,14 +172,21 @@ func TestBriefSourcesConsistencyAndRecap(t *testing.T) {
 		if req.Call.Task != llm.TaskBrief || req.Call.OutputSchema == nil {
 			t.Fatalf("brief request = %+v", req.Call)
 		}
+		if strings.Contains(req.Call.Messages[0].Parts[0].Text, "分阶段增加并发") {
+			t.Fatal("备面简报收到了能力评级专用的真实回答")
+		}
 		return modelJSON(`{"deep_dives":[{"claim_code":"E05","question":"怎样压测？","why":"岗位需要"},{"claim_code":"E09","question":"课程是什么？","why":"简历核对"},{"claim_code":"E99","question":"不存在的要点","why":"丢弃"}]}`), nil
 	}, nil)
 
 	old := h.saveSnapshot(t, 2, "uploaded", "E05 2025.05 负责 Redis 压测 2k QPS")
 	h.saveSnapshot(t, 1, "uploaded", "E05 2025.06 负责 Redis 压测 2k QPS")
 	current := h.saveSnapshot(t, 1, "uploaded", "E05 2025.07 参与 Redis 压测 3k QPS，峰值 4k QPS\nE07 参与服务回切，p99 下降到 15ms")
-	if err := h.service.SaveRecap(ctx, 30, followup.Recap{Asked: []string{"如何压测？"}, Revealed: "下一轮看验证"}); err != nil {
+	if err := h.service.SaveRecap(ctx, 30, followup.Recap{Asked: []string{"如何压测？"}, Revealed: "下一轮看验证",
+		Answers: []followup.RecapAnswer{{AskedIndex: 0, Answer: "分阶段增加并发"}}}); err != nil {
 		t.Fatal(err)
+	}
+	if recap, err := h.service.Recap(ctx, 30); err != nil || recap == nil || len(recap.Answers) != 1 || recap.Answers[0].Answer != "分阶段增加并发" {
+		t.Fatalf("速记补录的答法未保存：%+v，%v", recap, err)
 	}
 	dispatch := func(application int64) *Brief {
 		t.Helper()
@@ -285,10 +292,10 @@ func TestTextMockReviewAndPractice(t *testing.T) {
 			default:
 				return llmcall.Result{}, emitScript(req, "【- finish 0】\n", "练习结束。")
 			}
-		case "debrief-v1":
+		case "debrief-v2":
 			return modelJSON(`{
 				"experiences":[{"experience_id":1,"status":"回答含糊","gap":"没有说明压测时长"},{"experience_id":2,"status":"回答清晰","gap":""}],
-				"questions":[{"index":0,"gap":"没有说明压测时长","weak":true},{"index":1,"gap":"","weak":false}],
+				"questions":[{"index":0,"gap":"没有说明压测时长","weak":true,"answer_verdict":"unassessed","answer_quote":""},{"index":1,"gap":"","weak":false,"answer_verdict":"unassessed","answer_quote":""}],
 				"facts":[{"claim_code":"E05","title":"峰值吞吐","quote":"峰值测到了 4k QPS"},{"claim_code":"E05","title":"捏造的数字","quote":"9k QPS"}]
 			}`), nil
 		default:
@@ -649,7 +656,7 @@ func TestPracticeQuestion(t *testing.T) {
 		if req.Call.Task != llm.TaskDebrief {
 			t.Fatalf("practice asked the model for a question: %s", req.Call.Task)
 		}
-		return modelJSON(`{"experiences":[],"questions":[{"index":0,"gap":"缺少验证方法","weak":true}],"facts":[]}`), nil
+		return modelJSON(`{"experiences":[],"questions":[{"index":0,"gap":"缺少验证方法","weak":true,"answer_verdict":"unassessed","answer_quote":""}],"facts":[]}`), nil
 	}, nil)
 	ctx := t.Context()
 	questions := library.New(library.Deps{DB: h.db})

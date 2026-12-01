@@ -1,0 +1,10 @@
+{
+  "type":"object","additionalProperties":false,"required":["candidates"],
+  "properties":{"candidates":{"type":"array","maxItems":12,"items":{
+    "type":"object","additionalProperties":false,"required":["cluster_id","name_ref"],
+    "properties":{
+      "cluster_id":{"type":"string","pattern":"^G[1-9][0-9]*$"},
+      "name_ref":{"type":"string","pattern":"^[TP][1-9][0-9]*$"}
+    }
+  }}}
+}

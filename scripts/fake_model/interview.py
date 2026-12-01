@@ -185,7 +185,11 @@ def debrief(data):
     for question in questions:
         answer = question.get("answer", "")
         gap = answer_gap(answer)
-        reports.append({"index": question["index"], "gap": gap, "weak": bool(gap)})
+        reports.append({
+            "index": question["index"], "gap": gap, "weak": bool(gap),
+            "answer_verdict": ("partial" if gap else "correct") if answer.strip() else "unassessed",
+            "answer_quote": answer.strip()[:400],
+        })
         exp = question.get("experience_id")
         by_experience.setdefault(exp, []).append(gap)
 

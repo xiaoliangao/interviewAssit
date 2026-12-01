@@ -69,6 +69,8 @@ var modelTasks = []modelTask{
 	{llm.TaskInterviewNotes, "面经提炼"},
 	{llm.TaskGreeting, "招呼语"},
 	{llm.TaskAssessment, "能力评估"},
+	{llm.TaskAbilityDraft, "起草能力标准"},
+	{llm.TaskTargetRecommend, "整理相关方向"},
 	{llm.TaskGitHubEvidence, "GitHub 要点提取"},
 	{llm.TaskInterviewer, "面试官"},
 	{llm.TaskApplier, "网申助手"},
@@ -77,7 +79,18 @@ var modelTasks = []modelTask{
 	{llm.TaskResumeReview, "简历审稿"},
 	{llm.TaskDebrief, "复盘"},
 	{llm.TaskAssistant, "助手"},
+	{llm.TaskAssistantTitle, "助手·命名"},
+	{llm.TaskAssistantSuggest, "助手·推荐问题"},
 	{llm.TaskAgentCompact, "压缩对话"},
+}
+
+func (s *Service) HasModelForTask(ctx context.Context, task llm.Task) (bool, error) {
+	routing, err := s.readRouting(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, _, err = routing.Resolve(task)
+	return err == nil, nil
 }
 
 // TaskLabel 是设置里给任务起的名字（「解析岗位描述」「助手」……）；不在模型任务表里的返回空串。

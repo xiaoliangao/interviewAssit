@@ -20,6 +20,9 @@ import (
 
 const currentTargetKey = "profile.current_target"
 const CardTarget = "change.target"
+const CardCreateTarget = "create.target"
+
+var errDuplicateTarget = errors.New("已有同名求职方向，请修改现有方向")
 
 type Target struct {
 	ID        int64          `json:"id"`
@@ -73,15 +76,39 @@ func validatePrefs(jobType JobType, input map[string]any) (map[string]any, error
 	}
 	fields := fieldsFor(jobType)
 	for _, key := range slices.Sorted(maps.Keys(prefs)) {
+		// 报错写明是哪个字段、可用哪些、该是什么格式（12-01 改）：助手按报错改卡片，原来只说「不支持的字段」，
+		// 模型把 cities 写成 city 后连发三次同样的卡片
 		field, ok := fields[key]
 		if !ok {
-			return nil, errors.New("包含当前求职类型不支持的字段")
+			return nil, fmt.Errorf("不支持字段 %s；这种求职类型可用的字段：%s", key, strings.Join(slices.Sorted(maps.Keys(fields)), "、"))
 		}
 		if !validPrefValue(field, prefs[key]) {
-			return nil, fmt.Errorf("「%s」的格式无效", field.Label)
+			return nil, fmt.Errorf("「%s」（%s）的格式无效，应为%s", field.Label, key, prefFormat(field))
 		}
 	}
 	return prefs, nil
+}
+
+// prefFormat 是报错里说明的字段格式
+func prefFormat(field PrefField) string {
+	switch field.Kind {
+	case "list":
+		return `文字数组，如 ["上海"]`
+	case "number":
+		return "数字"
+	case "date":
+		return "YYYY-MM-DD 日期"
+	case "month":
+		return "YYYY-MM 月份"
+	case "bool":
+		return "true 或 false"
+	case "choice":
+		return "以下之一：" + strings.Join(field.Options, "、")
+	case "range":
+		return `数字区间，如 {"min":25,"max":30}`
+	default:
+		return "文字"
+	}
 }
 
 func validPrefValue(field PrefField, value any) bool {
@@ -161,23 +188,17 @@ func (s *Service) Targets(ctx context.Context) ([]Target, error) {
 	return targets, err
 }
 
-func (s *Service) CreateTarget(ctx context.Context, name string, jobType JobType) (Target, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || !validJobType(jobType) {
-		return Target{}, errors.New("请输入方向名称并选择求职类型")
+func (s *Service) CreateTarget(ctx context.Context, name string, jobType JobType, prefs ...map[string]any) (Target, error) {
+	if len(prefs) > 1 {
+		return Target{}, errors.New("新建方向只接受一组求职目标字段")
+	}
+	var fields map[string]any
+	if len(prefs) == 1 {
+		fields = prefs[0]
 	}
 	var target Target
 	err := s.write(ctx, func(q *sqlitegen.Queries) ([]store.Change, error) {
-		now := s.now().UnixMilli()
-		row, err := q.ProfileCreateTarget(ctx, sqlitegen.ProfileCreateTargetParams{
-			Name: name, JobType: string(jobType), CreatedAt: now, UpdatedAt: now,
-		})
-		if err != nil {
-			return nil, err
-		}
-		masterID, err := q.ProfileCreateMaster(ctx, sqlitegen.ProfileCreateMasterParams{
-			TargetID: row.ID, Title: name + " · 母版", CreatedAt: now, UpdatedAt: now,
-		})
+		created, changes, err := s.createTarget(ctx, q, name, jobType, fields)
 		if err != nil {
 			return nil, err
 		}
@@ -185,19 +206,88 @@ func (s *Service) CreateTarget(ctx context.Context, name string, jobType JobType
 		if err != nil {
 			return nil, err
 		}
-		ordinal := slices.IndexFunc(active, func(item sqlitegen.ProfileTargetsRow) bool {
-			return item.ID == row.ID
+		created.Ordinal = slices.IndexFunc(active, func(item sqlitegen.ProfileTargetsRow) bool {
+			return item.ID == created.ID
 		}) + 1
-		target = Target{
-			ID: row.ID, Name: name, JobType: jobType, Prefs: map[string]any{}, MasterID: masterID,
-			Ordinal: ordinal, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
-		}
-		return []store.Change{{Table: "targets", ID: row.ID}, {Table: "resume_versions", ID: masterID}}, nil
+		target = created
+		return changes, nil
 	})
 	if err != nil {
 		return Target{}, err
 	}
 	return target, nil
+}
+
+func (s *Service) createTarget(ctx context.Context, q *sqlitegen.Queries, name string, jobType JobType, prefs map[string]any) (Target, []store.Change, error) {
+	name = strings.TrimSpace(name)
+	prefs, err := checkNewTarget(ctx, q, name, jobType, prefs)
+	if err != nil {
+		return Target{}, nil, err
+	}
+	current, err := currentTarget(ctx, q)
+	if err != nil {
+		return Target{}, nil, err
+	}
+	now := s.now().UnixMilli()
+	row, err := q.ProfileCreateTarget(ctx, sqlitegen.ProfileCreateTargetParams{
+		Name: name, JobType: string(jobType), CreatedAt: now, UpdatedAt: now,
+	})
+	if err != nil {
+		return Target{}, nil, err
+	}
+	if len(prefs) > 0 {
+		raw, err := json.Marshal(prefs)
+		if err != nil {
+			return Target{}, nil, err
+		}
+		if err := q.ProfileUpdateTarget(ctx, sqlitegen.ProfileUpdateTargetParams{
+			ID: row.ID, Name: name, JobType: string(jobType), Prefs: string(raw), UpdatedAt: now,
+		}); err != nil {
+			return Target{}, nil, err
+		}
+	}
+	masterID, err := q.ProfileCreateMaster(ctx, sqlitegen.ProfileCreateMasterParams{
+		TargetID: row.ID, Title: name + " · 母版", CreatedAt: now, UpdatedAt: now,
+	})
+	if err != nil {
+		return Target{}, nil, err
+	}
+	target := Target{
+		ID: row.ID, Name: name, JobType: jobType, Prefs: prefs, MasterID: masterID,
+		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+	}
+	changes := []store.Change{{Table: "targets", ID: target.ID}, {Table: "resume_versions", ID: target.MasterID}}
+	if current == 0 {
+		if err := s.setCurrentTarget(ctx, q, target.ID); err != nil {
+			return Target{}, nil, err
+		}
+		changes = append(changes, store.Change{Table: "settings"})
+	}
+	return target, changes, nil
+}
+
+func checkNewTarget(ctx context.Context, q *sqlitegen.Queries, name string, jobType JobType, prefs map[string]any) (map[string]any, error) {
+	if name == "" {
+		return nil, errors.New("请输入方向名称")
+	}
+	if !validJobType(jobType) {
+		return nil, errors.New("请选择求职类型（campus、intern 或 social）")
+	}
+	if prefs == nil {
+		prefs = map[string]any{}
+	}
+	fields, err := validatePrefs(jobType, prefs)
+	if err != nil {
+		return nil, err
+	}
+	active, err := q.ProfileTargets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(active, func(row sqlitegen.ProfileTargetsRow) bool { return row.Name == name }) {
+		return nil, errDuplicateTarget
+	}
+	return fields, nil
 }
 
 func (s *Service) UpdateTarget(ctx context.Context, id int64, edit TargetEdit) error {
@@ -298,11 +388,15 @@ func (s *Service) SetCurrentTarget(ctx context.Context, id int64) error {
 		if _, err := q.ProfileTarget(ctx, id); err != nil {
 			return nil, err
 		}
-		_, err := q.PutSetting(ctx, sqlitegen.PutSettingParams{
-			Key: currentTargetKey, Value: strconv.FormatInt(id, 10), UpdatedAt: s.now().UnixMilli(),
-		})
-		return []store.Change{{Table: "settings"}}, err
+		return []store.Change{{Table: "settings"}}, s.setCurrentTarget(ctx, q, id)
 	})
+}
+
+func (s *Service) setCurrentTarget(ctx context.Context, q *sqlitegen.Queries, id int64) error {
+	_, err := q.PutSetting(ctx, sqlitegen.PutSettingParams{
+		Key: currentTargetKey, Value: strconv.FormatInt(id, 10), UpdatedAt: s.now().UnixMilli(),
+	})
+	return err
 }
 
 type targetPayload struct {
@@ -340,8 +434,59 @@ func targetCardEdit(ctx context.Context, q *sqlitegen.Queries, item proposals.It
 	return row, prefs, err
 }
 
+type createTargetPayload struct {
+	Name    string         `json:"name"`
+	JobType JobType        `json:"job_type"`
+	Prefs   map[string]any `json:"prefs"`
+}
+
+func targetCardCreate(item proposals.Item) (createTargetPayload, error) {
+	payload := createTargetPayload{Prefs: map[string]any{}}
+	decoder := json.NewDecoder(bytes.NewReader(item.Payload))
+	decoder.DisallowUnknownFields()
+	decoder.UseNumber()
+	if err := decoder.Decode(&payload); err != nil {
+		return payload, errors.New("新建求职方向卡片的内容无效")
+	}
+	payload.Name = strings.TrimSpace(payload.Name)
+	if item.Target != "" || item.TargetUpdatedAt != 0 {
+		return payload, errors.New("新建求职方向卡片的 target 和 target_updated_at 须留空")
+	}
+	if payload.Prefs == nil {
+		return payload, errors.New("求职目标字段须为有效的 JSON 对象")
+	}
+	return payload, nil
+}
+
+// CheckCreateTargetCard 供提卡与审批共用，让模型能在提卡前拿到校验结果。
+func CheckCreateTargetCard(ctx context.Context, tx *sql.Tx, item proposals.Item) error {
+	payload, err := targetCardCreate(item)
+	if err != nil {
+		return err
+	}
+	_, err = checkNewTarget(ctx, sqlitegen.New(tx), payload.Name, payload.JobType, payload.Prefs)
+	if errors.Is(err, errDuplicateTarget) {
+		return errors.New("已有同名求职方向，请改用改求职目标卡片")
+	}
+	return err
+}
+
+func (s *Service) executeCreateTargetCard(ctx context.Context, tx *sql.Tx, item proposals.Item) (proposals.Execution, error) {
+	q := sqlitegen.New(tx)
+	payload, err := targetCardCreate(item)
+	if err != nil {
+		return proposals.Execution{}, err
+	}
+	target, changes, err := s.createTarget(ctx, q, payload.Name, payload.JobType, payload.Prefs)
+	if err != nil {
+		return proposals.Execution{}, err
+	}
+	return proposals.Execution{Message: fmt.Sprintf("已新建求职方向「%s」", target.Name), Changes: changes}, nil
+}
+
 func (s *Service) CardHandlers() map[string]proposals.Handler {
 	return map[string]proposals.Handler{
+		CardCreateTarget: {Check: CheckCreateTargetCard, Execute: s.executeCreateTargetCard},
 		CardTarget: {
 			Check: func(ctx context.Context, tx *sql.Tx, item proposals.Item) error {
 				_, _, err := targetCardEdit(ctx, sqlitegen.New(tx), item)

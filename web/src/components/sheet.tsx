@@ -25,7 +25,7 @@ export function Sheet({
         <Dialog.Content
           aria-describedby={undefined}
           className={cn(
-            "fixed top-22 left-1/2 z-40 max-h-[calc(100vh-112px)] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 overflow-y-auto rounded-2xl bg-raised p-6 text-t1 shadow-[0_24px_64px_var(--shade),0_0_0_0.5px_var(--edge)] outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
+            "fixed top-22 left-1/2 z-40 max-h-[calc(100vh-112px)] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 overflow-y-auto rounded-2xl bg-raised p-6 text-t1 shadow-[0_24px_64px_var(--shade),0_0_0_var(--hair)_var(--edge)] outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
             className,
           )}
         >

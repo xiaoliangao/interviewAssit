@@ -124,8 +124,9 @@ func CallFromCLI(ctx context.Context, dataDir, method string, params json.RawMes
 	if err := privateChannelDir(dir); err != nil {
 		return nil, err
 	}
-	// 同一数据目录只有一个命令行负责启动，其他命令等通道就绪。
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	// 同一数据目录只有一个命令行负责启动，其他命令等通道就绪。等启动最多 20 秒；调用本身按 CallWithParams 的时限，
+	// 不受这 20 秒限制（12-01 改：工具调用要等模型或内置浏览器）。
+	wait, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(150 * time.Millisecond)
 	defer ticker.Stop()
@@ -146,8 +147,8 @@ func CallFromCLI(ctx context.Context, dataDir, method string, params json.RawMes
 			return nil, err
 		}
 		select {
-		case <-ctx.Done():
-			return nil, fmt.Errorf("等待 App 启动：%w", ctx.Err())
+		case <-wait.Done():
+			return nil, fmt.Errorf("等待 App 启动：%w", wait.Err())
 		case <-ticker.C:
 		}
 	}
@@ -157,8 +158,8 @@ func CallFromCLI(ctx context.Context, dataDir, method string, params json.RawMes
 			return result, err
 		}
 		select {
-		case <-ctx.Done():
-			return nil, fmt.Errorf("等待 App 本机通道就绪：%w", ctx.Err())
+		case <-wait.Done():
+			return nil, fmt.Errorf("等待 App 本机通道就绪：%w", wait.Err())
 		case <-ticker.C:
 		}
 	}

@@ -80,7 +80,9 @@ INSERT INTO usage (id,kind,task,provider,input_tokens,trace_id,created_at) VALUE
  (1,'llm','assistant','示例',1000000,'sample',?1),(2,'llm','resume_rewrite','示例',2000000,'sample',?1),
  (3,'llm','score','示例',3000000,'sample',?2),(4,'llm','interviewer','示例',4000000,'sample',?1),
  (5,'speech','voice.tts','示例',500000,'sample',?1),(6,'speech','voice.stt','示例',NULL,'sample',?1),
- (7,'llm','assistant','示例',9000000,'sample',?3);
+ (7,'llm','assistant','示例',9000000,'sample',?3),
+ (8,'llm','ability.draft','示例',80,'sample',?1),(9,'llm','assessment','示例',90,'sample',?1),
+ (10,'llm','target.recommend.candidates','示例',100,'sample',?1);
 INSERT INTO agenda_items (id,kind,title,starts_at,done_at,created_at,updated_at) VALUES
  (1,'interview','示例一面',?4,NULL,?1,?1),(2,'offer_reply','已处理的截止时间',?4,?1,?1,?1),
  (3,'deadline','先前的截止时间',?2,NULL,?1,?1),(4,'assessment','示例测评',?4,NULL,?1,?1);`, weekDate, monthDate, oldDate, future)
@@ -150,11 +152,18 @@ INSERT INTO agenda_items (id,kind,title,starts_at,done_at,created_at,updated_at)
 			startMonth := time.Date(2026, 12, 1, 0, 0, 0, 0, now.Location()).UnixMilli()
 			endMonth := time.Date(2027, 1, 1, 0, 0, 0, 0, now.Location()).UnixMilli()
 			readSQL(t, db, `SELECT count(*), sum(input_tokens) FROM usage WHERE created_at >= ?1 AND created_at < ?2`, []any{startMonth, endMonth}, &calls, &tokens)
-			if got.MonthlyUsage.Calls != calls || got.MonthlyUsage.Tokens != tokens || len(got.MonthlyUsage.ByPurpose) != 4 {
+			filters := map[string]string{
+				"assistant": "task='assistant'", "resume": "task='resume_rewrite'", "score": "task='score'",
+				"mock_interview": "(kind='speech' OR task='interviewer')", "ability": "task IN ('ability.draft','assessment')",
+				"target_recommend": "task='target.recommend.candidates'",
+			}
+			if got.MonthlyUsage.Calls != calls || got.MonthlyUsage.Tokens != tokens || len(got.MonthlyUsage.ByPurpose) != len(filters) {
 				t.Fatalf("月度用量：%+v SQL=%d/%d", got.MonthlyUsage, calls, tokens)
 			}
-			filters := map[string]string{"assistant": "task='assistant'", "resume": "task='resume_rewrite'", "score": "task='score'", "mock_interview": "(kind='speech' OR task='interviewer')"}
 			for _, row := range got.MonthlyUsage.ByPurpose {
+				if row.Key == "ability" && row.Label != "能力" || row.Key == "target_recommend" && row.Label != "方向推荐" {
+					t.Fatalf("用量分组名称：%+v", row)
+				}
 				var calls, tokens int64
 				readSQL(t, db, `SELECT count(*),sum(input_tokens)
  FROM usage WHERE created_at >= ?1 AND created_at < ?2 AND `+filters[row.Key], []any{startMonth, endMonth}, &calls, &tokens)

@@ -1,0 +1,18 @@
+{
+  "type":"object","additionalProperties":false,"required":["items"],
+  "properties":{"items":{"type":"array","maxItems":12,"items":{
+    "type":"object","additionalProperties":false,
+    "required":["name","aliases","refs","criteria","practice_question_ids","project_task","doc_key"],
+    "properties":{
+      "name":{"type":"string","minLength":1,"maxLength":40},
+      "aliases":{"type":"array","maxItems":8,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":40}},
+      "refs":{"type":"array","maxItems":8,"items":{"type":"string","pattern":"^[JQP][1-9][0-9]*$"}},
+      "criteria":{"type":"object","additionalProperties":false,"required":["A","B","C","D","E"],
+        "properties":{"A":{"$ref":"#/$defs/criterion"},"B":{"$ref":"#/$defs/criterion"},"C":{"$ref":"#/$defs/criterion"},"D":{"$ref":"#/$defs/criterion"},"E":{"$ref":"#/$defs/criterion"}}},
+      "practice_question_ids":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"type":"integer","minimum":1}},
+      "project_task":{"type":["string","null"],"maxLength":180},
+      "doc_key":{"type":["string","null"],"maxLength":64}
+    }
+  }}},
+  "$defs":{"criterion":{"type":"string","minLength":1,"maxLength":160}}
+}

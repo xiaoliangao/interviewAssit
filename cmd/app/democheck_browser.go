@@ -124,7 +124,7 @@ return w;`, nil)
 	}
 	t.note("站点页面的滚动条宽度：%s（0 表示滚动时才出现）", scrollbar)
 	if _, siteView, slot := appCore.Browser.DebugViews(); siteView != nil {
-		t.note("站点区域宽 %.0f，页面缩放 %.2f（窄于 1080 时等比缩小，最小 0.6）", slot.Width, siteView.Page().ZoomFactor())
+		t.note("站点区域宽 %.0f，页面缩放 %.2f（按区域宽 ÷ 1280 等比缩小，放不下再按实际宽度缩，最小 0.5）", slot.Width, siteView.Page().ZoomFactor())
 	}
 
 	// 2. 点「手机」那一行复制：剪贴板里是真实值（后端从登记库取），这一行打勾

@@ -1,4 +1,4 @@
-// 助手的呼出按钮：卡通形象朵朵（一朵八瓣的白云，两只黑眼睛），浮在窗口一角，点一下打开助手浮窗，⌘J 也行。
+// 助手的呼出按钮：卡通形象 Xy（一朵八瓣的白云，两只黑眼睛），浮在窗口一角，点一下打开助手浮窗，⌘J 也行。
 // 平时轻轻浮动、偶尔眨眼；助手在干活时眼睛左右看、头上冒「…」；浮窗收着时来了新回答或新卡片，右上角出朱红点。
 // 可以拖：松手贴到最近的左边或右边，位置记在本机，助手浮窗跟着开在同一边。
 // 颜色全用 DESIGN.md 的变量（--puff-*）：深浅色都是白云黑眼睛，浅色底上靠一圈淡轮廓线分开。
@@ -74,7 +74,7 @@ export function Launcher() {
     <button
       type="button"
       aria-label="打开助手"
-      title="朵朵（⌘J）"
+      title="Xy（⌘J）"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -100,7 +100,7 @@ export function Launcher() {
     >
       <Mascot thinking={busy} />
       {busy && (
-        <span className="absolute -top-1 right-0 flex h-5 items-center gap-0.5 rounded-full bg-raised px-1.5 shadow-[0_1px_3px_var(--shade),0_0_0_0.5px_var(--edge)]">
+        <span className="absolute -top-1 right-0 flex h-5 items-center gap-0.5 rounded-full bg-raised px-1.5 shadow-[0_1px_3px_var(--shade),0_0_0_var(--hair)_var(--edge)]">
           {[0, 1, 2].map((i) => (
             <i
               key={i}
@@ -120,7 +120,7 @@ export function Launcher() {
   );
 }
 
-// 朵朵：八瓣白云（轮廓由 scripts/make-mascot.py path 算出，和 App 图标同一个），左上亮、右下渐灰，两只竖椭圆的黑眼睛。
+// Xy：八瓣白云（轮廓由 scripts/make-mascot.py path 算出，和 App 图标同一个），左上亮、右下渐灰，两只竖椭圆的黑眼睛。
 // 浮动、眨眼、左右看都是 CSS 动画（index.css「助手的卡通形象」），减少动态效果时全停
 const PUFF =
   "M24.04 12.29A9 9 0 0 1 39.96 12.29A9 9 0 0 1 51.21 23.54A9 9 0 0 1 51.21 39.46A9 9 0 0 1 39.96 50.71A9 9 0 0 1 24.04 50.71A9 9 0 0 1 12.79 39.46A9 9 0 0 1 12.79 23.54A9 9 0 0 1 24.04 12.29Z";

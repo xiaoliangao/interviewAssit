@@ -1,0 +1,14 @@
+{
+  "type":"object","additionalProperties":false,"required":["checks"],
+  "properties":{"checks":{"type":"array","minItems":5,"maxItems":5,"items":{
+    "type":"object","additionalProperties":false,"required":["grade","state","refs"],
+    "properties":{
+      "grade":{"enum":["A","B","C","D","E"]},
+      "state":{"enum":["pass","partial","fail","unknown"]},
+      "refs":{"type":"array","maxItems":4,"items":{
+        "type":"object","additionalProperties":false,"required":["id","quote"],
+        "properties":{"id":{"type":"string","pattern":"^V[1-9][0-9]*$"},"quote":{"type":"string","minLength":1,"maxLength":400}}
+      }}
+    }
+  }}}
+}

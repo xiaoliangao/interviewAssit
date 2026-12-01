@@ -1,6 +1,7 @@
 // 资料 · 目标（SET-05、06，原型 r8-profile-target）：每个求职方向一行，当前方向标「当前」。
 // 详情列出这个方向填过的目标字段和它的简历母版；「修改」按求职类型给出各自的字段（校招、实习、社招）。
 // 字段表来自 internal/profile/contract.go 的 PrefFields；期望到岗、实习时长、每周天数只存在这里。
+// 详情下面是「相关方向」（12-01 加，REC-05、06）：最多三条，点「新建方向」打开预填好的新建表单，保存即建。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Target as TargetIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -12,7 +13,13 @@ import { Empty, ListDetail, Row, Title } from "@/components/layout";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { type PrefField, Profile, type Target, type TargetEdit } from "@/mygo";
+import {
+  type PrefField,
+  Profile,
+  Recommendations,
+  type Target,
+  type TargetEdit,
+} from "@/mygo";
 import { jobTypeLabel, message, useCatalog } from "./catalog";
 
 const jobTypes = [
@@ -120,7 +127,9 @@ export function TargetTab({
       detail={
         creating ? (
           <NewTarget
-            onCreated={(x) => navigate(`/profile/target/${x.id}?edit=1`)}
+            onCreated={(x, prefilled) =>
+              navigate(`/profile/target/${x.id}${prefilled ? "" : "?edit=1"}`)
+            }
           />
         ) : t ? (
           <TargetDetail
@@ -231,6 +240,7 @@ function TargetDetail({
               {t.master_id ? `${t.name} · 母版` : "—"}
             </FieldRow>
           </FieldTable>
+          <Related target={t} />
         </>
       )}
       {error && <p className="mt-6 mb-0">{error}</p>}
@@ -238,7 +248,191 @@ function TargetDetail({
   );
 }
 
-function NewTarget({ onCreated }: { onCreated: (t: Target) => void }) {
+// 推荐结果随这些表变：方向、岗位、偏好、经历要点、能力档位；缓存写好时发 settings
+const recommendTables = [
+  "settings",
+  "targets",
+  "jobs",
+  "memories",
+  "claims",
+  "claim_sources",
+  "target_skills",
+  "skill_grades",
+];
+
+function useRecommendations(source: number, enabled = true) {
+  return useQuery({
+    queryKey: ["recommendations", source],
+    queryFn: () => Recommendations.get({ source_target_id: source }),
+    enabled: enabled && source > 0,
+    meta: { tables: recommendTables },
+  });
+}
+
+function Related({ target: t }: { target: Target }) {
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const rec = useRecommendations(t.id);
+  const [stale, setStale] = useState(false);
+  if (!rec.data && !rec.error) return null;
+  // 打开表单前按同一来源重读一次：候选已经不在（数据变了），就只刷新区块
+  const open = async (key: string) => {
+    setStale(false);
+    const fresh = await client.fetchQuery({
+      queryKey: ["recommendations", t.id],
+      queryFn: () => Recommendations.get({ source_target_id: t.id }),
+      staleTime: 0,
+    });
+    if (!fresh.items.some((x) => x.key === key)) {
+      setStale(true);
+      return;
+    }
+    navigate(
+      `/profile/target/new?from=${t.id}&key=${encodeURIComponent(key)}`,
+    );
+  };
+  const items = rec.data?.items ?? [];
+  return (
+    <section className="mt-10">
+      <h2 className="m-0 mb-4 text-xs leading-4 font-semibold text-t2">
+        相关方向
+      </h2>
+      {rec.error ? (
+        <p className="m-0">读不到相关方向：{message(rec.error)}</p>
+      ) : items.length === 0 ? (
+        <p className="m-0 text-t2">暂无相关方向</p>
+      ) : (
+        <div className="flex flex-col gap-6">
+          {items.slice(0, 3).map((it) => (
+            <div key={it.key} className="grid grid-cols-[1fr_auto] gap-x-4">
+              <div className="min-w-0">
+                <div className="font-medium">
+                  {it.name} · {jobTypeLabel[it.job_type] ?? it.job_type}
+                </div>
+                {it.shared_skills.length > 0 && (
+                  <div className="mt-0.5 text-t2">
+                    共用能力：{it.shared_skills.join("、")}
+                  </div>
+                )}
+                {it.reasons.map((r) => (
+                  <p key={r} className="mt-1 mb-0">
+                    {r}
+                  </p>
+                ))}
+                {it.refs.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {it.refs.slice(0, 3).map((r) => (
+                      <button
+                        key={`${r.kind}:${r.id}`}
+                        type="button"
+                        onClick={() =>
+                          navigate(
+                            r.kind === "job"
+                              ? `/jobs/${r.id}`
+                              : `/profile/experience/${r.id}`,
+                          )
+                        }
+                        className="rounded-md bg-fill px-2 text-xs leading-6 hover:bg-hover"
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void open(it.key)}
+              >
+                新建方向
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+      {stale && <p className="mt-4 mb-0 text-t2">相关方向已更新</p>}
+    </section>
+  );
+}
+
+function NewTarget({
+  onCreated,
+}: {
+  onCreated: (t: Target, prefilled: boolean) => void;
+}) {
+  const [params] = useSearchParams();
+  const from = Number(params.get("from") ?? 0);
+  const key = params.get("key") ?? "";
+  const rec = useRecommendations(from, key !== "");
+  if (from > 0 && key) {
+    if (rec.isLoading) return null;
+    const item = rec.data?.items.find((x) => x.key === key);
+    if (!item) return <p className="m-0 text-t2">相关方向已更新</p>;
+    return (
+      <PrefilledTarget
+        key={key}
+        target={{
+          id: 0,
+          name: item.prefill.name,
+          job_type: item.prefill.job_type,
+          prefs: item.prefill.prefs ?? {},
+          master_id: 0,
+          ordinal: 0,
+          created_at: 0,
+          updated_at: 0,
+        }}
+        onCreated={(t) => onCreated(t, true)}
+      />
+    );
+  }
+  return <BlankTarget onCreated={(t) => onCreated(t, false)} />;
+}
+
+// 从相关方向新建：名称、求职类型和可继承的目标字段已填好，逐项可改；保存时一次建好方向、母版和目标字段
+function PrefilledTarget({
+  target,
+  onCreated,
+}: {
+  target: Target;
+  onCreated: (t: Target) => void;
+}) {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  return (
+    <div className="flex flex-col gap-6">
+      <Title>新建方向</Title>
+      <TargetForm
+        target={target}
+        busy={busy}
+        submitLabel="创建"
+        onCancel={() => navigate(-1)}
+        onSave={async (edit) => {
+          setBusy(true);
+          setError(undefined);
+          try {
+            const t = await Profile.createTarget(
+              edit.name ?? target.name,
+              edit.job_type ?? target.job_type,
+              edit.prefs,
+            );
+            await client.invalidateQueries({ queryKey: ["targets"] });
+            onCreated(t);
+          } catch (err) {
+            setError(message(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+      {error && <p className="m-0">{error}</p>}
+    </div>
+  );
+}
+
+function BlankTarget({ onCreated }: { onCreated: (t: Target) => void }) {
   const client = useQueryClient();
   const [name, setName] = useState("");
   const [jobType, setJobType] = useState("campus");
@@ -252,7 +446,7 @@ function NewTarget({ onCreated }: { onCreated: (t: Target) => void }) {
         setBusy(true);
         setError(undefined);
         try {
-          const t = await Profile.createTarget(name.trim(), jobType);
+          const t = await Profile.createTarget(name.trim(), jobType, {});
           await client.invalidateQueries({ queryKey: ["targets"] });
           onCreated(t);
         } catch (err) {

@@ -89,6 +89,7 @@ type CallRequest struct {
 	ConversationID *int64
 	TaskID         *int64
 	TraceID        string
+	NoRetry        bool // 只向选定的模型发一次请求。
 
 	Restorer   redact.Restorer
 	OnSentence func(Sentence) error

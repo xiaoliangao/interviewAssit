@@ -17,13 +17,24 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { jobTypeLabel, message } from "@/pages/profile/catalog";
-import { Applications, type Group, type Job, type JobDetail, Jobs as jobsApi } from "@/mygo";
+import { Applications, type Job, type JobDetail, type JobsGroup as Group, Jobs as jobsApi } from "@/mygo";
 import { applicationStatusLabel, platformLabel, starred } from "./api";
 import { CorrectScore } from "./CorrectScore";
 import { Scores } from "./Scores";
 
 type View = "all" | "starred";
-const tables = ["jobs", "job_scores", "companies", "targets", "settings"];
+// 能力档位和它引用的证据变了，简历分会撤回旧贡献、标「待重新打分」（第 14 步），所以这些表也要刷新
+const tables = [
+  "jobs",
+  "job_scores",
+  "companies",
+  "targets",
+  "settings",
+  "skill_grades",
+  "target_skills",
+  "claims",
+  "claim_sources",
+];
 
 export function Jobs() {
   const params = useParams();
@@ -162,6 +173,7 @@ function JobRow({
 function rowSub(job: Job) {
   if (job.status === "expired") return `${job.company} · 已过期`;
   if (job.excluded) return `${job.company} · 不符合要求`;
+  if (job.needs_rescore) return `${job.company} · 待重新打分`;
   return [job.company, job.city].filter(Boolean).join(" · ");
 }
 
@@ -368,6 +380,7 @@ function Notices({ job }: { job: JobDetail }) {
       `页面暂时打不开${job.checked_at ? `（${md(job.checked_at)} 检查）` : ""}`,
     );
   if (job.status === "archived") lines.push("已归档");
+  if (job.needs_rescore) lines.push("能力档位已变化，分数待重新打分");
   if (job.deadline && job.status === "open")
     lines.push(`网申截止 ${ymd(job.deadline)}`);
   const applied = job.recent_application;

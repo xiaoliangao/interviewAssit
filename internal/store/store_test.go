@@ -27,7 +27,7 @@ func TestMigration(t *testing.T) {
 		name, query, want string
 		conn              *sql.DB
 	}{
-		{"goose 版本", "SELECT max(version_id) FROM goose_db_version WHERE is_applied = 1", "5", db.reader},
+		{"goose 版本", "SELECT max(version_id) FROM goose_db_version WHERE is_applied = 1", "6", db.reader},
 		{"WAL", "PRAGMA journal_mode", "wal", db.reader},
 		{"写池外键", "PRAGMA foreign_keys", "1", db.writer},
 		{"读池外键", "PRAGMA foreign_keys", "1", db.reader},
@@ -92,7 +92,7 @@ func TestMigrationExistingDatabase(t *testing.T) {
 		wantFailed bool
 	}{
 		{"低版本", "", "", true, false},
-		{"未来版本", "INSERT INTO goose_db_version(version_id, is_applied) VALUES (6, 1)", "请升级 App", false, false},
+		{"未来版本", "INSERT INTO goose_db_version(version_id, is_applied) VALUES (7, 1)", "请升级 App", false, false},
 		{"失败回滚", "CREATE TABLE settings (value TEXT)", "数据库迁移失败", true, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

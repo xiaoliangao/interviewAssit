@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"cv/internal/memory/ability"
 	"cv/internal/profile"
 	"cv/internal/store"
 	"cv/internal/store/sqlitegen"
@@ -55,6 +56,7 @@ type Job struct {
 	ResumeSwing    int             `json:"resume_swing"`
 	TargetSwing    int             `json:"target_swing"`
 	Excluded       bool            `json:"excluded"`
+	NeedsRescore   bool            `json:"needs_rescore,omitempty"`
 }
 
 type Group struct {
@@ -95,22 +97,119 @@ func jobFromRow(row sqlitegen.Job, company string) Job {
 	}
 }
 
-func scoredJob(row sqlitegen.JobsListRow) (Job, error) {
+// ResumeScoreReader 在岗位读事务内复核现行引用；同方向的列表只复核一次。
+type ResumeScoreReader struct {
+	q         *sqlitegen.Queries
+	targetID  int64
+	grades    map[int64]ability.CurrentGrade
+	confirmed map[string]bool
+}
+
+func NewResumeScoreReader(q *sqlitegen.Queries, targetID int64) *ResumeScoreReader {
+	return &ResumeScoreReader{q: q, targetID: targetID}
+}
+
+func (r *ResumeScoreReader) Refresh(ctx context.Context, detail *ScoreDetail, score *int) (*int, error) {
+	for i, dim := range detail.Resume {
+		if dim.Key != "skills" || len(dim.AbilityRefs) == 0 {
+			continue
+		}
+		if r.grades == nil {
+			_, grades, err := ability.ReadCurrentGradeIndex(ctx, r.q, r.targetID)
+			if err != nil && !errors.Is(err, ability.ErrNoTarget) {
+				return nil, err
+			}
+			r.grades = make(map[int64]ability.CurrentGrade, len(grades))
+			for _, grade := range grades {
+				r.grades[grade.SkillID] = grade
+			}
+		}
+		stale := slices.ContainsFunc(dim.AbilityRefs, func(ref AbilityRef) bool {
+			live := r.grades[ref.SkillID]
+			return live.ID == 0 || live.ID != ref.GradeID || live.Grade != ref.Grade ||
+				slices.ContainsFunc(ref.Claims, func(code string) bool { return !slices.Contains(live.ClaimCodes, code) })
+		})
+		if !stale {
+			return score, nil
+		}
+		base, err := r.restoreOriginal(ctx, dim.Key, dim.Original)
+		if err != nil {
+			return nil, err
+		}
+		detail.Resume[i] = base
+		detail.Claims = nil
+		for _, item := range detail.Resume {
+			for _, code := range item.Claims {
+				if !slices.Contains(detail.Claims, code) {
+					detail.Claims = append(detail.Claims, code)
+				}
+			}
+		}
+		detail.NeedsRescore = true
+		score, detail.ResumeSwing = AggregateScore(detail.Resume, detail.Weights)
+		return score, nil
+	}
+	return score, nil
+}
+
+func (r *ResumeScoreReader) restoreOriginal(ctx context.Context, key string, original *OriginalDimension) (Dimension, error) {
+	out := Dimension{Key: key}
+	if original == nil || original.Score == nil {
+		return out, nil
+	}
+	if len(original.Claims) > 0 && r.confirmed == nil {
+		rows, err := r.q.AbilityConfirmedClaims(ctx)
+		if err != nil {
+			return out, err
+		}
+		r.confirmed = make(map[string]bool, len(rows))
+		for _, row := range rows {
+			r.confirmed[row.Code] = true
+		}
+	}
+	for _, code := range original.Claims {
+		if r.confirmed[code] {
+			out.Claims = append(out.Claims, code)
+		}
+	}
+	if len(out.Claims) > 0 || len(original.Claims) == 0 && *original.Score < 70 {
+		out.Score, out.Reason = original.Score, original.Reason
+	}
+	return out, nil
+}
+
+func (r *ResumeScoreReader) scoredJob(ctx context.Context, row sqlitegen.JobsListRow) (Job, *ScoreDetail, error) {
 	job := jobFromRow(row.Job, row.Company)
 	job.CompanyStarred = row.CompanyStarredAt.Valid
 	job.ResumeScore, job.TargetScore = msPtr(row.ResumeScore), msPtr(row.TargetScore)
-	if row.ScoreDetail.Valid {
-		var summary struct {
-			Excluded    []json.RawMessage `json:"excluded"`
-			ResumeSwing int               `json:"resume_swing"`
-			TargetSwing int               `json:"target_swing"`
-		}
-		if err := json.Unmarshal([]byte(row.ScoreDetail.String), &summary); err != nil {
-			return Job{}, fmt.Errorf("岗位 %d 的分数详情格式无效：%w", job.ID, err)
-		}
-		job.ResumeSwing, job.TargetSwing, job.Excluded = summary.ResumeSwing, summary.TargetSwing, len(summary.Excluded) > 0
+	if !row.ScoreDetail.Valid {
+		return job, nil, nil
 	}
-	return job, nil
+	var detail *ScoreDetail
+	if err := json.Unmarshal([]byte(row.ScoreDetail.String), &detail); err != nil {
+		return Job{}, nil, fmt.Errorf("岗位 %d 的分数详情格式无效：%w", job.ID, err)
+	}
+	if detail == nil {
+		return job, nil, nil
+	}
+	var original *int
+	if job.ResumeScore != nil {
+		score := int(*job.ResumeScore)
+		original = &score
+	}
+	score, err := r.Refresh(ctx, detail, original)
+	if err != nil {
+		return Job{}, nil, err
+	}
+	if score == nil {
+		job.ResumeScore = nil
+	} else {
+		value := int64(*score)
+		job.ResumeScore = &value
+	}
+	job.ResumeSwing, job.TargetSwing = detail.ResumeSwing, detail.TargetSwing
+	job.Excluded, job.NeedsRescore = len(detail.Excluded) > 0, detail.NeedsRescore
+	return job, detail, nil
 }
 
 func knownScore(job Job) float64 {
@@ -175,13 +274,15 @@ func (s *Service) List(ctx context.Context, filter Filter) ([]Group, error) {
 
 	groups := []Group{}
 	err := s.db.ReadTx(ctx, func(tx *sql.Tx) error {
-		rows, err := sqlitegen.New(tx).JobsList(ctx, params)
+		q := sqlitegen.New(tx)
+		scoring := NewResumeScoreReader(q, target)
+		rows, err := q.JobsList(ctx, params)
 		if err != nil {
 			return err
 		}
 		positions := make(map[string]int)
 		for _, row := range rows {
-			job, err := scoredJob(row)
+			job, _, err := scoring.scoredJob(ctx, row)
 			if err != nil {
 				return err
 			}
@@ -231,18 +332,14 @@ func (s *Service) Get(ctx context.Context, id int64) (JobView, error) {
 			return sql.ErrNoRows
 		}
 		row := rows[0]
-		view.Job, err = scoredJob(row)
+		scoring := NewResumeScoreReader(q, target)
+		view.Job, view.ScoreDetail, err = scoring.scoredJob(ctx, row)
 		if err != nil {
 			return err
 		}
 		view.JD = row.Job.JdText.String
 		if row.Job.JdFields.Valid {
 			if err := json.Unmarshal([]byte(row.Job.JdFields.String), &view.JDFields); err != nil {
-				return err
-			}
-		}
-		if row.ScoreDetail.Valid {
-			if err := json.Unmarshal([]byte(row.ScoreDetail.String), &view.ScoreDetail); err != nil {
 				return err
 			}
 		}
@@ -259,7 +356,7 @@ func (s *Service) Get(ctx context.Context, id int64) (JobView, error) {
 			if match.Job.ID == id {
 				continue
 			}
-			job, err := scoredJob(match)
+			job, _, err := scoring.scoredJob(ctx, match)
 			if err != nil {
 				return err
 			}

@@ -1,0 +1,1 @@
+{"type":"object","required":["scroll","view"],"additionalProperties":false,"properties":{"scroll":{"type":"integer","minimum":0},"view":{"type":"integer","minimum":0}}}

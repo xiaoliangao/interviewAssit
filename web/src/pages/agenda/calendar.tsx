@@ -99,13 +99,13 @@ export function WeekGrid({
             </span>
           );
         })}
-        <span className="flex items-center text-xs leading-4 text-t2 shadow-[inset_0_0.5px_0_var(--edge),inset_0_-0.5px_0_var(--edge)]">
+        <span className="flex items-center text-xs leading-4 text-t2 shadow-[inset_0_var(--hair)_0_var(--edge),inset_0_calc(var(--hair)*-1)_0_var(--edge)]">
           全天
         </span>
         {days.map((d, i) => (
           <div
             key={i}
-            className="flex min-h-14 min-w-0 flex-col gap-1 px-[3px] py-1.5 shadow-[inset_0_0.5px_0_var(--edge),inset_0_-0.5px_0_var(--edge)]"
+            className="flex min-h-14 min-w-0 flex-col gap-1 px-[3px] py-1.5 shadow-[inset_0_var(--hair)_0_var(--edge),inset_0_calc(var(--hair)*-1)_0_var(--edge)]"
           >
             {allDay.filter(inDay(d)).map((it) => (
               <button
@@ -113,7 +113,7 @@ export function WeekGrid({
                 type="button"
                 onClick={() => onSelect(it.key)}
                 className={cn(
-                  "flex min-w-0 items-center gap-1 overflow-hidden rounded px-1.5 py-0.5 text-left text-xs leading-4 whitespace-nowrap shadow-[inset_0_0_0_0.5px_var(--edge)] outline-none focus-visible:outline-2 focus-visible:outline-t1",
+                  "flex min-w-0 items-center gap-1 overflow-hidden rounded px-1.5 py-0.5 text-left text-xs leading-4 whitespace-nowrap shadow-[inset_0_0_0_var(--hair)_var(--edge)] outline-none focus-visible:outline-2 focus-visible:outline-t1",
                   selected === it.key && "shadow-[0_0_0_1.5px_var(--t1)]",
                 )}
               >
@@ -150,9 +150,9 @@ export function WeekGrid({
             return (
               <div
                 key={i}
-                className={cn("relative shadow-[inset_0.5px_0_0_var(--edge)]", on && "bg-hover")}
+                className={cn("relative shadow-[inset_var(--hair)_0_0_var(--edge)]", on && "bg-hover")}
                 style={{
-                  backgroundImage: `repeating-linear-gradient(to bottom, var(--edge) 0, var(--edge) 0.5px, transparent 0.5px, transparent ${HOUR}px)`,
+                  backgroundImage: `repeating-linear-gradient(to bottom, var(--edge) 0, var(--edge) var(--hair), transparent var(--hair), transparent ${HOUR}px)`,
                 }}
               >
                 {on && now >= base && (
@@ -224,7 +224,7 @@ export function MonthGrid({
           </span>
         ))}
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 shadow-[inset_0_0.5px_0_var(--edge)]">
+      <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 shadow-[inset_0_var(--hair)_0_var(--edge)]">
         {cells.map((d, i) => {
           const inMonth = d.getMonth() === month.getMonth();
           const on = sameDay(d, today);
@@ -234,7 +234,7 @@ export function MonthGrid({
           return (
             <div
               key={i}
-              className="flex min-h-0 min-w-0 flex-col gap-0.5 overflow-hidden px-1 pt-1 pb-1 shadow-[inset_0.5px_0_0_var(--edge),inset_0_-0.5px_0_var(--edge)]"
+              className="flex min-h-0 min-w-0 flex-col gap-0.5 overflow-hidden px-1 pt-1 pb-1 shadow-[inset_var(--hair)_0_0_var(--edge),inset_0_calc(var(--hair)*-1)_0_var(--edge)]"
             >
               <span
                 className={cn(

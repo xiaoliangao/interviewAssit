@@ -109,7 +109,7 @@ export function MockFrame({
   const elapsed = useElapsed(startedAt);
   const coverage = useCoverage(id);
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_288px] bg-bg">
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_288px] bg-page">
       <main className="flex min-h-0 min-w-0 flex-col">
         <Toolbar className="gap-3 px-5">
           <Button variant="icon" className="no-drag" aria-label="返回" onClick={() => navigate("/interviews")}>
@@ -127,7 +127,7 @@ export function MockFrame({
 
 function Coverage({ items }: { items: CoverageItem[] }) {
   return (
-    <aside aria-label="经历覆盖" className="flex min-h-0 flex-col gap-1 overflow-y-auto bg-bg-list px-4 pt-18 pb-6">
+    <aside aria-label="经历覆盖" className="flex min-h-0 flex-col gap-1 overflow-y-auto bg-page-list px-4 pt-18 pb-6 field:shadow-[inset_1px_0_0_var(--divider)]">
       {items.map((c) => {
         const Icon = c.state === "asking" ? CircleDot : c.state === "asked" ? Check : Circle;
         return (
@@ -198,7 +198,7 @@ export function Caret() {
 export function Key({ keys, label }: { keys: string; label: string }) {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <kbd className="rounded bg-raised px-1.5 font-mono text-[11px] leading-4 font-medium text-t1 shadow-[inset_0_0_0_0.5px_var(--edge)]">
+      <kbd className="rounded bg-raised px-1.5 font-mono text-[11px] leading-4 font-medium text-t1 shadow-[inset_0_0_0_var(--hair)_var(--edge)]">
         {keys}
       </kbd>
       {label}

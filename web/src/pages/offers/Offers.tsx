@@ -263,7 +263,7 @@ function Cell({ offer, row, cell }: { offer: Offer; row: ComparisonRow; cell: Co
           align="start"
           sideOffset={4}
           collisionPadding={16}
-          className="z-50 w-80 rounded-xl bg-raised p-4 text-t1 shadow-[0_16px_40px_var(--shade),0_0_0_0.5px_var(--edge)] outline-none"
+          className="z-50 w-80 rounded-xl bg-raised p-4 text-t1 shadow-[0_16px_40px_var(--shade),0_0_0_var(--hair)_var(--edge)] outline-none"
         >
           <FieldDetail offer={offer} row={row} value={cell.value} editable={editable} onDone={() => setOpen(false)} />
         </Popover.Content>

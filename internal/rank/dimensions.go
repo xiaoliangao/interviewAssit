@@ -181,28 +181,7 @@ func directionScore(category, target string) (*int, string) {
 }
 
 func aggregate(dimensions []jobs.Dimension, weights jobs.Weights) (*int, int) {
-	var known, unknown, weighted float64
-	var hasKnown bool
-	for _, dimension := range dimensions {
-		weight, ok := weights[dimension.Key]
-		if !ok {
-			weight = 1
-		}
-		if dimension.Score == nil {
-			unknown += weight
-		} else if weight > 0 {
-			hasKnown = true
-			known += weight
-			weighted += float64(*dimension.Score) * weight
-		}
-	}
-	if !hasKnown {
-		return nil, 0
-	}
-	base := weighted / known
-	low := weighted / (known + unknown)
-	high := (weighted + 100*unknown) / (known + unknown)
-	return scoreValue(int(math.Round(base))), int(math.Round(max(base-low, high-base)))
+	return jobs.AggregateScore(dimensions, weights)
 }
 
 func validatedDimensions(defs []jobs.DimensionDef, answer assessments, jd string, current map[string]bool, resume bool) ([]jobs.Dimension, []string) {

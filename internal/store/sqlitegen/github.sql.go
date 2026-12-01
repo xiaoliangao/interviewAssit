@@ -57,8 +57,8 @@ func (q *Queries) GitHubInsertClaim(ctx context.Context, arg GitHubInsertClaimPa
 }
 
 const gitHubInsertClaimSource = `-- name: GitHubInsertClaimSource :one
-INSERT INTO claim_sources (claim_id, kind, ref, excerpt, created_at)
-SELECT ?1, ?2, ?3, ?4, ?5
+INSERT INTO claim_sources (claim_id, kind, ref, excerpt, created_at, ability_code_verified)
+SELECT ?1, ?2, ?3, ?4, ?5, ?6
 WHERE NOT EXISTS (
   SELECT 1 FROM claim_sources
   WHERE claim_id = ?1 AND kind = ?2 AND ref = ?3
@@ -67,11 +67,12 @@ RETURNING id
 `
 
 type GitHubInsertClaimSourceParams struct {
-	ClaimID   int64
-	Kind      string
-	Ref       string
-	Excerpt   sql.NullString
-	CreatedAt int64
+	ClaimID             int64
+	Kind                string
+	Ref                 string
+	Excerpt             sql.NullString
+	CreatedAt           int64
+	AbilityCodeVerified int64
 }
 
 func (q *Queries) GitHubInsertClaimSource(ctx context.Context, arg GitHubInsertClaimSourceParams) (int64, error) {
@@ -81,6 +82,7 @@ func (q *Queries) GitHubInsertClaimSource(ctx context.Context, arg GitHubInsertC
 		arg.Ref,
 		arg.Excerpt,
 		arg.CreatedAt,
+		arg.AbilityCodeVerified,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -222,6 +224,33 @@ type GitHubUpsertRepoParams struct {
 
 func (q *Queries) GitHubUpsertRepo(ctx context.Context, arg GitHubUpsertRepoParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, gitHubUpsertRepo, arg.FullName, arg.Remote)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const gitHubVerifyClaimSource = `-- name: GitHubVerifyClaimSource :one
+UPDATE claim_sources SET excerpt = ?1, ability_code_verified = 1
+WHERE claim_sources.id = (SELECT min(found.id) FROM claim_sources AS found WHERE found.claim_id = ?2
+  AND found.kind = ?3 AND found.ref = ?4)
+AND (ability_code_verified <> 1 OR excerpt IS NOT ?1)
+RETURNING id
+`
+
+type GitHubVerifyClaimSourceParams struct {
+	Excerpt sql.NullString
+	ClaimID int64
+	Kind    string
+	Ref     string
+}
+
+func (q *Queries) GitHubVerifyClaimSource(ctx context.Context, arg GitHubVerifyClaimSourceParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, gitHubVerifyClaimSource,
+		arg.Excerpt,
+		arg.ClaimID,
+		arg.Kind,
+		arg.Ref,
+	)
 	var id int64
 	err := row.Scan(&id)
 	return id, err

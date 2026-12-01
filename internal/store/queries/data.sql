@@ -4,7 +4,11 @@ FROM placeholder_map WHERE scope_kind = ? AND scope_id = ? ORDER BY id;
 
 -- name: InsertPlaceholder :one
 INSERT INTO placeholder_map (scope_kind, scope_id, token, category, plain, registry_key, sealed, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;
+SELECT sqlc.arg(scope_kind), sqlc.arg(scope_id), sqlc.arg(token), sqlc.arg(category),
+       sqlc.narg(plain), sqlc.narg(registry_key), sqlc.narg(sealed), sqlc.arg(created_at)
+WHERE sqlc.arg(scope_kind) <> 'conversation'
+   OR EXISTS (SELECT 1 FROM conversations WHERE id = sqlc.arg(scope_id))
+RETURNING id;
 
 -- name: ListRegistryFields :many
 SELECT key, value, encrypted FROM registry_fields ORDER BY key;
@@ -50,8 +54,10 @@ WHERE status = 'pending' AND (
 RETURNING id;
 
 -- name: InsertExternalItem :one
-INSERT INTO conversation_items (conversation_id, parent_id, kind, content, details, created_at)
-SELECT sqlc.arg(conversation_id), sqlc.narg(parent_id), 'external', sqlc.arg(content), sqlc.arg(details), sqlc.arg(created_at)
+INSERT INTO conversation_items (id, conversation_id, parent_id, kind, content, details, created_at)
+SELECT max(coalesce((SELECT max(id) FROM conversation_items), 0),
+           coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'agent.deleted_item_id'), 0)) + 1,
+       sqlc.arg(conversation_id), sqlc.narg(parent_id), 'external', sqlc.arg(content), sqlc.arg(details), sqlc.arg(created_at)
 WHERE sqlc.narg(parent_id) IS NULL OR EXISTS (
     SELECT 1 FROM conversation_items AS parent
     WHERE parent.id = sqlc.narg(parent_id) AND parent.conversation_id = sqlc.arg(conversation_id)

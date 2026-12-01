@@ -117,7 +117,7 @@ func (s *Service) loadMaterial(ctx context.Context, appID int64, pinned *ResumeS
 			}
 			m.JD = string(raw)
 		}
-	} else {
+	} else if pinned == nil || pinned.Kind != SourceMaster || pinned.TargetID <= 0 {
 		m.Target, err = s.deps.Profile.CurrentTarget(ctx)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return m, err

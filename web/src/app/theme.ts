@@ -2,7 +2,7 @@
 // 色点的颜色在色盘上按「角度 = 色相，离中心的远近 = 饱和度」取；色点的位置同时是它在窗口底色里那团颜色的中心。
 // 明暗把颜色往白（浅色）或往黑（深色）调，颗粒是一层本机生成的噪点。没有色点时不画底色，侧栏照旧透出系统材质。
 import { useSyncExternalStore } from "react";
-import { Appearance, type Theme, type ThemePoint } from "@/mygo";
+import { Appearance, events, type Theme, type ThemePoint } from "@/mygo";
 
 export type { Theme, ThemePoint };
 
@@ -105,6 +105,20 @@ export async function initTheme() {
   }
   applyTheme();
   darkQuery.addEventListener("change", applyTheme);
+  // 浏览器窗口是另一个页面：主窗口里改了主题色（存进 settings），这边跟着换（12-01 加）
+  if (location.hash.startsWith("#/browser")) {
+    try {
+      events.dataChanged.on((change) => {
+        if (change.table !== "settings") return;
+        void Appearance.get()
+          .then((theme) => {
+            snapshot = { theme };
+            applyTheme();
+          })
+          .catch(() => {});
+      });
+    } catch {}
+  }
 }
 
 function applyTheme() {

@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	PromptVersion       = "assistant-v2"
-	promptWithoutMemory = "assistant-v1"
+	PromptVersion       = "assistant-v4"
+	promptWithoutMemory = "assistant-v4-no-memory"
 )
 
 //go:embed prompt/*.md guides/*.md
@@ -32,9 +32,9 @@ type guide struct {
 
 var guides = []guide{
 	{Name: "intake", When: "用户要建档、补经历、做访谈时", File: "guides/intake-v1.md"},
-	{Name: "proposals", When: "准备修改、投递、进度或定时任务确认卡片时", File: "guides/proposals-v1.md"},
+	{Name: "proposals", When: "准备新建求职方向、修改资料、投递、更新进度或设置定时任务的确认卡片时", File: "guides/proposals-v2.md"},
 	{Name: "web", When: "需要联网搜岗位、阅读网页或查技术资料时", File: "guides/web-v1.md"},
-	{Name: "memory", When: "判断要不要记忆、改记忆或更新求职目标时", File: "guides/memory-v1.md"},
+	{Name: "memory", When: "判断要不要记忆、改记忆或设置求职目标时", File: "guides/memory-v2.md"},
 }
 
 var (
@@ -351,6 +351,8 @@ func (a *Agent) overLimit(ctx context.Context, h history) (bool, error) {
 }
 
 func (t *turn) compactHistory(ctx context.Context, h history, focus string) (compactionResult, error) {
+	t.a.setCompacting(t.p.ConversationID, true)
+	defer t.a.setCompacting(t.p.ConversationID, false)
 	var result compactionResult
 	focus, err := t.session.Mask(ctx, focus)
 	if err != nil {

@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"cv/internal/applications"
@@ -203,22 +202,22 @@ func (b ResumeBinding) Final(ctx context.Context, id int64, name string) (FinalR
 	if err != nil {
 		return FinalResult{}, err
 	}
-	// 存到临时文件再让你选位置另存一份；PDF 本身只在本机
-	dir, err := os.MkdirTemp("", "cv-final-")
-	if err != nil {
-		return FinalResult{}, err
-	}
-	defer os.RemoveAll(dir)
+	// 在发起调用的窗口上选位置另存一份（12-01 改）：SaveCopy 不带窗口，macOS 上面板不出现、按取消返回
 	name = strings.NewReplacer("/", "-", ":", "-").Replace(strings.TrimSpace(name))
 	if name == "" {
 		name = "简历"
 	}
-	path := filepath.Join(dir, name+".pdf")
-	if err := os.WriteFile(path, file.PDF, 0o600); err != nil {
+	saved, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent: mygo.CallerWindow(ctx), Title: "保存简历", DefaultPath: name + ".pdf",
+		Filters: []mygo.FileFilter{{Name: "PDF", Extensions: []string{"pdf"}}},
+	})
+	if err != nil {
 		return FinalResult{}, err
 	}
-	saved, err := mygo.Dialog.SaveCopy(path, name+".pdf")
-	if err != nil {
+	if saved == "" { // 取消另存：已定稿，只是没存一份出来
+		return FinalResult{OK: true, Reasons: []string{}}, nil
+	}
+	if err := os.WriteFile(saved, file.PDF, 0o644); err != nil {
 		return FinalResult{}, err
 	}
 	return FinalResult{OK: true, Reasons: []string{}, SavedTo: saved}, nil

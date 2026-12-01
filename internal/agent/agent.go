@@ -56,8 +56,14 @@ type Deps struct {
 	Web       WebTools
 	Library   LibraryTools
 	JobScorer jobs.Scorer
+
+	Ability         AbilityReader
+	Recommendations RecommendationReader
+	Registry        redact.Registry
+
 	// CurrentTarget 返回当前求职方向编号。没有方向时返回 0。
 	CurrentTarget        func(context.Context) (int64, error)
+	HasMainModel         func(context.Context) (bool, error)
 	Applications         ApplicationTools
 	EnqueueGreetingDraft func(context.Context, GreetingRequest, string) (int64, error)
 }
@@ -68,6 +74,8 @@ type Agent struct {
 
 	mu     sync.Mutex
 	cancel map[int64]*runningTurn
+	// compacting：正在压缩的对话（12-01 加），界面据此显示「正在整理较早的对话」；只在内存里，重启就没了
+	compacting map[int64]int
 }
 
 func New(deps Deps) (*Agent, error) {
@@ -81,8 +89,10 @@ func New(deps Deps) (*Agent, error) {
 	if deps.Library != nil {
 		tools = buildToolTable(true)
 	}
-	agent := &Agent{deps: deps, tools: tools, cancel: make(map[int64]*runningTurn)}
+	agent := &Agent{deps: deps, tools: tools, cancel: make(map[int64]*runningTurn), compacting: make(map[int64]int)}
 	deps.Queue.Register(TurnKind, agent.run)
+	deps.Queue.Register(titleKind, agent.runTitle)
+	deps.Queue.Register(suggestionsKind, agent.runSuggestions)
 	if deps.Extractor != nil {
 		deps.Queue.ObserveCompletion(agent.scheduleFinishedExtractions)
 	}
@@ -117,6 +127,26 @@ type Item struct {
 type ConversationView struct {
 	Conversation Conversation `json:"conversation"`
 	Items        []Item       `json:"items"`
+	// Compacting：正在把较早的对话总结成摘要（自动压缩或「整理对话」）
+	Compacting bool `json:"compacting,omitempty"`
+}
+
+// setCompacting 记下这段对话开始或结束压缩，并通知界面重取
+func (a *Agent) setCompacting(id int64, on bool) {
+	a.mu.Lock()
+	if on {
+		a.compacting[id]++
+	} else if a.compacting[id]--; a.compacting[id] <= 0 {
+		delete(a.compacting, id)
+	}
+	a.mu.Unlock()
+	a.deps.DB.Notify(store.Change{Table: "conversations", ID: id})
+}
+
+func (a *Agent) isCompacting(id int64) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.compacting[id] > 0
 }
 
 type SendMode string
@@ -312,13 +342,27 @@ func (a *Agent) List(ctx context.Context) ([]Conversation, error) {
 		}
 		return err
 	})
-	return result, err
+	if err != nil {
+		return result, err
+	}
+	for i := range result {
+		c := &result[i]
+		if !strings.Contains(c.Title, "⟦") {
+			continue
+		}
+		session, err := a.deps.Caller.Session(ctx, scope(c.ID))
+		if err != nil {
+			return nil, err
+		}
+		c.Title, _ = session.Restore(c.Title)
+	}
+	return result, nil
 }
 
 func (a *Agent) Create(ctx context.Context, title string) (Conversation, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
-		title = "新对话"
+		title = defaultTitle
 	}
 	var result Conversation
 	snapshot, err := a.memorySnapshot(ctx)
@@ -367,6 +411,8 @@ func (a *Agent) Show(ctx context.Context, id int64) (ConversationView, error) {
 	if err != nil {
 		return view, err
 	}
+	view.Conversation.Title, _ = session.Restore(view.Conversation.Title)
+	view.Compacting = a.isCompacting(id)
 	for _, row := range rows {
 		if len(externalDetails(row).Blocks) != 0 {
 			continue
@@ -463,11 +509,15 @@ func (a *Agent) AppendEvent(ctx context.Context, id int64, text string) error {
 }
 
 func (a *Agent) ProposalDecided(ctx context.Context, decision proposals.Decision) error {
-	if decision.Source != proposals.FromConversation {
+	if decision.Source != proposals.FromConversation || decision.SourceID == 0 {
 		return nil
 	}
-	return a.appendEvent(ctx, decision.SourceID, decision.Text, fmt.Sprintf("agent:proposal:%d:%s", decision.ProposalID, decision.Status),
+	err := a.appendEvent(ctx, decision.SourceID, decision.Text, fmt.Sprintf("agent:proposal:%d:%s", decision.ProposalID, decision.Status),
 		map[string]any{"proposal_id": decision.ProposalID, "status": decision.Status})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil // 卡片处理期间会话可能被删除。
+	}
+	return err
 }
 
 func (a *Agent) appendEvent(ctx context.Context, id int64, text, key string, details any) error {

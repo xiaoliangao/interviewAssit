@@ -12,8 +12,9 @@ import (
 )
 
 type GitHubSource struct {
-	Ref     string
-	Excerpt string
+	Ref                 string
+	Excerpt             string
+	AbilityCodeVerified bool
 }
 
 func (s *Service) AddGitHubProjectTx(ctx context.Context, tx *sql.Tx, title, period string) (int64, error) {
@@ -59,9 +60,19 @@ func (s *Service) AddGitHubSourcesTx(ctx context.Context, tx *sql.Tx, claimID in
 		if strings.TrimSpace(source.Ref) == "" {
 			return nil, errors.New("项目出处不能为空")
 		}
+		var verified int64
+		if source.AbilityCodeVerified && strings.TrimSpace(source.Excerpt) != "" {
+			verified = 1
+		}
 		id, err := q.GitHubInsertClaimSource(ctx, sqlitegen.GitHubInsertClaimSourceParams{
 			ClaimID: claimID, Kind: string(kind), Ref: source.Ref, Excerpt: optional(source.Excerpt), CreatedAt: now,
+			AbilityCodeVerified: verified,
 		})
+		if errors.Is(err, sql.ErrNoRows) && verified == 1 {
+			id, err = q.GitHubVerifyClaimSource(ctx, sqlitegen.GitHubVerifyClaimSourceParams{
+				ClaimID: claimID, Kind: string(kind), Ref: source.Ref, Excerpt: optional(source.Excerpt),
+			})
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}

@@ -26,6 +26,7 @@ func TestRegistryDeleteAndRenameKeepPlaceholders(t *testing.T) {
 	}
 	reg := db.Registry(sealer)
 	scope := redact.Scope{Kind: redact.ScopeConversation, ID: 1}
+	sqlTestExec(ctx, t, db, "INSERT INTO conversations (id,title,status,created_at,updated_at) VALUES (1,'测试对话','done',1,1)")
 	err = db.Write(ctx, func(tx *sql.Tx) ([]Change, error) {
 		for k, v := range map[string]string{"profile.phone": "199 0000 0001", "edu[1].school": "示例大学"} {
 			if err := reg.PutTx(ctx, tx, k, v, "test"); err != nil {

@@ -96,6 +96,14 @@ func (t *turn) executeBatch(ctx context.Context) error {
 			}
 		}
 	}
+	// 提卡片的工具只有真提出了卡片才结束本轮（12-01 改）：全都失败时再请求一次，让助手说明原因或改正，
+	// 不然界面上只剩一个「✕ 提修改」、没有回答。崩溃后续跑时已做完的调用不知成败，照旧算结束
+	end = false
+	for _, call := range b.calls {
+		if call.entry != nil && call.entry.end && (call.state == "done" || (call.done && call.state == "")) {
+			end = true
+		}
+	}
 	return t.change(ctx, func(m *mutation) error {
 		rows, err := m.q.AgentItems(ctx, m.c.ID)
 		if err != nil {
@@ -452,6 +460,9 @@ func (a *Agent) backgroundCompleted(ctx context.Context) error {
 			}
 			return m.update(m.c.Status, false)
 		})
+		if errors.Is(err, sql.ErrNoRows) {
+			continue // 读取任务结果后，对话可能已经被删除。
+		}
 		if err != nil {
 			return err
 		}

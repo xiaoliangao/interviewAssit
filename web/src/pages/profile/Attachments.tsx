@@ -1,12 +1,12 @@
 // 资料 · 附件（SET-09）：简历、成绩单、证书、作品集、证明材料，存在本机数据目录里。
 // 网申上传时按字段匹配（第 9 步）；证明材料也可以作为某条经历的出处。
+// 右侧预览文件内容（12-01 加）：PDF 逐页显示，图片按宽度显示；其他格式只有标题下一行种类、大小、添加时间，用「打开」看。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Paperclip, Plus } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { ConfirmButton } from "@/components/confirm-button";
-import { FieldRow, FieldTable } from "@/components/field-table";
 import { Empty, GroupLabel, ListDetail, Row, Title } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +16,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { PdfView } from "@/components/pdf-view";
+import { fromBase64 } from "@/lib/utils";
 import { type Attachment, Profile } from "@/mygo";
 import { attachmentKindLabel, message } from "./catalog";
 
@@ -162,6 +164,11 @@ function AttachmentDetail({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [armed, setArmed] = useState(false);
+  const meta = [
+    attachmentKindLabel[a.kind] ?? a.kind,
+    fileSize(a.size),
+    ymd(a.created_at),
+  ].join(" · ");
 
   const act = async (fn: () => Promise<unknown>, after?: () => void) => {
     setBusy(true);
@@ -219,7 +226,7 @@ function AttachmentDetail({
           title="重命名"
           onClick={() => setTitle(a.title)}
         >
-          <Title meta={attachmentKindLabel[a.kind] ?? a.kind}>{a.title}</Title>
+          <Title meta={meta}>{a.title}</Title>
         </button>
       ) : (
         <form
@@ -254,11 +261,56 @@ function AttachmentDetail({
           </Button>
         </form>
       )}
-      <FieldTable className="mt-8">
-        <FieldRow label="大小">{fileSize(a.size)}</FieldRow>
-        <FieldRow label="添加时间">{ymd(a.created_at)}</FieldRow>
-      </FieldTable>
+      <Preview id={a.id} title={a.title} />
       {error && <p className="mt-6 mb-0">{error}</p>}
+    </div>
+  );
+}
+
+// 附件内容预览：PDF 用 pdf.js 逐页画（和简历预览同一个组件），图片直接显示；不预览的格式什么都不画。
+// 内容按附件编号缓存，重命名不重新读文件。
+function Preview({ id, title }: { id: number; title: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [broken, setBroken] = useState(false);
+  const preview = useQuery({
+    queryKey: ["attachment_preview", id],
+    queryFn: () => Profile.attachmentPreview(id),
+    staleTime: Infinity,
+    gcTime: 30_000,
+  });
+  const p = preview.data;
+  const pdf = useMemo(
+    () => (p?.kind === "pdf" && p.data ? fromBase64(p.data) : undefined),
+    [p],
+  );
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => setWidth(Math.min(720, el.clientWidth));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  return (
+    <div ref={box} className="mt-6">
+      {preview.error ? (
+        <p className="m-0 text-t2">{message(preview.error)}</p>
+      ) : p?.kind === "pdf" && width > 0 ? (
+        <PdfView data={pdf} width={width} className="items-start" />
+      ) : p?.kind === "image" && p.data && !broken ? (
+        <img
+          src={`data:${p.mime};base64,${p.data}`}
+          alt={title}
+          className="block h-auto max-w-full rounded-[4px] shadow-[0_1px_3px_var(--shade)]"
+          style={{ maxWidth: width || undefined }}
+          draggable={false}
+          onError={() => setBroken(true)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -66,8 +66,8 @@ func (b ApplicationsBinding) Add(ctx context.Context, in applications.AddInput) 
 }
 
 // ChoosePDF 选一份已经投出去的简历 PDF（补录时用）；取消返回空串。
-func (b ApplicationsBinding) ChoosePDF() (string, error) {
-	paths, err := chooseFiles("选择投递时用的简历", false, []mygo.FileFilter{{Name: "PDF", Extensions: []string{"pdf"}}})
+func (b ApplicationsBinding) ChoosePDF(ctx context.Context) (string, error) {
+	paths, err := chooseFiles(ctx, "选择投递时用的简历", false, []mygo.FileFilter{{Name: "PDF", Extensions: []string{"pdf"}}})
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}
