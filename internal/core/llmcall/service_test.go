@@ -123,6 +123,26 @@ func modelRequest(task llm.Task, trace string) Request {
 	}
 }
 
+func TestSchemaErrorInTaskLog(t *testing.T) {
+	const output = `{"experiences":[{"kind":"金丝雀甲"},{"kind":"金丝雀甲"},{"kind":"金丝雀甲"},{"kind":"金丝雀甲"}]}`
+	app := newTestApp(t, map[string]*faux.Provider{providerName: faux.New(faux.Step{Deltas: []string{output}})})
+	req := modelRequest(llm.TaskReadWeb, "trace-schema")
+	req.Call.NoRetry = true
+	req.Call.OutputSchema = json.RawMessage(`{"properties":{"experiences":{"items":{"properties":{"kind":{"enum":["work"]}}}}}}`)
+	_, err := app.s.Call(t.Context(), req)
+	var invalid *llm.StructuredOutputError
+	if !errors.As(err, &invalid) || len(invalid.Locations) != 3 {
+		t.Fatalf("结构化错误 = %v", err)
+	}
+	logs, err := os.ReadFile(filepath.Join(app.db.Layout.Logs, app.now.Format("2006-01-02")+".jsonl"))
+	must(t, err)
+	for _, text := range []string{invalid.Error(), string(logs)} {
+		if !strings.Contains(text, "/experiences/0/kind: enum") || strings.Contains(text, canaryName) || strings.Contains(text, "/experiences/3") {
+			t.Errorf("结构化错误和日志应只含前三处位置与规则：%s", text)
+		}
+	}
+}
+
 func TestCallOrderRedactionAndAccounting(t *testing.T) {
 	usage := llm.TokenUsage{Reported: true, InputTokens: 10_000, OutputTokens: 2_000, CacheReadTokens: 1_000, CacheWriteTokens: 1_000}
 	model := faux.New(

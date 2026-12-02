@@ -59,7 +59,7 @@ type Import struct {
 	AttachmentID   int64              `json:"attachment_id,omitempty"`
 	ConversationID int64              `json:"conversation_id,omitempty"`
 	Dropped        int                `json:"dropped"`
-	NameUnmasked   bool               `json:"name_unmasked"`
+	NeedsName      bool               `json:"needs_name"`
 	CreatedAt      int64              `json:"created_at"`
 	UpdatedAt      int64              `json:"updated_at"`
 }
@@ -86,27 +86,31 @@ type FieldView struct {
 type draftState struct {
 	profile.Draft
 	Dropped      int              `json:"dropped,omitempty"`
-	NameUnmasked bool             `json:"name_unmasked,omitempty"`
+	NeedsName    bool             `json:"needs_name,omitempty"`
+	SplitTaskID  int64            `json:"split_task_id,omitempty"`
 	ExperienceID map[string]int64 `json:"experience_ids,omitempty"`
 	Confirmed    *Confirmed       `json:"confirmed,omitempty"`
 }
 
 type splitParams struct {
 	ImportID int64 `json:"import_id"`
+	// 原文在本机只读，任务只需保存补填姓名在原文中的字节位置。
+	NameBytes *[2]int `json:"name_bytes,omitempty"`
 }
 
 var (
-	errNotFound = errors.New("没有找到这份建档草稿")
-	errNotDraft = errors.New("只有待确认的草稿可以修改或确认")
-	errTooLong  = errors.New("原文不能超过 20 万字")
-	errClaims   = errors.New("一份草稿最多可有 200 条要点")
+	errNotFound  = errors.New("没有找到这份建档草稿")
+	errNotDraft  = errors.New("只有待确认的草稿可以修改或确认")
+	errTooLong   = errors.New("原文不能超过 20 万字")
+	errClaims    = errors.New("一份草稿最多可有 200 条要点")
+	errNeedsName = errors.New("没认出姓名。填上姓名后继续，姓名会换成占位符再发给模型")
 )
 
 func importSummary(row sqlitegen.Import, d draftState) Import {
 	return Import{
 		ID: row.ID, Kind: profile.SourceKind(row.Kind), Title: row.Title, Status: row.Status,
 		Error: row.Error.String, AttachmentID: row.AttachmentID.Int64, ConversationID: row.ConversationID.Int64,
-		Dropped: d.Dropped, NameUnmasked: d.NameUnmasked, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		Dropped: d.Dropped, NeedsName: d.NeedsName, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 }
 
@@ -133,11 +137,7 @@ func (s *Service) Paste(ctx context.Context, text string) (Import, error) {
 }
 
 func (s *Service) createSource(ctx context.Context, kind profile.SourceKind, title, body string, attachmentID int64) (Import, error) {
-	names, err := s.importNames(ctx, body)
-	if err != nil {
-		return Import{}, err
-	}
-	d := draftState{NameUnmasked: len(names) == 0}
+	d := draftState{}
 	raw, err := json.Marshal(d)
 	if err != nil {
 		return Import{}, err
@@ -162,14 +162,7 @@ func (s *Service) createSource(ctx context.Context, kind profile.SourceKind, tit
 			_ = os.Remove(filepath.Join(s.deps.DB.Layout.Imports, name))
 			return nil, err
 		}
-		params, err := json.Marshal(splitParams{ImportID: row.ID})
-		if err != nil {
-			_ = os.Remove(filepath.Join(s.deps.DB.Layout.Imports, name))
-			return nil, err
-		}
-		task, err := s.deps.Queue.EnqueueTx(ctx, tx, tasks.Spec{
-			Kind: SplitKind, Params: params, IdempotencyKey: fmt.Sprintf("%s:%d", SplitKind, row.ID),
-		})
+		task, err := s.enqueueSplit(ctx, tx, splitParams{ImportID: row.ID}, fmt.Sprintf("%s:%d", SplitKind, row.ID))
 		if err != nil {
 			_ = os.Remove(filepath.Join(s.deps.DB.Layout.Imports, name))
 			return nil, err
@@ -180,6 +173,58 @@ func (s *Service) createSource(ctx context.Context, kind profile.SourceKind, tit
 		return Import{}, errors.New("无法创建建档草稿")
 	}
 	return importSummary(row, d), nil
+}
+
+func (s *Service) enqueueSplit(ctx context.Context, tx *sql.Tx, params splitParams, key string) (tasks.Task, error) {
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return tasks.Task{}, err
+	}
+	return s.deps.Queue.EnqueueTx(ctx, tx, tasks.Spec{Kind: SplitKind, Params: raw, IdempotencyKey: key})
+}
+
+func (s *Service) ContinueWithName(ctx context.Context, id int64, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("请填写姓名")
+	}
+	return s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+		q := sqlitegen.New(tx)
+		row, err := importByID(ctx, q, id)
+		if err != nil {
+			return nil, err
+		}
+		d, err := decodeDraft(row)
+		if err != nil {
+			return nil, err
+		}
+		if row.Status != "failed" || !d.NeedsName {
+			return nil, errors.New("这份导入当前无需补填姓名")
+		}
+		text, err := s.readOriginal(row)
+		if err != nil {
+			return nil, err
+		}
+		values, err := s.deps.Registry.ValuesTx(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		changes := []store.Change{{Table: "imports", ID: id}}
+		if strings.TrimSpace(values["profile.name"]) == "" {
+			if err := s.deps.Registry.PutTx(ctx, tx, "profile.name", name, "manual"); err != nil {
+				return nil, err
+			}
+			changes = append(changes, store.Change{Table: "registry_fields"})
+		}
+		// 事务里的状态检查保证只续跑一次，避免复用已经结束的首次切分任务。
+		task, err := s.enqueueSplit(ctx, tx, splitParams{ImportID: id, NameBytes: findNameBytes(text, name)}, "")
+		if err != nil {
+			return nil, err
+		}
+		d.NeedsName, d.SplitTaskID = false, task.ID
+		err = saveDraft(ctx, q, id, d, "reading", "", s.deps.Now().UnixMilli())
+		return append(changes, store.Change{Table: "tasks", ID: task.ID}), err
+	})
 }
 
 func writeOriginal(dir, name, text string) error {

@@ -179,13 +179,24 @@ func modelInstructions(system string, raw json.RawMessage, retry bool) string {
 
 func validateOutput(model ModelRef, schema *jsonschema.Schema, text string) (json.RawMessage, error) {
 	text = strings.TrimSpace(text)
+	header, body, multiline := strings.Cut(text, "\n")
+	switch strings.TrimSuffix(header, "\r") {
+	case "```", "```json", "```JSON":
+		if content, closed := strings.CutSuffix(body, "\n```"); multiline && closed {
+			text = strings.TrimSpace(content)
+		}
+	}
 	value, err := jsonschema.UnmarshalJSON(strings.NewReader(text))
 	if err != nil {
 		return nil, &StructuredOutputError{Model: model, Problem: "回答不是一个有效的 JSON 值"}
 	}
 	if err := schema.Validate(value); err != nil {
-		// 校验库的错误可能包含原始回答，不写入调用错误。
-		return nil, &StructuredOutputError{Model: model, Problem: "回答不符合请求的 JSON Schema"}
+		outputErr := &StructuredOutputError{Model: model, Problem: "回答不符合请求的 JSON Schema"}
+		var validation *jsonschema.ValidationError
+		if errors.As(err, &validation) {
+			outputErr.addLocations(validation.DetailedOutput())
+		}
+		return nil, outputErr
 	}
 	return json.RawMessage(text), nil
 }

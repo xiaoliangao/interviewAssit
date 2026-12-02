@@ -7,10 +7,8 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -130,49 +128,7 @@ func pdfText(pdf resume.PDFReadback) (string, error) {
 		if text.Len() != 0 {
 			text.WriteString("\n\n")
 		}
-		if len(page.TextRuns) == 0 {
-			text.WriteString(page.Text)
-			continue
-		}
-		runs := slices.Clone(page.TextRuns)
-		slices.SortStableFunc(runs, func(a, b resume.PDFTextRun) int {
-			switch {
-			case a.Y < b.Y:
-				return -1
-			case a.Y > b.Y:
-				return 1
-			}
-			return 0
-		})
-		var lineStart int
-		for lineStart < len(runs) {
-			lineEnd := lineStart + 1
-			for lineEnd < len(runs) && math.Abs(runs[lineStart].Y-runs[lineEnd].Y) <= 2 {
-				lineEnd++
-			}
-			line := runs[lineStart:lineEnd]
-			slices.SortStableFunc(line, func(a, b resume.PDFTextRun) int {
-				switch {
-				case a.X < b.X:
-					return -1
-				case a.X > b.X:
-					return 1
-				}
-				return 0
-			})
-			var previous resume.PDFTextRun
-			for i, run := range line {
-				if i > 0 && run.X-previous.X-previous.Width > 1 {
-					text.WriteByte(' ')
-				}
-				text.WriteString(run.Text)
-				previous = run
-			}
-			lineStart = lineEnd
-			if lineEnd < len(runs) {
-				text.WriteByte('\n')
-			}
-		}
+		text.WriteString(PDFPageText(page))
 	}
 	if !strings.ContainsFunc(text.String(), func(r rune) bool {
 		return !unicode.IsSpace(r) && !unicode.IsControl(r) && r != utf8.RuneError

@@ -1,12 +1,14 @@
 // 导入界面（SET-02，原型 r5-onboarding）：左边原文，右边切出来的条目，每条都是原文照抄。
 // 指到哪条，左边对应的句子加深并滚到眼前；勾掉的不入库。登记候选（姓名、手机、学校……）列在条目下面，
 // 只显示打码后的值，原值留在本机。第一次打开的「经历」一步和资料页里的导入共用这一个组件。
+// 12-02：原文里认不出姓名时后端不发给模型（needs_name），这里就地填姓名，存进登记后用占位符换掉再切分。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { GroupLabel } from "@/components/layout";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { type ImportView, Intake } from "@/mygo";
 import { message, useCatalog } from "./catalog";
@@ -53,6 +55,7 @@ export function ImportReview({
   const [local, setLocal] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [name, setName] = useState("");
   const v = view.data;
 
   const labels = useMemo(() => {
@@ -126,7 +129,9 @@ export function ImportReview({
             : v.status === "reading"
               ? "正在切分"
               : v.status === "failed"
-                ? "未能读取"
+                ? v.needs_name
+                  ? "先填姓名"
+                  : "未能读取"
                 : `从${v.kind === "paste" ? "文字" : v.kind === "chat" ? "对话" : "简历"}中提取 ${claims.length} 条经历`}
         </h1>
         <div className="mt-1 text-t2">
@@ -135,6 +140,37 @@ export function ImportReview({
             .join(" · ")}
         </div>
         {v?.status === "failed" && <p className="mt-6 mb-0">{v.error}</p>}
+        {v?.status === "failed" && v.needs_name && (
+          <form
+            className="mt-4 flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(
+                () => Intake.continueWithName(id, name.trim()),
+                () => {
+                  setName("");
+                  void client.invalidateQueries({ queryKey: ["registry"] });
+                },
+              );
+            }}
+          >
+            <Input
+              autoFocus
+              aria-label="姓名"
+              placeholder="姓名"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-48"
+            />
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || !name.trim()}
+            >
+              继续
+            </Button>
+          </form>
+        )}
 
         <div className="-mx-3 mt-6 min-h-0 flex-1 overflow-y-auto">
           <div className="flex flex-col gap-1">
@@ -164,14 +200,9 @@ export function ImportReview({
               </div>
             </>
           )}
-          {v?.status === "draft" && (v.dropped > 0 || v.name_unmasked) && (
-            <div className="mt-6 flex flex-col gap-1 px-3 text-t2">
-              {v.dropped > 0 && (
-                <span>另有 {v.dropped} 条与原文不符，已舍弃</span>
-              )}
-              {v.name_unmasked && (
-                <span>未识别出姓名，请在「资料 · 登记」中填写</span>
-              )}
+          {v?.status === "draft" && v.dropped > 0 && (
+            <div className="mt-6 px-3 text-t2">
+              另有 {v.dropped} 条与原文不符，已舍弃
             </div>
           )}
         </div>

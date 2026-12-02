@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"cv/internal/intake"
 	"cv/internal/profile"
 	"cv/internal/resume"
 
@@ -106,7 +107,7 @@ func (s *Service) attachmentPDF(ctx context.Context, id int64) ([]byte, error) {
 func pdfPageText(pdf resume.PDFReadback) string {
 	pages := make([]string, 0, len(pdf.Pages))
 	for _, page := range pdf.Pages {
-		pages = append(pages, page.Text)
+		pages = append(pages, intake.PDFPageText(page))
 	}
 	return strings.Join(pages, "\n\f\n")
 }

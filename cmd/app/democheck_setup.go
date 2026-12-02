@@ -67,7 +67,7 @@ func runSetupDemo(ctx context.Context, t demoTools) bool {
 	for _, x := range view.Draft.Experiences {
 		claims += len(x.Claims)
 	}
-	t.note("导入 PDF：切分完成 %v，状态 %s，条目 %d，与原文不符丢掉 %d 条，未识别姓名 %v", review, view.Status, claims, view.Dropped, view.NameUnmasked)
+	t.note("导入 PDF：切分完成 %v，状态 %s，条目 %d，与原文不符丢掉 %d 条，需要填姓名 %v", review, view.Status, claims, view.Dropped, view.NeedsName)
 
 	// 指着第三条（压测）：左边对应的句子换成加深的底色并滚到眼前
 	hover, _ := t.eval(`const rows = [...document.querySelectorAll('[role="checkbox"]')];
@@ -109,12 +109,35 @@ return mark ? mark.textContent : ""`)
 const row = (label) => [...document.querySelectorAll("dt")].find((d) => d.textContent.trim() === label)?.nextElementSibling;
 set(row("岗位方向").querySelector("input"), "后端开发");
 await new Promise((r) => setTimeout(r, 100));
-set(row("城市").querySelector("input"), "北京、上海");
+// 城市是 BOSS 式的选项面板（12-02）：点开，在「热门城市」里点北京、上海，Esc 关掉
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const cell = (sel, test) => [...document.querySelectorAll(sel)].find(test);
+row("城市").querySelector("button").click();
+await wait(300);
+for (const city of ["北京", "上海"]) {
+  cell('[role="option"]', (b) => b.textContent === city).click();
+  await wait(100);
+}
+document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+await wait(300);
 const salary = row("期望月薪").querySelectorAll("input");
 set(salary[0], "25"); set(salary[1], "30");
 set(row("届次").querySelector("input"), "2027");
-set(row("到岗时间").querySelector("input"), "2027-07-01");
-await new Promise((r) => setTimeout(r, 100));
+// 到岗时间是选日期浮层：点标题换到月份，翻到 2027 年，点 7 月，再点 1 日
+row("到岗时间").querySelector("button").click();
+await wait(300);
+cell("button", (b) => (b.getAttribute("aria-label") ?? "").endsWith("换月份")).click();
+await wait(150);
+for (let i = 0; i < 10; i++) {
+  const year = Number(cell("button", (b) => (b.getAttribute("aria-label") ?? "").endsWith("换年份")).textContent.slice(0, 4));
+  if (year === 2027) break;
+  document.querySelector(year < 2027 ? 'button[aria-label="下一年"]' : 'button[aria-label="上一年"]').click();
+  await wait(150);
+}
+cell('[role="gridcell"]', (b) => b.textContent === "7 月").click();
+await wait(150);
+cell('[role="gridcell"]', (b) => (b.getAttribute("aria-label") ?? "").startsWith("7 月 1 日")).click();
+await wait(200);
 row("接受调剂").querySelectorAll("button")[0].click();
 await new Promise((r) => setTimeout(r, 200));
 return true`)

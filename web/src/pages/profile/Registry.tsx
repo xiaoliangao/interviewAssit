@@ -1,14 +1,17 @@
 // 资料 · 登记（SET-07）：网申表单要原样照抄的信息，只在本机，加密存，永不发给模型、永不变成记忆。
 // 列表两类：个人信息，和每一段教育。身份和联系方式带锁、打码显示，点「显示」才在这里看到原值；
 // 「修改」时整组取原值填进输入框。字段表来自 internal/profile/contract.go 的 RegistryFields。
+// 12-02：出生日期用选日期（没值时从选年份开始），入学、毕业时间只选年月（存 YYYY-MM），性别、学历点选；其余照旧手填。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GraduationCap, Lock, Plus, User } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { ConfirmButton } from "@/components/confirm-button";
+import { DateField, MonthField } from "@/components/date-picker";
 import { FieldRow, FieldTable } from "@/components/field-table";
 import { Avatar, Empty, ListDetail, Row, Title } from "@/components/layout";
+import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Profile, type RegistryEntry } from "@/mygo";
@@ -243,12 +246,11 @@ function GroupDetail({
           <FieldTable>
             {group.entries.map((e) => (
               <FieldRow key={e.key} label={<Label entry={e} />}>
-                <Input
+                <RegistryInput
+                  entryKey={e.key}
+                  label={e.label}
                   value={editing[e.key] ?? ""}
-                  onChange={(ev) =>
-                    setDraft({ ...editing, [e.key]: ev.target.value })
-                  }
-                  aria-label={e.label}
+                  onChange={(v) => setDraft({ ...editing, [e.key]: v })}
                 />
               </FieldRow>
             ))}
@@ -341,5 +343,63 @@ function Label({ entry }: { entry: RegistryEntry }) {
         />
       )}
     </span>
+  );
+}
+
+const choices: Record<string, string[]> = {
+  "profile.gender": ["男", "女"],
+  "edu[].degree": ["大专", "本科", "硕士", "博士"],
+};
+
+// 登记字段的输入：按字段换成选日期、选年月或点选，其余是输入框。教育的键带序号（edu[0].start），按 edu[] 认。
+function RegistryInput({
+  entryKey,
+  label,
+  value,
+  onChange,
+}: {
+  entryKey: string;
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const key = entryKey.replace(/^edu\[\d+\]/, "edu[]");
+  if (key === "profile.birth_date")
+    return (
+      <DateField
+        className="w-44"
+        aria-label={label}
+        value={value}
+        onChange={onChange}
+        startView="years"
+        yearsBack={22}
+        clearable
+      />
+    );
+  if (key === "edu[].start" || key === "edu[].end")
+    return (
+      <MonthField
+        className="w-44"
+        aria-label={label}
+        value={value}
+        onChange={onChange}
+        clearable
+      />
+    );
+  const options = choices[key];
+  if (options)
+    return (
+      <Segmented
+        value={value}
+        options={options.map((o) => ({ value: o, label: o }))}
+        onChange={onChange}
+      />
+    );
+  return (
+    <Input
+      value={value}
+      onChange={(ev) => onChange(ev.target.value)}
+      aria-label={label}
+    />
   );
 }

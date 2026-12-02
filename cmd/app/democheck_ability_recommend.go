@@ -57,11 +57,20 @@ related.scrollIntoView({block:"start"}); return true;`, abilityDemoRelated, len(
 	if err := d.ui("预填了方向名称、实习、杭州和每周 4 天，其他目标字段为空", `const form = document.querySelector("main form");
 if (!location.hash.startsWith("#/profile/target/new?") || !form) return false;
 const labels = new Map([...form.querySelectorAll("dt")].map(dt => [dt.textContent.trim(), dt.nextElementSibling]));
-const value = label => labels.get(label)?.querySelector("input")?.value;
+// 输入框读 value；城市、行业这类选项面板和选日期是按钮（12-02），没选时里面是灰色占位
+const pickers = cell => [...cell.querySelectorAll("button[aria-label]:not([role])")];
+const picked = b => (b.querySelector(".text-t2") ? "" : b.textContent.trim());
+const value = label => {
+  const cell = labels.get(label);
+  const input = cell?.querySelector("input");
+  return input ? input.value : cell && pickers(cell)[0] ? picked(pickers(cell)[0]) : undefined;
+};
+const filled = [...labels.values()].reduce((n, cell) => n +
+  [...cell.querySelectorAll("input")].filter(el => el.value !== "").length +
+  pickers(cell).filter(b => picked(b) !== "").length, 0);
 const selected = [...form.querySelectorAll('button[role="radio"][aria-checked="true"]')];
 return value("岗位方向") === `+strconv.Quote(first.Name)+` && value("城市") === "杭州" &&
-  value("每周天数") === "4" && value("行业") === "" &&
-  [...form.querySelectorAll("input")].filter(el => el.value !== "").length === 3 &&
+  value("每周天数") === "4" && value("行业") === "" && filled === 3 &&
   selected.length === 1 && selected[0].textContent.trim() === "实习";`); err != nil {
 		return err
 	}

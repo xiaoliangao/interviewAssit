@@ -118,7 +118,7 @@ func TestConfirmRollsBackIfRegistryWriteFails(t *testing.T) {
 	const answer = `{"experiences":[{"kind":"project","title":"开发工具与测试","claims":[{"label":"日志","text":"整理日志"}]}],"registry":[]}`
 	db, q, model, _ := newFixture(t, faux.Step{Deltas: []string{answer}})
 	s := intake.New(intake.Deps{DB: db, Registry: db.Registry(model.sealer), Queue: q, Caller: model, Now: fixedTime})
-	imp, err := s.Paste(t.Context(), "开发工具与测试\n整理日志\n199 0000 0001")
+	imp, err := s.Paste(t.Context(), "金丝雀甲\n开发工具与测试\n整理日志\n199 0000 0001")
 	if err != nil {
 		t.Fatal(err)
 	}

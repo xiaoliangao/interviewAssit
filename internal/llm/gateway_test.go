@@ -64,6 +64,32 @@ func TestGatewayStructuredOutput(t *testing.T) {
 	}
 }
 
+func TestGatewayJSONFence(t *testing.T) {
+	const raw = `{"n":1}`
+	for _, tc := range []struct {
+		text  string
+		valid bool
+	}{
+		{raw, true},
+		{"```json\n" + raw + "\n```", true},
+		{"```\n" + raw + "\n```", true},
+		{" \n```JSON\r\n " + raw + " \r\n```\t", true},
+		{"示例：\n```json\n" + raw + "\n```", false},
+		{"```json\n" + raw + "\n```\n结束", false},
+		{"```go\n" + raw + "\n```", false},
+	} {
+		model := llm.ModelRef{Provider: "faux", Model: "test"}
+		gateway := llm.Gateway{
+			Routing:   llm.Routing{Main: model},
+			Providers: map[string]llm.Provider{"faux": faux.New(faux.Step{Deltas: []string{tc.text}})},
+		}
+		result, err := gateway.Call(t.Context(), llm.CallRequest{Task: llm.TaskParseJob, OutputSchema: json.RawMessage(`{"type":"object"}`), NoRetry: true})
+		if tc.valid && (err != nil || string(result.JSON) != raw) || !tc.valid && (err == nil || result.JSON != nil) {
+			t.Errorf("输入 %q 得到 %s, %v", tc.text, result.JSON, err)
+		}
+	}
+}
+
 func TestGatewayFallbackAndAccounting(t *testing.T) {
 	primary := llm.ModelRef{Provider: "a", Model: "main"}
 	fallback := llm.ModelRef{Provider: "b", Model: "other"}

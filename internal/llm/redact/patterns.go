@@ -11,13 +11,15 @@ import (
 )
 
 const (
-	digitMask   = `[0-9*×•●x]`
-	numberSep   = `[ \t().-]{0,4}`
-	emailPart   = "[\\p{L}\\p{M}0-9!#$%&'*+/=?^_`{|}~×•●-]"
-	emailDot    = `(?:\.|\[\.\]|\(dot\))`
-	emailAt     = `(?:@|\[at\]|\(at\)|\[@\])`
-	emailDomain = `[\p{L}0-9*×•●-]+`
-	surname     = `(?:欧阳|司马|上官|诸葛|东方|皇甫|尉迟|公孙|慕容|令狐|司徒|司空|[赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜谢邹苏潘葛奚范彭鲁韦昌马苗方俞任袁柳鲍史唐费薛雷贺倪汤滕殷罗毕郝邬安常乐于傅齐康伍余元卜顾孟平黄穆萧尹姚邵汪祁毛禹狄米贝明臧成戴宋茅庞熊纪舒屈项祝董梁杜阮蓝席季贾路娄江童颜郭梅盛林钟徐邱骆高夏蔡田樊胡霍凌万卢莫柯管房解应宗丁邓洪包左石崔龚程邢裴陆荣翁段廖易曾沙邬俞叶谭肖贾])`
+	digitMask    = `[0-9*×•●x]`
+	numberSep    = `[ \t().-]{0,4}`
+	emailPart    = "[\\p{L}\\p{M}0-9!#$%&'*+/=?^_`{|}~×•●-]"
+	emailDot     = `(?:\.|\[\.\]|\(dot\))`
+	emailAt      = `(?:@|\[at\]|\(at\)|\[@\])`
+	emailDomain  = `[\p{L}0-9*×•●-]+`
+	websiteLabel = `(?:(?:个人)?(?:主页|网站|博客)["']?[ \t]*[:=]?\s*|(?:personal[_ -]?(?:site|website)|homepage|website|blog)["']?(?:[ \t]*[:=]\s*|\s+))["']?`
+	websiteURL   = `((?:https?://(?:\[[a-f0-9:.]+\]|[\p{L}0-9.-]+)|(?:[\p{L}0-9-]+\.)+[\p{L}0-9-]+)(?::[0-9]+)?(?:[/?#][^\s<>"'，。；、！？）⟦⟧]*)?)`
+	surname      = `(?:欧阳|司马|上官|诸葛|东方|皇甫|尉迟|公孙|慕容|令狐|司徒|司空|[赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜谢邹苏潘葛奚范彭鲁韦昌马苗方俞任袁柳鲍史唐费薛雷贺倪汤滕殷罗毕郝邬安常乐于傅齐康伍余元卜顾孟平黄穆萧尹姚邵汪祁毛禹狄米贝明臧成戴宋茅庞熊纪舒屈项祝董梁杜阮蓝席季贾路娄江童颜郭梅盛林钟徐邱骆高夏蔡田樊胡霍凌万卢莫柯管房解应宗丁邓洪包左石崔龚程邢裴陆荣翁段廖易曾沙邬俞叶谭肖贾])`
 )
 
 type rule struct {
@@ -35,7 +37,7 @@ var accountRules = []rule{
 	newRule("ACCOUNT", `(?:https?://)?([a-z0-9][a-z0-9-]*)\.(?:github\.io|gitlab\.io|netlify\.app|vercel\.app)`, 1),
 	newRule("ACCOUNT", `(?:https?://)?[a-z0-9][a-z0-9.-]*\.[a-z]{2,}/(?:~|@|u/|users/)([a-z0-9][a-z0-9_.-]*[a-z0-9_-]|[a-z0-9])`, 1),
 	newRule("ACCOUNT", `(?:git@)?(?:github\.com|gitlab\.com|gitee\.com):([a-z0-9][a-z0-9_.-]*[a-z0-9_-]|[a-z0-9])/`, 1),
-	newRule("ACCOUNT", `(?:个人主页|个人网站|个人博客|personal[_ -]?(?:site|website)|homepage)["']?[ \t]*[:=][ \t]*["']?((?:https?://)?[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?::[0-9]+)?(?:[/?#][^\s<>"'，。；、！？）⟦⟧]*)?)`, 1),
+	newRule("ACCOUNT", websiteLabel+websiteURL, 1),
 }
 
 var identityRules = []rule{
@@ -125,7 +127,7 @@ func registryCategory(key string) string {
 			return "ID"
 		case field == "address", field == "home_address":
 			return "ADDRESS"
-		case field == "github", field == "github_username", field == "github_url", field == "username", field == "homepage", field == "personal_site", field == "personal_url":
+		case field == "github", field == "github_username", field == "github_url", field == "username", field == "homepage", field == "website", field == "personal_site", field == "personal_url":
 			return "ACCOUNT"
 		}
 	}
@@ -182,9 +184,14 @@ type match struct {
 	category string
 }
 
-func (r rules) find(text string, accountsOnly, log bool) []match {
+func (r rules) find(text string, accountsOnly, log bool, names ...*regexp.Regexp) []match {
 	normalized, starts, ends := normalizePositions(text)
 	var matches []match
+	for _, name := range names {
+		for _, pos := range name.FindAllStringIndex(text, -1) {
+			matches = append(matches, match{span{pos[0], pos[1]}, "NAME"})
+		}
+	}
 	find := func(rules []rule) {
 		for _, rule := range rules {
 			for _, indices := range rule.pattern.FindAllStringSubmatchIndex(normalized, -1) {

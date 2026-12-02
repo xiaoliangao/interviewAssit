@@ -99,6 +99,30 @@ func maskTest(t *testing.T, session *Session, text string) string {
 	return masked
 }
 
+func TestLabeledWebsite(t *testing.T) {
+	store, _, sealer, _ := fixture(t)
+	for i, tc := range []struct{ text, want string }{
+		{"网站 example-person.example", "网站 ⟦ACCOUNT_1⟧"},
+		{"个人网站：https://example-person.example/path", "个人网站：⟦ACCOUNT_1⟧"},
+		{"主页　example-person.example", "主页　⟦ACCOUNT_1⟧"},
+		{"网站https://例子.中国/作品", "网站⟦ACCOUNT_1⟧"},
+		{"网站：\nhttps://example-person.example", "网站：\n⟦ACCOUNT_1⟧"},
+		{"博客: example-person.example", "博客: ⟦ACCOUNT_1⟧"},
+		{"Blog example-person.example", "Blog ⟦ACCOUNT_1⟧"},
+		{"Website: https://example-person.example/a?q=b", "Website: ⟦ACCOUNT_1⟧"},
+		{"HOMEPAGE = example-person.example", "HOMEPAGE = ⟦ACCOUNT_1⟧"},
+		{"项目地址 https://example-project.example/foo/bar", "项目地址 https://example-project.example/foo/bar"},
+		{"项目地址 github.com/foo/bar", "项目地址 github.com/⟦ACCOUNT_1⟧/bar"},
+	} {
+		t.Run(tc.text, func(t *testing.T) {
+			session := openTest(t, Scope{ScopeTask, int64(i + 1)}, store, memoryRegistry{}, sealer, Options{})
+			if got := maskTest(t, session, tc.text); got != tc.want {
+				t.Errorf("脱敏得到 %q，期望 %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestMaskFamilies(t *testing.T) {
 	store, registry, sealer, options := fixture(t)
 	scope := Scope{ScopeConversation, 1}

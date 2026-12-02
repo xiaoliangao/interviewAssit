@@ -31,6 +31,10 @@ func (b IntakeBinding) Paste(ctx context.Context, text string) (intake.Import, e
 	return b.s.Paste(ctx, text)
 }
 
+func (b IntakeBinding) ContinueWithName(ctx context.Context, id int64, name string) error {
+	return b.s.ContinueWithName(ctx, id, name)
+}
+
 // List 还没处理完的导入（切分中、待确认、失败），最新在前。
 func (b IntakeBinding) List(ctx context.Context) ([]intake.Import, error) { return b.s.Imports(ctx) }
 

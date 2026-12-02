@@ -305,8 +305,10 @@ func (s *Service) call(ctx context.Context, req Request, probe llm.ModelRef) (Re
 	}
 
 	var invalid *llm.StructuredOutputError
-	if callErr == nil || errors.As(callErr, &invalid) {
-		callErr = errors.Join(callErr, trace("校验结构"))
+	if errors.As(callErr, &invalid) {
+		callErr = errors.Join(callErr, trace("校验结构失败："+invalid.Error()))
+	} else if callErr == nil {
+		callErr = trace("校验结构")
 	}
 	if callErr != nil && (len(call.OutputSchema) != 0 || answer.Text() == "") {
 		return result, callErr

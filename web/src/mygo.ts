@@ -1046,7 +1046,7 @@ export interface Import {
   attachment_id?: number;
   conversation_id?: number;
   dropped: number;
-  name_unmasked: boolean;
+  needs_name: boolean;
   created_at: number;
   updated_at: number;
 }
@@ -1066,7 +1066,7 @@ export interface ImportView {
   attachment_id?: number;
   conversation_id?: number;
   dropped: number;
-  name_unmasked: boolean;
+  needs_name: boolean;
   created_at: number;
   updated_at: number;
   text: string;
@@ -2637,6 +2637,7 @@ export const Intake = {
   /** ChooseFile 选一份旧简历（PDF、Word、文本）导入。取消返回 nil。 */
   chooseFile: bind<[], Import | null>("Intake.ChooseFile", () => []),
   confirm: bind<[number], Confirmed>("Intake.Confirm", (id: number) => [id]),
+  continueWithName: bind<[number, string], void>("Intake.ContinueWithName", (id: number, name: string) => [id, name]),
   discard: bind<[number], void>("Intake.Discard", (id: number) => [id]),
   get: bind<[number], ImportView>("Intake.Get", (id: number) => [id]),
   /** List 还没处理完的导入（切分中、待确认、失败），最新在前。 */

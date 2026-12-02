@@ -2,17 +2,28 @@
 // 详情列出这个方向填过的目标字段和它的简历母版；「修改」按求职类型给出各自的字段（校招、实习、社招）。
 // 字段表来自 internal/profile/contract.go 的 PrefFields；期望到岗、实习时长、每周天数只存在这里。
 // 详情下面是「相关方向」（12-01 加，REC-05、06）：最多三条，点「新建方向」打开预填好的新建表单，保存即建。
+// 12-02：照 BOSS 的选法——方向名称可以从职位类别里选（也能自己写），城市、行业、公司规模从 BOSS 的表里选，
+// 硬性排除有常用项也能自己加；到岗时间、毕业时间用选日期浮层，不用系统的日期框。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Target as TargetIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router";
 import { ConfirmButton } from "@/components/confirm-button";
+import { DateField, MonthField } from "@/components/date-picker";
 import { FieldRow, FieldTable } from "@/components/field-table";
 import { Empty, ListDetail, Row, Title } from "@/components/layout";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OptionPicker, type Options } from "@/components/option-picker";
+import {
+  bossCities,
+  bossIndustries,
+  bossPositions,
+  bossScales,
+  commonExcludes,
+} from "@/data/boss";
 import {
   type PrefField,
   Profile,
@@ -459,12 +470,7 @@ function BlankTarget({ onCreated }: { onCreated: (t: Target) => void }) {
       <Title>新建方向</Title>
       <FieldTable>
         <FieldRow label="岗位方向">
-          <Input
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="后端开发"
-          />
+          <DirectionName value={name} onChange={setName} autoFocus />
         </FieldRow>
         <FieldRow label="求职类型">
           <Segmented value={jobType} options={jobTypes} onChange={setJobType} />
@@ -531,7 +537,7 @@ export function TargetForm({
     >
       <FieldTable>
         <FieldRow label="岗位方向">
-          <Input value={name} onChange={(e) => setName(e.target.value)} />
+          <DirectionName value={name} onChange={setName} />
         </FieldRow>
         <FieldRow label="求职类型">
           <Segmented value={jobType} options={jobTypes} onChange={setJobType} />
@@ -589,13 +595,21 @@ function PrefInput({
     <span className="flex-none text-t2">{f.unit}</span>
   ) : null;
   switch (f.kind) {
-    case "list":
-      return (
-        <ListInput
-          value={Array.isArray(value) ? (value as string[]) : []}
+    case "list": {
+      const list = Array.isArray(value) ? (value as string[]) : [];
+      const picker = listPickers[f.key];
+      return picker ? (
+        <OptionPicker
+          value={list}
           onChange={onChange}
+          options={picker.options}
+          custom={picker.custom}
+          aria-label={f.label}
         />
+      ) : (
+        <ListInput value={list} onChange={onChange} />
       );
+    }
     case "range": {
       const r = (value ?? {}) as { min?: number; max?: number };
       const num = (s: string) => (s.trim() === "" ? undefined : Number(s));
@@ -643,13 +657,23 @@ function PrefInput({
         </div>
       );
     case "date":
+      return (
+        <DateField
+          className="w-44"
+          aria-label={f.label}
+          value={(value as string | undefined) ?? ""}
+          onChange={onChange}
+          clearable
+        />
+      );
     case "month":
       return (
-        <Input
+        <MonthField
           className="w-44"
-          type={f.kind}
+          aria-label={f.label}
           value={(value as string | undefined) ?? ""}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={onChange}
+          clearable
         />
       );
     case "bool":
@@ -679,6 +703,49 @@ function PrefInput({
         />
       );
   }
+}
+
+// 有选项表的多选字段：城市、行业、公司规模照 BOSS 的表；硬性排除有常用项，也能自己加
+const listPickers: Record<string, { options: Options; custom?: boolean }> = {
+  cities: { options: bossCities },
+  industries: { options: bossIndustries },
+  company_size: { options: bossScales },
+  excludes: { options: commonExcludes, custom: true },
+};
+
+// 方向名称：自己写，或者点「选职位」从 BOSS 的职位类别里挑一个（大类、小类、职位三列）
+function DirectionName({
+  value,
+  onChange,
+  autoFocus,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  autoFocus?: boolean;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <Input
+        autoFocus={autoFocus}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="后端开发"
+        aria-label="岗位方向"
+      />
+      <OptionPicker
+        multiple={false}
+        options={bossPositions}
+        value={value.trim() ? [value.trim()] : []}
+        onChange={(v) => onChange(v[0] ?? "")}
+        aria-label="职位类别"
+        trigger={
+          <Button type="button" variant="text" className="flex-none">
+            选职位
+          </Button>
+        }
+      />
+    </div>
+  );
 }
 
 // 多个文字：用顿号、逗号或空格隔开，失焦时整理

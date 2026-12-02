@@ -76,7 +76,10 @@ func (s *Service) split(ctx context.Context, task tasks.Task) error {
 	if err != nil {
 		return err
 	}
-	d, splitErr := s.splitSource(ctx, task, row, d)
+	if d.SplitTaskID != 0 && d.SplitTaskID != task.ID {
+		return nil
+	}
+	d, splitErr := s.splitSource(ctx, task, row, d, params.NameBytes)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -84,6 +87,7 @@ func (s *Service) split(ctx context.Context, task tasks.Task) error {
 	if splitErr != nil {
 		status, message = "failed", splitErr.Error()
 		d.Draft = profile.Draft{}
+		d.NeedsName = errors.Is(splitErr, errNeedsName)
 	}
 	err = s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
 		q := sqlitegen.New(tx)
@@ -91,7 +95,7 @@ func (s *Service) split(ctx context.Context, task tasks.Task) error {
 		if err != nil {
 			return nil, err
 		}
-		if current.Status != "reading" {
+		if current.Status != "reading" || current.Draft != row.Draft {
 			return nil, nil
 		}
 		err = saveDraft(ctx, q, row.ID, d, status, message, s.deps.Now().UnixMilli())
@@ -103,20 +107,27 @@ func (s *Service) split(ctx context.Context, task tasks.Task) error {
 	if splitErr != nil && s.deps.Log != nil {
 		_ = s.deps.Log(ctx, task.TraceID, slog.LevelWarn, message)
 	}
+	if d.NeedsName {
+		// 本次读取已结束；补填后会排入新任务，旧任务无需重试。
+		return nil
+	}
 	return splitErr
 }
 
-func (s *Service) splitSource(ctx context.Context, task tasks.Task, row sqlitegen.Import, d draftState) (draftState, error) {
+func (s *Service) splitSource(ctx context.Context, task tasks.Task, row sqlitegen.Import, d draftState, nameBytes *[2]int) (draftState, error) {
 	tasks.SetProgress(ctx, "正在读取和脱敏原文")
 	text, err := s.readOriginal(row)
 	if err != nil {
 		return d, err
 	}
-	names, err := s.importNames(ctx, text)
+	values, err := s.deps.Registry.Values(ctx)
 	if err != nil {
-		return d, err
+		return d, errors.New("无法读取登记资料")
 	}
-	d.NameUnmasked = len(names) == 0
+	names := importNames(text, values, nameBytes)
+	if len(names) == 0 && strings.TrimSpace(values["profile.name"]) == "" {
+		return d, errNeedsName
+	}
 	scope := redact.Scope{Kind: redact.ScopeTask, ID: task.ID}
 	session, err := s.deps.Caller.Session(ctx, scope)
 	if err != nil {
@@ -126,13 +137,9 @@ func (s *Service) splitSource(ctx context.Context, task tasks.Task, row sqlitege
 	if err != nil {
 		return d, errors.New("无法脱敏建档原文")
 	}
-	values, err := s.deps.Registry.Values(ctx)
-	if err != nil {
-		return d, errors.New("无法脱敏建档原文")
-	}
-	// 通用模式没有覆盖未带标签的出生日期、微信号和网站登记值。
+	// 通用模式没有覆盖未带标签的出生日期和微信号。
 	var extra []*regexp.Regexp
-	for _, key := range []string{"profile.birth_date", "profile.wechat", "profile.website"} {
+	for _, key := range []string{"profile.birth_date", "profile.wechat"} {
 		if value := strings.TrimSpace(values[key]); value != "" {
 			extra = append(extra, nameVariant(value))
 		}

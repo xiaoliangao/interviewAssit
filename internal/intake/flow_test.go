@@ -86,7 +86,7 @@ func runTask(t *testing.T, q *tasks.Queue) {
 }
 
 func TestPasteFlow(t *testing.T) {
-	const source = "金丝雀甲\n199 0000 0001\ncanary@example.invalid\nhttps://example.invalid/username\n后端实习\n某公司\n2025.07\n• 降低延迟４０％。\n• 迭代查询工具\n• 完成迁移验证\n项目甲\n• 编写说明\n某大学\n软件工程"
+	const source = "金丝雀甲\n199 0000 0001\ncanary@example.invalid\n网站：https://example.invalid/username\n后端实习\n某公司\n2025.07\n• 降低延迟４０％。\n• 迭代查询工具\n• 完成迁移验证\n项目甲\n• 编写说明\n某大学\n软件工程"
 	const answer = `{"experiences":[
 		{"kind":"work","title":"后端实习","org":"某公司","period":"2025.07","claims":[
 			{"label":"延迟","text":"降低延迟40%.","involvement":"lead"},
@@ -94,7 +94,7 @@ func TestPasteFlow(t *testing.T) {
 			{"label":"迁移","text":"完成迁移验证"},
 			{"label":"改写","text":"重构了全套查询"}]},
 		{"kind":"project","title":"项目甲","claims":[{"label":"说明","text":"编写说明"}]}],
-		"registry":[{"key":"profile.name","value":"⟦NAME_2⟧"},{"key":"edu[0].school","value":"某大学"},{"key":"edu[0].major","value":"软件工程"}]}`
+		"registry":[{"key":"profile.name","value":"⟦NAME_1⟧"},{"key":"edu[0].school","value":"某大学"},{"key":"edu[0].major","value":"软件工程"}]}`
 	db, q, model, provider := newFixture(t, faux.Step{Deltas: []string{answer}})
 	ctx := t.Context()
 	registry := db.Registry(model.sealer)
@@ -113,7 +113,7 @@ func TestPasteFlow(t *testing.T) {
 	}
 	s := intake.New(intake.Deps{DB: db, Registry: registry, Queue: q, Caller: model, Now: fixedTime})
 	pending, err := s.Paste(ctx, source)
-	if err != nil || pending.Status != "reading" || pending.NameUnmasked {
+	if err != nil || pending.Status != "reading" || pending.NeedsName {
 		t.Fatalf("贴文草稿 = %+v, %v", pending, err)
 	}
 	path := filepath.Join(db.Layout.Imports, fmt.Sprintf("%d.txt", pending.ID))
@@ -133,7 +133,7 @@ func TestPasteFlow(t *testing.T) {
 			t.Fatalf("身份信息发送给了模型：%q", secret)
 		}
 	}
-	for _, token := range []string{"⟦NAME_2⟧", "⟦PHONE_1⟧", "⟦EMAIL_1⟧", "⟦ACCOUNT_1⟧"} {
+	for _, token := range []string{"⟦NAME_1⟧", "⟦PHONE_1⟧", "⟦EMAIL_1⟧", "⟦ACCOUNT_1⟧"} {
 		if !strings.Contains(sent, token) {
 			t.Fatalf("缺少身份占位符 %q", token)
 		}
@@ -196,6 +196,85 @@ func TestPasteFlow(t *testing.T) {
 	}
 }
 
+func TestPasteProjectWithRegisteredName(t *testing.T) {
+	const source = "开发工具与测试\n完成数据库迁移"
+	ctx := t.Context()
+	db, q, model, provider := newFixture(t, faux.Step{Deltas: []string{`{"experiences":[],"registry":[]}`}})
+	reg := db.Registry(model.sealer)
+	if err := reg.Put(ctx, "profile.name", "金丝雀甲", "manual"); err != nil {
+		t.Fatal(err)
+	}
+	s := intake.New(intake.Deps{DB: db, Registry: reg, Queue: q, Caller: model})
+	im, err := s.Paste(ctx, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runTask(t, q)
+	view, err := s.Get(ctx, im.ID)
+	sent := provider.Requests()
+	if err != nil || view.Status != "draft" || view.NeedsName || len(sent) != 1 || sent[0].Messages[0].Parts[0].Text != source {
+		t.Fatalf("只贴项目经历的状态 = %+v，模型调用 %d 次，%v", view.Import, len(sent), err)
+	}
+}
+
+func TestContinueWithName(t *testing.T) {
+	const source = "开发工具与测试\n由金丝雀甲完成。金丝雀甲参与维护。\n网站 example-person.example\n项目地址 https://example-project.example/foo/bar"
+	const masked = "开发工具与测试\n由⟦NAME_1⟧完成。⟦NAME_1⟧参与维护。\n网站 ⟦ACCOUNT_1⟧\n项目地址 https://example-project.example/foo/bar"
+	const project = "开发工具与测试\n完成数据库迁移"
+	for _, tc := range []struct{ label, text, sent, registeredWhileWaiting, wantName string }{
+		{"补填姓名出现在原文", source, masked, "", "金丝雀甲"},
+		{"补填姓名未出现在原文", project, project, "", "金丝雀甲"},
+		{"保留等待期间新增的登记", source, masked, "金丝雀乙", "金丝雀乙"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			ctx := t.Context()
+			db, q, model, provider := newFixture(t, faux.Step{Deltas: []string{`{"experiences":[],"registry":[]}`}})
+			reg := db.Registry(model.sealer)
+			s := intake.New(intake.Deps{DB: db, Registry: reg, Queue: q, Caller: model})
+			im, err := s.Paste(ctx, tc.text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runTask(t, q)
+			view, err := s.Get(ctx, im.ID)
+			if err != nil || view.Status != "failed" || !view.NeedsName || view.Error != "没认出姓名。填上姓名后继续，姓名会换成占位符再发给模型" || len(provider.Requests()) != 0 {
+				t.Fatalf("缺姓名时的导入状态 = %+v，模型调用 %d 次，%v", view.Import, len(provider.Requests()), err)
+			}
+			if err := s.ContinueWithName(ctx, im.ID, " "); err == nil {
+				t.Fatal("接受了空姓名")
+			}
+			if tc.registeredWhileWaiting != "" {
+				if err := reg.Put(ctx, "profile.name", tc.registeredWhileWaiting, "manual"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.ContinueWithName(ctx, im.ID, " 金丝雀甲 "); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ContinueWithName(ctx, im.ID, "金丝雀甲"); err == nil {
+				t.Fatal("已排队的导入再次接受了补填")
+			}
+			list, err := s.Imports(ctx)
+			if err != nil || len(list) != 1 || list[0].Status != "reading" || list[0].NeedsName || list[0].Error != "" {
+				t.Fatalf("补填后导入列表 = %+v, %v", list, err)
+			}
+			runTask(t, q)
+			sent := provider.Requests()
+			if len(sent) != 1 || sent[0].Messages[0].Parts[0].Text != tc.sent {
+				t.Fatalf("补填后发送内容有误，调用 %d 次", len(sent))
+			}
+			values, err := reg.Values(ctx)
+			if err != nil || values["profile.name"] != tc.wantName {
+				t.Fatalf("补填后登记姓名 = %q, %v", values["profile.name"], err)
+			}
+			view, err = s.Get(ctx, im.ID)
+			if err != nil || view.Status != "draft" || view.NeedsName {
+				t.Fatalf("切分后导入 = %+v, %v", view.Import, err)
+			}
+		})
+	}
+}
+
 func TestImportFileAndRejectRewrites(t *testing.T) {
 	const answer = `{"experiences":[{"kind":"project","title":"开发工具与测试","claims":[{"label":"改写甲","text":"分布式调度"},{"label":"改写乙","text":"集群部署"}]}],"registry":[]}`
 	db, q, model, _ := newFixture(t, faux.Step{Deltas: []string{answer}})
@@ -216,9 +295,12 @@ func TestImportFileAndRejectRewrites(t *testing.T) {
 		return id, err
 	}
 	registry := db.Registry(model.sealer)
+	if err := registry.Put(t.Context(), "profile.name", "金丝雀甲", "manual"); err != nil {
+		t.Fatal(err)
+	}
 	s := intake.New(intake.Deps{DB: db, Registry: registry, Queue: q, Caller: model, Now: fixedTime, SaveAttachment: save,
 		ReadPDF: func(context.Context, []byte) (resume.PDFReadback, error) {
-			return resume.PDFReadback{Pages: []resume.PDFPage{{Text: "开发工具与测试\n整理日志"}}}, nil
+			return resume.PDFReadback{Pages: []resume.PDFPage{{Text: "开发工具与测试\n整理日志\n金丝雀甲"}}}, nil
 		},
 	})
 	file, err := s.ImportFile(t.Context(), path)

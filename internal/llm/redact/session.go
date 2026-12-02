@@ -74,13 +74,18 @@ func (s *Session) Mask(ctx context.Context, text string) (string, error) {
 	return s.mask(ctx, text, false)
 }
 
+// MaskWithNames 同时匹配导入原文中确认的姓名和身份字段，避免姓名遮住网址的一部分后漏掉其余部分。
+func (s *Session) MaskWithNames(ctx context.Context, text string, names ...*regexp.Regexp) (string, error) {
+	return s.mask(ctx, text, false, names...)
+}
+
 // MaskCode 仅替换代码里的账号和个人主页，供另有密钥扫描的调用方使用。
 func (s *Session) MaskCode(ctx context.Context, text string) (string, error) {
 	return s.mask(ctx, text, true)
 }
 
-func (s *Session) mask(ctx context.Context, text string, accountsOnly bool) (string, error) {
-	matches := s.rules.find(text, accountsOnly, false)
+func (s *Session) mask(ctx context.Context, text string, accountsOnly bool, names ...*regexp.Regexp) (string, error) {
+	matches := s.rules.find(text, accountsOnly, false, names...)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out strings.Builder

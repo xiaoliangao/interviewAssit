@@ -2,7 +2,6 @@ package intake
 
 import (
 	"context"
-	"errors"
 	"net/mail"
 	"regexp"
 	"strconv"
@@ -19,7 +18,6 @@ var (
 	englishName   = regexp.MustCompile(`(?i)^[a-z][a-z'-]*(?:[ \t]+[a-z][a-z'-]*){1,2}$`)
 	labeledName   = regexp.MustCompile(`(?i)(?:姓名|(?:^|[\n\r])\s*(?:full name|name))[ \t　]*[：:][ \t　]*(\p{Han}{2,12}(?:·\p{Han}{1,12})?|[a-z][a-z'-]*(?:[ \t]+[a-z][a-z'-]*){0,2})`)
 	urlPattern    = regexp.MustCompile(`(?i)(?:https?://|www\.|ｈｔｔｐｓ?：／／|ｗｗｗ．)[^\s<>\x22'，。；、！？）⟦⟧]+`)
-	tokenText     = regexp.MustCompile(`⟦[A-Z][A-Z0-9]*_[1-9][0-9]*⟧$`)
 	identityToken = regexp.MustCompile(`⟦(?:NAME|PHONE|EMAIL|ID|ADDRESS|ACCOUNT|MEETING)_[1-9][0-9]*⟧`)
 	phonePattern  = regexp.MustCompile(`(?:^|[^+0-9A-Za-z])((?:(?:\+86|0086|86)[ .-]*)?(?:1[3-9][0-9]|\(1[3-9][0-9]\))[ .-]*[0-9]{4}[ .-]*[0-9]{4})(?:$|[^0-9A-Za-z])`)
 	emailPattern  = regexp.MustCompile(`(?i)[a-z0-9!#$%&'*+/=?^_{|}~\x60-]+(?:\.[a-z0-9!#$%&'*+/=?^_{|}~\x60-]+)*@[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
@@ -55,24 +53,41 @@ func candidateNames(body string) []string {
 	return names
 }
 
-func (s *Service) importNames(ctx context.Context, text string) ([]string, error) {
+func importNames(text string, values map[string]string, nameBytes *[2]int) []string {
 	names := candidateNames(text)
-	values, err := s.deps.Registry.Values(ctx)
-	if err != nil {
-		return nil, errors.New("无法读取登记资料")
+	if nameBytes != nil && nameBytes[0] >= 0 && nameBytes[0] < nameBytes[1] && nameBytes[1] <= len(text) {
+		names = append(names, text[nameBytes[0]:nameBytes[1]])
 	}
-	for _, key := range []string{"profile.name", "profile.name_pinyin", "name"} {
-		if value := strings.TrimSpace(values[key]); value != "" && nameVariant(value).MatchString(text) {
-			names = append(names, value)
+	if value := strings.TrimSpace(values["profile.name"]); value != "" && findNameBytes(text, value) != nil {
+		names = append(names, value)
+	}
+	if len(names) > 0 {
+		// 拼音和旧登记键也要遮盖，但单独出现时不足以确认原文里的姓名。
+		for _, key := range []string{"profile.name_pinyin", "name"} {
+			if value := strings.TrimSpace(values[key]); value != "" && nameVariant(value).MatchString(text) {
+				names = append(names, value)
+			}
 		}
 	}
-	return names, nil
+	return names
+}
+
+func findNameBytes(text, name string) *[2]int {
+	// 原文可能只含一段经历，较长的登记姓名无需编译成匹配模式。
+	if utf8.RuneCountInString(strings.Join(strings.Fields(name), " ")) > utf8.RuneCountInString(text) {
+		return nil
+	}
+	if at := nameVariant(name).FindStringIndex(text); at != nil {
+		return (*[2]int)(at)
+	}
+	return nil
 }
 
 func nameVariant(name string) *regexp.Regexp {
 	var pattern strings.Builder
 	pattern.WriteString("(?i)")
-	for _, r := range strings.TrimSpace(name) {
+	for _, r := range strings.Join(strings.Fields(name), " ") {
+		r = narrowRune(r)
 		if unicode.IsSpace(r) {
 			pattern.WriteString("[ \t　]+")
 		} else if r >= '!' && r <= '~' {
@@ -85,40 +100,18 @@ func nameVariant(name string) *regexp.Regexp {
 }
 
 func maskImport(ctx context.Context, session *redact.Session, text string, names []string, extra []*regexp.Regexp) (string, error) {
-	tokens := make(map[string]string)
-	var maskErr error
-	mask := func(value, label, fallback string) string {
-		if token, ok := tokens[value]; ok {
-			return token
-		}
-		labeled, err := session.Mask(ctx, label+value)
-		if err != nil {
-			maskErr = err
-			return fallback
-		}
-		token := tokenText.FindString(labeled)
-		actual, err := session.Restore(token)
-		if err != nil || token == "" || actual != value {
-			token = fallback
-		}
-		tokens[value] = token
-		return token
+	var patterns []*regexp.Regexp
+	for _, name := range names {
+		patterns = append(patterns, nameVariant(name))
+	}
+	masked, err := session.MaskWithNames(ctx, text, patterns...)
+	if err != nil {
+		return "", err
 	}
 	for _, pattern := range extra {
-		text = pattern.ReplaceAllString(text, "[登记字段已隐藏]")
+		masked = pattern.ReplaceAllString(masked, "[登记字段已隐藏]")
 	}
-	text = urlPattern.ReplaceAllStringFunc(text, func(url string) string {
-		return mask(url, "个人网站: ", "[网址已隐藏]")
-	})
-	for _, name := range names {
-		text = nameVariant(name).ReplaceAllStringFunc(text, func(name string) string {
-			return mask(name, "姓名: ", "[姓名已隐藏]")
-		})
-	}
-	if maskErr != nil {
-		return "", maskErr
-	}
-	return session.Mask(ctx, text)
+	return masked, nil
 }
 
 // HasPrivateText 供访谈使用，避免工具参数把个人信息写进经历。

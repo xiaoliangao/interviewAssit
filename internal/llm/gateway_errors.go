@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 type ErrorKind string
@@ -120,12 +122,43 @@ func retryDelay(value string) time.Duration {
 }
 
 type StructuredOutputError struct {
-	Model   ModelRef
-	Problem string
+	Model     ModelRef
+	Problem   string
+	Locations []string
 }
 
 func (err *StructuredOutputError) Error() string {
-	return fmt.Sprintf("模型 %q/%q 的结构化输出不合格：%s", err.Model.Provider, err.Model.Model, err.Problem)
+	message := fmt.Sprintf("模型 %q/%q 的结构化输出不合格：%s", err.Model.Provider, err.Model.Model, err.Problem)
+	if len(err.Locations) > 0 {
+		message += "（" + strings.Join(err.Locations, "，") + "）"
+	}
+	return message
+}
+
+func (err *StructuredOutputError) addLocations(unit *jsonschema.OutputUnit) {
+	for i := range unit.Errors {
+		if len(err.Locations) == 3 {
+			return
+		}
+		err.addLocations(&unit.Errors[i])
+	}
+	if unit.Error == nil {
+		return
+	}
+	// 动态对象的键可能是姓名等原值，不能把这种路径写进日志。
+	pointer := unit.InstanceLocation
+	for _, dynamic := range []string{"/additionalProperties/", "/patternProperties/", "/unevaluatedProperties/"} {
+		if strings.Contains(unit.KeywordLocation, dynamic) {
+			pointer = ""
+			break
+		}
+	}
+	if pointer == "" {
+		pointer = `""` // 根节点的 JSON 指针是空串。
+	}
+	if rule := unit.Error.Kind.KeywordPath(); len(rule) > 0 {
+		err.Locations = append(err.Locations, pointer+": "+rule[0])
+	}
 }
 
 type IncompleteOutputError struct {
