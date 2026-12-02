@@ -27,6 +27,8 @@ type ItemEdit struct {
 }
 
 type Handler struct {
+	// Skip 只处理仍与出卡版本相符的未勾选条目。
+	Skip       func(context.Context, *sql.Tx, Item) ([]store.Change, error)
 	DefaultTTL time.Duration
 	// Exclusive 为真时这类卡片的条目是互斥的选项（如记忆冲突的「保留原来的 / 换成新的」），同意时必须恰好选一项。
 	Exclusive bool
@@ -204,7 +206,7 @@ func (s *Service) execute(ctx context.Context, tx *sql.Tx, q *sqlitegen.Queries,
 			return "", nil, fmt.Errorf("第 %d 条未通过闸门：%w", i+1, err)
 		}
 	}
-	if selected == 0 {
+	if selected == 0 && handler.Skip == nil {
 		return "", nil, errors.New("请至少选择一个条目")
 	}
 	if handler.Exclusive && selected != 1 {
@@ -216,6 +218,19 @@ func (s *Service) execute(ctx context.Context, tx *sql.Tx, q *sqlitegen.Queries,
 	for i := range card.Items {
 		item := &card.Items[i]
 		if !item.Checked {
+			if handler.Skip != nil {
+				current, err := targetIsCurrent(ctx, q, *item)
+				if err != nil {
+					return "", nil, err
+				}
+				if current {
+					skipped, err := handler.Skip(ctx, tx, *item)
+					if err != nil {
+						return "", nil, err
+					}
+					changes = append(changes, skipped...)
+				}
+			}
 			item.Result = &ItemResult{Status: "skipped", Message: "已取消勾选"}
 			continue
 		}

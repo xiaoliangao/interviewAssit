@@ -19,7 +19,11 @@ var techAliases = map[string]string{
 	"js": "javascript", "ts": "typescript", "node": "nodejs", "reactjs": "react", "vuejs": "vue",
 	"dotnet": "net", "csharp": "c#", "cpp": "c++", "es": "elasticsearch",
 	"mongo": "mongodb", "mssql": "sqlserver", "aws": "amazonwebservices",
-	"容器编排": "容器编排", "服务网格": "服务网格", "向量数据库": "向量数据库",
+	"容器编排": "容器编排", "服务网格": "服务网格",
+	"检索增强": "rag", "检索增强生成": "rag", "大模型": "llm", "大语言模型": "llm",
+	"智能体": "agent", "向量化": "embedding", "重排": "rerank", "精排": "rerank", "reranker": "rerank",
+	"向量库": "向量数据库", "pgvector": "向量数据库", "milvus": "向量数据库", "faiss": "向量数据库",
+	"提示词": "prompt",
 }
 
 var techWords = strings.Fields(`
@@ -35,10 +39,22 @@ var techWords = strings.Fields(`
 	pandas numpy scipy pytorch tensorflow keras scikit-learn xgboost onnx cuda cudnn triton
 	amazonwebservices gcp azure ecs s3 rds oss minio supabase firebase
 	oauth oauth2 oidc jwt tls http https http2 http3 tcp udp quic icmp dns ipv4 ipv6
-	rag llm mcp ragflow langchain langgraph chroma milvus faiss vllm bert gpt deepseek
+	rag llm agent embedding rerank prompt 向量数据库 mcp ragflow langchain langgraph chroma milvus faiss vllm bert gpt deepseek
 `)
 
-var techName = regexp.MustCompile(`\.?[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*)*(?:\+\+|#)?|容器编排|服务网格|向量数据库`)
+// 中英文共用同义词表，中文长词优先，避免「检索增强生成」只匹配前半段。
+var techName = func() *regexp.Regexp {
+	chinese := make([]string, 0)
+	for alias, key := range techAliases {
+		for _, word := range []string{alias, key} {
+			if strings.ContainsFunc(word, isHan) && !slices.Contains(chinese, word) {
+				chinese = append(chinese, word)
+			}
+		}
+	}
+	slices.SortFunc(chinese, func(a, b string) int { return len(b) - len(a) })
+	return regexp.MustCompile(`\.?[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*)*(?:\+\+|#)?|` + strings.Join(chinese, "|"))
+}()
 var techIntroducer = regexp.MustCompile(`(?:采用|基于|接入|使用|用|集成|引入|迁移至|迁移到|对接|部署|技术栈[：:]?)\s*$`)
 var techIgnore = strings.Fields("API SDK IDE URL UI UX HTML5 HR JD KPI OKR QPS TPS RPS SLA SLO SLI P50 P90 P95 P99 P999 CPU GPU RAM I/O IO POC MVP QA PM CRM ERP JSONL CSV PDF HTTP HTTPS CI CD ACID CAP BOSS ID AI AB A A/B S M L K W MB GB ms us ns KB TB MiB GiB GBps Mbps Gbps")
 var techNames = func() map[string]bool {
@@ -81,7 +97,7 @@ func isTech(token, key, prefix string) bool {
 	if strings.HasPrefix(token, ".") && key != "net" && !strings.Contains(token[1:], ".") {
 		return false
 	}
-	if techNames[key] || techAliases[key] != "" || key == "容器编排" || key == "服务网格" || key == "向量数据库" {
+	if techNames[key] || techAliases[key] != "" {
 		// 单字母语言需要明确的语言或技术栈语境。
 		return len(key) > 1 || token == strings.ToUpper(key) && techIntroducer.MatchString(prefix)
 	}

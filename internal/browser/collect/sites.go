@@ -114,40 +114,46 @@ func (s *Service) Sites(ctx context.Context) ([]Site, error) {
 
 func (s *Service) changeSites(ctx context.Context, change func(*siteEdits)) error {
 	return s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
-		q := sqlitegen.New(tx)
-		edits, err := siteSettings(ctx, q)
-		if err != nil {
-			return nil, err
-		}
-		change(&edits)
-		raw, err := json.Marshal(edits)
-		if err != nil {
-			return nil, err
-		}
-		err = q.SaveCollectSetting(ctx, sqlitegen.SaveCollectSettingParams{
-			Key: sitesSetting, Value: string(raw), UpdatedAt: s.deps.Now().UnixMilli(),
-		})
+		err := s.changeSitesTx(ctx, tx, change)
 		return []store.Change{{Table: "settings"}}, err
 	})
 }
 
-func (s *Service) addSites(ctx context.Context, sites []Site) error {
-	return s.changeSites(ctx, func(edits *siteEdits) {
-		for _, site := range sites {
-			key := siteKey(site.URL)
-			edits.Removed = slices.DeleteFunc(edits.Removed, func(removed string) bool { return removed == key })
-			edits.Added = slices.DeleteFunc(edits.Added, func(other Site) bool { return siteKey(other.URL) == key })
-			edits.Added = append(edits.Added, site)
-		}
-	})
+func (s *Service) changeSitesTx(ctx context.Context, tx *sql.Tx, change func(*siteEdits)) error {
+	q := sqlitegen.New(tx)
+	edits, err := siteSettings(ctx, q)
+	if err != nil {
+		return err
+	}
+	change(&edits)
+	raw, err := json.Marshal(edits)
+	if err != nil {
+		return err
+	}
+	return q.SaveCollectSetting(ctx, sqlitegen.SaveCollectSettingParams{Key: sitesSetting, Value: string(raw), UpdatedAt: s.deps.Now().UnixMilli()})
 }
 
-func (s *Service) AddSite(ctx context.Context, site Site) error {
+func addSites(edits *siteEdits, sites []Site) {
+	for _, site := range sites {
+		key := siteKey(site.URL)
+		edits.Removed = slices.DeleteFunc(edits.Removed, func(removed string) bool { return removed == key })
+		edits.Added = slices.DeleteFunc(edits.Added, func(other Site) bool { return siteKey(other.URL) == key })
+		edits.Added = append(edits.Added, site)
+	}
+}
+
+func (s *Service) AddSiteTx(ctx context.Context, tx *sql.Tx, site Site) error {
 	site, err := s.validateSite(site)
 	if err != nil {
 		return err
 	}
-	return s.addSites(ctx, []Site{site})
+	return s.changeSitesTx(ctx, tx, func(edits *siteEdits) { addSites(edits, []Site{site}) })
+}
+
+func (s *Service) AddSite(ctx context.Context, site Site) error {
+	return s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+		return []store.Change{{Table: "settings"}}, s.AddSiteTx(ctx, tx, site)
+	})
 }
 
 func (s *Service) RemoveSite(ctx context.Context, rawURL string) error {
@@ -198,7 +204,7 @@ func (s *Service) ImportSitesCSV(ctx context.Context, data string) (ImportResult
 	if len(sites) == 0 {
 		return ImportResult{}, nil
 	}
-	if err := s.addSites(ctx, sites); err != nil {
+	if err := s.changeSites(ctx, func(edits *siteEdits) { addSites(edits, sites) }); err != nil {
 		return ImportResult{}, err
 	}
 	return ImportResult{Imported: len(sites)}, nil

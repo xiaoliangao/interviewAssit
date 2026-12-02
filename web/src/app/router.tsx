@@ -10,9 +10,8 @@ import { Library } from "@/pages/library/Library";
 import { Offers } from "@/pages/offers/Offers";
 import { Progress } from "@/pages/progress/Progress";
 import { Inbox } from "@/pages/Inbox";
+import { Campus } from "@/pages/jobs/Campus";
 import { Jobs } from "@/pages/jobs/Jobs";
-import { Profile } from "@/pages/profile/Profile";
-import { Resume } from "@/pages/resume/Resume";
 import { Settings } from "@/pages/settings/Settings";
 import { Shell } from "./Shell";
 
@@ -33,11 +32,18 @@ export const router = createHashRouter([
     children: [
       { index: true, element: <Navigate to="/inbox" replace /> },
       { path: "inbox/:id?", element: <Inbox /> },
+      { path: "jobs/campus/:id?", element: <Campus /> },
       { path: "jobs/:id?", element: <Jobs /> },
       { path: "applications/:id?", element: <Applications /> },
       { path: "settings/:section?", element: <Settings /> },
-      { path: "profile/:tab?/:id?", element: <Profile /> },
-      { path: "resume/:id?", element: <Resume /> },
+      {
+        path: "profile/:tab?/:id?",
+        lazy: async () => ({ Component: (await import("@/pages/profile/Profile")).Profile }),
+      },
+      {
+        path: "resume/:id?",
+        lazy: async () => ({ Component: (await import("@/pages/resume/Resume")).Resume }),
+      },
       { path: "interviews/*", element: <Interviews /> },
       { path: "ability/:id?", element: <Ability /> },
       { path: "agenda", element: <Agenda /> },

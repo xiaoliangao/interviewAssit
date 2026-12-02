@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -228,7 +229,11 @@ func TestContinueWithName(t *testing.T) {
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			ctx := t.Context()
-			db, q, model, provider := newFixture(t, faux.Step{Deltas: []string{`{"experiences":[],"registry":[]}`}})
+			steps := []faux.Step{{Deltas: []string{`{"experiences":[],"registry":[]}`}}}
+			if tc.registeredWhileWaiting != "" {
+				steps = append([]faux.Step{{Err: &llm.ProviderError{Kind: llm.ErrorRequest}}}, steps...)
+			}
+			db, q, model, provider := newFixture(t, steps...)
 			reg := db.Registry(model.sealer)
 			s := intake.New(intake.Deps{DB: db, Registry: reg, Queue: q, Caller: model})
 			im, err := s.Paste(ctx, tc.text)
@@ -239,6 +244,9 @@ func TestContinueWithName(t *testing.T) {
 			view, err := s.Get(ctx, im.ID)
 			if err != nil || view.Status != "failed" || !view.NeedsName || view.Error != "没认出姓名。填上姓名后继续，姓名会换成占位符再发给模型" || len(provider.Requests()) != 0 {
 				t.Fatalf("缺姓名时的导入状态 = %+v，模型调用 %d 次，%v", view.Import, len(provider.Requests()), err)
+			}
+			if err := s.Retry(ctx, im.ID); err == nil {
+				t.Fatal("缺姓名时接受了直接重试")
 			}
 			if err := s.ContinueWithName(ctx, im.ID, " "); err == nil {
 				t.Fatal("接受了空姓名")
@@ -259,9 +267,21 @@ func TestContinueWithName(t *testing.T) {
 				t.Fatalf("补填后导入列表 = %+v, %v", list, err)
 			}
 			runTask(t, q)
+			if tc.registeredWhileWaiting != "" {
+				// 重新切分也必须遮盖补填的姓名，即使登记库里是另一个人。
+				if err := s.Retry(ctx, im.ID); err != nil {
+					t.Fatal(err)
+				}
+				runTask(t, q)
+			}
 			sent := provider.Requests()
-			if len(sent) != 1 || sent[0].Messages[0].Parts[0].Text != tc.sent {
-				t.Fatalf("补填后发送内容有误，调用 %d 次", len(sent))
+			if len(sent) != len(steps) {
+				t.Fatalf("补填后模型调用 %d 次", len(sent))
+			}
+			for _, req := range sent {
+				if req.Messages[0].Parts[0].Text != tc.sent {
+					t.Fatal("补填后发送的原文未正确脱敏")
+				}
 			}
 			values, err := reg.Values(ctx)
 			if err != nil || values["profile.name"] != tc.wantName {
@@ -271,6 +291,86 @@ func TestContinueWithName(t *testing.T) {
 			if err != nil || view.Status != "draft" || view.NeedsName {
 				t.Fatalf("切分后导入 = %+v, %v", view.Import, err)
 			}
+		})
+	}
+}
+
+func TestRetryFailedSplit(t *testing.T) {
+	const original = "金丝雀甲\ncanary@example.invalid\n完成数据库迁移"
+	const valid = `{"experiences":[],"registry":[]}`
+	const invalid = `{"experiences":[{"kind":"金丝雀甲","title":"完成数据库迁移","claims":[]}],"registry":[]}`
+	// 附带的底层错误可能含原文，只能展示已经分类的原因。
+	privateErr := errors.New("test-key-1234 金丝雀甲 canary@example.invalid 完成数据库迁移")
+	disconnected := faux.Step{Err: errors.Join(&llm.ProviderError{
+		Provider: "faux", Kind: llm.ErrorTransport, Cause: "等待响应超时，请检查接口地址和网络",
+	}, privateErr)}
+	badSchema := faux.Step{Deltas: []string{invalid}}
+	for _, tc := range []struct {
+		name   string
+		failed []faux.Step
+		reason string
+	}{
+		{"连接超时", []faux.Step{disconnected, disconnected, disconnected}, "等待响应超时，请检查接口地址和网络"},
+		{"结构校验", []faux.Step{badSchema, badSchema}, "/experiences/0/kind: enum"},
+		{"底层错误", []faux.Step{{Err: privateErr}}, "模型调用未完成"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			db, q, model, p := newFixture(t, append(tc.failed, faux.Step{Deltas: []string{valid}})...)
+			model.gateway.RetryBase = time.Millisecond
+			var warnings []string
+			s := intake.New(intake.Deps{DB: db, Registry: db.Registry(model.sealer), Queue: q, Caller: model,
+				Log: func(_ context.Context, _ string, level slog.Level, message string) error {
+					if level == slog.LevelWarn {
+						warnings = append(warnings, message)
+					}
+					return nil
+				},
+			})
+			im, err := s.Paste(ctx, original)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runTask(t, q)
+			view, err := s.Get(ctx, im.ID)
+			if err != nil || view.Status != "failed" || view.NeedsName || !strings.Contains(view.Error, tc.reason) {
+				t.Fatalf("导入状态 = %+v, %v", view.Import, err)
+			}
+			if len(warnings) != 1 || warnings[0] != view.Error {
+				t.Fatalf("WARN = %v，界面错误 = %q", warnings, view.Error)
+			}
+			var lastError string
+			err = db.ReadTx(ctx, func(tx *sql.Tx) error {
+				return tx.QueryRowContext(ctx, "SELECT last_error FROM tasks WHERE kind = ?", intake.SplitKind).Scan(&lastError)
+			})
+			if err != nil || lastError != view.Error {
+				t.Fatalf("任务错误 = %q, %v", lastError, err)
+			}
+			for _, secret := range []string{"金丝雀甲", "canary@example.invalid", "完成数据库迁移", "test-key-1234"} {
+				if strings.Contains(view.Error, secret) {
+					t.Fatal("错误文字中含有私密内容")
+				}
+			}
+			if err := s.Retry(ctx, im.ID); err != nil {
+				t.Fatal(err)
+			}
+			view, err = s.Get(ctx, im.ID)
+			if err != nil || view.Status != "reading" || view.Error != "" || view.Text != original {
+				t.Fatalf("重试后导入状态 = %+v, %v", view.Import, err)
+			}
+			if err := s.Retry(ctx, im.ID); err == nil {
+				t.Fatal("切分中重复排队")
+			}
+			runTask(t, q)
+			view, err = s.Get(ctx, im.ID)
+			if err != nil || view.Status != "draft" || len(p.Requests()) != len(tc.failed)+1 {
+				t.Fatalf("重试结果 = %+v，调用 %d 次，%v", view.Import, len(p.Requests()), err)
+			}
+			if err := s.Retry(ctx, im.ID); err == nil {
+				t.Fatal("待确认的草稿接受了重试")
+			}
+			assertCount(t, db, "imports", 1)
+			assertCount(t, db, "tasks", 2)
 		})
 	}
 }

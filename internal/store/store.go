@@ -133,7 +133,7 @@ func OpenWithFault(ctx context.Context, dataDir, point string, hit func(string) 
 	return db, nil
 }
 
-const latestMigration = 6
+const latestMigration = 12
 
 func upgrade(ctx context.Context, writer *sql.DB, layout Layout, existing bool, point string, hit func(string) error) error {
 	source, err := fs.Sub(migrations, "migrations")

@@ -5,12 +5,39 @@
 <div class="smallbanner"><div class="company-info"><div class="name">平台研发 · 25-32K</div></div></div>
 <header class="job-banner">
   <h1>平台开发工程师</h1><span class="text-city">杭州</span><span class="salary">25-32K·14薪</span>
+  <div class="job-op"><div class="btn-container"><div data-action="chat">立即沟通</div><button data-action="like">收藏</button></div>
+    <div class="op-container"></div></div>
 </header>
 <main class="job-detail">
   <div class="job-detail-section"><h2>职位描述</h2><div class="job-sec-text"><p>负责订单系统的设计、研发和稳定性治理，参与日常故障复盘。</p><p>熟悉 Go 与关系型数据库，有完整的后端项目经验。</p></div></div>
   <ul class="job-keyword-list"><li>Go</li><li>SQLite</li></ul>
-  <button data-action="chat">立即沟通</button><button data-action="like">收藏</button>
 </main>
 <aside class="sider-company"><div class="company-info"><a href="/gongsi/example.html"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a><a href="/gongsi/example.html">示例云</a></div></aside>
+<div class="dialog-wrap"></div>
+<div role="dialog" hidden><header>示例招聘方 · 示例云</header><button aria-label="关闭">×</button>
+    <p>订阅回复消息</p><textarea placeholder="请简短描述您的问题"></textarea><button>发送</button></div>
+<div role="alert" hidden></div>
+<script>
+const entry = document.querySelector("[data-action=chat]");
+const dialog = document.querySelector("[role=dialog]");
+dialog.querySelector("[aria-label=关闭]").onclick = () => { dialog.hidden = true; };
+entry.onclick = () => {
+  const mode = new URLSearchParams(location.search).get("case");
+  if (mode === "popup") {
+    if (entry.textContent === "立即沟通") {
+      dialog.hidden = false;
+      entry.textContent = "继续沟通";
+    } else if (dialog.hidden) location.href = "/collect/B-chat-pane.html";
+    return;
+  }
+  if (mode === "automatic" || mode === "limit") {
+    const notice = document.querySelector("[role=alert]");
+    notice.hidden = false;
+    notice.textContent = mode === "automatic" ? "已向 BOSS 发送消息" : "今日沟通次数已用完";
+    return;
+  }
+  location.href = "/collect/B-chat.html?job=alpha100" + (mode === "wrong" ? "&case=wrong" : "");
+};
+</script>
 </body>
 </html>

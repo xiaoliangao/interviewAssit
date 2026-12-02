@@ -138,6 +138,54 @@ type Experience struct {
 	UpdatedAt int64
 }
 
+type FeedPost struct {
+	ID              int64
+	SourceID        int64
+	ExternalID      string
+	Company         string
+	Position        string
+	JobType         string
+	Cohort          string
+	Degree          string
+	Ownership       string
+	Industry        string
+	Location        string
+	UpdateDate      string
+	Deadline        string
+	DeadlineRaw     string
+	ApplyUrl        string
+	Email           string
+	AnnouncementUrl string
+	Notes           string
+	Title           string
+	Link            string
+	PublishedAt     int64
+	FirstSeenAt     int64
+	ChangedAt       int64
+	ContentHash     string
+	State           string
+	Relevance       string
+	Reason          string
+	UpdatedAt       int64
+	CardVersion     int64
+	ActionsDone     int64
+	CampusSource    sql.NullString
+}
+
+type FeedSource struct {
+	ID           int64
+	Kind         string
+	Name         string
+	Url          string
+	Enabled      bool
+	CheckedAt    int64
+	Version      string
+	Etag         string
+	LastModified string
+	LastError    string
+	MatchKey     string
+}
+
 type GithubRepo struct {
 	ID       int64
 	FullName string
@@ -178,31 +226,36 @@ type Interview struct {
 }
 
 type Job struct {
-	ID         int64
-	Platform   string
-	ExternalID string
-	Url        sql.NullString
-	CompanyID  int64
-	Title      string
-	City       sql.NullString
-	JobType    sql.NullString
-	JdText     sql.NullString
-	JdFields   sql.NullString
-	Status     string
-	StarredAt  sql.NullInt64
-	DedupeKey  string
-	FetchedAt  int64
-	CheckedAt  sql.NullInt64
-	CreatedAt  int64
-	UpdatedAt  int64
-	Source     string
-	SourceRef  sql.NullString
-	Detail     string
-	Deadline   sql.NullInt64
-	CheckState sql.NullString
-	TouchedAt  sql.NullInt64
-	Category   sql.NullString
-	PageFields sql.NullString
+	ID             int64
+	Platform       string
+	ExternalID     string
+	Url            sql.NullString
+	CompanyID      int64
+	Title          string
+	City           sql.NullString
+	JobType        sql.NullString
+	JdText         sql.NullString
+	JdFields       sql.NullString
+	Status         string
+	StarredAt      sql.NullInt64
+	DedupeKey      string
+	FetchedAt      int64
+	CheckedAt      sql.NullInt64
+	CreatedAt      int64
+	UpdatedAt      int64
+	Source         string
+	SourceRef      sql.NullString
+	Detail         string
+	Deadline       sql.NullInt64
+	CheckState     sql.NullString
+	TouchedAt      sql.NullInt64
+	Category       sql.NullString
+	PageFields     sql.NullString
+	ReplyState     sql.NullString
+	GreetedAt      sql.NullInt64
+	RepliedAt      sql.NullInt64
+	ReplyCheckedAt sql.NullInt64
+	ArchiveReason  string
 }
 
 type JobScore struct {

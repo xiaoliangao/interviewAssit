@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -32,6 +34,7 @@ func (b Background) SetPausedAll(ctx context.Context, paused bool) error {
 
 // watchBackground 把队列状态的变化转成界面事件，并刷新菜单栏；菜单栏最上面列在跑和被暂停的任务。
 func (c *core) watchBackground() (off func()) {
+	c.workers.Go(c.maintainStore)
 	return c.Queue.OnStatus(func() {
 		status, err := c.Queue.Status(context.Background())
 		if err == nil {
@@ -39,6 +42,27 @@ func (c *core) watchBackground() (off func()) {
 		}
 		c.scheduleTrayRefresh()
 	})
+}
+
+func (c *core) maintainStore() {
+	// 让出启动阶段；队列占用时过几分钟再看，维护完成后一天检查一次。
+	timer := time.NewTimer(time.Minute)
+	defer timer.Stop()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-timer.C:
+			finished, err := c.DB.Maintain(c.ctx)
+			delay := 24 * time.Hour
+			if err != nil && c.ctx.Err() == nil {
+				_ = c.Log.Log(c.ctx, "store", slog.LevelWarn, "数据库维护失败："+err.Error())
+			} else if !finished {
+				delay = 10 * time.Minute
+			}
+			timer.Reset(delay)
+		}
+	}
 }
 
 func taskLine(t tasks.TaskStatus) string {

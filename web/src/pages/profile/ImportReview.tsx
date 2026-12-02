@@ -2,6 +2,7 @@
 // 指到哪条，左边对应的句子加深并滚到眼前；勾掉的不入库。登记候选（姓名、手机、学校……）列在条目下面，
 // 只显示打码后的值，原值留在本机。第一次打开的「经历」一步和资料页里的导入共用这一个组件。
 // 12-02：原文里认不出姓名时后端不发给模型（needs_name），这里就地填姓名，存进登记后用占位符换掉再切分。
+// 12-02：其他原因切分失败（如模型连接中断），显示真实原因，可用原文「重试」，不必放弃后重选文件。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -229,6 +230,15 @@ export function ImportReview({
               onClick={() => run(() => Intake.confirm(id), onDone)}
             >
               {picked > 0 ? `确认 ${picked} 条` : "确认"}
+            </Button>
+          )}
+          {v?.status === "failed" && !v.needs_name && (
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() => run(() => Intake.retry(id), () => {})}
+            >
+              重试
             </Button>
           )}
         </div>

@@ -71,6 +71,7 @@ export function SearchBox({
 export function ListDetail({
   list,
   listToolbar,
+  listFooter,
   detail,
   detailToolbar,
   hasSelection,
@@ -79,6 +80,7 @@ export function ListDetail({
 }: {
   list: ReactNode;
   listToolbar?: ReactNode;
+  listFooter?: ReactNode; // 列表底下一条（批量操作），不跟着列表滚
   detail: ReactNode;
   detailToolbar?: ReactNode;
   hasSelection: boolean;
@@ -109,6 +111,7 @@ export function ListDetail({
             {listToolbar}
           </Toolbar>
           <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">{list}</div>
+          {listFooter}
         </section>
       )}
       {showDetail && (

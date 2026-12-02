@@ -106,8 +106,14 @@ func TestCheckState(t *testing.T) {
 		{"不存在", document{Text: "该职位不存在"}, jobs.CheckClosed},
 		{"已停止招聘", document{Text: "招聘\n该职位停止招聘。"}, jobs.CheckClosed},
 		{"HTTP 404", document{HTTPStatus: 404}, jobs.CheckClosed},
+		{"HTTP 410", document{HTTPStatus: 410}, jobs.CheckClosed},
 		{"默认错误页", document{Text: "404 page not found"}, jobs.CheckClosed},
-		{"服务器错误", document{HTTPStatus: 503}, jobs.CheckUnreachable},
+		{"单次服务器错误", document{HTTPStatus: 503}, ""},
+		{"限流", document{HTTPStatus: 429}, ""},
+		{"未读到页面", document{}, ""},
+		{"空白响应", document{HTTPStatus: 200}, ""},
+		{"站点明确报错", document{HTTPStatus: 200, StatusText: "页面暂时不可用"}, jobs.CheckUnreachable},
+		{"正文提及报错", document{Text: "处理页面暂时不可用的情况"}, jobs.CheckOK},
 		{"并非状态", document{Text: "系统及时显示「职位已下线」提示"}, jobs.CheckOK},
 		{"过期", document{Text: "网申公告", Fixed: fixedFields{Deadline: "2027-03-01"}}, jobs.CheckDeadline},
 		{"进行中", document{Text: "网申公告", Fixed: fixedFields{Deadline: "2027-03-02"}}, jobs.CheckOK},
@@ -115,9 +121,9 @@ func TestCheckState(t *testing.T) {
 		{"非法日期", document{Text: "网申公告", Fixed: fixedFields{Deadline: "2027-02-31"}}, jobs.CheckOK},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := checkState(test.data, now); got != test.want {
+			if got, err := checkState(test.data, now); got != test.want || (err != nil) != (test.want == "") {
 				b, _ := json.Marshal(test.data)
-				t.Errorf("%s = %s，想要 %s", b, got, test.want)
+				t.Errorf("%s = %q，%v，想要 %q", b, got, err, test.want)
 			}
 		})
 	}

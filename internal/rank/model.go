@@ -17,12 +17,12 @@ import (
 	"cv/internal/profile"
 )
 
-const scoreVersion = "score-v1"
+const scoreVersion = "score-v2"
 
 //go:embed prompt/parse-v1.md
 var parsePrompt string
 
-//go:embed prompt/score-v1.md
+//go:embed prompt/score-v2.md
 var scorePrompt string
 
 var jdKeys = []string{"graduation", "degree", "majors", "start_by", "intern_months", "days_per_week", "cities", "salary", "daily_pay", "skills", "tags"}
@@ -67,10 +67,10 @@ func makeParseSchema() json.RawMessage {
 }
 
 func makeScoreSchema(defs []jobs.DimensionDef) json.RawMessage {
-	text := schema{"type": "string"}
+	nullableText := schema{"type": []string{"string", "null"}}
 	dimension := objectSchema(map[string]schema{
 		"score":  {"type": []string{"integer", "null"}, "minimum": 0, "maximum": 100},
-		"claims": arraySchema(text), "quote": text, "reason": text,
+		"claims": arraySchema(schema{"type": "string"}), "quote": nullableText, "reason": nullableText,
 	}, "score")
 	properties := make(map[string]schema, len(defs))
 	for _, def := range defs {
@@ -106,14 +106,14 @@ type modelSession struct {
 func (m *modelSession) mask(ctx context.Context, text string, private bool) (string, error) {
 	if m.session == nil {
 		if m.caller == nil {
-			return "", errors.New("岗位评分模型未初始化")
+			return "", scoreFailure{reason: "岗位评分模型未初始化"}
 		}
 		session, err := m.caller.Session(ctx, m.scope)
 		if err != nil {
 			return "", err
 		}
 		if session == nil {
-			return "", errors.New("岗位评分脱敏会话不可用")
+			return "", scoreFailure{reason: "岗位评分脱敏会话不可用"}
 		}
 		m.session = session
 	}
@@ -160,7 +160,7 @@ func registryRule(values []string) *regexp.Regexp {
 func (s *Service) profilePrivacy(ctx context.Context) (education, privacyRules, error) {
 	rows, err := s.profile.RegistryFields(ctx)
 	if err != nil {
-		return education{}, privacyRules{}, errors.New("无法读取岗位评分使用的登记资料")
+		return education{}, privacyRules{}, scoreFailure{reason: "无法读取岗位评分使用的登记资料"}
 	}
 	var edu education
 	values := make(registryValues)
@@ -173,7 +173,7 @@ func (s *Service) profilePrivacy(ctx context.Context) (education, privacyRules, 
 		if field.Identity {
 			value, err = s.profile.RevealRegistry(ctx, field.Key)
 			if err != nil {
-				return education{}, privacyRules{}, errors.New("无法核对岗位评分的身份脱敏")
+				return education{}, privacyRules{}, scoreFailure{reason: "无法核对岗位评分的身份脱敏"}
 			}
 		}
 		value = strings.TrimSpace(value)
@@ -202,7 +202,7 @@ func (s *Service) profilePrivacy(ctx context.Context) (education, privacyRules, 
 	var aliases []string
 	if raw, err := s.db.GetSetting(ctx, "models.redact_names"); err == nil {
 		if err := json.Unmarshal(raw, &aliases); err != nil {
-			return education{}, privacyRules{}, errors.New("名称脱敏设置格式无效")
+			return education{}, privacyRules{}, scoreFailure{reason: "名称脱敏设置格式无效"}
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return education{}, privacyRules{}, err
@@ -234,7 +234,50 @@ func (s *Service) call(ctx context.Context, model *modelSession, task llm.Task, 
 			Messages: []llm.Message{{Role: llm.RoleUser, Parts: parts}},
 		},
 	})
+	if err == nil {
+		return reply, nil
+	}
+	reason, content := modelFailureReason(err)
+	if content {
+		return reply, contentFailure(reason)
+	}
+	if model.taskID != nil {
+		stage := "岗位打分"
+		if task == llm.TaskParseJob {
+			stage = "解析岗位描述"
+		}
+		return reply, scoreFailure{reason: stage + "失败：" + reason, cause: err}
+	}
 	return reply, err
+}
+
+type contentFailure string
+
+func (e contentFailure) Error() string { return string(e) }
+
+func modelFailureReason(err error) (reason string, content bool) {
+	// 只使用已分类的原因，底层错误链可能带有岗位原文。
+	var invalid *llm.StructuredOutputError
+	var incomplete *llm.IncompleteOutputError
+	var provider *llm.ProviderError
+	var blocked *llmcall.ProviderBlockedError
+	var accounting *llm.AccountingError
+	switch {
+	case errors.As(err, &provider):
+		return (&llm.ProviderError{Provider: provider.Provider, Kind: provider.Kind, Status: provider.Status}).Error(), false
+	case errors.As(err, &blocked):
+		return (&llm.ProviderError{Provider: blocked.Provider, Kind: blocked.Kind}).Error(), false
+	case errors.As(err, &accounting):
+		return "记录模型用量失败", false
+	case errors.Is(err, redact.ErrUnknownPlaceholder):
+		return redact.ErrUnknownPlaceholder.Error(), false
+	case errors.As(err, &invalid):
+		return "模型回答未通过结构校验", true
+	case errors.As(err, &incomplete):
+		return "模型回答不完整", true
+	default:
+		return "模型调用未完成，请检查模型配置后重试", false
+	}
 }
 
 func modelName(model llm.ModelRef) string {
@@ -303,7 +346,7 @@ func (s *Service) assess(ctx context.Context, model *modelSession, input modelIn
 	}
 	var answer assessments
 	if err := json.Unmarshal(reply.JSON, &answer); err != nil || answer.Dimensions == nil {
-		return assessments{}, "", errors.New("岗位评分模型输出格式无效")
+		return assessments{}, "", contentFailure("岗位评分模型输出格式无效")
 	}
 	return answer, modelName(reply.Model), nil
 }

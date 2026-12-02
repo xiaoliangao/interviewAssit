@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 
 	"cv/internal/apply"
 	"cv/internal/browser"
@@ -18,12 +19,13 @@ import (
 )
 
 type CardItem struct {
-	DraftID         string      `json:"draft_id"`
-	TargetRef       string      `json:"target_ref"`
-	Text            string      `json:"text"`
-	AttachImage     bool        `json:"attach_image,omitempty"`
-	ResumeVersionID int64       `json:"resume_version_id,omitempty"`
-	Quota           apply.Quota `json:"quota"`
+	Alternatives    []GreetingAlternative `json:"alternatives,omitempty"`
+	DraftID         string                `json:"draft_id"`
+	TargetRef       string                `json:"target_ref"`
+	Text            string                `json:"text"`
+	AttachImage     bool                  `json:"attach_image,omitempty"`
+	ResumeVersionID int64                 `json:"resume_version_id,omitempty"`
+	Quota           apply.Quota           `json:"quota"`
 }
 
 type approvedItem struct {
@@ -32,7 +34,7 @@ type approvedItem struct {
 }
 
 func cardItem(d savedDraft, quota apply.Quota) CardItem {
-	return CardItem{DraftID: d.ID, TargetRef: jobRef(d.JobID), Text: d.Text,
+	return CardItem{DraftID: d.ID, TargetRef: jobRef(d.JobID), Text: d.Text, Alternatives: d.Alternatives,
 		AttachImage: d.AttachImage, ResumeVersionID: d.ResumeVersionID, Quota: quota}
 }
 
@@ -57,7 +59,7 @@ func (s *Service) checkCard(ctx context.Context, tx *sql.Tx, item proposals.Item
 	}
 	expect := cardItem(d, edited.Quota)
 	expect.Text = edited.Text
-	if edited != expect || item.Target != expect.TargetRef ||
+	if !reflect.DeepEqual(edited, expect) || item.Target != expect.TargetRef ||
 		d.JobUpdatedAt != item.TargetUpdatedAt || d.Status != "queued" {
 		return errors.New("只可修改原条目的招呼语")
 	}
@@ -65,11 +67,12 @@ func (s *Service) checkCard(ctx context.Context, tx *sql.Tx, item proposals.Item
 	if err != nil {
 		return err
 	}
-	claims, err := readClaims(ctx, q, d.TargetID, d.ClaimCodes)
+	claims, err := s.readClaims(ctx, tx, &d, nil)
 	if err != nil {
 		return err
 	}
-	if len(s.checkText(ctx, d.ID, cleanText(edited.Text), job.JdText.String, claims)) != 0 {
+	text := cleanText(edited.Text)
+	if len(s.checkText(ctx, d.ID, text, job.JdText.String, claims, d.codesForText(text, claims))) != 0 {
 		return errGreetingFindings
 	}
 	return nil
@@ -93,14 +96,22 @@ func (s *Service) createGreetingCard(ctx context.Context, taskID int64, drafts [
 }
 
 func (s *Service) createDraftCard(ctx context.Context, taskID int64, drafts []savedDraft) (int64, error) {
+	return s.draftCard(ctx, taskID, drafts, "BOSS 招呼语草稿", fmt.Sprintf("outreach.copy:%s", drafts[0].ID))
+}
+
+func (s *Service) draftCard(ctx context.Context, taskID int64, drafts []savedDraft, title, key string) (int64, error) {
 	items := make([]proposals.DraftItem, 0, len(drafts))
 	for _, d := range drafts {
 		raw, _ := json.Marshal(d.Draft)
-		items = append(items, proposals.DraftItem{Summary: fmt.Sprintf("岗位 #%d · 招呼语草稿", d.JobID), Payload: raw})
+		summary := fmt.Sprintf("岗位 #%d · 招呼语草稿", d.JobID)
+		if job, err := s.job(ctx, d.Recipient); err == nil {
+			summary = job.Company + " · " + job.Title
+		}
+		items = append(items, proposals.DraftItem{Summary: summary, Payload: raw})
 	}
 	return s.deps.Proposals.Create(ctx, proposals.Draft{
-		Kind: CardDraft, Title: "BOSS 招呼语草稿", Source: proposals.FromTask,
-		SourceID: taskID, Items: items, DedupeKey: fmt.Sprintf("outreach.copy:%s", drafts[0].ID),
+		Kind: CardDraft, Title: title, Source: proposals.FromTask,
+		SourceID: taskID, Items: items, DedupeKey: key,
 	})
 }
 
@@ -184,10 +195,110 @@ func (s *Service) runApproved(ctx context.Context, task tasks.Task) error {
 		if a.State != outward.Failed {
 			return err
 		}
-		d.Status, d.ActionID = "stopped", in.ActionID
+		if d.Status != "quota" {
+			d.Status = "stopped"
+		}
+		d.ActionID = in.ActionID
 		return s.saveDraft(ctx, &d)
 	}
-	d.Text = cleanText(in.Payload.Text)
+	if err := s.applyCardText(ctx, &d, in.Payload.Text); err != nil {
+		return err
+	}
 	tasks.SetProgress(ctx, "发送并核对已确认的招呼语")
-	return s.sendGreeting(ctx, task, &d, in.ActionID)
+	err = s.sendGreeting(ctx, task, &d, in.ActionID, false)
+	return s.holdOnQuota(ctx, &d, err)
+
+}
+
+// 只把本批勾选且尚未发送的条目留在卡片里。已点但结果未知的岗位由独立的核实卡处理。
+func (s *Service) holdOnQuota(ctx context.Context, d *savedDraft, sendErr error) error {
+	reason := ErrQuota.Error()
+	if d.Status == "quota" && d.Reason == greetingAccessLimitReason {
+		reason = d.Reason
+	} else if b := greetingBlock(sendErr); b != nil && b.Kind == "quota" {
+		reason = "BOSS 已提示今日沟通额度受限"
+	} else if d.Status != "quota" {
+		return sendErr
+	}
+	var result taskResult
+	if err := s.load(ctx, resultKey(d.TaskID), &result); err != nil {
+		return errors.Join(sendErr, err)
+	}
+	if result.HoldCardID != 0 {
+		return sendErr
+	}
+	var approved map[string]CardItem
+	if result.ProposalID != 0 {
+		approved = make(map[string]CardItem)
+		err := s.deps.DB.ReadTx(ctx, func(tx *sql.Tx) error {
+			row, err := sqlitegen.New(tx).ProposalByID(ctx, result.ProposalID)
+			if err != nil {
+				return err
+			}
+			var saved struct {
+				Items []proposals.Item `json:"items"`
+			}
+			if err := json.Unmarshal([]byte(row.Items), &saved); err != nil {
+				return err
+			}
+			for _, item := range saved.Items {
+				if item.Checked && item.Result != nil && item.Result.OutwardActionID != 0 {
+					var payload CardItem
+					if err := json.Unmarshal(item.Payload, &payload); err != nil {
+						return err
+					}
+					approved[payload.DraftID] = payload
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return errors.Join(sendErr, err)
+		}
+	}
+	var pending []savedDraft
+	for _, id := range result.DraftIDs {
+		edit, checked := approved[id]
+		if approved != nil && !checked {
+			continue
+		}
+		var item savedDraft
+		if err := s.load(ctx, draftKey(id), &item); err != nil {
+			return errors.Join(sendErr, err)
+		}
+		switch item.Status {
+		case "ready", "queued", "quota":
+		case "failed":
+			if item.ID != d.ID {
+				continue
+			}
+		default:
+			continue
+		}
+		if checked {
+			if err := s.applyCardText(ctx, &item, edit.Text); err != nil {
+				return errors.Join(sendErr, err)
+			}
+		}
+		item.Status, item.Reason = "quota", reason
+		if err := s.saveDraft(ctx, &item); err != nil {
+			return errors.Join(sendErr, err)
+		}
+		pending = append(pending, item)
+	}
+	if len(pending) == 0 {
+		return sendErr
+	}
+	title := fmt.Sprintf("%s，剩余 %d 条未发", reason, len(pending))
+	id, err := s.draftCard(ctx, d.TaskID, pending, title, fmt.Sprintf("outreach.quota:%d", d.TaskID))
+	if err != nil {
+		return errors.Join(sendErr, err)
+	}
+	result.HoldCardID = id
+	quota, err := s.deps.Policy.Quota(ctx, "greet")
+	if err != nil {
+		return errors.Join(sendErr, err)
+	}
+	result.Quota = &quota
+	return errors.Join(sendErr, s.save(ctx, resultKey(d.TaskID), &result))
 }

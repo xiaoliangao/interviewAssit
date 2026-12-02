@@ -290,48 +290,18 @@ func (h *Host) openTab(site Site, address string, before func(*tab) error) error
 	t := h.tabs[site.ID]
 	created := t == nil
 	if created {
-		view, page, err := h.deps.Sessions.NewSiteView(h.win, site.Session, h.deps.TestMode, func(page browser.Page) {
-			if h.deps.Yielder != nil && h.active == site.ID && h.tabs[site.ID] != nil && h.tabs[site.ID].page == page {
-				if platform := page.Platform(); platform != "" {
-					h.deps.Yielder.Yield(platform, browser.YieldFor)
-				}
-			}
-		})
+		var err error
+		t, err = h.newTab(site)
 		if err != nil {
 			return err
 		}
-		t = &tab{view: view, page: page}
-		h.tabs[site.ID] = t
-		p := view.Page()
-		p.OnPageTitleUpdated(func(event *mygo.TitleEvent) {
-			t.title = event.Title
-			h.changed()
-		})
-		p.OnWillNavigate(func(event *mygo.NavigateEvent) {
-			if browser.ValidateURL(event.URL, h.deps.TestMode) == nil {
-				t.loading = true
-				t.width = 0
-				h.changed()
-			}
-		})
-		p.OnDidNavigate(func(string) { h.changed() })
-		finished := func() {
-			t.loading = false
-			h.changed()
-			// 有的页面加载完还在补内容，过一会儿再量一次
-			h.measureLater(t, 0)
-			h.measureLater(t, 1500*time.Millisecond)
-		}
-		p.OnDidFinishLoad(finished)
-		p.OnDidFailLoad(func(*mygo.LoadError) { finished() })
 		if address == "" {
 			address = site.URL
 		}
 	}
 	if err := h.remember(site); err != nil {
 		if created {
-			delete(h.tabs, site.ID)
-			browser.CloseSiteView(t.view, t.page)
+			h.closeTab(site.ID)
 		}
 		return err
 	}
@@ -348,6 +318,51 @@ func (h *Host) openTab(site Site, address string, before func(*tab) error) error
 		return nil
 	}
 	return h.load(t, address)
+}
+
+func (h *Host) newTab(site Site) (*tab, error) {
+	view, page, err := h.deps.Sessions.NewSiteView(h.win, site.Session, h.deps.TestMode, func(page browser.Page) {
+		if h.deps.Yielder != nil && h.active == site.ID && h.tabs[site.ID] != nil && h.tabs[site.ID].page == page {
+			if platform := page.Platform(); platform != "" {
+				h.deps.Yielder.Yield(platform, browser.YieldFor)
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	t := &tab{view: view, page: page}
+	h.tabs[site.ID] = t
+	p := view.Page()
+	p.OnPageTitleUpdated(func(event *mygo.TitleEvent) {
+		t.title = event.Title
+		h.changed()
+	})
+	p.OnWillNavigate(func(event *mygo.NavigateEvent) {
+		if browser.ValidateURL(event.URL, h.deps.TestMode) == nil {
+			t.loading = true
+			t.width = 0
+			h.changed()
+		}
+	})
+	p.OnDidNavigate(func(string) { h.changed() })
+	finished := func() {
+		t.loading = false
+		h.changed()
+		// 有的页面加载完还在补内容，过一会儿再量一次
+		h.measureLater(t, 0)
+		h.measureLater(t, 1500*time.Millisecond)
+	}
+	p.OnDidFinishLoad(finished)
+	p.OnDidFailLoad(func(*mygo.LoadError) { finished() })
+	return t, nil
+}
+
+func (h *Host) closeTab(id string) {
+	if t := h.tabs[id]; t != nil {
+		delete(h.tabs, id)
+		browser.CloseSiteView(t.view, t.page)
+	}
 }
 
 func (h *Host) load(t *tab, address string) error {
@@ -408,24 +423,8 @@ func (h *Host) Open(siteID string) error {
 func (h *Host) RemoveSite(id string) error {
 	err := errNoSite
 	mygo.RunOnMain(func() {
-		if id == bossSite.ID || id == normalSite.ID {
-			err = errors.New("固定站点不可移除")
+		if err = h.removeSite(id); err != nil {
 			return
-		}
-		i := slices.IndexFunc(h.sites, func(site Site) bool { return site.ID == id })
-		if i < 0 {
-			return
-		}
-		sites := slices.Delete(slices.Clone(h.sites), i, i+1)
-		if err = h.saveSites(sites); err != nil {
-			return
-		}
-		if t := h.tabs[id]; t != nil {
-			delete(h.tabs, id)
-			browser.CloseSiteView(t.view, t.page)
-		}
-		if h.active == id {
-			h.active = ""
 		}
 		if h.win != nil {
 			h.win.Invalidate()
@@ -433,6 +432,48 @@ func (h *Host) RemoveSite(id string) error {
 		h.changed()
 	})
 	return err
+}
+
+func (h *Host) removeSite(id string) error {
+	if id == bossSite.ID || id == normalSite.ID {
+		return errors.New("固定站点不可移除")
+	}
+	i := slices.IndexFunc(h.sites, func(site Site) bool { return site.ID == id })
+	if i < 0 {
+		return errNoSite
+	}
+
+	next := h.active
+	if next == id {
+		// 侧栏顺序是 BOSS、最近使用的网申站点、常规浏览。
+		previous := bossSite
+		if i > 0 {
+			previous = h.sites[i-1]
+		}
+		next = previous.ID
+		if h.tabs[next] == nil {
+			t, err := h.newTab(previous)
+			if err != nil {
+				return err
+			}
+			// 先准备上一页，若导航或保存失败，仍保留原条目和当前页。
+			defer func() {
+				if h.active != next {
+					h.closeTab(next)
+				}
+			}()
+			if err := h.load(t, previous.URL); err != nil {
+				return err
+			}
+		}
+	}
+	if err := h.saveSites(slices.Delete(slices.Clone(h.sites), i, i+1)); err != nil {
+		return err
+	}
+	h.active = next
+	h.closeTab(id)
+	h.fit(h.tabs[next])
+	return nil
 }
 
 // DebugViews 只给 App 的自检用：浏览器界面本身、当前站点视图和站点区域（CSS 像素）。
@@ -445,6 +486,25 @@ func (h *Host) DebugViews() (chrome, site *mygo.WebView, slot Rect) {
 		}
 	})
 	return chrome, site, slot
+}
+
+// DebugTabPIDs 只返回内容进程号，诊断不需要记录站点地址或页面标题。
+func (h *Host) DebugTabPIDs() (chrome, active int, background []int) {
+	mygo.RunOnMain(func() {
+		if h.chrome != nil {
+			chrome = h.chrome.Page().ProcessID()
+		}
+		for id, t := range h.tabs {
+			pid := t.view.Page().ProcessID()
+			if id == h.active {
+				active = pid
+			} else {
+				background = append(background, pid)
+			}
+		}
+	})
+	slices.Sort(background)
+	return
 }
 
 // 站点页面按站点区域的宽度等比缩放（12-01 改，BRW-17）：国内招聘网站大多按 1200～1280 的桌面宽度排版，

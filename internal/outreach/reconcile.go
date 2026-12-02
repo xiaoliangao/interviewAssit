@@ -14,9 +14,12 @@ func currentActionStatus(ctx context.Context, q *sqlitegen.Queries, status strin
 		return status
 	}
 	switch status {
-	case "", "ready", "queued", "intended", "clicked", "unknown":
+	case "", "ready", "queued", "intended", "clicked", "unknown", "staged":
 		row, err := q.OutwardActionByID(ctx, id)
 		if err == nil {
+			if status == "staged" && (row.State == "intended" || row.State == "clicked") {
+				return status
+			}
 			return row.State
 		}
 	}

@@ -28,9 +28,10 @@ const (
 	GateMetricObject GateKind = "metric_object" // 数还在，描述的对象换了
 	GateNewTech      GateKind = "new_tech"      // 同一段经历里没出现过的技术
 	GateNewContact   GateKind = "new_contact"   // 来源里没有的联系方式、网址、日期
-	GateEcho         GateKind = "echo"          // 照搬 JD 的口吻词和 5 个字以上的长句
+	GateEcho         GateKind = "echo"          // 照搬 JD；招呼语按去空白和术语后的十字连续片段核对
 	GateHiddenText   GateKind = "hidden_text"   // JD 里的隐藏文字、零宽字符、Unicode 标签字符（只打标）
-	GateLength       GateKind = "length"        // 超长（招呼语 60 字）
+	GateClaimUse     GateKind = "claim_use"     // 招呼语的经历编号或正文依据不足
+	GateLength       GateKind = "length"        // 招呼语超过硬上限
 )
 
 // TextKind 是被检查的这段文字是什么。
@@ -52,15 +53,28 @@ type SourceClaim struct {
 	Experience  string              `json:"experience"` // 同一段经历的全部要点文字，新技术词按同一段经历判
 }
 
+// GreetingIdentity 只带登记教育信息和当前方向明确填写的到岗条件。
+type GreetingIdentity struct {
+	Degree         string  `json:"degree,omitempty"`
+	Major          string  `json:"major,omitempty"`
+	Cohort         string  `json:"cohort,omitempty"`
+	GraduationYear int     `json:"graduation_year,omitempty"`
+	DaysPerWeek    float64 `json:"days_per_week,omitempty"`
+	InternMonths   float64 `json:"intern_months,omitempty"`
+	StartDate      string  `json:"start_date,omitempty"`
+}
+
 // GateInput 是一次检查。所有模型产出（简历改写、叙事字段、招呼语）都要过。
 type GateInput struct {
-	Kind     TextKind      `json:"kind"`
-	ItemID   string        `json:"item_id,omitempty"` // 这一行在当前版本里的编号（简历行编号、叙事稿编号、招呼语草稿编号），ReleaseOnce 按它核对
-	Text     string        `json:"text"`
-	Original string        `json:"original,omitempty"` // 改写前的原文（母版里这一行）；新写的为空
-	Claims   []SourceClaim `json:"claims"`
-	JD       string        `json:"jd,omitempty"`       // 回声检查用
-	Released []Release     `json:"released,omitempty"` // 你已经放行过的
+	Kind        TextKind          `json:"kind"`
+	ItemID      string            `json:"item_id,omitempty"` // 这一行在当前版本里的编号（简历行编号、叙事稿编号、招呼语草稿编号），ReleaseOnce 按它核对
+	Text        string            `json:"text"`
+	Original    string            `json:"original,omitempty"` // 改写前的原文（母版里这一行）；新写的为空
+	Claims      []SourceClaim     `json:"claims"`
+	Identity    *GreetingIdentity `json:"identity_facts,omitempty"`
+	TargetFacts string            `json:"target_facts,omitempty"` // 招呼语的求职方向资料，仅用于届次核对
+	JD          string            `json:"jd,omitempty"`           // 回声检查用
+	Released    []Release         `json:"released,omitempty"`     // 你已经放行过的
 }
 
 // Finding 是一处标记。位置按 rune 计，界面按它画朱红下划线。

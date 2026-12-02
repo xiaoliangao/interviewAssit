@@ -25,7 +25,7 @@ func main() {
 		}
 		return
 	}
-	mode := flag.String("mode", "browser", "browser, seed, restart, sqlite, pagetools, host, collect, apply 或 greet")
+	mode := flag.String("mode", "browser", "browser, seed, restart, sqlite, pagetools, host, hidden-perf, collect, apply 或 greet")
 	run := flag.String("run", "manual", "两次启动之间共用的夹具会话名")
 	flag.Parse()
 	if err := execute(*mode, *run); err != nil {
@@ -51,7 +51,7 @@ func execute(mode, run string) error {
 	if mode == "greet" {
 		return runStep9B()
 	}
-	if mode == "pagetools" || mode == "host" {
+	if mode == "pagetools" || mode == "host" || mode == "hidden-perf" {
 		return runStep6(mode)
 	}
 	if mode != "browser" && mode != "seed" && mode != "restart" {

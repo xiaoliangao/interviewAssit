@@ -280,30 +280,29 @@ func (q *Queries) InboundDetachMessages(ctx context.Context, accountID sql.NullI
 	return items, nil
 }
 
-const inboundHasBossHistory = `-- name: InboundHasBossHistory :one
-SELECT EXISTS (
-    SELECT 1 FROM applications WHERE channel = 'boss'
-    UNION ALL
-    SELECT 1 FROM messages WHERE channel = 'boss' AND json_type(parsed, '$.boss_key') = 'text'
-    UNION ALL
-    SELECT 1 FROM settings WHERE key GLOB 'outreach.draft:*'
-        AND json_extract(value, '$.thread.key') <> ''
-)
-`
-
-func (q *Queries) InboundHasBossHistory(ctx context.Context) (bool, error) {
-	row := q.db.QueryRowContext(ctx, inboundHasBossHistory)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const inboundHasMailAccounts = `-- name: InboundHasMailAccounts :one
 SELECT EXISTS (SELECT 1 FROM mail_accounts)
 `
 
 func (q *Queries) InboundHasMailAccounts(ctx context.Context) (bool, error) {
 	row := q.db.QueryRowContext(ctx, inboundHasMailAccounts)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const inboundHasRecentBossChat = `-- name: InboundHasRecentBossChat :one
+SELECT EXISTS (
+    SELECT 1 FROM jobs j WHERE j.platform = 'boss' AND j.status <> 'archived'
+      AND (j.greeted_at >= CAST(?1 AS INTEGER) OR EXISTS (
+        SELECT 1 FROM applications a JOIN messages m ON m.application_id=a.id
+        WHERE a.job_id=j.id AND a.channel='boss' AND m.channel='boss' AND m.received_at >= CAST(?1 AS INTEGER)
+      ))
+)
+`
+
+func (q *Queries) InboundHasRecentBossChat(ctx context.Context, sinceMs int64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, inboundHasRecentBossChat, sinceMs)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

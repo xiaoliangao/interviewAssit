@@ -48,6 +48,16 @@ func (s *Service) Upsert(ctx context.Context, postings []Posting) (UpsertResult,
 			if err != nil {
 				return nil, fmt.Errorf("第 %d 条岗位：%w", i+1, err)
 			}
+			if p.Platform == PlatformBOSS && p.Source == FromCollect {
+				marked, err := q.CollectIsMarked(ctx, p.ExternalID)
+				if err != nil {
+					return nil, err
+				}
+				if marked {
+					result.SkippedMarked++
+					continue
+				}
+			}
 			company, exists := aliases[p.Company]
 			if !exists {
 				company, exists = byName[p.Company]
@@ -163,7 +173,24 @@ func upsertJob(ctx context.Context, q *sqlitegen.Queries, company sqlitegen.Comp
 	}
 	fields := sql.NullString{}
 	if p.Fields != nil {
-		raw, err := json.Marshal(p.Fields)
+		next := struct {
+			JDFields
+			SalaryFont *string `json:"salary_font,omitempty"`
+		}{*p.Fields, p.SalaryFont}
+		if p.Platform == PlatformBOSS && old.PageFields.Valid && next.SalaryRaw == "" {
+			// 保存列表样本，后续单独打开详情时仍能与同一岗位核对。
+			var previous struct {
+				SalaryRaw  string  `json:"salary_raw"`
+				SalaryFont *string `json:"salary_font"`
+			}
+			if err := json.Unmarshal([]byte(old.PageFields.String), &previous); err != nil {
+				return jobWrite{}, fmt.Errorf("岗位 %d 的页面字段无效：%w", old.ID, err)
+			}
+			if (next.Salary == nil && next.DailyPay == nil) || (previous.SalaryFont != nil && *previous.SalaryFont != "") {
+				next.SalaryRaw, next.SalaryFont = previous.SalaryRaw, previous.SalaryFont
+			}
+		}
+		raw, err := json.Marshal(next)
 		if err != nil {
 			return jobWrite{}, fmt.Errorf("岗位结构化字段无效：%w", err)
 		}
@@ -184,6 +211,12 @@ func upsertJob(ctx context.Context, q *sqlitegen.Queries, company sqlitegen.Comp
 	if p.Detail == Summary && old.Detail == string(Full) {
 		// 列表页可能只提供部分字段，已读到的详情要留给打分。
 		p.Detail, jd, fields = Full, old.JdText, old.PageFields
+		if p.Fields != nil && p.Fields.SalaryRaw != "" {
+			fields, err = addListSalary(fields, p)
+			if err != nil {
+				return jobWrite{}, fmt.Errorf("岗位 %d 的页面字段无效：%w", old.ID, err)
+			}
+		}
 		if !city.Valid {
 			city = old.City
 		}
@@ -226,6 +259,44 @@ func upsertJob(ctx context.Context, q *sqlitegen.Queries, company sqlitegen.Comp
 		}
 	}
 	return jobWrite{id: old.ID, updated: updated, changed: true, rank: rank}, nil
+}
+
+// 列表可以补全旧详情缺失的薪资，但详情已有的金额优先。
+func addListSalary(fields sql.NullString, p Posting) (sql.NullString, error) {
+	var page map[string]json.RawMessage
+	if fields.Valid {
+		if err := json.Unmarshal([]byte(fields.String), &page); err != nil {
+			return sql.NullString{}, err
+		}
+	}
+	if page == nil {
+		page = make(map[string]json.RawMessage)
+	}
+	noPay := (len(page["salary"]) == 0 || string(page["salary"]) == "null") &&
+		(len(page["daily_pay"]) == 0 || string(page["daily_pay"]) == "null")
+	fill := noPay && (p.Fields.Salary != nil || p.Fields.DailyPay != nil)
+	if _, exists := page["salary_raw"]; exists && !fill && p.SalaryFont == nil {
+		return fields, nil
+	}
+	page["salary_raw"], _ = json.Marshal(p.Fields.SalaryRaw)
+	if p.SalaryFont != nil {
+		page["salary_font"], _ = json.Marshal(*p.SalaryFont)
+	} else {
+		delete(page, "salary_font")
+	}
+	if fill {
+		key, amount := "salary", p.Fields.Salary
+		if amount == nil {
+			key, amount = "daily_pay", p.Fields.DailyPay
+		}
+		value, err := json.Marshal(amount)
+		if err != nil {
+			return fields, err
+		}
+		page[key] = value
+	}
+	encoded, err := json.Marshal(page)
+	return optional(string(encoded)), err
 }
 
 func samePageFields(old, current sql.NullString) (bool, error) {

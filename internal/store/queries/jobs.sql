@@ -62,7 +62,7 @@ UPDATE jobs SET starred_at = sqlc.narg(starred_at), updated_at = max(updated_at 
     touched_at = max(coalesce(touched_at, created_at), sqlc.arg(now_ms)) WHERE id = sqlc.arg(id);
 
 -- name: JobsSetStatus :execrows
-UPDATE jobs SET status = sqlc.arg(status), updated_at = max(updated_at + 1, sqlc.arg(now_ms)),
+UPDATE jobs SET status = sqlc.arg(status), archive_reason = sqlc.arg(archive_reason), updated_at = max(updated_at + 1, sqlc.arg(now_ms)),
     touched_at = max(coalesce(touched_at, created_at), sqlc.arg(now_ms)) WHERE id = sqlc.arg(id);
 
 -- name: JobsList :many
@@ -75,6 +75,7 @@ LEFT JOIN job_scores ON job_scores.id = (
 )
 WHERE (sqlc.arg(job_id) = 0 OR jobs.id = sqlc.arg(job_id))
     AND (sqlc.arg(status) = '' OR jobs.status = sqlc.arg(status))
+    AND (CAST(sqlc.arg(reply_state) AS TEXT) = '' OR jobs.reply_state = sqlc.arg(reply_state))
     AND (sqlc.arg(starred) = 0 OR jobs.starred_at IS NOT NULL)
     AND (sqlc.arg(category) = '' OR jobs.category = sqlc.arg(category) OR jobs.category IS NULL OR jobs.category = '')
     AND (sqlc.arg(dedupe_key) = '' OR jobs.dedupe_key = sqlc.arg(dedupe_key))
@@ -110,7 +111,7 @@ UPDATE jobs SET checked_at = sqlc.arg(now_ms), check_state = sqlc.arg(check_stat
 WHERE id = sqlc.arg(id);
 
 -- name: JobsArchiveInactive :many
-UPDATE jobs SET status = 'archived', updated_at = max(updated_at + 1, sqlc.arg(now_ms))
+UPDATE jobs SET status = 'archived', archive_reason = sqlc.arg(archive_reason), updated_at = max(updated_at + 1, sqlc.arg(now_ms))
 WHERE status = 'open' AND starred_at IS NULL AND max(jobs.created_at, coalesce(jobs.touched_at, jobs.created_at)) < sqlc.arg(before_ms)
     AND NOT EXISTS (
         SELECT 1 FROM applications WHERE applications.job_id = jobs.id AND applications.status NOT IN ('draft','greeted')
@@ -147,5 +148,39 @@ UPDATE proposals SET items = sqlc.arg(items), status = 'pending', decided_at = N
     updated_at = max(updated_at + 1, sqlc.arg(now_ms)) WHERE id = sqlc.arg(id);
 
 -- name: JobsSetCollectRule :one
-UPDATE schedules SET rule = sqlc.arg(rule), updated_at = max(updated_at + 1, sqlc.arg(now_ms))
+UPDATE schedules SET rule = sqlc.arg(rule), enabled = sqlc.arg(enabled), updated_at = max(updated_at + 1, sqlc.arg(now_ms))
 WHERE id = sqlc.arg(id) RETURNING *;
+
+-- name: JobsExpireDue :many
+UPDATE jobs SET status = 'expired', check_state = 'deadline', checked_at = sqlc.arg(now_ms),
+    updated_at = max(updated_at + 1, sqlc.arg(now_ms))
+WHERE status = 'open' AND deadline <= sqlc.arg(now_ms)
+RETURNING id;
+
+-- name: JobsDailyPageCandidates :many
+WITH candidates AS (
+    SELECT j.id, j.platform, row_number() OVER (PARTITION BY (j.platform = 'boss')
+        ORDER BY j.checked_at, j.deadline IS NULL, j.deadline, j.id) AS position
+    FROM jobs j
+    WHERE j.status = 'open' AND j.url IS NOT NULL AND j.url <> ''
+        AND (j.deadline IS NULL OR j.deadline > sqlc.arg(now_ms))
+        AND (j.checked_at IS NULL OR j.checked_at < sqlc.arg(today_ms))
+        AND (j.starred_at IS NOT NULL OR j.greeted_at IS NOT NULL OR EXISTS (
+            SELECT 1 FROM applications a WHERE a.job_id = j.id
+                AND a.status IN ('draft','greeted','applied','assessment','interviewing','intent','offer')
+        ))
+)
+SELECT jobs.* FROM jobs JOIN candidates c ON c.id = jobs.id
+WHERE c.position <= CASE WHEN c.platform = 'boss' THEN CAST(sqlc.arg(boss_limit) AS INTEGER)
+                        ELSE CAST(sqlc.arg(other_limit) AS INTEGER) END
+ORDER BY jobs.checked_at, jobs.deadline IS NULL, jobs.deadline, jobs.id;
+
+-- name: JobsReserveDailyCheck :execrows
+INSERT OR REPLACE INTO settings (key, value, updated_at)
+SELECT CAST(sqlc.arg(key) AS TEXT), CAST(used + 1 AS TEXT), CAST(sqlc.arg(now_ms) AS INTEGER)
+FROM (SELECT coalesce(max(CAST(settings.value AS INTEGER)), 0) AS used FROM settings
+      WHERE settings.key = sqlc.arg(key) AND settings.updated_at >= sqlc.arg(today_ms)) AS counter
+WHERE used < CAST(sqlc.arg(max_checks) AS INTEGER) AND EXISTS (
+    SELECT 1 FROM jobs j WHERE j.id = sqlc.arg(job_id) AND j.status = 'open'
+        AND j.updated_at = sqlc.arg(job_updated_at) AND j.checked_at IS sqlc.narg(checked_at)
+);

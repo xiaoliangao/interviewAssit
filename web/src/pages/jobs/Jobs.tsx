@@ -1,13 +1,13 @@
 // 岗位（设计「scrape：岗位库」「rank：双向打分」，第 8 步 JOB-04、05、06、22、23；原型 f-look-b）。
 // 列表按当前方向的分数排，疑似同一岗位折成一组；详情是两个分、各维度和引用的要点、JD 原文。
+// 12-02：列表可「选择」多个 BOSS 岗位后「打招呼」，按每个岗位写一句，按设置 · 自动化的级别发送或等你确认；详情标题下显示薪资。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ellipsis, Star, X } from "lucide-react";
+import { Check, Ellipsis, ListFilter, Star, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { Avatar, Empty, ListDetail } from "@/components/layout";
 import { SearchBox } from "@/components/layout";
 import { ScoreRing } from "@/components/score-ring";
-import { Segmented } from "@/components/segmented";
 import { VirtualRows } from "@/components/virtual-rows";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,13 +18,26 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { jobTypeLabel, message } from "@/pages/profile/catalog";
-import { Applications, type Job, type JobDetail, type JobsGroup as Group, Jobs as jobsApi } from "@/mygo";
+import {
+  Applications,
+  type JDFields,
+  type Job,
+  type JobDetail,
+  type JobsGroup as Group,
+  Jobs as jobsApi,
+  Outreach,
+  type Range,
+} from "@/mygo";
 import { applicationStatusLabel, platformLabel, starred } from "./api";
 import { ApplyRules } from "./ApplyRules";
 import { CorrectScore } from "./CorrectScore";
 import { Scores } from "./Scores";
+import { JobsViews } from "./views";
 
 type View = "all" | "starred";
+// 招呼后的跟进（12-02 C1）：等回复、已回复；3 天没回的自动归档，这里能翻出来看
+type Follow = "" | "waiting" | "replied" | "archived";
+const followLabel: Record<Follow, string> = { "": "全部岗位", waiting: "等回复", replied: "已回复", archived: "已归档" };
 // 能力档位和它引用的证据变了，简历分会撤回旧贡献、标「待重新打分」（第 14 步），所以这些表也要刷新
 const tables = [
   "jobs",
@@ -42,12 +55,26 @@ export function Jobs() {
   const params = useParams();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const [view, setView] = useState<View>("all");
+  // 从「校招」切回来时带着要看的是全部还是收藏
+  const location = useLocation();
+  const [view, setView] = useState<View>(() =>
+    (location.state as { view?: View } | null)?.view === "starred" ? "starred" : "all",
+  );
   const [query, setQuery] = useState("");
+  const [follow, setFollow] = useState<Follow>("");
+  // 选择模式：勾 BOSS 岗位，底下一条「打招呼」；发出去之后底下换成这一批的进度
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [batch, setBatch] = useState<{ task: number; count: number }>();
   const list = useQuery({
-    queryKey: ["jobs", view, query],
+    queryKey: ["jobs", view, query, follow],
     queryFn: () =>
-      jobsApi.list({ starred: view === "starred", query: query.trim() }),
+      jobsApi.list({
+        starred: view === "starred",
+        query: query.trim(),
+        reply_state: follow === "waiting" || follow === "replied" ? follow : undefined,
+        archived: follow === "archived" ? true : undefined,
+      }),
     meta: { tables },
   });
   const groups = list.data ?? [];
@@ -67,25 +94,45 @@ export function Jobs() {
       listToolbar={
         <>
           <SearchBox value={query} onChange={setQuery} />
-          <Segmented
+          <JobsViews value={view} onChange={setView} />
+          <FollowFilter value={follow} onChange={setFollow} />
+          <Button
+            variant="text"
             className="no-drag flex-none"
-            value={view}
-            options={[
-              { value: "all", label: "全部" },
-              { value: "starred", label: "收藏" },
-            ]}
-            onChange={setView}
-          />
+            onClick={() => {
+              setPicking(!picking);
+              setPicked([]);
+            }}
+          >
+            {picking ? "完成" : "选择"}
+          </Button>
         </>
+      }
+      listFooter={
+        picking ? (
+          <GreetBar
+            count={picked.length}
+            onGreet={async () => {
+              const task = await Outreach.greet(picked);
+              setBatch({ task, count: picked.length });
+              setPicking(false);
+              setPicked([]);
+            }}
+          />
+        ) : batch ? (
+          <BatchStatus key={batch.task} {...batch} onClose={() => setBatch(undefined)} />
+        ) : null
       }
       list={
         groups.length === 0 ? (
           <Empty>
             {list.isPending
               ? ""
-              : view === "starred"
-                ? "没有收藏的岗位"
-                : "没有岗位"}
+              : follow
+                ? `没有${followLabel[follow]}的岗位`
+                : view === "starred"
+                  ? "没有收藏的岗位"
+                  : "没有岗位"}
           </Empty>
         ) : (
           // 岗位可能上万条，长列表只渲染看得见的行（REL-08）
@@ -98,6 +145,18 @@ export function Jobs() {
                 selected={g.head.id === selected}
                 onOpen={() => open(g.head.id)}
                 onDismiss={() => dismiss(g.head.id)}
+                pick={
+                  picking
+                    ? {
+                        on: picked.includes(g.head.id),
+                        allowed: g.head.platform === "boss",
+                        toggle: () =>
+                          setPicked((p) =>
+                            p.includes(g.head.id) ? p.filter((x) => x !== g.head.id) : [...p, g.head.id],
+                          ),
+                      }
+                    : undefined
+                }
               />
             )}
           />
@@ -120,30 +179,47 @@ function JobRow({
   selected,
   onOpen,
   onDismiss,
+  pick,
 }: {
   group: Group;
   selected: boolean;
   onOpen: () => void;
   onDismiss: () => void;
+  pick?: { on: boolean; allowed: boolean; toggle: () => void };
 }) {
   const job = group.head;
   const more = group.jobs.length - 1;
+  const off = pick && !pick.allowed;
   return (
     // 「不考虑」悬停才出现（DESIGN.md「列表行」）；不能放进按钮里，所以整行用 div + 键盘可达的按钮
     <div
       className={cn(
         "group relative grid grid-cols-[36px_1fr_auto] items-center gap-x-3 rounded-lg p-3 transition-colors duration-120 ease-ui",
-        selected ? "bg-sel" : "hover:bg-hover",
+        pick ? (pick.on ? "bg-sel" : !off && "hover:bg-hover") : selected ? "bg-sel" : "hover:bg-hover",
+        off && "opacity-50",
       )}
+      title={off ? "只有 BOSS 岗位能打招呼" : undefined}
     >
       <button
         type="button"
-        aria-selected={selected}
-        onClick={onOpen}
+        aria-selected={pick ? pick.on : selected}
+        disabled={off}
+        onClick={pick ? pick.toggle : onOpen}
         className="absolute inset-0 rounded-lg outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-t1"
         aria-label={`${job.company} ${job.title}`}
       />
-      <Avatar>{job.company.slice(0, 1)}</Avatar>
+      {pick ? (
+        <span
+          className={cn(
+            "grid size-[22px] place-items-center justify-self-center rounded-full transition-colors duration-120 ease-ui",
+            pick.on ? "bg-t1 text-on-ink" : "shadow-[inset_0_0_0_1.5px_var(--edge)]",
+          )}
+        >
+          {pick.on && <Check className="size-3.5 stroke-[2.5]" />}
+        </span>
+      ) : (
+        <Avatar>{job.company.slice(0, 1)}</Avatar>
+      )}
       <span className="pointer-events-none min-w-0">
         <span className="flex items-center gap-1 font-medium">
           <span className="truncate">{job.title}</span>
@@ -157,15 +233,17 @@ function JobRow({
         <span className="block truncate text-t2">{rowSub(job)}</span>
       </span>
       <span className="pointer-events-none flex items-center gap-1">
-        <Button
-          variant="icon"
-          aria-label="不考虑"
-          title="不考虑"
-          className="pointer-events-auto relative size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-          onClick={onDismiss}
-        >
-          <X />
-        </Button>
+        {!pick && (
+          <Button
+            variant="icon"
+            aria-label="不考虑"
+            title="不考虑"
+            className="pointer-events-auto relative size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+            onClick={onDismiss}
+          >
+            <X />
+          </Button>
+        )}
         {more > 0 && <span className="num text-xs text-t2">+{more}</span>}
         <ScoreRing
           resume={job.excluded ? null : job.resume_score}
@@ -176,7 +254,122 @@ function JobRow({
   );
 }
 
+// 选择模式底下一条：选了几个、「打招呼」
+function GreetBar({ count, onGreet }: { count: number; onGreet: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  return (
+    <div className="flex flex-none items-center gap-2 px-4 py-2.5 shadow-[inset_0_1px_0_var(--divider)]">
+      <span className={cn("min-w-0 flex-1 truncate", error ? "text-seal" : "text-t2")}>
+        {error ?? (count > 0 ? `已选 ${count} 个岗位` : "勾选要打招呼的 BOSS 岗位")}
+      </span>
+      <Button
+        variant="primary"
+        disabled={busy || count === 0}
+        onClick={async () => {
+          setBusy(true);
+          setError(undefined);
+          try {
+            await onGreet();
+          } catch (e) {
+            setError(message(e));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        打招呼
+      </Button>
+    </div>
+  );
+}
+
+// 这一批招呼语的进度：写好了就指到「待处理」里那张卡片
+const draftState: Record<string, string> = {
+  confirmed: "已发送",
+  queued: "待确认",
+  draft: "草稿",
+  ready_to_fill: "待你发送",
+  staged: "已填好，等你按发送",
+  needs_edit: "需修改",
+  quota: "额度用完",
+  stale: "岗位已变",
+  stopped: "已停下",
+  skipped: "已跳过",
+};
+
+function BatchStatus({ task, count, onClose }: { task: number; count: number; onClose: () => void }) {
+  const navigate = useNavigate();
+  const result = useQuery({
+    queryKey: ["greet-result", task],
+    queryFn: () => Outreach.result(task),
+    // 草稿和进度存在 settings 里
+    meta: { tables: ["tasks", "proposals", "settings"] },
+  }).data;
+  const drafts = result?.drafts ?? [];
+  const tally = new Map<string, number>();
+  for (const d of drafts) tally.set(d.status, (tally.get(d.status) ?? 0) + 1);
+  // 额度用完的那张优先：剩下的没发，要你决定
+  const card = result?.hold_card_id ?? result?.proposal_id ?? result?.draft_card_id;
+  const summary =
+    drafts.length < count
+      ? `正在写招呼语 ${drafts.length}/${count}`
+      : [...tally].map(([s, n]) => `${draftState[s] ?? s} ${n}`).join(" · ");
+  const skipped = drafts.filter((d) => d.reason).map((d) => d.reason);
+  return (
+    <div className="flex flex-none items-center gap-2 px-4 py-2.5 shadow-[inset_0_1px_0_var(--divider)]">
+      <span className="min-w-0 flex-1 truncate text-t2" title={skipped.join("\n") || undefined}>
+        {summary}
+      </span>
+      {card ? (
+        <Button variant="secondary" onClick={() => navigate(`/inbox/${card}`)}>
+          {result?.hold_card_id ? "查看" : result?.proposal_id ? "去确认" : "看草稿"}
+        </Button>
+      ) : null}
+      <Button variant="icon" aria-label="关闭" className="size-7" onClick={onClose}>
+        <X />
+      </Button>
+    </div>
+  );
+}
+
+function FollowFilter({ value, onChange }: { value: Follow; onChange: (v: Follow) => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="icon"
+          className={cn("no-drag flex-none", value && "bg-sel text-t1")}
+          aria-label={`筛选：${followLabel[value]}`}
+          title={`筛选：${followLabel[value]}`}
+        >
+          <ListFilter />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-36">
+        {(Object.keys(followLabel) as Follow[]).map((k) => (
+          <DropdownMenuItem key={k} onSelect={() => onChange(k)}>
+            <span className="flex-1">{followLabel[k]}</span>
+            {k === value && <Check className="size-3.5" />}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+// 打过招呼的岗位在第二行标出跟进状态
+function replyText(job: Job) {
+  if (job.status === "archived") return job.archive_reason ? `已归档 · ${job.archive_reason}` : "已归档";
+  if (job.reply_state === "replied") return "已回复";
+  if (job.reply_state === "no_reply") return "3 天未回复";
+  if (job.reply_state === "waiting") return job.greeted_at ? `${md(job.greeted_at)} 打过招呼 · 等回复` : "等回复";
+  return "";
+}
+
 function rowSub(job: Job) {
+  const reply = replyText(job);
+  if (reply) return `${job.company} · ${reply}`;
   if (job.status === "expired") return `${job.company} · 已过期`;
   if (job.excluded) return `${job.company} · 不符合要求`;
   if (job.needs_rescore) return `${job.company} · 待重新打分`;
@@ -334,6 +527,7 @@ function JobBody({
     job.company,
     job.city,
     job.job_type ? jobTypeLabel[job.job_type] : "",
+    payText(job.jd_fields),
     platformLabel(job.platform),
     ...(job.score_detail?.tags ?? []),
   ].filter(Boolean);
@@ -358,7 +552,7 @@ function JobBody({
       <ApplyRules job={job} />
       <CorrectScore job={job} />
       <Scores job={job} />
-      {job.jd ? <JD text={job.jd} /> : null}
+      {job.jd ? <JD text={job.jd} /> : <SummaryOnly job={job} />}
       {job.related.length > 0 && (
         <Block title="同一岗位的其他来源">
           {job.related.map((s) => (
@@ -384,6 +578,28 @@ function JobBody({
 }
 
 // 过期、打不开、投过同一家、网申截止：都是一行 --t2，不加框
+// 只采到列表摘要、没有职位描述（12-02：后台读 BOSS 详情还不成功）：说清楚，给一条手动补的路
+function SummaryOnly({ job }: { job: JobDetail }) {
+  const [error, setError] = useState<string>();
+  if (!job.url) return null;
+  return (
+    <section className="mt-12">
+      <p className="m-0 text-t2">
+        只采到了列表摘要，还没有职位描述。在浏览器里打开原网页，点顶上的「收进岗位库」，读到后会重新打分。
+      </p>
+      <div className="mt-3 flex items-center gap-3">
+        <Button
+          variant="secondary"
+          onClick={() => jobsApi.openSource(job.url ?? "").catch((e) => setError(message(e)))}
+        >
+          打开原网页
+        </Button>
+        {error && <span className="text-seal">{error}</span>}
+      </div>
+    </section>
+  );
+}
+
 function Notices({ job }: { job: JobDetail }) {
   const lines: string[] = [];
   if (job.status === "expired")
@@ -444,6 +660,14 @@ function JD({ text }: { text: string }) {
       )}
     </section>
   );
+}
+
+// 薪资：月薪按千元（15–25K），实习日薪按元（200–300 元/天）；没读到就不显示
+function payText(f: JDFields | null) {
+  const range = (r: Range) => (r.min === r.max ? `${r.min}` : `${r.min}–${r.max}`);
+  if (f?.daily_pay) return `${range(f.daily_pay)} 元/天`;
+  if (f?.salary) return `${range(f.salary)}K`;
+  return "";
 }
 
 function sourceLine(job: JobDetail) {

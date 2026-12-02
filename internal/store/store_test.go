@@ -4,10 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pressly/goose/v3"
 )
 
 func openTest(t testing.TB) *DB {
@@ -27,7 +30,7 @@ func TestMigration(t *testing.T) {
 		name, query, want string
 		conn              *sql.DB
 	}{
-		{"goose 版本", "SELECT max(version_id) FROM goose_db_version WHERE is_applied = 1", "6", db.reader},
+		{"goose 版本", "SELECT max(version_id) FROM goose_db_version WHERE is_applied = 1", fmt.Sprint(latestMigration), db.reader},
 		{"WAL", "PRAGMA journal_mode", "wal", db.reader},
 		{"写池外键", "PRAGMA foreign_keys", "1", db.writer},
 		{"读池外键", "PRAGMA foreign_keys", "1", db.reader},
@@ -92,7 +95,7 @@ func TestMigrationExistingDatabase(t *testing.T) {
 		wantFailed bool
 	}{
 		{"低版本", "", "", true, false},
-		{"未来版本", "INSERT INTO goose_db_version(version_id, is_applied) VALUES (7, 1)", "请升级 App", false, false},
+		{"未来版本", fmt.Sprintf("INSERT INTO goose_db_version(version_id, is_applied) VALUES (%d, 1)", latestMigration+1), "请升级 App", false, false},
 		{"失败回滚", "CREATE TABLE settings (value TEXT)", "数据库迁移失败", true, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -139,6 +142,67 @@ func TestMigrationExistingDatabase(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRemoveLegacyCampusSource(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	v7, err := sql.Open("sqlite", sqliteURL(filepath.Join(dir, "app.db"), "_pragma=foreign_keys(1)"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v7.Close()
+	files, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, v7, files, goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	_, err = v7.ExecContext(ctx, `
+		INSERT INTO feed_sources(id,kind,name,url,etag,last_modified) VALUES
+		    (1,'chickener','旧来源','https://example.com/old','',''),
+		    (2,'rss','订阅','https://example.com/feed','etag','上次更新');
+		INSERT INTO feed_posts(id,source_id,external_id,company,position,job_type,cohort,degree,ownership,industry,location,
+		    update_date,deadline,deadline_raw,apply_url,email,announcement_url,notes,title,link,published_at,
+		    first_seen_at,changed_at,content_hash,state,relevance,reason,updated_at)
+		    SELECT id,id,'GUID','示例公司','开发','秋招','27届','本科起','民企','软件','杭州',
+		           '2026-12-02','','','','','','','开发','',0,
+		           1,1,'hash','new','unknown','',1 FROM feed_sources;
+		INSERT INTO feed_facets VALUES (1,'location','杭州'),(2,'location','上海');
+		INSERT INTO proposals(id,kind,title,items,status,source,created_at,updated_at) VALUES
+		    (1,'feeds.campus','旧公告','{"items":[{"target":"feed_posts/1"}]}','pending','task',1,1),
+		    (2,'feeds.campus','用户订阅','{"items":[{"target":"feed_posts/2"}]}','pending','task',1,1),
+		    (3,'feeds.campus','已处理','{"items":[{"target":"feed_posts/1"}]}','done','task',1,1),
+		    (4,'other','其他卡片','{"items":[{"target":"feed_posts/1"}]}','pending','task',1,1);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v7.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, check := range []struct{ query, want string }{
+		{"SELECT group_concat(id) FROM feed_sources", "2"},
+		{"SELECT group_concat(id) FROM feed_posts", "2"},
+		{"SELECT group_concat(post_id) FROM feed_facets", "2"},
+		{"SELECT etag || last_modified FROM feed_sources WHERE id=2", ""},
+		{"SELECT group_concat(status, ',') FROM (SELECT status FROM proposals ORDER BY id)", "expired,pending,done,pending"},
+		{"SELECT decided_at IS NOT NULL AND updated_at>1 FROM proposals WHERE id=1", "1"},
+	} {
+		var got string
+		if err := db.reader.QueryRowContext(ctx, check.query).Scan(&got); err != nil || got != check.want {
+			t.Errorf("%s：得到 %q，期望 %q，错误 %v", check.query, got, check.want, err)
+		}
 	}
 }
 

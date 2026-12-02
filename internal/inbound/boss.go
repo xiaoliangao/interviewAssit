@@ -48,7 +48,7 @@ func (s *Service) canPollBoss() bool {
 }
 
 func (s *Service) bossPollDue(ctx context.Context, q *sqlitegen.Queries) (bool, error) {
-	hasHistory, err := q.InboundHasBossHistory(ctx)
+	hasHistory, err := q.InboundHasRecentBossChat(ctx, s.deps.Now().Add(-14*24*time.Hour).UnixMilli())
 	if err != nil || !hasHistory {
 		return false, err
 	}
@@ -66,7 +66,7 @@ func (s *Service) bossPollDue(ctx context.Context, q *sqlitegen.Queries) (bool, 
 	return s.deps.Now().UnixMilli() >= retryAt, nil
 }
 
-func (s *Service) runBoss(ctx context.Context, _ tasks.Task) error {
+func (s *Service) runBoss(ctx context.Context, t tasks.Task) error {
 	if !s.canPollBoss() {
 		return nil
 	}
@@ -82,9 +82,21 @@ func (s *Service) runBoss(ctx context.Context, _ tasks.Task) error {
 	if err := s.retrySignals(ctx, "boss"); err != nil && !errors.Is(err, errSignal) {
 		return err
 	}
-	ids, err := s.pollBoss(ctx)
+	var opts struct {
+		CheckReplies bool `json:"check_replies"`
+	}
+	if t.Params != "" {
+		if err := json.Unmarshal([]byte(t.Params), &opts); err != nil {
+			return err
+		}
+	}
+	ids, err := s.pollBoss(ctx, opts.CheckReplies)
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if errors.Is(err, boss.ErrDailyLimit) {
+		// 当天页数已满，后续轮询仍由次日重置的额度控制。
+		err = nil
 	}
 	if errors.Is(err, boss.ErrLoginRequired) {
 		until, _ := json.Marshal(s.deps.Now().Add(bossLoginBackoff).UnixMilli())
@@ -99,7 +111,7 @@ func (s *Service) runBoss(ctx context.Context, _ tasks.Task) error {
 	return err
 }
 
-func (s *Service) pollBoss(ctx context.Context) ([]int64, error) {
+func (s *Service) pollBoss(ctx context.Context, force bool) ([]int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	if err := s.wait(ctx, ""); err != nil {
@@ -160,7 +172,12 @@ func (s *Service) pollBoss(ctx context.Context) ([]int64, error) {
 		}
 		saved = append(saved, ids...)
 	}
-	return saved, nil
+	err = s.checkReplies(ctx, page, force)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded) {
+		// 用完这次持页时间后归还页面；下轮优先检查尚未读到的会话。
+		return saved, nil
+	}
+	return saved, err
 }
 
 func (s *Service) pickThreads(ctx context.Context, threads []boss.Thread) ([]pollThread, error) {

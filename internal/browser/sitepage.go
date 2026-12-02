@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/url"
 	"strings"
 	"sync"
@@ -16,6 +17,9 @@ import (
 
 var errNavigation = errors.New("浏览器只允许打开 HTTPS 网址")
 var errLoad = errors.New("网页加载失败")
+
+// 详情通常限时 25 秒，收信限时 1 分钟。额外余量留给多屏读取和平台的限频等待。
+const hiddenSiteMaxAge = 3 * time.Minute
 
 func ValidateURL(rawURL string, testMode bool) error {
 	u, err := url.Parse(rawURL)
@@ -135,7 +139,7 @@ func (s Sessions) openHidden(ctx context.Context, kind SessionKind, rawURL strin
 			return
 		}
 		win := mygo.NewWindow(mygo.WindowOptions{Hidden: true, Page: mygo.PageOptions{
-			Session: session, Untrusted: true, BackgroundThrottling: mygo.ThrottlingOff,
+			Session: session, Untrusted: true,
 		}})
 		world, err := AttachWorld(win, "")
 		if err != nil {
@@ -151,21 +155,26 @@ func (s Sessions) openHidden(ctx context.Context, kind SessionKind, rawURL strin
 		p := newSitePage(kind, testMode, win.Page(), world, func() bool {
 			return released.Load() || win.IsDestroyed()
 		})
-		p.postHidden = win.Update
+		p.postHidden = mygo.App.WhenReady
+		p.setNavigationGuard(permit)
+		p.setPolicy(nil)
+		destroy := func(expired bool) {
+			if released.CompareAndSwap(false, true) {
+				if expired {
+					slog.Warn("后台站点页面超时，正在关闭", "session", kind, "max_age", hiddenSiteMaxAge)
+				}
+				mygo.App.WhenReady(win.Destroy)
+			}
+		}
+		deadline := time.AfterFunc(hiddenSiteMaxAge, func() { destroy(true) })
 		win.OnClosed(func() {
+			released.Store(true)
+			deadline.Stop()
 			close(p.done)
 			releaseHidden()
 		})
-		p.setNavigationGuard(permit)
-		p.setPolicy(nil)
-		release := func() {
-			if released.CompareAndSwap(false, true) {
-				// 立即停止使用页面，等原生窗口关闭后才归还后台名额。
-				win.Update(win.Destroy)
-			}
-		}
 		select {
-		case opened <- openedPage{page: p, release: release}:
+		case opened <- openedPage{page: p, release: func() { destroy(false) }}:
 		case <-ctx.Done():
 			win.Destroy()
 		}
@@ -344,9 +353,8 @@ func (p *sitePage) loading(ctx context.Context) (bool, error) {
 func (p *sitePage) WaitIdle(ctx context.Context, quiet time.Duration) error {
 	start := time.Now()
 	var token string
-	tick := time.NewTicker(25 * time.Millisecond)
-	defer tick.Stop()
 	for {
+		delay := 25 * time.Millisecond
 		loading, err := p.loading(ctx)
 		if err != nil {
 			return err
@@ -380,10 +388,16 @@ func (p *sitePage) WaitIdle(ctx context.Context, quiet time.Duration) error {
 				start = time.Now()
 			}
 			token = doc.Token
-			if token != "" && time.Since(start) >= quiet && time.Duration(doc.QuietMS*float64(time.Millisecond)) >= quiet {
-				loading, err := p.loading(ctx)
-				if err != nil || !loading {
-					return err
+			if token != "" {
+				// 两个计时都满足才可能就绪；到时再跨进程核对，期间的 DOM 变化由网页记录。
+				left := max(quiet-time.Since(start), quiet-time.Duration(doc.QuietMS*float64(time.Millisecond)))
+				if left <= 0 {
+					loading, err := p.loading(ctx)
+					if err != nil || !loading {
+						return err
+					}
+				} else {
+					delay = min(left, 500*time.Millisecond)
 				}
 			}
 		}
@@ -392,7 +406,7 @@ func (p *sitePage) WaitIdle(ctx context.Context, quiet time.Duration) error {
 			return p.operationError(ctx, ctx.Err())
 		case <-p.done:
 			return ErrPageClosed
-		case <-tick.C:
+		case <-time.After(delay):
 		}
 	}
 }

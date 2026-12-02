@@ -88,10 +88,33 @@ func (*Text) Check(_ context.Context, in apply.GateInput) []apply.Finding {
 	findings = append(findings, checkOverclaim(d, sources)...)
 	findings = append(findings, checkNumbers(d, sources, fields, tech)...)
 	findings = append(findings, checkTech(d, sources, tech)...)
-	findings = append(findings, checkContacts(d, sources, in.JD, fields)...)
-	findings = append(findings, checkEcho(d, sources, in.JD, fields, tech)...)
-	if in.Kind == apply.TextGreeting && len(d.raw) > 60 {
-		findings = append(findings, d.finding(span{d.offsets[60], len(d.text)}, apply.GateLength, "招呼语最多 60 字，请缩短标出的部分。"))
+	cohortContext := in.JD
+	if in.Kind == apply.TextGreeting && in.TargetFacts != "" {
+		cohortContext += "\n" + in.TargetFacts
+	}
+	if in.Kind == apply.TextGreeting && in.Identity != nil {
+		// 岗位要求的届次不能证明本人届次。
+		cohortContext = ""
+	}
+	findings = append(findings, checkContacts(d, sources, cohortContext, fields)...)
+	if in.Kind == apply.TextGreeting && in.Identity != nil {
+		valid, invalid := identitySpans(d, *in.Identity, fields)
+		// 已单独核对的身份片段不走项目数字和日期闸门，其他位置的相同数字仍须有要点支撑。
+		checked := valid
+		for _, f := range invalid {
+			checked = append(checked, span{d.offsets[f.Start], d.offsets[f.End]})
+		}
+		findings = slices.DeleteFunc(findings, func(f apply.Finding) bool {
+			if f.Gate != apply.GateNewNumber && f.Gate != apply.GateMetricObject && f.Gate != apply.GateNewContact {
+				return false
+			}
+			return slices.ContainsFunc(checked, func(s span) bool { return s.start <= d.offsets[f.Start] && s.end >= d.offsets[f.End] })
+		})
+		findings = append(findings, invalid...)
+	}
+	findings = append(findings, checkEcho(d, sources, in.JD, fields, tech, in.Kind)...)
+	if in.Kind == apply.TextGreeting && len(d.raw) > GreetingLimit {
+		findings = append(findings, d.finding(span{d.offsets[GreetingLimit], len(d.text)}, apply.GateLength, "招呼语最多 90 字，请缩短标出的部分。"))
 	}
 	findings = slices.DeleteFunc(findings, func(f apply.Finding) bool { return released(in, f) })
 	sortFindings(findings)

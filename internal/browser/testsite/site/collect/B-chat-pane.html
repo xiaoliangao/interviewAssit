@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>岗位沟通夹具</title><body>
+<main>
+  <aside><ul><li class="active"><b>示例招聘方</b><span>示例云</span><span>招聘经理</span><time>10:00</time>
+    <p>您正在与Boss示例招聘方沟通</p></li></ul></aside>
+  <section class="chat-panel">
+    <header><span>示例招聘方</span> <span class="company">示例云</span> <span>招聘经理</span><button>更多</button></header>
+    <div class="job-card"><span class="position">平台开发工程师</span> <span>25–32K</span> <span>杭州</span>
+      <a href="/job_detail/alpha100.html">查看职位 &gt;</a></div>
+    <div class="message-list" id="history"></div>
+    <footer>
+      <div><button>表情</button><button>图片</button><button>发简历</button><button>换电话</button><button>换微信</button></div>
+      <div contenteditable="true" data-placeholder="按Enter键发送，按Ctrl+Enter键换行"></div><button class="btn-send">发送</button>
+    </footer>
+  </section>
+</main>
+<script>
+const input = document.querySelector("[contenteditable]");
+const send = document.querySelector(".btn-send");
+send.onclick = () => {
+    if (!input.textContent.trim()) return;
+    const row = document.createElement("div");
+    row.className = "message-item item-myself";
+    const body = document.createElement("p");
+    body.className = "text";
+    body.textContent = input.textContent;
+    row.append(body);
+    document.querySelector("#history").append(row);
+    input.textContent = "";
+};
+input.onkeydown = event => {
+    if (event.key === "Enter" && !event.ctrlKey) { event.preventDefault(); send.click(); }
+};
+</script></body></html>

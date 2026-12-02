@@ -55,10 +55,12 @@ var splitSchema = json.RawMessage(`{
   }
 }`)
 
-var (
-	errMismatch = errors.New("切分结果和原文对不上")
-	errSplit    = errors.New("无法切分原文，请检查模型设置后重新导入")
-)
+var errMismatch = errors.New("切分结果和原文对不上")
+
+type splitFailure string
+
+func (e splitFailure) Error() string      { return string(e) }
+func (e splitFailure) TaskReason() string { return string(e) }
 
 func (s *Service) split(ctx context.Context, task tasks.Task) error {
 	var params splitParams
@@ -104,14 +106,17 @@ func (s *Service) split(ctx context.Context, task tasks.Task) error {
 	if err != nil {
 		return errors.New("无法保存切分结果")
 	}
-	if splitErr != nil && s.deps.Log != nil {
+	if splitErr == nil {
+		return nil
+	}
+	if s.deps.Log != nil {
 		_ = s.deps.Log(ctx, task.TraceID, slog.LevelWarn, message)
 	}
 	if d.NeedsName {
 		// 本次读取已结束；补填后会排入新任务，旧任务无需重试。
 		return nil
 	}
-	return splitErr
+	return splitFailure(message)
 }
 
 func (s *Service) splitSource(ctx context.Context, task tasks.Task, row sqlitegen.Import, d draftState, nameBytes *[2]int) (draftState, error) {
@@ -180,10 +185,39 @@ func (s *Service) splitSource(ctx context.Context, task tasks.Task, row sqlitege
 	switch {
 	case rejection != nil:
 		return d, rejection
-	case err != nil || !gateRan:
-		return d, errSplit
+	case err != nil:
+		return d, errors.New("无法切分原文：" + splitCallReason(err))
+	case !gateRan:
+		return d, errors.New("无法切分原文：未收到经过核对的切分结果")
 	}
 	return d, nil
+}
+
+func splitCallReason(err error) string {
+	// 调用链还会附带存储和 SDK 错误；只提取可公开的原因，不能输出整条错误链。
+	var provider *llm.ProviderError
+	var invalid *llm.StructuredOutputError
+	var incomplete *llm.IncompleteOutputError
+	var blocked *llmcall.ProviderBlockedError
+	var accounting *llm.AccountingError
+	switch {
+	case errors.As(err, &provider):
+		return provider.Error()
+	case errors.As(err, &invalid):
+		return invalid.Error()
+	case errors.As(err, &blocked):
+		return (&llm.ProviderError{Provider: blocked.Provider, Kind: blocked.Kind}).Error()
+	case errors.As(err, &incomplete):
+		return incomplete.Error()
+	case errors.As(err, &accounting):
+		return "记录模型用量失败"
+	case errors.Is(err, redact.ErrUnknownPlaceholder):
+		return redact.ErrUnknownPlaceholder.Error()
+	case errors.Is(err, context.DeadlineExceeded):
+		return "模型调用超时"
+	default:
+		return "模型调用未完成，请检查模型配置后重试"
+	}
 }
 
 func checkedDraft(text, output string, names []string, private func(string) bool) (profile.Draft, int, error) {

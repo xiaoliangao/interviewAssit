@@ -20,14 +20,20 @@ import (
 const RecentDaysSetting = "jobs.recent_days"
 
 type Filter struct {
-	Status   string `json:"status,omitempty"`
-	Starred  bool   `json:"starred,omitempty"`
-	Query    string `json:"query,omitempty"`
-	Category string `json:"category,omitempty"`
-	TargetID int64  `json:"target_id,omitempty"`
+	ReplyState string `json:"reply_state,omitempty"`
+	Archived   *bool  `json:"archived,omitempty"`
+	Status     string `json:"status,omitempty"`
+	Starred    bool   `json:"starred,omitempty"`
+	Query      string `json:"query,omitempty"`
+	Category   string `json:"category,omitempty"`
+	TargetID   int64  `json:"target_id,omitempty"`
 }
 
 type Job struct {
+	ReplyState     string          `json:"reply_state"`
+	GreetedAt      *int64          `json:"greeted_at"`
+	RepliedAt      *int64          `json:"replied_at"`
+	ArchiveReason  string          `json:"archive_reason"`
 	ID             int64           `json:"id"`
 	Platform       string          `json:"platform"`
 	ExternalID     string          `json:"external_id"`
@@ -91,6 +97,7 @@ func jobFromRow(row sqlitegen.Job, company string) Job {
 		CompanyID: row.CompanyID, Company: company, Title: row.Title, City: row.City.String,
 		JobType: profile.JobType(row.JobType.String), Category: category,
 		Source: Source(row.Source), SourceRef: row.SourceRef.String, Detail: Detail(row.Detail),
+		ReplyState: row.ReplyState.String, GreetedAt: msPtr(row.GreetedAt), RepliedAt: msPtr(row.RepliedAt), ArchiveReason: row.ArchiveReason,
 		Deadline: msPtr(row.Deadline), Status: row.Status, StarredAt: msPtr(row.StarredAt),
 		CheckState: CheckState(row.CheckState.String), CheckedAt: msPtr(row.CheckedAt),
 		FetchedAt: row.FetchedAt, CreatedAt: row.CreatedAt, TouchedAt: msPtr(row.TouchedAt), UpdatedAt: row.UpdatedAt,
@@ -243,6 +250,17 @@ func compareJobs(a, b Job) int {
 var searchEscape = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
 
 func (s *Service) List(ctx context.Context, filter Filter) ([]Group, error) {
+	if filter.Archived != nil && *filter.Archived {
+		filter.Status = "archived"
+	}
+	if filter.Archived != nil && !*filter.Archived && filter.Status == "archived" {
+		return []Group{}, nil
+	}
+	switch filter.ReplyState {
+	case "", "waiting", "no_reply", "replied":
+	default:
+		return nil, errors.New("岗位回复状态无效")
+	}
 	if filter.Status == "" {
 		filter.Status = "open"
 	}
@@ -260,7 +278,7 @@ func (s *Service) List(ctx context.Context, filter Filter) ([]Group, error) {
 		}
 	}
 	params := sqlitegen.JobsListParams{
-		TargetID: target, JobID: int64(0), Status: filter.Status, Starred: filter.Starred,
+		TargetID: target, JobID: int64(0), ReplyState: filter.ReplyState, Status: filter.Status, Starred: filter.Starred,
 		Category: filter.Category, DedupeKey: "", Query: "", Fts: "",
 	}
 	query := strings.TrimSpace(filter.Query)
@@ -341,6 +359,21 @@ func (s *Service) Get(ctx context.Context, id int64) (JobView, error) {
 		if row.Job.JdFields.Valid {
 			if err := json.Unmarshal([]byte(row.Job.JdFields.String), &view.JDFields); err != nil {
 				return err
+			}
+		}
+		// 打分仍在队列时，详情可以直接显示页面已给出的薪资。
+		if row.Job.Platform == PlatformBOSS && row.Job.PageFields.Valid {
+			var fields JDFields
+			if err := json.Unmarshal([]byte(row.Job.PageFields.String), &fields); err != nil {
+				return err
+			}
+			if fields.Salary != nil || fields.DailyPay != nil {
+				if view.JDFields == nil {
+					view.JDFields = &JDFields{}
+				}
+				if view.JDFields.Salary == nil && view.JDFields.DailyPay == nil {
+					view.JDFields.Salary, view.JDFields.DailyPay = fields.Salary, fields.DailyPay
+				}
 			}
 		}
 		view.RecentApplication, err = recentApplication(ctx, q, view.CompanyID, view.Category, s.now())
@@ -447,8 +480,12 @@ func (s *Service) Restore(ctx context.Context, id int64) error {
 func (s *Service) setJobStatus(ctx context.Context, id int64, status string) error {
 	now := s.now().UnixMilli()
 	return s.db.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+		reason := ""
+		if status == "archived" {
+			reason = "手动归档"
+		}
 		count, err := sqlitegen.New(tx).JobsSetStatus(ctx, sqlitegen.JobsSetStatusParams{
-			ID: id, Status: status, NowMs: now,
+			ID: id, Status: status, ArchiveReason: reason, NowMs: now,
 		})
 		return changedRow("jobs", id, count, err)
 	})

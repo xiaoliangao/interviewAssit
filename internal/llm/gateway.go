@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -60,14 +62,8 @@ func (gateway *Gateway) Call(ctx context.Context, request CallRequest) (CallResu
 			}
 			attempt++
 			backendRequest.SystemPrompt = modelInstructions(request.SystemPrompt, request.OutputSchema, structureRetried)
-			result, requestErr, accountingErr := gateway.attempt(ctx, provider, backendRequest, request, change, attempt)
+			result, requestErr, retry := gateway.attempt(ctx, provider, backendRequest, request, change, attempt)
 			lastResult, lastError = result, requestErr
-			if accountingErr != nil {
-				return result, errors.Join(requestErr, accountingErr)
-			}
-			if err := ctx.Err(); err != nil {
-				return result, err
-			}
 			if requestErr == nil {
 				if schema == nil {
 					return result, nil
@@ -79,13 +75,7 @@ func (gateway *Gateway) Call(ctx context.Context, request CallRequest) (CallResu
 				structureRetried = true
 				continue
 			}
-			if request.NoRetry {
-				return result, requestErr
-			}
-			var callbackErr sentenceError
-			var serviceErr *ProviderError
-			if errors.As(requestErr, &callbackErr) || !errors.As(requestErr, &serviceErr) ||
-				(serviceErr.Kind != ErrorRateLimit && serviceErr.Kind != ErrorService) {
+			if retry == nil {
 				return result, requestErr
 			}
 			serviceFailures++
@@ -96,7 +86,7 @@ func (gateway *Gateway) Call(ctx context.Context, request CallRequest) (CallResu
 			if base <= 0 {
 				base = 500 * time.Millisecond
 			}
-			if err := waitRetry(ctx, max(base*time.Duration(serviceFailures), serviceErr.RetryAfter)); err != nil {
+			if err := waitRetry(ctx, max(base*time.Duration(serviceFailures), retry.RetryAfter)); err != nil {
 				return result, err
 			}
 		}
@@ -104,9 +94,10 @@ func (gateway *Gateway) Call(ctx context.Context, request CallRequest) (CallResu
 	return lastResult, lastError
 }
 
-func (gateway *Gateway) attempt(ctx context.Context, provider Provider, input ProviderRequest, request CallRequest, change *ModelChange, attempt int) (CallResult, error, error) {
+func (gateway *Gateway) attempt(ctx context.Context, provider Provider, input ProviderRequest, request CallRequest, change *ModelChange, attempt int) (CallResult, error, *ProviderError) {
 	var sentences *sentenceBuffer
 	var stream func(string) error
+	var published bool
 	if request.OnSentence != nil && len(request.OutputSchema) == 0 {
 		sentences = &sentenceBuffer{publish: func(text string) error {
 			if err := ctx.Err(); err != nil {
@@ -116,23 +107,42 @@ func (gateway *Gateway) attempt(ctx context.Context, provider Provider, input Pr
 			if request.Restorer != nil {
 				sentence.Text, sentence.RestoreError = request.Restorer.Restore(text)
 			}
-			if err := request.OnSentence(sentence); err != nil {
-				return sentenceError{err}
-			}
-			return nil
+			published = true
+			return request.OnSentence(sentence)
 		}}
 		stream = func(delta string) error { return sentences.push(delta, false) }
 	}
-	response, requestErr := provider.Generate(ctx, input, stream)
+	// 请求头一旦写出，就无法保证服务商未收到请求；等应答时断线也不能重复计费。
+	var writeStarted atomic.Bool
+	markWritten := func() { writeStarted.Store(true) }
+	sendCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteHeaders: markWritten, GotFirstResponseByte: markWritten,
+		WroteRequest: func(httptrace.WroteRequestInfo) { markWritten() },
+	})
+	response, requestErr := provider.Generate(sendCtx, input, stream)
 	result := CallResult{
 		ProviderResponse: response, Model: input.Model, ModelChange: change,
 		PromptVersion: request.PromptVersion, Attempt: attempt,
 	}
 	if err := gateway.recordUsage(ctx, request, result); err != nil {
-		return result, requestErr, &AccountingError{Err: err}
+		return result, errors.Join(requestErr, &AccountingError{Err: err}), nil
 	}
 	if requestErr == nil && sentences != nil {
 		requestErr = sentences.push("", true)
+	}
+	if err := ctx.Err(); err != nil {
+		return result, err, nil
+	}
+	var serviceErr *ProviderError
+	if !request.NoRetry && !published && errors.As(requestErr, &serviceErr) {
+		switch serviceErr.Kind {
+		case ErrorRateLimit, ErrorService:
+			return result, requestErr, serviceErr
+		case ErrorTransport:
+			if !writeStarted.Load() && !response.Usage.Reported && len(response.Message.Parts) == 0 {
+				return result, requestErr, serviceErr
+			}
+		}
 	}
 	return result, requestErr, nil
 }

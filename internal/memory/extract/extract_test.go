@@ -559,7 +559,9 @@ func TestModelFailureUsesQueuePolicy(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			f := setup(t, faux.Step{Err: test.err})
+			// 网关对连接错误重试到 3 次（12-02 起），持续中断时三次都是同一错误
+			step := faux.Step{Err: test.err}
+			f := setup(t, step, step, step)
 			f.record(1, 1, "user", "以后找杭州的岗位", false)
 			f.schedule(f.now)
 			f.run()

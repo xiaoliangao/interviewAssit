@@ -1,0 +1,16 @@
+{
+  "type": "object", "additionalProperties": false, "required": ["buttons", "outline"],
+  "properties": {
+    "buttons": {"type":"array","maxItems":40,"items":{"type":"string","maxLength":8}},
+    "outline": {"type":"array","maxItems":512,"items":{
+      "type":"object","additionalProperties":false,"required":["tag","depth","visible"],
+      "properties": {
+        "tag":{"type":"string","maxLength":12}, "depth":{"type":"integer","minimum":0,"maximum":8}, "visible":{"const":true},
+        "attrs":{"type":"array","maxItems":12,"items":{"type":"string","maxLength":64}},
+        "id":{"type":"string","maxLength":64}, "class":{"type":"string","maxLength":519}, "role":{"type":"string","maxLength":24},
+        "aria-label":{"type":"string","maxLength":64}, "placeholder":{"type":"string","maxLength":64},
+        "contenteditable":{"type":"string","maxLength":12}, "text":{"type":"string","maxLength":8}
+      }
+    }}
+  }
+}

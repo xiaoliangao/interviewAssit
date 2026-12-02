@@ -28,6 +28,7 @@ import (
 	"cv/internal/core/llmcall"
 	"cv/internal/core/proposals"
 	"cv/internal/dashboard"
+	"cv/internal/feeds"
 	"cv/internal/github"
 	"cv/internal/inbound"
 	"cv/internal/intake"
@@ -81,6 +82,7 @@ type core struct {
 	Memory *memory.Service
 	Jev    *jev.Client
 	// 第 8 步：岗位库（J）、打分（R）、采集（S，后台页面借浏览器宿主开）、联网（W）
+	Feeds        *feeds.Service
 	Jobs         *jobs.Service
 	Rank         *rank.Service
 	Collect      *collect.Service
@@ -215,7 +217,9 @@ func openCore(dataDir string, shell *appShell, search web.Options) (_ *core, err
 		}
 	}
 	c.Collect = collect.New(collect.Deps{
-		DB: c.DB, Store: c.Jobs, Targets: c.Profile, Queue: queue, Caller: c.Models,
+		AfterManual: func(ctx context.Context) error { return c.Inbound.QueueBossCheck(ctx) },
+		DB:          c.DB, Store: c.Jobs, Targets: c.Profile, Queue: queue, Caller: c.Models,
+		Log:      slog.New(appLogHandler{log: c.Log, module: "collect"}),
 		Sessions: shell.sessions, Open: c.openHidden, TestMode: checkMode(),
 	})
 	c.Jobs.SetChecker(c.Collect)
@@ -231,6 +235,10 @@ func openCore(dataDir string, shell *appShell, search web.Options) (_ *core, err
 		return nil, err
 	}
 	if err = c.openFollowup(ctx, queue); err != nil {
+		return nil, err
+	}
+	c.Feeds = feeds.New(feeds.Deps{DB: c.DB, Web: c.Web, Queue: queue, Cards: c.Cards, Collect: c.Collect, Agenda: c.Progress, Applications: c.Applications, Criteria: func(ctx context.Context) (feeds.Criteria, error) { return feeds.ProfileCriteria(ctx, c.Profile) }})
+	if err = c.Feeds.Register(ctx, !checkMode()); err != nil {
 		return nil, err
 	}
 	if c.Ability, err = ability.New(ability.Deps{
@@ -309,7 +317,7 @@ func (c *core) start() error {
 
 	methods := c.Assistant.IPCMethods()
 	maps.Copy(methods, c.cliMethods())
-	maps.Copy(methods, c.shell.uiDriveMethods()) // 只在 CV_UI_DRIVE=1 时有
+	maps.Copy(methods, c.uiDriveMethods()) // 只在 CV_UI_DRIVE=1 时有
 	if c.server, err = ipc.StartWithMethods(ctx, c.DB.Layout.Root, func(ctx context.Context) (any, error) {
 		return c.DB.ListJobs(ctx)
 	}, methods); err != nil {

@@ -1,11 +1,13 @@
 package rank
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -59,7 +61,16 @@ type Service struct {
 
 var _ jobs.Scorer = (*Service)(nil)
 var _ Profile = (*profile.Service)(nil)
-var errJobChanged = errors.New("岗位内容在评分时发生变化，请重试")
+var errJobChanged = scoreFailure{reason: "岗位内容在评分时发生变化，请重试"}
+
+type scoreFailure struct {
+	reason string
+	cause  error
+}
+
+func (e scoreFailure) Error() string      { return e.reason }
+func (e scoreFailure) TaskReason() string { return e.reason }
+func (e scoreFailure) Unwrap() error      { return e.cause }
 
 func New(deps Deps) *Service {
 	if deps.Now == nil {
@@ -81,12 +92,17 @@ func New(deps Deps) *Service {
 func (s *Service) handleTask(ctx context.Context, task tasks.Task) error {
 	var params jobs.RankParams
 	if err := json.Unmarshal([]byte(task.Params), &params); err != nil {
-		return errors.New("岗位评分任务参数无效")
+		return scoreFailure{reason: "岗位评分任务参数无效"}
 	}
 	if params.JobIDs == nil {
-		return errors.New("岗位评分任务缺少岗位编号")
+		return scoreFailure{reason: "岗位评分任务缺少岗位编号"}
 	}
-	return s.score(ctx, params, &task)
+	err := s.score(ctx, params, &task)
+	var failure scoreFailure
+	if err == nil || errors.As(err, &failure) {
+		return err
+	}
+	return scoreFailure{reason: "无法读取或保存岗位评分资料，请检查本地数据后重试", cause: err}
 }
 
 func (s *Service) Score(ctx context.Context, jobIDs []int64, targetID int64) error {
@@ -97,6 +113,12 @@ type targetRun struct {
 	profile.Target
 	excludes []memory.Memory
 	likes    []memory.Memory
+}
+
+type jobRun struct {
+	failedJD   sqlitegen.RankJobRow
+	parseError contentFailure
+	warned     bool
 }
 
 func (s *Service) score(ctx context.Context, params jobs.RankParams, task *tasks.Task) error {
@@ -119,7 +141,7 @@ func (s *Service) score(ctx context.Context, params jobs.RankParams, task *tasks
 	seen := make(map[int64]bool, len(jobIDs))
 	for _, id := range jobIDs {
 		if id < 1 {
-			return errors.New("岗位编号无效")
+			return scoreFailure{reason: "岗位编号无效"}
 		}
 		if !seen[id] {
 			uniqueIDs = append(uniqueIDs, id)
@@ -151,7 +173,7 @@ func (s *Service) score(ctx context.Context, params jobs.RankParams, task *tasks
 	}
 	if len(directions) == 0 {
 		if params.TargetID != 0 {
-			return errors.New("找不到可打分的求职方向")
+			return scoreFailure{reason: "找不到可打分的求职方向"}
 		}
 		return nil
 	}
@@ -172,12 +194,13 @@ func (s *Service) score(ctx context.Context, params jobs.RankParams, task *tasks
 	for _, id := range jobIDs {
 		lock := &s.jobLock[id%int64(len(s.jobLock))]
 		lock.Lock()
+		var run jobRun
 		for _, direction := range directions {
 			if err = ctx.Err(); err != nil {
 				break
 			}
 			for attempt := 0; attempt < 2; attempt++ {
-				err = s.scorePair(ctx, id, direction, edu, weights, model, allJobs)
+				err = s.scorePair(ctx, id, direction, edu, weights, model, allJobs, &run)
 				if !errors.Is(err, errJobChanged) {
 					break
 				}
@@ -230,7 +253,7 @@ func appliesTo(condition string, jobType profile.JobType) bool {
 	return false
 }
 
-func (s *Service) scorePair(ctx context.Context, id int64, target targetRun, edu education, weights jobs.Weights, model *modelSession, activeJobsOnly bool) error {
+func (s *Service) scorePair(ctx context.Context, id int64, target targetRun, edu education, weights jobs.Weights, model *modelSession, activeJobsOnly bool, run *jobRun) error {
 	var job sqlitegen.RankJobRow
 	err := s.db.ReadTx(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -244,9 +267,6 @@ func (s *Service) scorePair(ctx context.Context, id int64, target targetRun, edu
 		return nil
 	}
 	fields, parsed, err := loadFields(job)
-	if err != nil {
-		return err
-	}
 	summary := job.Detail == string(jobs.Summary)
 	jobType := profile.JobType(job.JobType.String)
 	if jobType == "" {
@@ -274,14 +294,13 @@ func (s *Service) scorePair(ctx context.Context, id int64, target targetRun, edu
 	detail := jobs.ScoreDetail{Excluded: excluded, Warnings: warnings, Summary: summary, Weights: weights,
 		Resume: emptyDimensions(jobs.ResumeDimensions), Target: emptyDimensions(jobs.TargetDimensions)}
 	var parseModel string
-	if len(excluded) == 0 && needsParse {
-		fields, parseModel, err = s.parseJob(ctx, &job, fields, model)
-		if err != nil {
-			return err
+	if err == nil && len(excluded) == 0 && needsParse {
+		fields, parseModel, err = s.parseJob(ctx, &job, fields, model, run)
+		if err == nil {
+			parsed = true
+			gate.fields, gate.city = fields, job.City.String
+			detail.Excluded, detail.Warnings = checkGates(gate)
 		}
-		parsed = true
-		gate.fields, gate.city = fields, job.City.String
-		detail.Excluded, detail.Warnings = checkGates(gate)
 	}
 	detail.Tags = jobTags(fields, cleanExternal(job.JdText.String), summary)
 	var capture scoreCapture
@@ -289,15 +308,21 @@ func (s *Service) scorePair(ctx context.Context, id int64, target targetRun, edu
 	if len(detail.Excluded) == 0 {
 		detail.Target = localTarget(job, fields, target.Target)
 		jd := scoreJD(job.JdText.String, detail.Tags)
-		if !summary && jd != "" {
+		if err == nil && !summary && jd != "" {
 			likes := effectiveMemories(target.likes, now, jobType, target.ID, true)
 			capture, models, err = s.modelScores(ctx, model, &detail, jd, likes)
-			if err != nil {
-				return err
-			}
 		}
 	}
-	if parsed {
+	var failure contentFailure
+	if err != nil {
+		if !errors.As(err, &failure) {
+			return err
+		}
+		detail.Warnings = append(detail.Warnings, jobs.Gate{Key: "score_failure", Reason: string(failure), From: "jd"})
+		// 即使 JD 已解析，模型打分失败时也只保留本地依据，简历分留空。
+		parseModel = ""
+		capture = scoreCapture{}
+	} else if parsed {
 		if err := s.applyAbility(ctx, target.ID, fields.Skills, &detail); err != nil {
 			return err
 		}
@@ -324,7 +349,19 @@ func (s *Service) scorePair(ctx context.Context, id int64, target targetRun, edu
 	if parsed {
 		capture.ParseVersion = parseVersion
 	}
-	return s.appendScore(ctx, job, result, capture)
+	if err := s.appendScore(ctx, job, result, capture); err != nil {
+		return err
+	}
+	if failure != "" && !run.warned {
+		message := fmt.Sprintf("岗位 %d 评分失败：%s", id, failure)
+		if s.log != nil {
+			_ = s.log.Log(ctx, cmp.Or(model.traceID, jobs.RankTask), slog.LevelWarn, message)
+		} else {
+			slog.WarnContext(ctx, message)
+		}
+		run.warned = true
+	}
+	return nil
 }
 
 func (s *Service) modelScores(ctx context.Context, model *modelSession, detail *jobs.ScoreDetail, jd string, likes []string) (scoreCapture, []string, error) {

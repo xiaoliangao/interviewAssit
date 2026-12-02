@@ -11,8 +11,8 @@ import (
 )
 
 const jobsArchiveInactive = `-- name: JobsArchiveInactive :many
-UPDATE jobs SET status = 'archived', updated_at = max(updated_at + 1, ?1)
-WHERE status = 'open' AND starred_at IS NULL AND max(jobs.created_at, coalesce(jobs.touched_at, jobs.created_at)) < ?2
+UPDATE jobs SET status = 'archived', archive_reason = ?1, updated_at = max(updated_at + 1, ?2)
+WHERE status = 'open' AND starred_at IS NULL AND max(jobs.created_at, coalesce(jobs.touched_at, jobs.created_at)) < ?3
     AND NOT EXISTS (
         SELECT 1 FROM applications WHERE applications.job_id = jobs.id AND applications.status NOT IN ('draft','greeted')
           AND (applications.status <> 'closed' OR applications.applied_at IS NOT NULL)
@@ -21,12 +21,13 @@ RETURNING id
 `
 
 type JobsArchiveInactiveParams struct {
-	NowMs    interface{}
-	BeforeMs int64
+	ArchiveReason string
+	NowMs         interface{}
+	BeforeMs      int64
 }
 
 func (q *Queries) JobsArchiveInactive(ctx context.Context, arg JobsArchiveInactiveParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, jobsArchiveInactive, arg.NowMs, arg.BeforeMs)
+	rows, err := q.db.QueryContext(ctx, jobsArchiveInactive, arg.ArchiveReason, arg.NowMs, arg.BeforeMs)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +50,7 @@ func (q *Queries) JobsArchiveInactive(ctx context.Context, arg JobsArchiveInacti
 }
 
 const jobsByCompany = `-- name: JobsByCompany :many
-SELECT id, platform, external_id, url, company_id, title, city, job_type, jd_text, jd_fields, status, starred_at, dedupe_key, fetched_at, checked_at, created_at, updated_at, source, source_ref, detail, deadline, check_state, touched_at, category, page_fields FROM jobs WHERE company_id = ?
+SELECT id, platform, external_id, url, company_id, title, city, job_type, jd_text, jd_fields, status, starred_at, dedupe_key, fetched_at, checked_at, created_at, updated_at, source, source_ref, detail, deadline, check_state, touched_at, category, page_fields, reply_state, greeted_at, replied_at, reply_checked_at, archive_reason FROM jobs WHERE company_id = ?
 `
 
 func (q *Queries) JobsByCompany(ctx context.Context, companyID int64) ([]Job, error) {
@@ -87,6 +88,11 @@ func (q *Queries) JobsByCompany(ctx context.Context, companyID int64) ([]Job, er
 			&i.TouchedAt,
 			&i.Category,
 			&i.PageFields,
+			&i.ReplyState,
+			&i.GreetedAt,
+			&i.RepliedAt,
+			&i.ReplyCheckedAt,
+			&i.ArchiveReason,
 		); err != nil {
 			return nil, err
 		}
@@ -102,7 +108,7 @@ func (q *Queries) JobsByCompany(ctx context.Context, companyID int64) ([]Job, er
 }
 
 const jobsByID = `-- name: JobsByID :one
-SELECT id, platform, external_id, url, company_id, title, city, job_type, jd_text, jd_fields, status, starred_at, dedupe_key, fetched_at, checked_at, created_at, updated_at, source, source_ref, detail, deadline, check_state, touched_at, category, page_fields FROM jobs WHERE id = ?
+SELECT id, platform, external_id, url, company_id, title, city, job_type, jd_text, jd_fields, status, starred_at, dedupe_key, fetched_at, checked_at, created_at, updated_at, source, source_ref, detail, deadline, check_state, touched_at, category, page_fields, reply_state, greeted_at, replied_at, reply_checked_at, archive_reason FROM jobs WHERE id = ?
 `
 
 func (q *Queries) JobsByID(ctx context.Context, id int64) (Job, error) {
@@ -134,12 +140,17 @@ func (q *Queries) JobsByID(ctx context.Context, id int64) (Job, error) {
 		&i.TouchedAt,
 		&i.Category,
 		&i.PageFields,
+		&i.ReplyState,
+		&i.GreetedAt,
+		&i.RepliedAt,
+		&i.ReplyCheckedAt,
+		&i.ArchiveReason,
 	)
 	return i, err
 }
 
 const jobsByIdentity = `-- name: JobsByIdentity :one
-SELECT id, platform, external_id, url, company_id, title, city, job_type, jd_text, jd_fields, status, starred_at, dedupe_key, fetched_at, checked_at, created_at, updated_at, source, source_ref, detail, deadline, check_state, touched_at, category, page_fields FROM jobs WHERE platform = ? AND external_id = ?
+SELECT id, platform, external_id, url, company_id, title, city, job_type, jd_text, jd_fields, status, starred_at, dedupe_key, fetched_at, checked_at, created_at, updated_at, source, source_ref, detail, deadline, check_state, touched_at, category, page_fields, reply_state, greeted_at, replied_at, reply_checked_at, archive_reason FROM jobs WHERE platform = ? AND external_id = ?
 `
 
 type JobsByIdentityParams struct {
@@ -176,12 +187,17 @@ func (q *Queries) JobsByIdentity(ctx context.Context, arg JobsByIdentityParams) 
 		&i.TouchedAt,
 		&i.Category,
 		&i.PageFields,
+		&i.ReplyState,
+		&i.GreetedAt,
+		&i.RepliedAt,
+		&i.ReplyCheckedAt,
+		&i.ArchiveReason,
 	)
 	return i, err
 }
 
 const jobsCheckCandidates = `-- name: JobsCheckCandidates :many
-SELECT jobs.id, jobs.platform, jobs.external_id, jobs.url, jobs.company_id, jobs.title, jobs.city, jobs.job_type, jobs.jd_text, jobs.jd_fields, jobs.status, jobs.starred_at, jobs.dedupe_key, jobs.fetched_at, jobs.checked_at, jobs.created_at, jobs.updated_at, jobs.source, jobs.source_ref, jobs.detail, jobs.deadline, jobs.check_state, jobs.touched_at, jobs.category, jobs.page_fields FROM jobs
+SELECT jobs.id, jobs.platform, jobs.external_id, jobs.url, jobs.company_id, jobs.title, jobs.city, jobs.job_type, jobs.jd_text, jobs.jd_fields, jobs.status, jobs.starred_at, jobs.dedupe_key, jobs.fetched_at, jobs.checked_at, jobs.created_at, jobs.updated_at, jobs.source, jobs.source_ref, jobs.detail, jobs.deadline, jobs.check_state, jobs.touched_at, jobs.category, jobs.page_fields, jobs.reply_state, jobs.greeted_at, jobs.replied_at, jobs.reply_checked_at, jobs.archive_reason FROM jobs
 WHERE (checked_at IS NULL OR checked_at < ?1
     OR (deadline <= ?2 AND coalesce(check_state, '') <> 'deadline'))
     AND (starred_at IS NOT NULL OR (status = 'open' AND NOT EXISTS (
@@ -231,6 +247,11 @@ func (q *Queries) JobsCheckCandidates(ctx context.Context, arg JobsCheckCandidat
 			&i.TouchedAt,
 			&i.Category,
 			&i.PageFields,
+			&i.ReplyState,
+			&i.GreetedAt,
+			&i.RepliedAt,
+			&i.ReplyCheckedAt,
+			&i.ArchiveReason,
 		); err != nil {
 			return nil, err
 		}
@@ -331,6 +352,121 @@ func (q *Queries) JobsCompanyByID(ctx context.Context, id int64) (Company, error
 	return i, err
 }
 
+const jobsDailyPageCandidates = `-- name: JobsDailyPageCandidates :many
+WITH candidates AS (
+    SELECT j.id, j.platform, row_number() OVER (PARTITION BY (j.platform = 'boss')
+        ORDER BY j.checked_at, j.deadline IS NULL, j.deadline, j.id) AS position
+    FROM jobs j
+    WHERE j.status = 'open' AND j.url IS NOT NULL AND j.url <> ''
+        AND (j.deadline IS NULL OR j.deadline > ?3)
+        AND (j.checked_at IS NULL OR j.checked_at < ?4)
+        AND (j.starred_at IS NOT NULL OR j.greeted_at IS NOT NULL OR EXISTS (
+            SELECT 1 FROM applications a WHERE a.job_id = j.id
+                AND a.status IN ('draft','greeted','applied','assessment','interviewing','intent','offer')
+        ))
+)
+SELECT jobs.id, jobs.platform, jobs.external_id, jobs.url, jobs.company_id, jobs.title, jobs.city, jobs.job_type, jobs.jd_text, jobs.jd_fields, jobs.status, jobs.starred_at, jobs.dedupe_key, jobs.fetched_at, jobs.checked_at, jobs.created_at, jobs.updated_at, jobs.source, jobs.source_ref, jobs.detail, jobs.deadline, jobs.check_state, jobs.touched_at, jobs.category, jobs.page_fields, jobs.reply_state, jobs.greeted_at, jobs.replied_at, jobs.reply_checked_at, jobs.archive_reason FROM jobs JOIN candidates c ON c.id = jobs.id
+WHERE c.position <= CASE WHEN c.platform = 'boss' THEN CAST(?1 AS INTEGER)
+                        ELSE CAST(?2 AS INTEGER) END
+ORDER BY jobs.checked_at, jobs.deadline IS NULL, jobs.deadline, jobs.id
+`
+
+type JobsDailyPageCandidatesParams struct {
+	BossLimit  int64
+	OtherLimit int64
+	NowMs      sql.NullInt64
+	TodayMs    sql.NullInt64
+}
+
+func (q *Queries) JobsDailyPageCandidates(ctx context.Context, arg JobsDailyPageCandidatesParams) ([]Job, error) {
+	rows, err := q.db.QueryContext(ctx, jobsDailyPageCandidates,
+		arg.BossLimit,
+		arg.OtherLimit,
+		arg.NowMs,
+		arg.TodayMs,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Job{}
+	for rows.Next() {
+		var i Job
+		if err := rows.Scan(
+			&i.ID,
+			&i.Platform,
+			&i.ExternalID,
+			&i.Url,
+			&i.CompanyID,
+			&i.Title,
+			&i.City,
+			&i.JobType,
+			&i.JdText,
+			&i.JdFields,
+			&i.Status,
+			&i.StarredAt,
+			&i.DedupeKey,
+			&i.FetchedAt,
+			&i.CheckedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Source,
+			&i.SourceRef,
+			&i.Detail,
+			&i.Deadline,
+			&i.CheckState,
+			&i.TouchedAt,
+			&i.Category,
+			&i.PageFields,
+			&i.ReplyState,
+			&i.GreetedAt,
+			&i.RepliedAt,
+			&i.ReplyCheckedAt,
+			&i.ArchiveReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const jobsExpireDue = `-- name: JobsExpireDue :many
+UPDATE jobs SET status = 'expired', check_state = 'deadline', checked_at = ?1,
+    updated_at = max(updated_at + 1, ?1)
+WHERE status = 'open' AND deadline <= ?1
+RETURNING id
+`
+
+func (q *Queries) JobsExpireDue(ctx context.Context, nowMs sql.NullInt64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, jobsExpireDue, nowMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const jobsInsert = `-- name: JobsInsert :one
 INSERT INTO jobs (platform, external_id, url, company_id, title, city, job_type, jd_text, page_fields,
     dedupe_key, fetched_at, created_at, updated_at, source, source_ref, detail, deadline, category)
@@ -413,7 +549,7 @@ func (q *Queries) JobsInsertCompany(ctx context.Context, arg JobsInsertCompanyPa
 }
 
 const jobsList = `-- name: JobsList :many
-SELECT jobs.id, jobs.platform, jobs.external_id, jobs.url, jobs.company_id, jobs.title, jobs.city, jobs.job_type, jobs.jd_text, jobs.jd_fields, jobs.status, jobs.starred_at, jobs.dedupe_key, jobs.fetched_at, jobs.checked_at, jobs.created_at, jobs.updated_at, jobs.source, jobs.source_ref, jobs.detail, jobs.deadline, jobs.check_state, jobs.touched_at, jobs.category, jobs.page_fields, companies.name AS company, companies.starred_at AS company_starred_at, job_scores.resume_score AS resume_score,
+SELECT jobs.id, jobs.platform, jobs.external_id, jobs.url, jobs.company_id, jobs.title, jobs.city, jobs.job_type, jobs.jd_text, jobs.jd_fields, jobs.status, jobs.starred_at, jobs.dedupe_key, jobs.fetched_at, jobs.checked_at, jobs.created_at, jobs.updated_at, jobs.source, jobs.source_ref, jobs.detail, jobs.deadline, jobs.check_state, jobs.touched_at, jobs.category, jobs.page_fields, jobs.reply_state, jobs.greeted_at, jobs.replied_at, jobs.reply_checked_at, jobs.archive_reason, companies.name AS company, companies.starred_at AS company_starred_at, job_scores.resume_score AS resume_score,
     job_scores.target_score AS target_score, job_scores.detail AS score_detail
 FROM jobs JOIN companies ON companies.id = jobs.company_id
 LEFT JOIN job_scores ON job_scores.id = (
@@ -422,23 +558,25 @@ LEFT JOIN job_scores ON job_scores.id = (
 )
 WHERE (?2 = 0 OR jobs.id = ?2)
     AND (?3 = '' OR jobs.status = ?3)
-    AND (?4 = 0 OR jobs.starred_at IS NOT NULL)
-    AND (?5 = '' OR jobs.category = ?5 OR jobs.category IS NULL OR jobs.category = '')
-    AND (?6 = '' OR jobs.dedupe_key = ?6)
-    AND (?7 = '' OR like(?7, jobs.title, '!') OR like(?7, jobs.jd_text, '!'))
-    AND (?8 = '' OR jobs.id IN (SELECT rowid FROM jobs_fts(?8)))
+    AND (CAST(?4 AS TEXT) = '' OR jobs.reply_state = ?4)
+    AND (?5 = 0 OR jobs.starred_at IS NOT NULL)
+    AND (?6 = '' OR jobs.category = ?6 OR jobs.category IS NULL OR jobs.category = '')
+    AND (?7 = '' OR jobs.dedupe_key = ?7)
+    AND (?8 = '' OR like(?8, jobs.title, '!') OR like(?8, jobs.jd_text, '!'))
+    AND (?9 = '' OR jobs.id IN (SELECT rowid FROM jobs_fts(?9)))
 ORDER BY jobs.id
 `
 
 type JobsListParams struct {
-	TargetID  int64
-	JobID     interface{}
-	Status    interface{}
-	Starred   interface{}
-	Category  interface{}
-	DedupeKey interface{}
-	Query     interface{}
-	Fts       interface{}
+	TargetID   int64
+	JobID      interface{}
+	Status     interface{}
+	ReplyState string
+	Starred    interface{}
+	Category   interface{}
+	DedupeKey  interface{}
+	Query      interface{}
+	Fts        interface{}
 }
 
 type JobsListRow struct {
@@ -455,6 +593,7 @@ func (q *Queries) JobsList(ctx context.Context, arg JobsListParams) ([]JobsListR
 		arg.TargetID,
 		arg.JobID,
 		arg.Status,
+		arg.ReplyState,
 		arg.Starred,
 		arg.Category,
 		arg.DedupeKey,
@@ -494,6 +633,11 @@ func (q *Queries) JobsList(ctx context.Context, arg JobsListParams) ([]JobsListR
 			&i.Job.TouchedAt,
 			&i.Job.Category,
 			&i.Job.PageFields,
+			&i.Job.ReplyState,
+			&i.Job.GreetedAt,
+			&i.Job.RepliedAt,
+			&i.Job.ReplyCheckedAt,
+			&i.Job.ArchiveReason,
 			&i.Company,
 			&i.CompanyStarredAt,
 			&i.ResumeScore,
@@ -628,6 +772,43 @@ func (q *Queries) JobsRefreshWatch(ctx context.Context, arg JobsRefreshWatchPara
 	return err
 }
 
+const jobsReserveDailyCheck = `-- name: JobsReserveDailyCheck :execrows
+INSERT OR REPLACE INTO settings (key, value, updated_at)
+SELECT CAST(?1 AS TEXT), CAST(used + 1 AS TEXT), CAST(?2 AS INTEGER)
+FROM (SELECT coalesce(max(CAST(settings.value AS INTEGER)), 0) AS used FROM settings
+      WHERE settings.key = ?1 AND settings.updated_at >= ?3) AS counter
+WHERE used < CAST(?4 AS INTEGER) AND EXISTS (
+    SELECT 1 FROM jobs j WHERE j.id = ?5 AND j.status = 'open'
+        AND j.updated_at = ?6 AND j.checked_at IS ?7
+)
+`
+
+type JobsReserveDailyCheckParams struct {
+	Key          string
+	NowMs        int64
+	TodayMs      int64
+	MaxChecks    int64
+	JobID        int64
+	JobUpdatedAt int64
+	CheckedAt    sql.NullInt64
+}
+
+func (q *Queries) JobsReserveDailyCheck(ctx context.Context, arg JobsReserveDailyCheckParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, jobsReserveDailyCheck,
+		arg.Key,
+		arg.NowMs,
+		arg.TodayMs,
+		arg.MaxChecks,
+		arg.JobID,
+		arg.JobUpdatedAt,
+		arg.CheckedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const jobsSetAliases = `-- name: JobsSetAliases :execrows
 UPDATE companies SET aliases = ?1, updated_at = max(updated_at + 1, ?2)
 WHERE id = ?3
@@ -648,18 +829,24 @@ func (q *Queries) JobsSetAliases(ctx context.Context, arg JobsSetAliasesParams) 
 }
 
 const jobsSetCollectRule = `-- name: JobsSetCollectRule :one
-UPDATE schedules SET rule = ?1, updated_at = max(updated_at + 1, ?2)
-WHERE id = ?3 RETURNING id, rule, task_kind, params, enabled, created_at, updated_at
+UPDATE schedules SET rule = ?1, enabled = ?2, updated_at = max(updated_at + 1, ?3)
+WHERE id = ?4 RETURNING id, rule, task_kind, params, enabled, created_at, updated_at
 `
 
 type JobsSetCollectRuleParams struct {
-	Rule  string
-	NowMs interface{}
-	ID    int64
+	Rule    string
+	Enabled int64
+	NowMs   interface{}
+	ID      int64
 }
 
 func (q *Queries) JobsSetCollectRule(ctx context.Context, arg JobsSetCollectRuleParams) (Schedule, error) {
-	row := q.db.QueryRowContext(ctx, jobsSetCollectRule, arg.Rule, arg.NowMs, arg.ID)
+	row := q.db.QueryRowContext(ctx, jobsSetCollectRule,
+		arg.Rule,
+		arg.Enabled,
+		arg.NowMs,
+		arg.ID,
+	)
 	var i Schedule
 	err := row.Scan(
 		&i.ID,
@@ -712,18 +899,24 @@ func (q *Queries) JobsSetStar(ctx context.Context, arg JobsSetStarParams) (int64
 }
 
 const jobsSetStatus = `-- name: JobsSetStatus :execrows
-UPDATE jobs SET status = ?1, updated_at = max(updated_at + 1, ?2),
-    touched_at = max(coalesce(touched_at, created_at), ?2) WHERE id = ?3
+UPDATE jobs SET status = ?1, archive_reason = ?2, updated_at = max(updated_at + 1, ?3),
+    touched_at = max(coalesce(touched_at, created_at), ?3) WHERE id = ?4
 `
 
 type JobsSetStatusParams struct {
-	Status string
-	NowMs  interface{}
-	ID     int64
+	Status        string
+	ArchiveReason string
+	NowMs         interface{}
+	ID            int64
 }
 
 func (q *Queries) JobsSetStatus(ctx context.Context, arg JobsSetStatusParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, jobsSetStatus, arg.Status, arg.NowMs, arg.ID)
+	result, err := q.db.ExecContext(ctx, jobsSetStatus,
+		arg.Status,
+		arg.ArchiveReason,
+		arg.NowMs,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -731,7 +924,7 @@ func (q *Queries) JobsSetStatus(ctx context.Context, arg JobsSetStatusParams) (i
 }
 
 const jobsStarredOpen = `-- name: JobsStarredOpen :many
-SELECT jobs.id, jobs.platform, jobs.external_id, jobs.url, jobs.company_id, jobs.title, jobs.city, jobs.job_type, jobs.jd_text, jobs.jd_fields, jobs.status, jobs.starred_at, jobs.dedupe_key, jobs.fetched_at, jobs.checked_at, jobs.created_at, jobs.updated_at, jobs.source, jobs.source_ref, jobs.detail, jobs.deadline, jobs.check_state, jobs.touched_at, jobs.category, jobs.page_fields FROM jobs WHERE company_id = ? AND status = 'open' AND starred_at IS NOT NULL
+SELECT jobs.id, jobs.platform, jobs.external_id, jobs.url, jobs.company_id, jobs.title, jobs.city, jobs.job_type, jobs.jd_text, jobs.jd_fields, jobs.status, jobs.starred_at, jobs.dedupe_key, jobs.fetched_at, jobs.checked_at, jobs.created_at, jobs.updated_at, jobs.source, jobs.source_ref, jobs.detail, jobs.deadline, jobs.check_state, jobs.touched_at, jobs.category, jobs.page_fields, jobs.reply_state, jobs.greeted_at, jobs.replied_at, jobs.reply_checked_at, jobs.archive_reason FROM jobs WHERE company_id = ? AND status = 'open' AND starred_at IS NOT NULL
     AND NOT EXISTS (
         SELECT 1 FROM applications WHERE applications.job_id = jobs.id AND applications.status NOT IN ('draft','greeted')
           AND (applications.status <> 'closed' OR applications.applied_at IS NOT NULL)
@@ -774,6 +967,11 @@ func (q *Queries) JobsStarredOpen(ctx context.Context, companyID int64) ([]Job, 
 			&i.TouchedAt,
 			&i.Category,
 			&i.PageFields,
+			&i.ReplyState,
+			&i.GreetedAt,
+			&i.RepliedAt,
+			&i.ReplyCheckedAt,
+			&i.ArchiveReason,
 		); err != nil {
 			return nil, err
 		}

@@ -260,6 +260,10 @@ func (s *Service) referralReminders(ctx context.Context, taskID int64) error {
 }
 
 func (s *Service) QueueCompanyRules(ctx context.Context, in RuleInput) (int64, error) {
+	return s.QueueCompanyRulesTx(ctx, nil, in)
+}
+
+func (s *Service) QueueCompanyRulesTx(ctx context.Context, tx *sql.Tx, in RuleInput) (int64, error) {
 	if s.deps.Queue == nil || s.deps.Caller == nil || s.deps.Proposals == nil || in.CompanyID <= 0 {
 		return 0, errors.New("校招规则提取服务参数或依赖不完整")
 	}
@@ -270,7 +274,12 @@ func (s *Service) QueueCompanyRules(ctx context.Context, in RuleInput) (int64, e
 	if err != nil {
 		return 0, err
 	}
-	task, err := s.deps.Queue.Enqueue(ctx, tasks.Spec{Kind: CompanyRulesTask, Params: raw})
+	spec := tasks.Spec{Kind: CompanyRulesTask, Params: raw}
+	if tx == nil {
+		task, err := s.deps.Queue.Enqueue(ctx, spec)
+		return task.ID, err
+	}
+	task, err := s.deps.Queue.EnqueueTx(ctx, tx, spec)
 	return task.ID, err
 }
 

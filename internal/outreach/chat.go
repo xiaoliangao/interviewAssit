@@ -147,43 +147,53 @@ func matchesDigest(baseline string, after []boss.Message, content boss.Content) 
 	return ok
 }
 
+// 前台保留当前对话等用户亲自发送；关页、切换对话或任务取消都结束观察。
+func (s *Service) waitGreetingReceipt(ctx context.Context, p browser.Page, in Recipient, job sqlitegen.OutreachJobRow, before boss.Chat, content boss.Content, manual bool) (boss.Chat, bool, error) {
+	if !manual {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 6*time.Second)
+		defer cancel()
+	}
+	for {
+		if err := p.WaitIdle(ctx, 450*time.Millisecond); err != nil {
+			return boss.Chat{}, false, err
+		}
+		after, err := s.chat(ctx, p, in.Thread, job)
+		if err != nil {
+			return after, false, err
+		}
+		matched, wait := sendMatches(before.Messages, after.Messages, content)
+		if matched || !wait {
+			return after, matched, nil
+		}
+		interval := 350 * time.Millisecond
+		if manual {
+			interval = time.Second
+		}
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return after, false, nil
+		case <-timer.C:
+		}
+	}
+}
+
 func (s *Service) runOutward(ctx context.Context, task tasks.Task, actionID int64, in Recipient, job sqlitegen.OutreachJobRow, p browser.Page, before boss.Chat, content boss.Content) (outward.Action, boss.Chat, error) {
 	var after boss.Chat
 	a, err := s.deps.Outward.Run(ctx, actionID, task,
 		func(ctx context.Context, a outward.Action) error {
 			return s.deps.Boss.Send(ctx, p, before, content, a)
 		}, func(ctx context.Context, _ outward.Action) (json.RawMessage, bool, error) {
-			ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-			defer cancel()
-			for {
-				if err := p.WaitIdle(ctx, 450*time.Millisecond); err != nil {
-					return nil, false, err
-				}
-				var err error
-				after, err = s.chat(ctx, p, in.Thread, job)
-				if err != nil {
-					return nil, false, err
-				}
-				matched, wait := sendMatches(before.Messages, after.Messages, content)
-				if matched {
-					raw, _ := json.Marshal(struct {
-						Kind        string `json:"kind"`
-						OwnMessages int    `json:"own_messages"`
-						ConfirmedAt int64  `json:"confirmed_at"`
-					}{content.Kind, 1, s.deps.Now().UnixMilli()})
-					return raw, true, nil
-				}
-				if !wait {
-					return nil, false, nil
-				}
-				timer := time.NewTimer(350 * time.Millisecond)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return nil, false, nil
-				case <-timer.C:
-				}
+			var ok bool
+			var err error
+			after, ok, err = s.waitGreetingReceipt(ctx, p, in, job, before, content, false)
+			if !ok || err != nil {
+				return nil, false, err
 			}
+			raw, _ := json.Marshal(map[string]any{"kind": content.Kind, "own_messages": 1, "confirmed_at": s.deps.Now().UnixMilli()})
+			return raw, true, nil
 		})
 	if after.ThreadKey != "" {
 		err = errors.Join(err, s.storeMessages(context.WithoutCancel(ctx), after, in.ApplicationID))

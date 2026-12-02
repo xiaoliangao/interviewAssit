@@ -32,6 +32,11 @@ func (f callerFunc) Call(ctx context.Context, in llmcall.Request) (llmcall.Resul
 
 type fixturePage struct{ browser.Page }
 
+func (fixturePage) URL() string { return "https://www.zhipin.com/web/geek/chat" }
+func (fixturePage) Eval(context.Context, browser.FrameRef, string, any) (json.RawMessage, error) {
+	return json.RawMessage(`{"buttons":[],"outline":[]}`), nil
+}
+
 func (fixturePage) WaitIdle(context.Context, time.Duration) error { return nil }
 
 type fixtureChat struct {
@@ -137,7 +142,7 @@ VALUES (1,'E05',1,'参与平台维护','member','confirmed',1,1);`)
 	s := New(Deps{DB: db, Queue: q, Boss: chat, Apps: apps, Policy: apps, Resumes: resumes, Gate: gates.New(), Proposals: cards, Outward: book,
 		Open: func(context.Context, string) (browser.Page, func(), error) { return fixturePage{}, func() {}, nil },
 		Caller: callerFunc(func(context.Context, llmcall.Request) (llmcall.Result, error) {
-			return llmcall.Result{JSON: json.RawMessage(`{"text":"您好，期待进一步交流。"}`)}, nil
+			return llmcall.Result{JSON: json.RawMessage(`{"candidates":[{"text":"您好，我参与过平台维护，想聊聊团队的服务维护工作。","claim_codes":["E05"]}]}`)}, nil
 		}),
 	})
 	for _, handlers := range []map[string]proposals.Handler{book.CardHandlers(), s.CardHandlers()} {
@@ -190,7 +195,7 @@ func TestGreetingRewritesOnceAndKeepsFlaggedDraft(t *testing.T) {
 				calls++
 				parts := req.Call.Messages[0].Parts
 				if req.Call.Task != llm.TaskGreeting || req.Gate == nil || len(req.Call.Tools) != 0 || len(req.Call.OutputSchema) == 0 ||
-					!strings.Contains(parts[0].Text, "E05") || !strings.Contains(parts[0].Text, "2027 届") || !strings.Contains(parts[1].Text, `"external_jd"`) {
+					!strings.Contains(parts[0].Text, "E05") || !strings.Contains(parts[0].Text, `"graduation_year":2027`) || !strings.Contains(parts[1].Text, `"external_jd"`) {
 					t.Fatal("模型输入缺少约定")
 				}
 				text := "我从零搭建了99个核心系统。" + strings.Repeat("长", 70)
@@ -199,10 +204,10 @@ func TestGreetingRewritesOnceAndKeepsFlaggedDraft(t *testing.T) {
 						t.Fatal("没有带标记改写")
 					}
 					if accept {
-						text = "您好，我是2027届，求职方向是后端开发。"
+						text = "您好，我是2027届，参与过平台维护，希望交流服务维护岗位。"
 					}
 				}
-				raw, _ := json.Marshal(greetingOutput{Text: text})
+				raw, _ := json.Marshal(greetingBatch{[]greetingOutput{{Text: text, ClaimCodes: []string{"E05"}}}})
 				return llmcall.Result{JSON: raw}, nil
 			})
 			id := h.request(t, GreetItem{Recipient: recipient(1), ClaimCodes: []string{"E05"}})
@@ -222,6 +227,24 @@ func TestGreetingRewritesOnceAndKeepsFlaggedDraft(t *testing.T) {
 				t.Fatalf("状态 %s，点击 %d，闸门 %d", draft.Status, h.chat.clicks, len(draft.Findings))
 			}
 		})
+	}
+}
+
+func TestDraftCardJobSummary(t *testing.T) {
+	h := testHarness(t, apply.LevelDraft, apply.LevelDraft)
+	id, err := h.s.createDraftCard(t.Context(), 1, []savedDraft{
+		{Draft: Draft{ID: "1:0", GreetItem: jobItem(1)}},
+		{Draft: Draft{ID: "1:1", GreetItem: jobItem(99)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, err := h.cards.Get(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(card.Items) != 2 || card.Items[0].Summary != "示例公司 · 后端" || card.Items[1].Summary != "岗位 #99 · 招呼语草稿" {
+		t.Fatalf("草稿卡摘要：%+v", card.Items)
 	}
 }
 
@@ -269,7 +292,7 @@ func TestGreetingRereadsAndUnknownDoesNotResend(t *testing.T) {
 			if len(h.chat.rows["thread1"]) == 0 {
 				h.chat.append("thread1", "in", "text", "您好，方便进一步聊聊吗？")
 			}
-			return llmcall.Result{JSON: json.RawMessage(`{"text":"您好，期待进一步交流。"}`)}, nil
+			return llmcall.Result{JSON: json.RawMessage(`{"candidates":[{"text":"您好，我参与过平台维护，想聊聊团队的服务维护工作。","claim_codes":["E05"]}]}`)}, nil
 		})
 		id := h.request(t, GreetItem{Recipient: recipient(1)})
 		result := h.result(t, id)

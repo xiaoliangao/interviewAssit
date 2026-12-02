@@ -58,7 +58,9 @@ func (c *core) openApply(ctx context.Context, queue *tasks.Queue) error {
 	// BOSS 打招呼和发简历（B）：后台开的聊天页走同一个让出期和限频；填好后由你在网页上点发送（级别 1）
 	c.Boss = boss.New(boss.Deps{DB: c.DB, Open: c.openHidden, Gate: queue, TestMode: checkMode()})
 	c.Outreach = outreach.New(outreach.Deps{
-		DB: c.DB, Queue: queue, Caller: c.Models, Boss: c.Boss, Open: c.Boss.OpenChat,
+		Registry: c.DB.Registry(c.Sealer),
+		DB:       c.DB, Queue: queue, Caller: c.Models, Boss: c.Boss, Open: c.Boss.OpenChat,
+		JobChat: c.Boss, Jobs: c.Jobs, Visible: c.openVisibleGreeting,
 		Apps: c.Applications, Resumes: c.Tailor, Policy: c.Applications, Gate: gate,
 		Proposals: c.Cards, Outward: c.Outward, Log: slog.New(appLogHandler{log: c.Log, module: "outreach"}),
 	})

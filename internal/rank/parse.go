@@ -22,16 +22,28 @@ import (
 const parseVersion = "parse-v1"
 
 func loadFields(job sqlitegen.RankJobRow) (jobs.JDFields, bool, error) {
-	var fields jobs.JDFields
-	raw := job.PageFields
 	parsed := job.Detail == string(jobs.Full) && job.JdFields.Valid && strings.TrimSpace(job.JdFields.String) != "null"
 	if parsed {
-		raw = job.JdFields
+		fields, err := decodeFields(job.JdFields)
+		if err == nil {
+			return fields, true, nil
+		}
+		// 合并字段损坏时，仍可使用采集页已有的本地字段。
+		page, _ := decodeFields(job.PageFields)
+		return page, false, err
 	}
+	page, err := decodeFields(job.PageFields)
+	return page, false, err
+}
+
+func decodeFields(raw sql.NullString) (jobs.JDFields, error) {
+	var fields jobs.JDFields
 	if raw.Valid && json.Unmarshal([]byte(raw.String), &fields) != nil {
-		return jobs.JDFields{}, false, errors.New("岗位的结构化 JD 格式无效")
+		return jobs.JDFields{}, contentFailure("岗位的结构化 JD 格式无效")
 	}
-	return fields, parsed, nil
+	// 字体诊断只留在采集原始字段里，不参与 JD 合并或打分。
+	fields.SalaryRaw = ""
+	return fields, nil
 }
 
 type quotedField struct {
@@ -229,18 +241,26 @@ func mergeParsed(page jobs.JDFields, raw string, fields map[string]quotedField) 
 	return out
 }
 
-func (s *Service) parseJob(ctx context.Context, job *sqlitegen.RankJobRow, page jobs.JDFields, model *modelSession) (jobs.JDFields, string, error) {
+func (s *Service) parseJob(ctx context.Context, job *sqlitegen.RankJobRow, page jobs.JDFields, model *modelSession, run *jobRun) (jobs.JDFields, string, error) {
+	// JD 解析与方向无关，同一快照的其他方向复用已用尽修复机会的结果。
+	if run.failedJD == *job {
+		return page, "", run.parseError
+	}
 	jd, err := model.mask(ctx, cleanExternal(job.JdText.String), false)
 	if err != nil {
 		return jobs.JDFields{}, "", err
 	}
 	reply, err := s.call(ctx, model, llm.TaskParseJob, parseVersion, parsePrompt, parseSchema, []llm.Part{externalPart(jd)})
-	if err != nil {
-		return jobs.JDFields{}, "", err
-	}
 	var fields map[string]quotedField
-	if err := json.Unmarshal(reply.JSON, &fields); err != nil || fields == nil {
-		return jobs.JDFields{}, "", errors.New("JD 解析结果格式无效")
+	if err == nil && (json.Unmarshal(reply.JSON, &fields) != nil || fields == nil) {
+		err = contentFailure("JD 解析结果格式无效")
+	}
+	if err != nil {
+		var reason contentFailure
+		if errors.As(err, &reason) {
+			run.failedJD, run.parseError = *job, reason
+		}
+		return page, "", err
 	}
 	merged := mergeParsed(page, job.JdText.String, fields)
 	raw, err := json.Marshal(merged)

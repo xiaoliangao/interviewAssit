@@ -33,28 +33,78 @@ func (s *Service) runGreeting(ctx context.Context, task tasks.Task) error {
 		return err
 	}
 	tasks.SetProgress(ctx, "起草招呼语")
-	result := taskResult{Result: Result{TaskID: task.ID, Quota: &quota}}
+	result := taskResult{Result: Result{TaskID: task.ID}}
 	if err := s.load(ctx, resultKey(task.ID), &result); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	drafts := make([]savedDraft, 0, len(in.Items))
+	result.Quota = &quota
+	var readBlock *browser.BlockedError
 	for i, item := range in.Items {
-		d, err := s.prepareDraft(ctx, task, i, item, policy.Greet)
-		if err != nil {
-			return err
+		id := newDraftID(task.ID, i)
+		var d savedDraft
+		if readBlock == nil {
+			var err error
+			d, err = s.prepareDraft(ctx, task, i, item, policy.Greet)
+			if err != nil {
+				readBlock = greetingBlock(err)
+				if readBlock == nil || !item.FromJob || d.Status != "skipped" {
+					return err
+				}
+				if readBlock.Kind == "quota" {
+					d.Status = "quota"
+				}
+				if err := s.saveDraft(ctx, &d); err != nil {
+					return err
+				}
+			}
+		} else {
+			// 补读详情时 BOSS 已提示限额，其余岗位只记本地结果。
+			_, reason, err := s.selectedJob(ctx, item.JobID)
+			if err != nil {
+				return err
+			}
+			d = savedDraft{Draft: Draft{ID: id, GreetItem: item, Status: "quota", Reason: "BOSS 已提示今日沟通额度受限"}, TaskID: task.ID}
+			if reason != "" {
+				d.Status, d.Reason = "skipped", reason
+			}
+			if err := s.saveDraft(ctx, &d); err != nil {
+				return err
+			}
 		}
-		if !slices.Contains(result.DraftIDs, d.ID) {
-			result.DraftIDs = append(result.DraftIDs, d.ID)
+		if !slices.Contains(result.DraftIDs, id) {
+			result.DraftIDs = append(result.DraftIDs, id)
 		}
 		if err := s.save(ctx, resultKey(task.ID), &result); err != nil {
 			return err
 		}
-		drafts = append(drafts, d)
+		if readBlock != nil && readBlock.Kind != "quota" {
+			return readBlock
+		}
+	}
+	if readBlock != nil {
+		return s.holdOnQuota(ctx, &savedDraft{TaskID: task.ID}, readBlock)
 	}
 
 	var selected, copyOnly []savedDraft
-	for i := range drafts {
-		d := &drafts[i]
+	for i := range in.Items {
+		var current savedDraft
+		d := &current
+		// 额度卡一次更新剩余整批，之后的条目以持久状态为准。
+		if err := s.load(ctx, draftKey(newDraftID(task.ID, i)), d); err != nil {
+			return err
+		}
+		if d.FromJob && policy.Greet != apply.LevelDraft && quota.Remaining == 0 && d.Status == "ready" {
+			d.Status, d.Reason = "quota", ErrQuota.Error()
+			if err := s.saveDraft(ctx, d); err != nil {
+				return err
+			}
+		}
+		if d.Status == "quota" {
+			if err := s.holdOnQuota(ctx, d, nil); err != nil {
+				return err
+			}
+			continue
+		}
 		if d.Status == "draft" || d.Status == "needs_edit" {
 			copyOnly = append(copyOnly, *d)
 		} else if d.Status == "queued" {
@@ -73,12 +123,15 @@ func (s *Service) runGreeting(ctx context.Context, task tasks.Task) error {
 					return err
 				}
 				selected = append(selected, *d)
-			case apply.LevelAutomat:
-				tasks.SetProgress(ctx, "发送并核对招呼语")
-				if err := s.sendGreeting(ctx, task, d, 0); err != nil {
-					return err
+			case apply.LevelAutomat, apply.LevelFill:
+				if d.FromJob || policy.Greet == apply.LevelAutomat {
+					tasks.SetProgress(ctx, "准备并核对招呼语")
+					sendErr := s.sendGreeting(ctx, task, d, 0, policy.Greet == apply.LevelFill)
+					if err := s.holdOnQuota(ctx, d, sendErr); err != nil {
+						return err
+					}
+					continue
 				}
-			default:
 				d.Status = "ready_to_fill"
 				if err := s.saveDraft(ctx, d); err != nil {
 					return err
@@ -90,14 +143,17 @@ func (s *Service) runGreeting(ctx context.Context, task tasks.Task) error {
 			}
 		}
 	}
+	var draftCardID int64
 	if len(copyOnly) > 0 {
-		if _, err := s.createDraftCard(ctx, task.ID, copyOnly); err != nil {
+		draftCardID, err = s.createDraftCard(ctx, task.ID, copyOnly)
+		if err != nil {
 			return err
 		}
 	}
 	if err := s.load(ctx, resultKey(task.ID), &result); err != nil {
 		return err
 	}
+	result.DraftCardID = draftCardID
 	if len(selected) != 0 && result.ProposalID == 0 {
 		id, err := s.createGreetingCard(ctx, task.ID, selected, quota)
 		if err != nil {
@@ -114,15 +170,24 @@ func (s *Service) prepareDraft(ctx context.Context, task tasks.Task, index int, 
 	if err := s.load(ctx, draftKey(id), &d); !errors.Is(err, sql.ErrNoRows) {
 		return d, err
 	}
+	d = savedDraft{Draft: Draft{ID: id, GreetItem: item}, TaskID: task.ID}
+	if item.FromJob {
+		if err := s.prepareJob(ctx, &d, level); err != nil {
+			return d, err
+		}
+		if d.Status != "" {
+			return d, s.saveDraft(ctx, &d)
+		}
+	}
 	job, err := s.job(ctx, item.Recipient)
 	if err != nil {
 		return d, err
 	}
-	item.ClaimCodes, err = s.claimCodes(ctx, item)
-	if err != nil {
-		return d, err
+	if item.FromJob && cleanText(job.JdText.String) == "" {
+		d.Status, d.Reason = "skipped", "岗位库中仍缺少完整职位描述"
+		return d, s.saveDraft(ctx, &d)
 	}
-	d = savedDraft{Draft: Draft{ID: id, GreetItem: item}, TaskID: task.ID, JobUpdatedAt: job.UpdatedAt}
+	d.JobUpdatedAt = job.UpdatedAt
 	if item.AttachImage {
 		if err := s.validateVersion(ctx, item.Recipient, item.ResumeVersionID); err != nil {
 			return d, err
@@ -138,7 +203,7 @@ func (s *Service) prepareDraft(ctx context.Context, task tasks.Task, index int, 
 	if err := s.generate(ctx, task, &d, job.JdText.String); err != nil {
 		return d, err
 	}
-	if len(d.Findings) == 0 && d.Baseline != "" {
+	if len(d.Findings) == 0 && (d.Baseline != "" || item.FromJob) {
 		d.Status = "ready"
 	}
 	return d, s.saveDraft(ctx, &d)
@@ -180,7 +245,7 @@ func (s *Service) remaining(ctx context.Context, approved bool) (int, error) {
 	return max(0, available), err
 }
 
-func (s *Service) sendGreeting(ctx context.Context, task tasks.Task, d *savedDraft, approvedID int64) error {
+func (s *Service) sendGreeting(ctx context.Context, task tasks.Task, d *savedDraft, approvedID int64, manual bool) error {
 	if d.ActionID != 0 {
 		action, err := s.deps.Outward.Get(ctx, d.ActionID)
 		if err != nil {
@@ -198,6 +263,7 @@ func (s *Service) sendGreeting(ctx context.Context, task tasks.Task, d *savedDra
 	approved := d.ActionID == 0 && approvedID != 0
 	reject := func(state string, cause error) error {
 		d.Status = state
+		d.Reason = cause.Error()
 		if approvedID != 0 {
 			a, err := s.deps.Outward.Run(ctx, approvedID, task, func(context.Context, outward.Action) error {
 				return browser.ErrNotClicked
@@ -208,6 +274,18 @@ func (s *Service) sendGreeting(ctx context.Context, task tasks.Task, d *savedDra
 			d.ActionID = approvedID
 		}
 		return errors.Join(s.saveDraft(ctx, d), s.report(ctx, task.ID, cause))
+	}
+	if d.FromJob {
+		if err := s.paceGreeting(ctx); err != nil {
+			return err
+		}
+		policy, err := s.deps.Policy.Automation(ctx)
+		if err != nil {
+			return err
+		}
+		if manual && policy.Greet != apply.LevelFill || !manual && (policy.Greet < apply.LevelQueue || approvedID == 0 && policy.Greet != apply.LevelAutomat) {
+			return reject("stopped", ErrManualOnly)
+		}
 	}
 	remaining, err := s.remaining(ctx, approved)
 	if err != nil {
@@ -229,17 +307,27 @@ func (s *Service) sendGreeting(ctx context.Context, task tasks.Task, d *savedDra
 		}
 		return s.refresh(ctx, task, d, job, d.Baseline)
 	}
-	claims, err := s.claims(ctx, d.TargetID, d.ClaimCodes)
+	claims, err := s.claims(ctx, d, nil)
 	if err != nil {
 		return err
 	}
-	d.Findings = s.checkText(ctx, d.ID, d.Text, job.JdText.String, claims)
+	d.Findings = s.checkText(ctx, d.ID, d.Text, job.JdText.String, claims, d.ClaimCodes)
 	if len(d.Findings) != 0 {
 		if err := reject("needs_edit", errGreetingFindings); err != nil {
 			return err
 		}
 		_, err := s.createDraftCard(ctx, task.ID, []savedDraft{*d})
 		return err
+	}
+	if d.FromJob {
+		row, reason, err := s.selectedJob(ctx, d.JobID)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			return reject("skipped", errors.New(reason))
+		}
+		return s.greetFromJob(ctx, task, d, job, row.Url.String, approvedID, manual)
 	}
 	p, release, err := s.open(ctx, d.Thread)
 	if err != nil {
@@ -261,9 +349,9 @@ func (s *Service) sendGreeting(ctx context.Context, task tasks.Task, d *savedDra
 	}
 
 	actionID := approvedID
-	content := boss.Content{Kind: boss.ChatText, Text: d.Text}
+	content := boss.Content{Kind: boss.ChatText, Text: d.Text, Greeting: true}
 	if actionID == 0 {
-		raw, _ := json.Marshal(greetingOutput{Text: d.Text})
+		raw, _ := json.Marshal(apply.Greeting{Text: d.Text})
 		action, err := s.deps.Outward.Reserve(ctx, outward.Intent{
 			Kind: outward.Greet, TargetRef: jobRef(d.JobID), Payload: raw, TraceID: task.TraceID,
 		})
@@ -310,6 +398,10 @@ func (s *Service) refresh(ctx context.Context, task tasks.Task, old *savedDraft,
 		Draft:  Draft{ID: fmt.Sprintf("%s.r%d", old.ID, task.ID), GreetItem: old.GreetItem},
 		TaskID: old.TaskID, Baseline: baseline, JobUpdatedAt: job.UpdatedAt,
 	}
+	next.ClaimCodes = nil
+	if old.ClaimSource == "requested" {
+		next.ClaimCodes = old.CandidateClaimCodes
+	}
 	if err := s.generate(ctx, task, &next, job.JdText.String); err != nil {
 		return err
 	}
@@ -345,21 +437,29 @@ func (s *Service) finishGreeting(ctx context.Context, d *savedDraft) error {
 		return errors.New("投递记录渠道和 BOSS 不符")
 	}
 	d.ApplicationID = app.ID
+	text := d.Text
+	basis := text
+	if d.FromJob && !d.CustomGreeting {
+		text = ""
+		basis = "已核实岗位沟通，招呼语原文未知"
+	}
 	if app.Status == apply.StatusDraft {
-		if err := s.deps.Apps.Transition(ctx, app.ID, apply.StatusGreeted, apply.BasisChat, d.Text); err != nil {
+		if err := s.deps.Apps.Transition(ctx, app.ID, apply.StatusGreeted, apply.BasisChat, basis); err != nil {
 			return err
 		}
 	}
 	if !d.GreetingFrozen {
 		if err := s.deps.Apps.Freeze(ctx, apply.FreezeInput{
-			ApplicationID: app.ID, Greeting: &apply.Greeting{Text: d.Text},
+			ApplicationID: app.ID, Greeting: &apply.Greeting{Text: text},
 		}); err != nil {
 			return err
 		}
 		d.GreetingFrozen = true
 	}
-	if err := s.linkMessages(ctx, d.Thread.Key, app.ID); err != nil {
-		return err
+	if d.Thread != nil {
+		if err := s.linkMessages(ctx, d.Thread.Key, app.ID); err != nil {
+			return err
+		}
 	}
 	return s.saveDraft(ctx, d)
 }
@@ -401,14 +501,14 @@ func (s *Service) StageGreeting(ctx context.Context, p browser.Page, draftID str
 		}
 		return d.Draft, errors.Join(ErrStale, s.refresh(ctx, task, &d, job, chatDigest(before.Messages)))
 	}
-	claims, err := s.claims(ctx, d.TargetID, d.ClaimCodes)
+	claims, err := s.claims(ctx, &d, nil)
 	if err != nil {
 		return d.Draft, err
 	}
-	if len(s.checkText(ctx, d.ID, d.Text, job.JdText.String, claims)) > 0 {
+	if len(s.checkText(ctx, d.ID, d.Text, job.JdText.String, claims, d.ClaimCodes)) > 0 {
 		return d.Draft, errGreetingFindings
 	}
-	err = s.deps.Boss.Stage(ctx, p, before, boss.Content{Kind: boss.ChatText, Text: d.Text})
+	err = s.deps.Boss.Stage(ctx, p, before, boss.Content{Kind: boss.ChatText, Text: d.Text, Greeting: true})
 	if errors.Is(err, boss.ErrChatChanged) {
 		latest, readErr := s.chat(ctx, p, d.Thread, job)
 		if readErr != nil {

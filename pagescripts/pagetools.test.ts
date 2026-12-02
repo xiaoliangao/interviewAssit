@@ -143,3 +143,32 @@ test("BOSS 搜索夹具读取卡片，重复读不影响页面", async () => {
         assert.equal(result.cards[0]?.company, "示例云");
     }
 });
+
+test("BOSS 列表和详情保留薪资原文、字体和当前页的字体资源", async () => {
+    const raw = " \uE032\uE036-\uE033\uE036K\n";
+    const font = "FixtureSalary";
+    const salary = `<span class="salary" style="font-family: ${font}">${raw}</span>`;
+    open(`<li class="job-card-wrapper">${salary}</li><section class="job-banner">${salary}</section>`);
+    const names = ["https://example.test/ui.css?name=a.ttf", "https://example.test/pay.WOFF2?v=1",
+        "https://example.test/a.woff", "https://example.test/b.ttf", "https://example.test/c.otf"];
+    world.performance = { getEntriesByType(type: string) {
+        assert.equal(type, "resource");
+        return names.map(name => ({ name }));
+    } };
+    type Salary = { salary_raw: string; salary_font: string };
+    for (const mode of ["list", "detail"]) {
+        const result = await run<{ cards: Salary[]; detail: Salary; font_files: string[] }>("collect-boss", { mode });
+        const row = mode === "list" ? result.cards[0]! : result.detail;
+        assert.equal(row.salary_raw, raw);
+        assert.equal(row.salary_font, font);
+        assert.deepEqual(Array.from(result.font_files), names.slice(1));
+    }
+});
+
+test("详情大纲只带指定的布局类，排除页面文字和其他属性", async () => {
+    open('<main><div class="job-detail-box private-user" title="属性标记">正文标记</div></main>');
+    const { outline } = await run<{ outline: { tag: string; class?: string; depth: number; count: number }[] }>(
+        "structure", { rules: [], classes: ["job-detail-box"] });
+    assert.ok(outline.some(node => node.class === "job-detail-box" && node.tag === "div" && node.count === 1 && node.depth > 0));
+    assert.doesNotMatch(JSON.stringify(outline), /正文标记|属性标记|private-user/u);
+});

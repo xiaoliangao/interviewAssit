@@ -135,6 +135,8 @@ func main() {
 	mygo.BindAs("Intake", IntakeBinding{appCore.Intake})
 	mygo.BindAs("Background", Background{appCore.Queue})
 	mygo.BindAs("Jobs", JobsBinding{appCore})
+	mygo.BindAs("Outreach", OutreachBinding{appCore})
+	mygo.BindAs("Feeds", FeedsBinding{appCore})
 	mygo.BindAs("Web", WebBinding{appCore})
 	mygo.BindAs("Resume", ResumeBinding{appCore})
 	mygo.BindAs("Applications", ApplicationsBinding{appCore})

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"slices"
 	"strconv"
@@ -18,11 +17,20 @@ import (
 )
 
 type PlatformResult struct {
-	Platform string `json:"platform"`
-	Read     int    `json:"read"`
-	Added    int    `json:"added"`
-	Stopped  string `json:"stopped"`
-	At       string `json:"at,omitempty"`
+	SkippedMarked int    `json:"skipped_marked"`
+	Platform      string `json:"platform"`
+	Read          int    `json:"read"`
+	Added         int    `json:"added"`
+	Stopped       string `json:"stopped"`
+	Note          string `json:"note,omitempty"`
+	At            string `json:"at,omitempty"`
+	ListPages     *int   `json:"list_pages,omitempty"`
+	DetailJobs    *int   `json:"detail_jobs,omitempty"`
+	BackfillJobs  *int   `json:"backfill_jobs,omitempty"`
+	JobsLeft      *int   `json:"jobs_left,omitempty"`
+	PagesToday    *int   `json:"pages_today,omitempty"`
+	DetailFull    *int   `json:"detail_full,omitempty"`
+	BackfillFull  *int   `json:"backfill_full,omitempty"`
 }
 
 type Result struct {
@@ -50,10 +58,10 @@ func (s *Service) SetQueries(ctx context.Context, queries []boss.Query) error {
 	return s.boss.SetQueries(ctx, queries)
 }
 
-func (s *Service) DailyPages(ctx context.Context) (int, error) { return s.boss.DailyPages(ctx) }
+func (s *Service) DailyJobs(ctx context.Context) (int, error) { return s.boss.DailyJobs(ctx) }
 
-func (s *Service) SetDailyPages(ctx context.Context, pages int) error {
-	return s.boss.SetDailyPages(ctx, pages)
+func (s *Service) SetDailyJobs(ctx context.Context, count int) error {
+	return s.boss.SetDailyJobs(ctx, count)
 }
 
 func (s *Service) queries(ctx context.Context, id int64) ([]boss.Query, error) {
@@ -117,6 +125,8 @@ func stopReason(err error) string {
 		return "login_required"
 	case errors.Is(err, boss.ErrDailyLimit):
 		return "daily_limit"
+	case errors.Is(err, boss.ErrDetailsStopped):
+		return "details_incomplete"
 	case errors.Is(err, browser.ErrPaused):
 		return "paused"
 	case errors.Is(err, jobs.ErrNotJobPage):
@@ -154,62 +164,85 @@ func (s *Service) savePostings(ctx context.Context, taskID int64, rows []jobs.Po
 	if err != nil {
 		return err
 	}
+	result.SkippedMarked += update.SkippedMarked
 	result.Added += len(update.Added)
 	return nil
 }
 
-func (s *Service) collectBOSS(ctx context.Context, taskID int64, targetID int64, result *PlatformResult) error {
+func (s *Service) collectBOSS(ctx context.Context, taskID int64, targetID int64, result *PlatformResult) (err error) {
+	run := s.boss.NewSearchRun()
+	result.ListPages, result.DetailJobs, result.BackfillJobs = &run.ListPages, &run.DetailAttempted, &run.BackfillAttempted
+	result.DetailFull, result.BackfillFull = &run.DetailFull, &run.BackfillFull
+	defer func() {
+		result.SkippedMarked += run.SkippedMarked
+		left, pages := -1, -1
+		budget, budgetErr := s.boss.Budget(context.WithoutCancel(ctx))
+		if budgetErr != nil {
+			err = errors.Join(err, budgetErr)
+		} else {
+			left, pages = budget.JobsLeft(), budget.Pages
+			result.JobsLeft, result.PagesToday = &left, &pages
+		}
+		if err != nil && result.Stopped == "done" {
+			result.Stopped = stopReason(err)
+		}
+		if budgetErr == nil && (budget.CollectJobsLeft() == 0 || budget.PagesExhausted()) && (result.Stopped == "done" || result.Stopped == "empty") {
+			result.Stopped = "daily_limit"
+		}
+		s.deps.Log.InfoContext(ctx, "BOSS 采集小结", "list_pages", run.ListPages, "list_rows", run.ListRows,
+			"skipped_marked", result.SkippedMarked, "detail_known_skipped", run.DetailKnownSkipped, "detail_attempted", run.DetailAttempted,
+			"detail_full", run.DetailFull, "detail_incomplete", run.DetailIncomplete,
+			"backfill_attempted", run.BackfillAttempted, "backfill_full", run.BackfillFull,
+			"detail_jobs", run.DetailAttempted, "backfill_jobs", run.BackfillAttempted,
+			"jobs_left", left, "pages_today", pages, "stopped", result.Stopped)
+	}()
+	if err := s.boss.RestoreStoredSalaries(ctx); err != nil {
+		return err
+	}
 	configured, err := s.queries(ctx, targetID)
 	if err != nil {
-		result.Stopped = stopReason(err)
 		return err
 	}
 	if len(configured) == 0 {
 		result.Stopped = "no_queries"
 		return nil
 	}
-	byID := make(map[string]int)
-	var rows []jobs.Posting
-	var stop error
-	for _, query := range configured {
-		read, err := s.boss.Search(ctx, query, func(page int) {
-			result.At = boss.Progress(page)
-			tasks.SetProgress(ctx, result.At)
+	progress := func(text string) {
+		result.At = text
+		tasks.SetProgress(ctx, text)
+	}
+	rows, stop := run.Search(ctx, configured, func(page int) {
+		progress(fmt.Sprintf("BOSS 列表第 %d 屏", page))
+	}, func(i, n int) {
+		progress(fmt.Sprintf("BOSS 岗位详情 %d/%d", i, n))
+	})
+	result.Read = run.ListRows
+	if err := s.savePostings(ctx, taskID, run.ReadyToSave(rows), result); err != nil {
+		result.Stopped = stopReason(err)
+		return errors.Join(err, s.report(ctx, taskID, stop))
+	}
+	if stop == nil {
+		var filled []jobs.Posting
+		filled, stop = run.Backfill(ctx, rows, func(i, n int) {
+			progress(fmt.Sprintf("BOSS 补读岗位 %d/%d", i, n))
 		})
-		result.Read += len(read)
-		for _, row := range read {
-			index, seen := byID[row.ExternalID]
-			if !seen {
-				byID[row.ExternalID] = len(rows)
-				rows = append(rows, row)
-			} else if row.Detail == jobs.Full && rows[index].Detail == jobs.Summary {
-				rows[index] = row
-			}
-		}
-		if err != nil {
-			stop = err
-			break
+		if err := s.savePostings(ctx, taskID, filled, result); err != nil {
+			result.Stopped = stopReason(err)
+			return errors.Join(err, s.report(ctx, taskID, stop))
 		}
 	}
 	result.Stopped = stopReason(stop)
-	if stop == nil && result.Read == 0 {
-		result.Stopped = "empty"
-	}
-	if stop != nil && s.deps.Log != nil {
-		s.deps.Log.LogAttrs(ctx, slog.LevelInfo, "BOSS 采集已停止", slog.String("reason", result.Stopped))
-	}
-	reportErr := s.report(ctx, taskID, stop)
-	var structure *browser.StructureError
-	if !errors.As(stop, &structure) {
-		if err := s.savePostings(ctx, taskID, rows, result); err != nil {
-			result.Stopped = stopReason(err)
-			return err
+	switch result.Stopped {
+	case "done":
+		if result.Read == 0 && run.BackfillAttempted == 0 {
+			result.Stopped = "empty"
 		}
-	}
-	if errors.Is(stop, browser.ErrOffline) {
+	case "details_incomplete":
+		result.Note = stop.Error()
+	case "offline", "error":
 		return stop
 	}
-	return reportErr
+	return s.report(ctx, taskID, stop)
 }
 
 // Collect 执行一次采集，任务编号用于记来源、结果和站点暂停卡片。
@@ -294,6 +327,9 @@ func (s *Service) Collect(ctx context.Context, taskID int64, params jobs.Collect
 	raw, err := json.Marshal(result)
 	if err == nil {
 		err = s.deps.DB.PutSetting(ctx, resultKey(taskID), raw)
+	}
+	if params.Manual && s.deps.AfterManual != nil && ctx.Err() == nil {
+		err = errors.Join(err, s.deps.AfterManual(ctx))
 	}
 	return result, errors.Join(firstErr, err)
 }

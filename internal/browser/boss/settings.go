@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -18,11 +19,12 @@ import (
 )
 
 const (
-	QueriesSetting    = "boss.queries"
-	DailyPagesSetting = "boss.daily_pages"
-	usageSetting      = "boss.daily_read"
-	DefaultDailyPages = 10
-	searchAddress     = "https://www.zhipin.com/web/geek/jobs"
+	QueriesSetting      = "boss.queries"
+	DailyJobsSetting    = "boss.daily_jobs"
+	usageSetting        = "boss.daily_usage"
+	DefaultDailyJobs    = 50
+	greetingReserveJobs = 2
+	searchAddress       = "https://www.zhipin.com/web/geek/jobs"
 )
 
 //go:embed city_codes.json
@@ -141,83 +143,139 @@ func (c *Client) SetQueries(ctx context.Context, queries []Query) error {
 	return c.db.PutSetting(ctx, QueriesSetting, raw)
 }
 
-func (c *Client) DailyPages(ctx context.Context) (int, error) {
-	raw, err := c.db.GetSetting(ctx, DailyPagesSetting)
-	return dailyPages(string(raw), err)
+func (c *Client) DailyJobs(ctx context.Context) (int, error) {
+	budget, err := c.Budget(ctx)
+	return budget.DailyJobs, err
 }
 
-func (c *Client) SetDailyPages(ctx context.Context, pages int) error {
-	if pages < 0 {
-		return errors.New("BOSS 每日页数不能为负数")
+func (c *Client) SetDailyJobs(ctx context.Context, count int) error {
+	if count < 0 {
+		return errors.New("BOSS 每日岗位数不能为负数")
 	}
-	raw, err := json.Marshal(pages)
+	return c.db.WriteSetting(ctx, DailyJobsSetting, count)
+}
+
+type DailyBudget struct {
+	DailyJobs int    `json:"-"` // 可单独调整额度，用量始终保存在另一设置中。
+	Day       string `json:"day"`
+	Jobs      int    `json:"jobs"`
+	Pages     int    `json:"pages"`
+}
+
+func (b DailyBudget) JobsLeft() int { return max(0, b.DailyJobs-b.Jobs) }
+
+func (b DailyBudget) CollectJobsLeft() int { return max(0, b.JobsLeft()-greetingReserveJobs) }
+
+func (b DailyBudget) pageLimit() int {
+	if b.DailyJobs > (math.MaxInt-60)/3 {
+		return math.MaxInt
+	}
+	return 3*b.DailyJobs + 60
+}
+
+func (b DailyBudget) PagesExhausted() bool { return b.Pages >= b.pageLimit() }
+
+// 旧页数不能反推出已读岗位数。两组键在同一写事务内交接，新值优先。
+func readBudget(ctx context.Context, tx *sql.Tx, now time.Time) (DailyBudget, error) {
+	_, err := tx.ExecContext(ctx, `INSERT INTO settings(key,value,updated_at)
+        SELECT CASE key WHEN 'boss.daily_pages' THEN ? ELSE ? END,
+            CASE key WHEN 'boss.daily_read' THEN json_set(value,'$.jobs',0) ELSE value END, updated_at
+        FROM settings WHERE key IN ('boss.daily_pages','boss.daily_read')
+        ON CONFLICT(key) DO NOTHING`, DailyJobsSetting, usageSetting)
+	if err != nil {
+		return DailyBudget{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE key IN ('boss.daily_pages','boss.daily_read')`); err != nil {
+		return DailyBudget{}, err
+	}
+	b := DailyBudget{DailyJobs: DefaultDailyJobs}
+	q := sqlitegen.New(tx)
+	if err := store.ReadSetting(ctx, q, DailyJobsSetting, &b.DailyJobs); err != nil {
+		return DailyBudget{}, err
+	}
+	if err := store.ReadSetting(ctx, q, usageSetting, &b); err != nil {
+		return DailyBudget{}, err
+	}
+	if day := now.Format(time.DateOnly); b.Day != day {
+		b.Day, b.Jobs, b.Pages = day, 0, 0
+	}
+	return b, nil
+}
+
+func (c *Client) Budget(ctx context.Context) (DailyBudget, error) {
+	var b DailyBudget
+	err := c.db.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+		var err error
+		b, err = readBudget(ctx, tx, c.now())
+		return nil, err
+	})
+	return b, err
+}
+
+type chargeKind int
+
+const (
+	pageOnly chargeKind = iota
+	collectDetail
+	greetingDetail
+)
+
+func (c *Client) reservePage(ctx context.Context, counted *int) error {
+	return c.reserve(ctx, pageOnly, counted)
+}
+
+// 每次开页先占额度。岗位和页面一起扣，多个后台任务共用同一保留线。
+var errMarked = errors.New("岗位已有跳过标记")
+
+func (c *Client) reserve(ctx context.Context, kind chargeKind, counted *int) error {
+	return c.reserveForJob(ctx, kind, counted, "")
+}
+
+func (c *Client) reserveForJob(ctx context.Context, kind chargeKind, counted *int, id string) error {
+	var b DailyBudget
+	var denied bool
+	err := c.db.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+		if id != "" {
+			marked, err := sqlitegen.New(tx).CollectIsMarked(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if marked {
+				return nil, errMarked
+			}
+		}
+		now := c.now()
+		var err error
+		b, err = readBudget(ctx, tx, now)
+		if err != nil {
+			return nil, err
+		}
+		if b.PagesExhausted() ||
+			(kind == collectDetail && b.CollectJobsLeft() == 0) ||
+			(kind == greetingDetail && b.JobsLeft() == 0) {
+			denied = true
+			return nil, nil // 即使已满，也要提交旧设置的迁移。
+		}
+		if kind != pageOnly {
+			b.Jobs++
+		}
+		b.Pages++
+		if err := store.WriteSetting(ctx, sqlitegen.New(tx), usageSetting, b, now.UnixMilli()); err != nil {
+			return nil, err
+		}
+		return []store.Change{{Table: "settings"}}, nil
+	})
 	if err != nil {
 		return err
 	}
-	return c.db.PutSetting(ctx, DailyPagesSetting, raw)
-}
-
-func dailyPages(raw string, err error) (int, error) {
-	if errors.Is(err, sql.ErrNoRows) {
-		return DefaultDailyPages, nil
+	if b.PagesExhausted() {
+		c.log.WarnContext(ctx, "BOSS 当日页面安全上限", "pages_today", b.Pages, "page_limit", b.pageLimit())
 	}
-	if err != nil {
-		return 0, err
+	if denied {
+		return ErrDailyLimit
 	}
-	var pages int
-	if err := json.Unmarshal([]byte(raw), &pages); err != nil {
-		return 0, err
+	if counted != nil {
+		*counted++
 	}
-	return pages, nil
-}
-
-type usage struct {
-	Day   string `json:"day"`
-	Pages int    `json:"pages"`
-}
-
-func (u *usage) reserve(now time.Time, limit int) bool {
-	day := now.Format(time.DateOnly)
-	if u.Day != day {
-		u.Day, u.Pages = day, 0
-	}
-	if u.Pages >= limit {
-		return false
-	}
-	u.Pages++
-	return true
-}
-
-// reserve 把采集和过期检查计入同一个本地自然日。
-func (c *Client) reserve(ctx context.Context) (int, error) {
-	var used usage
-	err := c.db.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
-		q := sqlitegen.New(tx)
-		limit, err := dailyPages(q.GetSetting(ctx, DailyPagesSetting))
-		if err != nil {
-			return nil, err
-		}
-		raw, err := q.GetSetting(ctx, usageSetting)
-		switch {
-		case err == nil:
-			if err := json.Unmarshal([]byte(raw), &used); err != nil {
-				return nil, err
-			}
-		case !errors.Is(err, sql.ErrNoRows):
-			return nil, err
-		}
-		now := c.now()
-		if !used.reserve(now, limit) {
-			return nil, ErrDailyLimit
-		}
-		value, err := json.Marshal(used)
-		if err != nil {
-			return nil, err
-		}
-		err = q.SaveCollectSetting(ctx, sqlitegen.SaveCollectSettingParams{
-			Key: usageSetting, Value: string(value), UpdatedAt: now.UnixMilli(),
-		})
-		return []store.Change{{Table: "settings"}}, err
-	})
-	return used.Pages, err
+	return nil
 }

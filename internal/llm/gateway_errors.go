@@ -53,7 +53,7 @@ func (err *ProviderError) Error() string {
 	return fmt.Sprintf("模型服务商 %q %s", err.Provider, detail)
 }
 
-// transportCause 把连接失败归成一句能看懂的原因；认不出的保留原文（只有地址，不含 key）。
+// 未识别的错误也只返回固定文字，SDK 错误可能包含地址、鉴权头或应答内容。
 func transportCause(err error) string {
 	var dns *net.DNSError
 	var netErr net.Error
@@ -76,11 +76,7 @@ func transportCause(err error) string {
 	case errors.As(err, &unknownCA) || errors.As(err, &hostname) || errors.As(err, &record):
 		return "证书或加密握手失败"
 	}
-	text := err.Error()
-	if len(text) > 160 {
-		text = text[:160] + "…"
-	}
-	return text
+	return "连接异常，请检查接口地址和网络"
 }
 
 func providerError(provider string, status int, code, message string, response *http.Response) *ProviderError {
@@ -174,10 +170,6 @@ type AccountingError struct{ Err error }
 
 func (err *AccountingError) Error() string { return "记录模型用量失败：" + err.Err.Error() }
 func (err *AccountingError) Unwrap() error { return err.Err }
-
-type sentenceError struct{ error }
-
-func (err sentenceError) Unwrap() error { return err.error }
 
 func waitRetry(ctx context.Context, delay time.Duration) error {
 	timer := time.NewTimer(delay)

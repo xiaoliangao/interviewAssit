@@ -8,6 +8,7 @@ var kindLabels = map[string]string{
 	backupKind:     "备份",
 	"jobs.collect": "采集岗位",
 	// 第 8 步：岗位库、打分、联网（种类名见 internal/jobs、internal/web）
+	"inbound.boss":   "收取 BOSS 消息并检查回复",
 	"jobs.check":     "检查岗位是否过期",
 	"rank.score":     "给岗位打分",
 	"web.job_search": "联网搜岗位",

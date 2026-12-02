@@ -188,6 +188,14 @@ func (s *Service) ContinueWithName(ctx context.Context, id int64, name string) e
 	if name == "" {
 		return errors.New("请填写姓名")
 	}
+	return s.requeueSplit(ctx, id, name)
+}
+
+func (s *Service) Retry(ctx context.Context, id int64) error {
+	return s.requeueSplit(ctx, id, "")
+}
+
+func (s *Service) requeueSplit(ctx context.Context, id int64, name string) error {
 	return s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
 		q := sqlitegen.New(tx)
 		row, err := importByID(ctx, q, id)
@@ -198,30 +206,49 @@ func (s *Service) ContinueWithName(ctx context.Context, id int64, name string) e
 		if err != nil {
 			return nil, err
 		}
-		if row.Status != "failed" || !d.NeedsName {
-			return nil, errors.New("这份导入当前无需补填姓名")
+		if row.Status != "failed" {
+			return nil, errors.New("只有切分失败的导入可以重试")
 		}
-		text, err := s.readOriginal(row)
-		if err != nil {
-			return nil, err
-		}
-		values, err := s.deps.Registry.ValuesTx(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
+		params := splitParams{ImportID: id}
 		changes := []store.Change{{Table: "imports", ID: id}}
-		if strings.TrimSpace(values["profile.name"]) == "" {
-			if err := s.deps.Registry.PutTx(ctx, tx, "profile.name", name, "manual"); err != nil {
+		switch {
+		case name != "":
+			if !d.NeedsName {
+				return nil, errors.New("这份导入当前无需补填姓名")
+			}
+			text, err := s.readOriginal(row)
+			if err != nil {
 				return nil, err
 			}
-			changes = append(changes, store.Change{Table: "registry_fields"})
+			params.NameBytes = findNameBytes(text, name)
+			values, err := s.deps.Registry.ValuesTx(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			if strings.TrimSpace(values["profile.name"]) == "" {
+				if err := s.deps.Registry.PutTx(ctx, tx, "profile.name", name, "manual"); err != nil {
+					return nil, err
+				}
+				changes = append(changes, store.Change{Table: "registry_fields"})
+			}
+		case d.NeedsName:
+			return nil, errNeedsName
+		case d.SplitTaskID != 0:
+			// 补填的姓名可能与当前登记不同，重试仍须沿用原来的脱敏位置。
+			var previous splitParams
+			prev, err := q.TaskByID(ctx, d.SplitTaskID)
+			if err != nil || prev.Kind != SplitKind || json.Unmarshal([]byte(prev.Params), &previous) != nil || previous.ImportID != id {
+				return nil, errors.New("无法读取上次切分的脱敏位置")
+			}
+			params.NameBytes = previous.NameBytes
 		}
 		// 事务里的状态检查保证只续跑一次，避免复用已经结束的首次切分任务。
-		task, err := s.enqueueSplit(ctx, tx, splitParams{ImportID: id, NameBytes: findNameBytes(text, name)}, "")
+		task, err := s.enqueueSplit(ctx, tx, params, "")
 		if err != nil {
 			return nil, err
 		}
 		d.NeedsName, d.SplitTaskID = false, task.ID
+		d.Dropped = 0
 		err = saveDraft(ctx, q, id, d, "reading", "", s.deps.Now().UnixMilli())
 		return append(changes, store.Change{Table: "tasks", ID: task.ID}), err
 	})

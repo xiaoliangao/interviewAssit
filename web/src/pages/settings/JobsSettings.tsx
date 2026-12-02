@@ -1,4 +1,5 @@
-// 设置 · 岗位与打分（JOB-03、08、16）：每天几点采集、BOSS 每天最多读几页、BOSS 搜索条件、校招官网清单、打分权重。
+// 设置 · 岗位与打分（JOB-03、08、16）：立即采集、定时采集开关（12-02 默认关，用户要手动触发）、BOSS 每天最多读几个岗位（12-02 改按岗位计：只有打开岗位详情才算，翻列表、打招呼的页面不算）、BOSS 搜索条件、校招官网清单、打分权重。
+// 12-02：加「校招信息源」：你订阅的 RSS / Atom（主要是自建仓库 campus-feed 发布的 feed.xml，带校招字段），每 6 小时检查一次，新条目进「岗位 · 校招」。
 // 权重改了由打分重算全部未归档岗位，每次新增一行、留历史。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
@@ -8,7 +9,8 @@ import { Section } from "@/components/section";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { type DimensionDef, Jobs, type Query } from "@/mygo";
+import { Switch } from "@/components/switch";
+import { type DimensionDef, Feeds, Jobs, type Query } from "@/mygo";
 import { jobTypeLabel, message } from "@/pages/profile/catalog";
 
 export function JobsSettings() {
@@ -21,6 +23,7 @@ export function JobsSettings() {
       <Queries onError={setError} />
       <Weights onError={setError} />
       <Sites onError={setError} />
+      <FeedSources onError={setError} />
     </div>
   );
 }
@@ -55,18 +58,8 @@ function Collect({ onError }: Props) {
   return (
     <Section title="采集">
       <div className="mt-3 grid grid-cols-[112px_1fr] items-center gap-x-3 gap-y-3">
-        <span className="text-t2">每天</span>
-        <span className="flex items-center gap-2">
-          <Input
-            inputMode="numeric"
-            aria-label="采集时间"
-            className="num w-20"
-            defaultValue={s.schedule.time}
-            onBlur={(e) =>
-              e.target.value !== s.schedule.time &&
-              run(() => Jobs.setCollectTime(e.target.value))
-            }
-          />
+        <span className="text-t2">采集</span>
+        <span className="flex items-center gap-3">
           <Button
             variant="secondary"
             disabled={started}
@@ -76,20 +69,47 @@ function Collect({ onError }: Props) {
           >
             {started ? "已开始采集" : "立即采集"}
           </Button>
+          <span className="text-t2">采完直接更新岗位库里的描述、薪资和打分</span>
         </span>
-        <span className="text-t2">BOSS 每天最多</span>
+        <span className="text-t2">定时采集</span>
+        <span className="flex items-center gap-3">
+          <Switch
+            label="定时采集"
+            checked={s.schedule_enabled}
+            onChange={(on) => run(() => Jobs.setCollectSchedule({ enabled: on, time: s.schedule_time }))}
+          />
+          {s.schedule_enabled ? (
+            <>
+              <span className="text-t2">每天</span>
+              <Input
+                key={s.schedule_time}
+                inputMode="numeric"
+                aria-label="采集时间"
+                className="num w-20"
+                defaultValue={s.schedule_time}
+                onBlur={(e) =>
+                  e.target.value !== s.schedule_time &&
+                  run(() => Jobs.setCollectSchedule({ enabled: true, time: e.target.value }))
+                }
+              />
+            </>
+          ) : (
+            <span className="text-t2">关着，只在点「立即采集」时采</span>
+          )}
+        </span>
+        <span className="text-t2">BOSS 每天最多读</span>
         <span className="flex items-center gap-2">
           <Input
             inputMode="numeric"
             className="num w-20"
-            defaultValue={String(s.daily_pages)}
+            defaultValue={String(s.daily_jobs)}
             onBlur={(e) => {
               const n = Number(e.target.value);
-              if (Number.isInteger(n) && n > 0 && n !== s.daily_pages)
-                run(() => Jobs.setDailyPages(n));
+              if (Number.isInteger(n) && n > 0 && n !== s.daily_jobs)
+                run(() => Jobs.setDailyJobs(n));
             }}
           />
-          <span className="text-t2">页</span>
+          <span className="text-t2">个岗位</span>
         </span>
       </div>
     </Section>
@@ -325,6 +345,88 @@ function Sites({ onError }: Props) {
           variant="secondary"
           disabled={!name.trim() || !url.trim()}
         >
+          添加
+        </Button>
+      </form>
+    </Section>
+  );
+}
+
+const ago = (ms: number) => {
+  if (!ms) return "还没检查过";
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, "0");
+  const hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${d.toDateString() === new Date().toDateString() ? "今天" : `${p(d.getMonth() + 1)}-${p(d.getDate())}`} ${hm} 检查`;
+};
+
+function FeedSources({ onError }: Props) {
+  const sources = useQuery({
+    queryKey: ["feed-sources"],
+    queryFn: () => Feeds.sources(),
+    meta: { tables: ["feed_sources"] },
+  });
+  const run = useRun(onError, [["feed-sources"]]);
+  const [url, setUrl] = useState("");
+  const [checking, setChecking] = useState(false);
+  const list = sources.data ?? [];
+  return (
+    <Section
+      title="校招信息源"
+      aside={
+        <Button
+          variant="text"
+          className="h-7"
+          disabled={checking}
+          onClick={async () => {
+            if (await run(() => Feeds.checkNow())) setChecking(true);
+          }}
+        >
+          {checking ? "已开始检查" : "立即检查"}
+        </Button>
+      }
+    >
+      <div className="mt-2 flex flex-col">
+        {list.map((s) => (
+          <div key={s.id} className="group flex min-h-11 items-center gap-3 py-1">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{s.name || s.url}</span>
+              <span className={s.last_error ? "block truncate text-xs text-seal" : "block truncate text-xs text-t2"}>
+                {s.last_error || [s.url.replace(/^https?:\/\//, ""), ago(s.checked_at)].join(" · ")}
+              </span>
+            </span>
+            <Button
+              variant="icon"
+              aria-label={`移除${s.name || s.url}`}
+              className="size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              onClick={() => run(() => Feeds.removeSource(s.id))}
+            >
+              <X />
+            </Button>
+            <Switch
+              checked={s.enabled}
+              label={`${s.enabled ? "停用" : "启用"}${s.name || s.url}`}
+              onChange={(on) => run(() => Feeds.setEnabled(s.id, on))}
+            />
+          </div>
+        ))}
+      </div>
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!url.trim()) return;
+          if (await run(() => Feeds.addSource(url.trim()))) setUrl("");
+        }}
+      >
+        <Input
+          className="flex-1"
+          value={url}
+          placeholder="RSS 或 Atom 地址"
+          aria-label="RSS 或 Atom 地址"
+          onChange={(e) => setUrl(e.target.value)}
+        />
+        <Button type="submit" variant="secondary" disabled={!url.trim()}>
           添加
         </Button>
       </form>

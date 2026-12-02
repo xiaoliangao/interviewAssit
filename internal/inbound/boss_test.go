@@ -61,7 +61,8 @@ func TestBossPollKeepsLegacyOutgoingAndMarksPeerRead(t *testing.T) {
 				return nil, err
 			}
 		}
-		return nil, nil
+		_, err := tx.ExecContext(ctx, "UPDATE messages SET received_at=?", now.UnixMilli())
+		return nil, err
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -142,6 +143,19 @@ func TestBossPollKeepsLegacyOutgoingAndMarksPeerRead(t *testing.T) {
 	}
 }
 
+func seedRecentBossJob(t *testing.T, db *store.DB, now time.Time) {
+	t.Helper()
+	if err := db.Write(t.Context(), func(tx *sql.Tx) ([]store.Change, error) {
+		if _, err := tx.Exec("INSERT INTO companies(id,name,updated_at) VALUES(1,'示例公司',1)"); err != nil {
+			return nil, err
+		}
+		_, err := tx.Exec("INSERT INTO jobs(platform,external_id,company_id,title,dedupe_key,fetched_at,created_at,updated_at,greeted_at,reply_state) VALUES('boss','fixture-job',1,'开发','fixture',1,1,1,?,'waiting')", now.UnixMilli())
+		return nil, err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPeriodicCollectionRequiresAccountOrBossHistory(t *testing.T) {
 	ctx := t.Context()
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
@@ -190,6 +204,9 @@ func TestPeriodicCollectionRequiresAccountOrBossHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.schedule(ctx, bossTask, "boss")
+	check(false)
+	seedRecentBossJob(t, db, now)
+	s.schedule(ctx, bossTask, "boss")
 	check(true)
 	if fixture.opened != 1 {
 		t.Fatalf("第 9 步会话应允许轮询，打开次数 %d", fixture.opened)
@@ -237,9 +254,7 @@ func TestBossTaskStopsAfterCancel(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = db.Close() })
-			if err := db.PutSetting(ctx, "outreach.draft:fixture", []byte(`{"thread":{"key":"fixture"}}`)); err != nil {
-				t.Fatal(err)
-			}
+			seedRecentBossJob(t, db, time.Now())
 			queue := tasks.New(db, tasks.Options{Probe: func(context.Context) bool { return true }})
 			queue.SetPlatformInterval("boss", 0)
 			started := make(chan struct{})

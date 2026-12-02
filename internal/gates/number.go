@@ -20,10 +20,11 @@ type number struct {
 }
 
 const hanNumberChars = "零〇○一二两三四五六七八九十百千万亿"
+const countClassifiers = "个套次份种项名位条段些款门轮版点家块类人台笔张篇页组批路列"
 
 var magnitudePattern = regexp.MustCompile(`(?:百分之\s*)?[-+−]?(?:[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?|[` + hanNumberChars + `]+(?:点[零〇○一二两三四五六七八九]+)?)`)
 var scalePattern = regexp.MustCompile(`(?i)^\s*(?:亿|万|千|[kmbw])`)
-var unitPattern = regexp.MustCompile(`(?i)^\s*(?:个百分点|个基点|毫秒|微秒|纳秒|分钟|小时|秒钟|秒|周|个月|年|天|次/秒|请求/秒|笔/秒|rps|qps|tps|(?-i:[kKmMgGtT]i?B|B)|bytes?|ms|us|µs|μs|ns|min|s|h|%|‰)`)
+var unitPattern = regexp.MustCompile(`(?i)^\s*(?:个百分点|个基点|倍|成|毫秒|微秒|纳秒|分钟|个小时|小时|秒钟|秒|周|个月|年|天|次/秒|请求/秒|笔/秒|rps|qps|tps|(?-i:[kKmMgGtT]i?B|B)|bytes?|ms|us|µs|μs|ns|min|s|h|%|‰)`)
 var pairLink = regexp.MustCompile(`^(?:到|至|→|->|—|[-~～–]|降至|降到|降为|降低至|降低到|下降到|下降至|缩短到|缩短至|减至|减到|提升至|提升到|提升为|提高到|提高至|增至|增到|增加到|增加至|升至|升到|变成|变为|优化至|优化到)$`)
 var percentDirection = regexp.MustCompile(`(降低|下降|减少|缩短|下降幅度|降幅|节省|压缩|降|提升|提高|上涨|增长|增加|增幅|改善|多|少|增|缩减)\s*(?:了\s*)?(?:约|近|大约|达|达到了|达到|为)?\s*$`)
 var remainingRatio = regexp.MustCompile(`(?:为|是|占|到|降到|降至|变为|缩短至|提升至)\s*(?:原来|原先|过去|原有)(?:的)?\s*$`)
@@ -38,6 +39,13 @@ func findNumbers(text string, fields []contact, tech []techTerm) []number {
 		}
 		raw := text[s.start:s.end]
 		before, _ := utf8.DecodeLastRuneInString(text[:s.start])
+		// 「唯一一个」「统一两套」的词尾和后面的计数会被扫描成连续数词。
+		if rest, ok := strings.CutPrefix(raw, "一"); ok && strings.ContainsRune("统唯", before) {
+			if next, _ := nextRune(rest); hanDigit(next) >= 0 {
+				raw = rest
+				s.start += len("一")
+			}
+		}
 		if before >= '0' && before <= '9' && strings.HasPrefix(raw, "-") {
 			raw = raw[1:]
 			s.start++
@@ -60,8 +68,11 @@ func findNumbers(text string, fields []contact, tech []techTerm) []number {
 		unit := ""
 		if fraction {
 			unit = "%"
-		}
-		if suffix := unitSuffix(after); suffix != "" && !fraction {
+		} else if raw == "一" && strings.HasPrefix(after, "半") {
+			value, unit = 50, "%"
+			s.end += len("半")
+			after = text[s.end:]
+		} else if suffix := unitSuffix(after); suffix != "" {
 			unit = strings.ToLower(strings.TrimSpace(suffix))
 			s.end += len(suffix)
 			after = after[len(suffix):]
@@ -105,6 +116,13 @@ func looksNumeric(text string, s span, raw, unit, after string) bool {
 		// P95、SDK2.0 等标识的数字部分不单独解释。
 		return !wordRune(before) && !(before == '.' && s.start > 1 && wordRune(rune(text[s.start-2]))) &&
 			!startsWithAny(after, "th", "rd", "nd")
+	}
+	if raw == "一两" && unit == "" && strings.ContainsRune(countClassifiers, tail) {
+		return false
+	}
+	if raw == "一" && (before == '第' || strings.HasPrefix(text[s.start:], "一成不变") ||
+		unit == "" && (strings.ContainsRune("统唯", before) || startsWithAny(after, "起", "直", "定", "致", "样", "般", "些"))) {
+		return false
 	}
 	if unit != "" || len([]rune(raw)) > 1 || strings.ContainsRune("十百千万亿", last) {
 		return true
@@ -214,7 +232,7 @@ func normalizeUnit(value float64, unit string) (float64, string) {
 		return value, "seconds"
 	case "分钟", "min":
 		return value * 60, "seconds"
-	case "小时", "h":
+	case "个小时", "小时", "h":
 		return value * 3600, "seconds"
 	case "天":
 		return value * 86400, "seconds"
@@ -224,6 +242,8 @@ func normalizeUnit(value float64, unit string) (float64, string) {
 		return value, "qps"
 	case "笔/秒":
 		return value, "tps"
+	case "成":
+		return value * 10, "%"
 	case "‰":
 		return value / 10, "%"
 	case "个基点":
@@ -268,6 +288,12 @@ func checkNumbers(d document, sources []source, fields []contact, tech []techTer
 	}
 	var findings []apply.Finding
 	for _, candidate := range findNumbers(d.text, fields, tech) {
+		// 「一个系统」在正文中不用标；来源里的「两套索引」仍可支持「2套索引」。
+		token := d.text[candidate.start:candidate.end]
+		tail, _ := nextRune(d.text[candidate.end:])
+		if (token == "一" || token == "两") && strings.ContainsRune(countClassifiers, tail) {
+			continue
+		}
 		var matching []metricAnchor
 		for _, src := range prior {
 			for i, original := range src.numbers {

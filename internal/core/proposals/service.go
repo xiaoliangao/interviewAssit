@@ -135,34 +135,9 @@ func decodeProposal(row sqlitegen.Proposal) (Proposal, storedItems, error) {
 }
 
 func (s *Service) Create(ctx context.Context, d Draft) (int64, error) {
-	if strings.TrimSpace(d.Kind) == "" || strings.TrimSpace(d.Title) == "" {
-		return 0, errors.New("确认卡片需要种类和标题")
-	}
-	switch d.Source {
-	case FromConversation, FromTask:
-		if d.SourceID <= 0 {
-			return 0, errors.New("确认卡片需要来源编号")
-		}
-	case FromSystem:
-	default:
-		return 0, errors.New("确认卡片来源无效")
-	}
-	items := storedItems{DedupeKey: d.DedupeKey, Items: make([]Item, 0, len(d.Items))}
-	for _, item := range d.Items {
-		if len(item.Payload) == 0 {
-			item.Payload = json.RawMessage("null")
-		}
-		items.Items = append(items.Items, Item{
-			Summary: item.Summary, Payload: item.Payload, Checked: true,
-			Target: item.Target, TargetUpdatedAt: item.TargetUpdatedAt,
-		})
-	}
-	if len(items.Items) == 0 && !isSystem(d.Kind, d.Source) {
-		return 0, errors.New("确认卡片需要至少一个条目")
-	}
-	raw, err := json.Marshal(items)
+	raw, err := prepareDraft(d)
 	if err != nil {
-		return 0, fmt.Errorf("确认卡片条目无效：%w", err)
+		return 0, err
 	}
 	var id int64
 	var expired []Proposal
@@ -188,7 +163,7 @@ func (s *Service) Create(ctx context.Context, d Draft) (int64, error) {
 						return nil, errors.New("该去重键已有不同种类的待处理卡片")
 					}
 					row, err := q.RefreshPendingProposal(ctx, sqlitegen.RefreshPendingProposalParams{
-						ID: old.ID, Title: d.Title, Items: string(raw), ExpiresAt: expiresAt,
+						ID: old.ID, Title: d.Title, Items: raw, ExpiresAt: expiresAt,
 						NowMs: max(old.UpdatedAt+1, now.UnixMilli()),
 					})
 					id = row.ID
@@ -204,10 +179,7 @@ func (s *Service) Create(ctx context.Context, d Draft) (int64, error) {
 				return nil, err
 			}
 		}
-		row, err := q.InsertProposal(ctx, sqlitegen.InsertProposalParams{
-			Kind: d.Kind, Title: d.Title, Items: string(raw), Source: string(d.Source),
-			SourceID: sql.NullInt64{Int64: d.SourceID, Valid: d.SourceID != 0}, ExpiresAt: expiresAt, NowMs: now.UnixMilli(),
-		})
+		row, err := insertDraft(ctx, q, d, raw, expiresAt, now)
 		id = row.ID
 		return append(changes, proposalChange(id)), err
 	})
@@ -215,6 +187,60 @@ func (s *Service) Create(ctx context.Context, d Draft) (int64, error) {
 		return 0, err
 	}
 	return id, s.notifyAll(ctx, expired)
+}
+
+func prepareDraft(d Draft) (string, error) {
+	if strings.TrimSpace(d.Kind) == "" || strings.TrimSpace(d.Title) == "" {
+		return "", errors.New("确认卡片需要种类和标题")
+	}
+	switch d.Source {
+	case FromConversation, FromTask:
+		if d.SourceID <= 0 {
+			return "", errors.New("确认卡片需要来源编号")
+		}
+	case FromSystem:
+	default:
+		return "", errors.New("确认卡片来源无效")
+	}
+	items := storedItems{DedupeKey: d.DedupeKey, Items: make([]Item, 0, len(d.Items))}
+	for _, item := range d.Items {
+		if len(item.Payload) == 0 {
+			item.Payload = json.RawMessage("null")
+		}
+		items.Items = append(items.Items, Item{
+			Summary: item.Summary, Payload: item.Payload, Checked: true,
+			Target: item.Target, TargetUpdatedAt: item.TargetUpdatedAt,
+		})
+	}
+	if len(items.Items) == 0 && !isSystem(d.Kind, d.Source) {
+		return "", errors.New("确认卡片需要至少一个条目")
+	}
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return "", fmt.Errorf("确认卡片条目无效：%w", err)
+	}
+	return string(raw), nil
+}
+
+func insertDraft(ctx context.Context, q *sqlitegen.Queries, d Draft, raw string, expiresAt sql.NullInt64, now time.Time) (sqlitegen.Proposal, error) {
+	return q.InsertProposal(ctx, sqlitegen.InsertProposalParams{
+		Kind: d.Kind, Title: d.Title, Items: raw, Source: string(d.Source),
+		SourceID: sql.NullInt64{Int64: d.SourceID, Valid: d.SourceID != 0}, ExpiresAt: expiresAt, NowMs: now.UnixMilli(),
+	})
+}
+
+// CreateTaskTx 用于业务行与确认卡片必须一起提交、业务行本身已记录出卡版本的任务。
+func (s *Service) CreateTaskTx(ctx context.Context, tx *sql.Tx, d Draft) (int64, error) {
+	if d.Source != FromTask || d.DedupeKey != "" {
+		return 0, errors.New("事务内出卡须由任务按业务记录去重")
+	}
+	raw, err := prepareDraft(d)
+	if err != nil {
+		return 0, err
+	}
+	now := s.now()
+	row, err := insertDraft(ctx, sqlitegen.New(tx), d, raw, s.expiration(d, now), now)
+	return row.ID, err
 }
 
 func (s *Service) Get(ctx context.Context, id int64) (Proposal, error) {

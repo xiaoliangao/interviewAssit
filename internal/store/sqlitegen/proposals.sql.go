@@ -242,6 +242,7 @@ SELECT updated_at FROM (
   UNION ALL SELECT updated_at FROM claims WHERE ?1 = 'claims' AND claims.id = CAST(?2 AS TEXT)
   UNION ALL SELECT updated_at FROM companies WHERE ?1 = 'companies' AND companies.id = CAST(?2 AS TEXT)
   UNION ALL SELECT updated_at FROM experiences WHERE ?1 = 'experiences' AND experiences.id = CAST(?2 AS TEXT)
+  UNION ALL SELECT updated_at FROM feed_posts WHERE ?1 = 'feed_posts' AND feed_posts.id = CAST(?2 AS TEXT)
   UNION ALL SELECT updated_at FROM interviews WHERE ?1 = 'interviews' AND interviews.id = CAST(?2 AS TEXT)
   UNION ALL SELECT updated_at FROM jobs WHERE ?1 = 'jobs' AND jobs.id = CAST(?2 AS TEXT)
   UNION ALL SELECT updated_at FROM memories WHERE ?1 = 'memories' AND memories.id = CAST(?2 AS TEXT)

@@ -317,7 +317,7 @@ func TestDailyCheckAndArchive(t *testing.T) {
 		return CheckOK, nil
 	}))
 	ids := map[string]int64{}
-	kinds := []string{"deadline", "page-deadline", "closed", "offline", "error", "stale", "starred", "applied", "touched", "boundary"}
+	kinds := []string{"deadline", "page-deadline", "closed", "offline", "error", "stale", "starred", "applied", "touched", "boundary", "archived-greeting", "closed-application"}
 	var postings []Posting
 	for _, label := range kinds {
 		p := samplePosting(label, "后端开发："+label)
@@ -333,6 +333,10 @@ func TestDailyCheckAndArchive(t *testing.T) {
 	}
 	writeTestSQL(t, s.db, "INSERT INTO targets (id,name,job_type,created_at,updated_at) VALUES (1,'例一','campus',0,0)")
 	writeTestSQL(t, s.db, "INSERT INTO applications (job_id,target_id,channel,status,created_at,updated_at) VALUES (?,1,'manual','applied',0,0)", ids["applied"])
+	writeTestSQL(t, s.db, "INSERT INTO applications (job_id,target_id,channel,status,created_at,updated_at) VALUES (?,1,'manual','draft',0,0)", ids["page-deadline"])
+	writeTestSQL(t, s.db, "INSERT INTO applications (job_id,target_id,channel,status,created_at,updated_at) VALUES (?,1,'manual','closed',0,0)", ids["closed-application"])
+	writeTestSQL(t, s.db, "UPDATE jobs SET greeted_at=? WHERE id IN (?,?,?,?)", now.UnixMilli(), ids["closed"], ids["offline"], ids["error"], ids["archived-greeting"])
+	writeTestSQL(t, s.db, "UPDATE jobs SET status='archived' WHERE id=?", ids["archived-greeting"])
 	must(t, s.StarJob(ctx, ids["starred"]))
 	*now = now.AddDate(0, 0, 31)
 	must(t, s.Touch(ctx, ids["offline"]))
@@ -349,12 +353,14 @@ func TestDailyCheckAndArchive(t *testing.T) {
 		{"page-deadline", "expired", "deadline", 1},
 		{"closed", "expired", "closed", 1},
 		{"offline", "open", "unreachable", 1},
-		{"error", "open", "unreachable", 1},
-		{"stale", "archived", "ok", 1},
+		{"error", "open", "", 1},
+		{"stale", "archived", "", 0},
 		{"starred", "open", "ok", 1},
-		{"applied", "open", "", 0},
-		{"touched", "open", "ok", 1},
-		{"boundary", "open", "ok", 1},
+		{"applied", "open", "ok", 1},
+		{"touched", "open", "", 0},
+		{"boundary", "open", "", 0},
+		{"archived-greeting", "archived", "", 0},
+		{"closed-application", "archived", "", 0},
 	} {
 		var status string
 		var check sql.NullString
@@ -378,7 +384,7 @@ func TestDailyCheckAndArchive(t *testing.T) {
 	must(t, s.StarJob(ctx, ids["applied"]))
 	*now = now.AddDate(0, 0, 1)
 	must(t, s.dailyCheck(ctx, tasks.Task{ID: 18}))
-	if calls["starred"] != 2 || calls["applied"] != 1 || calls["offline"] != 3 {
+	if calls["starred"] != 2 || calls["applied"] != 2 || calls["offline"] != 3 {
 		t.Fatalf("次日检查：%v", calls)
 	}
 	applied, err := s.Get(ctx, ids["applied"])
@@ -395,7 +401,7 @@ func TestSchedulesAndCollectNow(t *testing.T) {
 	must(t, s.EnsureSchedules(ctx))
 	before, err := s.CollectSchedule(ctx)
 	must(t, err)
-	if before.Time != "08:00" || !before.Enabled {
+	if before.Time != "08:00" || before.Enabled {
 		t.Fatal(before)
 	}
 	id, err := s.CollectNow(ctx)
@@ -406,7 +412,14 @@ func TestSchedulesAndCollectNow(t *testing.T) {
 		t.Fatal(task)
 	}
 	must(t, s.SetCollectTime(ctx, "10:15"))
-	must(t, s.queue.SetScheduleEnabled(ctx, before.ID, false))
+	must(t, s.SetCollectSchedule(ctx, CollectScheduleInput{Time: "10:15", Enabled: true}))
+	must(t, s.EnsureSchedules(ctx))
+	enabled, err := s.CollectSchedule(ctx)
+	must(t, err)
+	if !enabled.Enabled {
+		t.Fatal("重启后定时被关闭")
+	}
+	must(t, s.SetCollectSchedule(ctx, CollectScheduleInput{Time: "10:15", Enabled: false}))
 	must(t, s.EnsureSchedules(ctx))
 	after, err := s.CollectSchedule(ctx)
 	must(t, err)
@@ -424,8 +437,14 @@ func TestSchedulesAndCollectNow(t *testing.T) {
 	if count != 2 {
 		t.Fatal(count)
 	}
-	readTestSQL(t, s.db, "SELECT count(*), min(next_run_at) FROM tasks WHERE kind='jobs.check' AND schedule_id IS NOT NULL", nil, &count, &due)
-	if count != 1 || due != now.UnixMilli() {
+	*now = now.Add(2 * time.Hour)
+	must(t, s.queue.Tick(ctx))
+	readTestSQL(t, s.db, "SELECT count(*) FROM tasks WHERE kind='jobs.collect' AND schedule_id IS NOT NULL", nil, &count)
+	if count != 0 {
+		t.Fatal("关闭的采集定时被排入队列")
+	}
+	readTestSQL(t, s.db, "SELECT count(*), min(next_run_at) FROM tasks WHERE kind='jobs.check'  AND schedule_id IS NOT NULL", nil, &count, &due)
+	if count != 1 || due != now.Add(-2*time.Hour).UnixMilli() {
 		t.Fatalf("检查规则触发 %d 次，时间 %d", count, due)
 	}
 }
@@ -516,6 +535,37 @@ func TestManualWithoutLink(t *testing.T) {
 	}
 }
 
+func TestSummaryAddsMissingSalaryRawToStoredDetail(t *testing.T) {
+	ctx, s, _ := testService(t, nil)
+	p := samplePosting("fixture-job", "后端开发")
+	p.Platform, p.Fields = PlatformBOSS, &JDFields{Degree: "本科"}
+	first, err := s.Upsert(ctx, []Posting{p})
+	must(t, err)
+	p.Detail, p.JD, p.Fields = Summary, "", &JDFields{SalaryRaw: " \uE032K\n"}
+	_, err = s.Upsert(ctx, []Posting{p})
+	must(t, err)
+	var raw, degree, detail string
+	readTestSQL(t, s.db, `SELECT json_extract(page_fields,'$.salary_raw'), json_extract(page_fields,'$.degree'), detail
+		FROM jobs WHERE id=?`, []any{first.Added[0]}, &raw, &degree, &detail)
+	if raw != p.Fields.SalaryRaw || degree != "本科" || detail != string(Full) {
+		t.Fatalf("原文 %q，学历 %s，详情 %s", raw, degree, detail)
+	}
+	p.Detail, p.Fields = Full, &JDFields{Degree: degree}
+	for _, tc := range []struct {
+		salary  *Range
+		wantRaw string
+	}{{nil, raw}, {&Range{Min: 15, Max: 25}, ""}} {
+		p.Fields.Salary = tc.salary
+		_, err := s.Upsert(ctx, []Posting{p})
+		must(t, err)
+		var stored string
+		readTestSQL(t, s.db, `SELECT coalesce(json_extract(page_fields,'$.salary_raw'),'') FROM jobs WHERE id=?`, []any{first.Added[0]}, &stored)
+		if stored != tc.wantRaw {
+			t.Fatalf("重读后原文 %q，期望 %q", stored, tc.wantRaw)
+		}
+	}
+}
+
 func TestPageFieldsKeepParsedJDOnUnchangedCollection(t *testing.T) {
 	ctx, s, _ := testService(t, nil)
 	p := samplePosting("page", "后端开发")
@@ -578,5 +628,36 @@ func TestPageFieldsKeepParsedJDOnUnchangedCollection(t *testing.T) {
 	readTestSQL(t, s.db, "SELECT count(*) FROM tasks WHERE kind='rank.score'", nil, &ranks)
 	if ranks != 5 {
 		t.Fatalf("确认状态有变化后打分 %d 次", ranks)
+	}
+}
+
+func TestListSalarySurvivesDetailRefresh(t *testing.T) {
+	ctx, s, _ := testService(t, nil)
+	p := samplePosting("salary-font", "示例岗位")
+	p.Platform, p.Fields = PlatformBOSS, &JDFields{Degree: "本科"}
+	batch, err := s.Upsert(ctx, []Posting{p})
+	must(t, err)
+	font := "kanzhun-Regular"
+	const raw = "\uE032\uE036K"
+	for _, tc := range []struct {
+		detail Detail
+		fields *JDFields
+		font   *string
+		want   float64
+	}{
+		{Summary, &JDFields{SalaryRaw: raw, Salary: &Range{Min: 15, Max: 15}}, &font, 15},
+		{Full, &JDFields{Degree: "本科", Salary: &Range{Min: 20, Max: 20}}, nil, 20},
+		{Summary, &JDFields{SalaryRaw: raw, Salary: &Range{Min: 15, Max: 15}}, &font, 20},
+	} {
+		p.Detail, p.Fields, p.SalaryFont = tc.detail, tc.fields, tc.font
+		_, err := s.Upsert(ctx, []Posting{p})
+		must(t, err)
+		var amount float64
+		var gotRaw, gotFont, degree string
+		readTestSQL(t, s.db, `SELECT json_extract(page_fields,'$.salary.min'),json_extract(page_fields,'$.salary_raw'),
+            json_extract(page_fields,'$.salary_font'),json_extract(page_fields,'$.degree') FROM jobs WHERE id=?`, []any{batch.Added[0]}, &amount, &gotRaw, &gotFont, &degree)
+		if amount != tc.want || gotRaw != raw || gotFont != font || degree != "本科" {
+			t.Fatal(amount, gotRaw, gotFont, degree)
+		}
 	}
 }

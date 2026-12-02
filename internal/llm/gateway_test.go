@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -163,6 +166,9 @@ func TestGatewayProviderErrorsAndCanceledUsage(t *testing.T) {
 	}{
 		{"invalid key", &llm.ProviderError{Kind: llm.ErrorKey, Status: 401}, false},
 		{"balance", &llm.ProviderError{Kind: llm.ErrorBalance, Status: 402}, false},
+		{"transport after sentence", &llm.ProviderError{Kind: llm.ErrorTransport}, false},
+		{"service after sentence", &llm.ProviderError{Kind: llm.ErrorService, Status: 503}, false},
+		{"rate limit after sentence", &llm.ProviderError{Kind: llm.ErrorRateLimit, Status: 429}, false},
 		{"truncated", &llm.IncompleteOutputError{Reason: "length"}, false},
 		{"canceled", nil, true},
 	} {
@@ -217,6 +223,76 @@ func TestGatewayProviderErrorsAndCanceledUsage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestGatewayTransportRetry(t *testing.T) {
+	disconnected := faux.Step{Err: &llm.ProviderError{Kind: llm.ErrorTransport}}
+	success := faux.Step{Deltas: []string{"完成"}}
+	for _, tc := range []struct {
+		name    string
+		steps   []faux.Step
+		noRetry bool
+		wantErr bool
+	}{
+		{"第三次成功", []faux.Step{disconnected, disconnected, success}, false, false},
+		{"三次均失败", []faux.Step{disconnected, disconnected, disconnected}, false, true},
+		{"只尝试一次", []faux.Step{disconnected}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := faux.New(tc.steps...)
+			g := llm.Gateway{
+				Routing:   llm.Routing{Main: llm.ModelRef{Provider: "faux", Model: "test"}},
+				Providers: map[string]llm.Provider{"faux": p}, RetryBase: time.Millisecond,
+			}
+			answer, err := g.Call(t.Context(), llm.CallRequest{Task: llm.TaskAssistant, NoRetry: tc.noRetry})
+			if answer.Attempt != len(tc.steps) || len(p.Requests()) != len(tc.steps) {
+				t.Fatalf("尝试 %d 次，调用 %d 次", answer.Attempt, len(p.Requests()))
+			}
+			var cause *llm.ProviderError
+			if tc.wantErr {
+				if !errors.As(err, &cause) || cause.Kind != llm.ErrorTransport {
+					t.Fatalf("连接错误 = %v", err)
+				}
+			} else if err != nil || answer.Text() != "完成" {
+				t.Fatalf("回答 = %q，错误 = %v", answer.Text(), err)
+			}
+		})
+	}
+}
+
+func TestGatewayTransportAtHTTPBoundary(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+		}
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_ = conn.Close()
+	}))
+	defer server.Close()
+	for _, kind := range []llm.ProviderKind{llm.ProviderOpenAI, llm.ProviderAnthropic} {
+		g := testGateway(t, kind, server)
+		answer, err := g.Call(t.Context(), llm.CallRequest{Task: llm.TaskAssistant})
+		var cause *llm.ProviderError
+		if answer.Attempt != 1 || !errors.As(err, &cause) || cause.Kind != llm.ErrorTransport {
+			t.Errorf("%s 已收到请求并断开，尝试 %d 次，错误 = %v", kind, answer.Attempt, err)
+		}
+	}
+
+	const private = "test-key-1234 canary@example.invalid"
+	server.Client().Transport = &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New(private)
+	}}
+	g := testGateway(t, llm.ProviderOpenAI, server)
+	answer, err := g.Call(t.Context(), llm.CallRequest{Task: llm.TaskAssistant})
+	var cause *llm.ProviderError
+	if answer.Attempt != 3 || !errors.As(err, &cause) || cause.Kind != llm.ErrorTransport ||
+		cause.Cause == "" || strings.Contains(err.Error(), private) {
+		t.Errorf("拨号失败，尝试 %d 次，错误 = %v", answer.Attempt, err)
 	}
 }
 

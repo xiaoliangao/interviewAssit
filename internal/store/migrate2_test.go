@@ -61,3 +61,53 @@ func TestMigration2KeepsClaims(t *testing.T) {
 		t.Fatalf("删要点没有连带删出处：%v %d", err, sources)
 	}
 }
+
+func TestMigration9ResetsOnlyCollectionAndPreservesMarks(t *testing.T) {
+	ctx := t.Context()
+	writer, err := sql.Open("sqlite", sqliteURL(filepath.Join(t.TempDir(), "app.db"), "_pragma=foreign_keys(1)"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	source, _ := fs.Sub(migrations, "migrations")
+	p, err := goose.NewProvider(goose.DialectSQLite3, writer, source, goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 8); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.ExecContext(ctx, `
+        INSERT INTO schedules (rule,task_kind,params,created_at,updated_at) VALUES
+            ('daily 12:30','jobs.collect','{}',1,1),('daily 09:00','jobs.check','{}',1,1);
+        INSERT INTO companies(id,name,updated_at) VALUES(1,'示例公司',1);
+        INSERT INTO jobs(id,platform,external_id,company_id,title,dedupe_key,status,fetched_at,created_at,updated_at) VALUES
+            (1,'boss','archived',1,'岗位','1','archived',1,1,1),(2,'boss','greeted',1,'岗位','2','open',1,1,1);
+        INSERT INTO targets(id,name,job_type,created_at,updated_at) VALUES(1,'方向','social',1,1);
+        INSERT INTO applications(job_id,target_id,channel,status,created_at,updated_at) VALUES(2,1,'boss','greeted',1,2);
+    `); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ sql, want string }{
+		{"SELECT enabled||' '||rule FROM schedules WHERE task_kind='jobs.collect'", "0 daily 12:30"},
+		{"SELECT enabled FROM schedules WHERE task_kind='jobs.check'", "1"},
+		{"SELECT mark FROM job_marks WHERE external_id='archived'", "archived"},
+		{"SELECT reply_state||' '||greeted_at FROM jobs WHERE id=2", "waiting 2"},
+		{"SELECT mark FROM job_marks WHERE external_id='greeted'", "greeted"},
+	} {
+		var got string
+		if err := writer.QueryRowContext(ctx, tc.sql).Scan(&got); err != nil || got != tc.want {
+			t.Fatalf("%s 得到 %q, %v", tc.sql, got, err)
+		}
+	}
+	if _, err := writer.ExecContext(ctx, "UPDATE jobs SET status='open' WHERE id=1; DELETE FROM jobs WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	var mark string
+	if err := writer.QueryRowContext(ctx, "SELECT group_concat(mark) FROM job_marks WHERE external_id='archived'").Scan(&mark); err != nil || mark != "deleted" {
+		t.Fatal(mark, err)
+	}
+}

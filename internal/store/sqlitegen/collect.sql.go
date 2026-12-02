@@ -10,6 +10,113 @@ import (
 	"database/sql"
 )
 
+const collectBOSSBackfill = `-- name: CollectBOSSBackfill :many
+SELECT id, external_id, url, city, job_type, page_fields, deadline, category
+FROM jobs
+WHERE platform = 'boss' AND detail = 'summary' AND status = 'open'
+    AND NOT EXISTS (SELECT 1 FROM job_marks m WHERE m.platform = jobs.platform AND m.external_id = jobs.external_id)
+    AND (deadline IS NULL OR deadline > ?1)
+    AND coalesce(url, '') <> ''
+    AND external_id NOT IN (SELECT value FROM json_each(?2))
+ORDER BY created_at DESC, id DESC
+LIMIT ?3
+`
+
+type CollectBOSSBackfillParams struct {
+	NowMs     sql.NullInt64
+	SearchIds interface{}
+	MaxRows   int64
+}
+
+type CollectBOSSBackfillRow struct {
+	ID         int64
+	ExternalID string
+	Url        sql.NullString
+	City       sql.NullString
+	JobType    sql.NullString
+	PageFields sql.NullString
+	Deadline   sql.NullInt64
+	Category   sql.NullString
+}
+
+func (q *Queries) CollectBOSSBackfill(ctx context.Context, arg CollectBOSSBackfillParams) ([]CollectBOSSBackfillRow, error) {
+	rows, err := q.db.QueryContext(ctx, collectBOSSBackfill, arg.NowMs, arg.SearchIds, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CollectBOSSBackfillRow{}
+	for rows.Next() {
+		var i CollectBOSSBackfillRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ExternalID,
+			&i.Url,
+			&i.City,
+			&i.JobType,
+			&i.PageFields,
+			&i.Deadline,
+			&i.Category,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const collectIsMarked = `-- name: CollectIsMarked :one
+SELECT EXISTS(SELECT 1 FROM job_marks WHERE platform = 'boss' AND external_id = ?)
+`
+
+func (q *Queries) CollectIsMarked(ctx context.Context, externalID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, collectIsMarked, externalID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const collectKnownBOSSJobs = `-- name: CollectKnownBOSSJobs :many
+SELECT external_id, CASE WHEN detail = 'full' AND trim(coalesce(jd_text, ''), char(9,10,13,32)) <> ''
+    THEN 1 ELSE 0 END AS has_full
+FROM jobs
+WHERE platform = 'boss' AND external_id IN (SELECT value FROM json_each(?1))
+`
+
+type CollectKnownBOSSJobsRow struct {
+	ExternalID string
+	HasFull    int64
+}
+
+func (q *Queries) CollectKnownBOSSJobs(ctx context.Context, searchIds interface{}) ([]CollectKnownBOSSJobsRow, error) {
+	rows, err := q.db.QueryContext(ctx, collectKnownBOSSJobs, searchIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CollectKnownBOSSJobsRow{}
+	for rows.Next() {
+		var i CollectKnownBOSSJobsRow
+		if err := rows.Scan(&i.ExternalID, &i.HasFull); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const collectListRule = `-- name: CollectListRule :one
 SELECT coalesce(list_rule, '') AS list_rule FROM site_playbooks WHERE key = ?
 `
@@ -19,6 +126,34 @@ func (q *Queries) CollectListRule(ctx context.Context, key string) (string, erro
 	var list_rule string
 	err := row.Scan(&list_rule)
 	return list_rule, err
+}
+
+const collectMarkedIDs = `-- name: CollectMarkedIDs :many
+SELECT DISTINCT external_id FROM job_marks WHERE platform = 'boss'
+    AND external_id IN (SELECT value FROM json_each(?1))
+`
+
+func (q *Queries) CollectMarkedIDs(ctx context.Context, searchIds interface{}) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, collectMarkedIDs, searchIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var external_id string
+		if err := rows.Scan(&external_id); err != nil {
+			return nil, err
+		}
+		items = append(items, external_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const collectStarredSites = `-- name: CollectStarredSites :many

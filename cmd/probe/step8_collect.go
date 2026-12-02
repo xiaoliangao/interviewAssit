@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -167,14 +168,16 @@ func collectProbe(ctx context.Context, dir string) error {
 		{root + "does-not-exist.html", jobs.CheckClosed},
 		{root + "deadline.html", jobs.CheckDeadline},
 		{root + "feishu-detail.html", jobs.CheckOK},
-		{"http://127.0.0.1:1/unreachable", jobs.CheckUnreachable},
 	} {
 		state, err := s.Check(ctx, jobs.JobRef{Platform: jobs.PlatformOfficial, URL: check.url})
 		if err != nil || state != check.want {
 			return fmt.Errorf("JOB-06 %s：得到 %s，期望 %s：%w", check.url, state, check.want, err)
 		}
 	}
-	fmt.Println("PASS JOB-06 关闭、404、截止、正常、暂时打不开")
+	if state, err := s.Check(ctx, jobs.JobRef{Platform: jobs.PlatformOfficial, URL: "http://127.0.0.1:1/unreachable"}); state != "" || err == nil {
+		return fmt.Errorf("JOB-06 连接失败应返回错误，得到 %q，%v", state, err)
+	}
+	fmt.Println("PASS JOB-06 关闭、404、截止、正常、连接失败")
 	before := len(intervals)
 	articles, err := s.ReadArticles(ctx, []string{root + "nowcoder.html", root + "nowcoder-captcha.html", root + "nowcoder.html"})
 	var blocked *browser.BlockedError
@@ -200,7 +203,7 @@ func collectProbe(ctx context.Context, dir string) error {
 	}
 	deps.BOSSSearchURL = root + "boss-restricted.html"
 	mixed := collect.New(deps)
-	if err := mixed.SetDailyPages(ctx, 20); err != nil {
+	if err := mixed.SetDailyJobs(ctx, 20); err != nil {
 		return err
 	}
 	if err := mixed.SetQueries(ctx, []boss.Query{{Keyword: "平台开发", City: "杭州", JobType: profile.Campus}}); err != nil {
@@ -212,7 +215,7 @@ func collectProbe(ctx context.Context, dir string) error {
 		return fmt.Errorf("JOB-08 混合采集结果错误：%+v，%w", result, err)
 	}
 	saved, err := mixed.Result(ctx, 81)
-	if err != nil || !slices.Equal(saved.Platforms, result.Platforms) || len(postings.postings) != 2 ||
+	if err != nil || !reflect.DeepEqual(saved.Platforms, result.Platforms) || len(postings.postings) != 2 ||
 		postings.postings[0].Source != jobs.FromCollect || postings.postings[0].SourceRef != "task:81" {
 		return fmt.Errorf("JOB-08 采集结果或入库来源错误：%w", err)
 	}
@@ -251,8 +254,8 @@ func collectProbeCurrentPage(ctx context.Context, s *collect.Service, session br
 }
 
 func collectProbeBOSS(ctx context.Context, s *collect.Service, deps collect.Deps, root string) error {
-	if limit, err := s.DailyPages(ctx); err != nil || limit != 10 {
-		return fmt.Errorf("BOSS 默认值应为 10，得到 %d：%w", limit, err)
+	if limit, err := s.DailyJobs(ctx); err != nil || limit != boss.DefaultDailyJobs {
+		return fmt.Errorf("BOSS 默认岗位额度应为 50，得到 %d：%w", limit, err)
 	}
 	client := func(name string) *boss.Client {
 		return boss.New(boss.Deps{DB: deps.DB, Open: deps.Sessions.OpenHidden, Gate: deps.Gate,
@@ -268,16 +271,16 @@ func collectProbeBOSS(ctx context.Context, s *collect.Service, deps collect.Deps
 		rows[1].ExternalID != "beta200" || strings.Contains(rows[0].URL, "securityId") {
 		return fmt.Errorf("BOSS 摘要与详情混淆：%+v", rows)
 	}
-	if err := s.SetDailyPages(ctx, 1); err != nil {
+	if err := s.SetDailyJobs(ctx, 1); err != nil {
 		return err
 	}
 	if _, err := client("boss-list.html").Search(ctx, query, nil); !errors.Is(err, boss.ErrDailyLimit) {
 		return fmt.Errorf("BOSS 采集没有到达每日上限：%w", err)
 	}
-	if state, err := s.Check(ctx, jobs.JobRef{Platform: jobs.PlatformBOSS, URL: rows[0].URL}); state != jobs.CheckUnreachable || !errors.Is(err, boss.ErrDailyLimit) {
-		return fmt.Errorf("BOSS 过期检查未共用上限：%s，%w", state, err)
+	if state, err := s.Check(ctx, jobs.JobRef{Platform: jobs.PlatformBOSS, URL: rows[0].URL}); state != "" || !errors.Is(err, boss.ErrDailyLimit) {
+		return fmt.Errorf("BOSS 岗位过期检查未计入详情额度：%s，%w", state, err)
 	}
-	if err := s.SetDailyPages(ctx, 20); err != nil {
+	if err := s.SetDailyJobs(ctx, 20); err != nil {
 		return err
 	}
 	if _, err := client("boss-logged-out.html").Search(ctx, query, nil); !errors.Is(err, boss.ErrLoginRequired) {

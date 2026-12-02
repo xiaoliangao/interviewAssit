@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"maps"
 	"testing"
 
 	"cv/internal/llm/redact"
@@ -75,5 +76,31 @@ func TestRegistryDeleteAndRenameKeepPlaceholders(t *testing.T) {
 				t.Fatalf("改名后占位符没跟着走：%+v", e)
 			}
 		}
+	}
+}
+
+func TestEducationTxOnlyReadsGreetingFields(t *testing.T) {
+	db := openTest(t)
+	sealer, err := secrets.NewSealer(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := db.Registry(sealer)
+	values := map[string]string{"edu[0].degree": "本科", "edu[0].major": "软件工程", "edu[0].end": "2028.06"}
+	for k, v := range values {
+		if err := r.Put(t.Context(), k, v, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 无关密文即使损坏也不能影响读取。
+	sqlTestExec(t.Context(), t, db, `INSERT INTO registry_fields(key,value,encrypted,updated_at) VALUES('edu[0].school',x'00',1,1),('profile.name',x'00',1,1)`)
+	if err := db.ReadTx(t.Context(), func(tx *sql.Tx) error {
+		got, err := r.EducationTx(t.Context(), tx)
+		if !maps.Equal(got, values) {
+			t.Errorf("教育字段 %v", got)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"cv/internal/browser/boss"
 	"cv/internal/core/llmcall"
 	"cv/internal/core/proposals"
+	"cv/internal/jobs"
 	"cv/internal/outward"
 	"cv/internal/store"
 	"cv/internal/store/sqlitegen"
@@ -32,10 +33,21 @@ type Boss interface {
 	Send(context.Context, browser.Page, boss.Chat, boss.Content, outward.Action) error
 }
 
+type JobChat interface {
+	OpenGreeting(context.Context, boss.GreetingJob, boss.PageOpener) (browser.Page, func(), error)
+	EnterGreeting(context.Context, browser.Page, boss.GreetingJob, outward.Action) error
+	GreetingDestination(context.Context, browser.Page, boss.GreetingJob) (*boss.Thread, bool, error)
+	GreetingDetail(context.Context, string) (jobs.Posting, error)
+}
+
 type Deps struct {
-	DB     *store.DB
-	Queue  *tasks.Queue
-	Caller interface {
+	Registry *store.Registry
+	JobChat  JobChat
+	Jobs     jobs.Store
+	Visible  boss.PageOpener
+	DB       *store.DB
+	Queue    *tasks.Queue
+	Caller   interface {
 		Call(context.Context, llmcall.Request) (llmcall.Result, error)
 	}
 	Boss      Boss
@@ -89,6 +101,7 @@ type Recipient struct {
 
 type GreetItem struct {
 	Recipient
+	FromJob         bool     `json:"from_job,omitempty"`
 	ClaimCodes      []string `json:"claim_codes,omitempty"`
 	ResumeVersionID int64    `json:"resume_version_id,omitempty"`
 	AttachImage     bool     `json:"attach_image,omitempty"`
@@ -106,20 +119,27 @@ type ResumeParams struct {
 type Draft struct {
 	ID string `json:"id"`
 	GreetItem
-	Text          string          `json:"text"`
-	Findings      []apply.Finding `json:"findings,omitempty"`
-	Status        string          `json:"status"`
-	ActionID      int64           `json:"action_id,omitempty"`
-	ImageActionID int64           `json:"image_action_id,omitempty"`
-	ImageState    string          `json:"image_state,omitempty"`
-	UpdatedAt     int64           `json:"updated_at"`
+	Score         *GreetingScore        `json:"score,omitempty"`
+	Alternatives  []GreetingAlternative `json:"alternatives,omitempty"`
+	Reason        string                `json:"reason,omitempty"`
+	Text          string                `json:"text"`
+	Findings      []apply.Finding       `json:"findings,omitempty"`
+	Status        string                `json:"status"`
+	ActionID      int64                 `json:"action_id,omitempty"`
+	ImageActionID int64                 `json:"image_action_id,omitempty"`
+	ImageState    string                `json:"image_state,omitempty"`
+	UpdatedAt     int64                 `json:"updated_at"`
 }
 
 type savedDraft struct {
 	Draft
-	TaskID          int64  `json:"task_id"`
-	Baseline        string `json:"baseline,omitempty"`
-	JobUpdatedAt    int64  `json:"job_updated_at"`
+	TaskID              int64    `json:"task_id"`
+	Baseline            string   `json:"baseline,omitempty"`
+	JobUpdatedAt        int64    `json:"job_updated_at"`
+	ClaimSource         string   `json:"claim_source,omitempty"`
+	CandidateClaimCodes []string `json:"candidate_claim_codes,omitempty"`
+	// 岗位按钮本身可能触发平台默认消息，只有实际写入后才冻结自拟文本。
+	CustomGreeting  bool   `json:"custom_greeting,omitempty"`
 	GreetingFrozen  bool   `json:"greeting_frozen,omitempty"`
 	ImageBaseline   string `json:"image_baseline,omitempty"`
 	ImageAutomatic  bool   `json:"image_automatic,omitempty"`
@@ -133,11 +153,13 @@ type SendResult struct {
 }
 
 type Result struct {
-	TaskID     int64        `json:"task_id"`
-	Drafts     []Draft      `json:"drafts,omitempty"`
-	ProposalID int64        `json:"proposal_id,omitempty"`
-	Quota      *apply.Quota `json:"quota,omitempty"`
-	Resume     *SendResult  `json:"resume,omitempty"`
+	TaskID      int64        `json:"task_id"`
+	Drafts      []Draft      `json:"drafts,omitempty"`
+	ProposalID  int64        `json:"proposal_id,omitempty"`
+	DraftCardID int64        `json:"draft_card_id,omitempty"`
+	HoldCardID  int64        `json:"hold_card_id,omitempty"`
+	Quota       *apply.Quota `json:"quota,omitempty"`
+	Resume      *SendResult  `json:"resume,omitempty"`
 }
 
 type taskResult struct {
@@ -163,8 +185,11 @@ func (s *Service) RequestGreetDraft(ctx context.Context, in GreetParams, idempot
 }
 
 func (s *Service) requestGreeting(ctx context.Context, in GreetParams, idempotencyKey string, draftOnly bool) (tasks.Task, error) {
+	in.Items = slices.Clone(in.Items)
+	for i := range in.Items {
+		in.Items[i].FromJob = !draftOnly && in.Items[i].Thread == nil
+	}
 	if draftOnly {
-		in.Items = slices.Clone(in.Items)
 		for i := range in.Items {
 			in.Items[i].Thread = nil
 		}
@@ -182,6 +207,15 @@ func (s *Service) requestGreeting(ctx context.Context, in GreetParams, idempoten
 		}
 		if seen[item.JobID] || item.AttachImage && item.ResumeVersionID <= 0 {
 			return tasks.Task{}, errors.New("岗位重复或缺少定制简历版本")
+		}
+		if item.FromJob {
+			row, _, err := s.selectedJob(ctx, item.JobID)
+			if err != nil {
+				return tasks.Task{}, err
+			}
+			if row.Platform != platform {
+				return tasks.Task{}, errors.New("只能选择 BOSS 岗位")
+			}
 		}
 		seen[item.JobID] = true
 	}
@@ -225,6 +259,11 @@ func (s *Service) enqueueRequest(ctx context.Context, kind string, input any, id
 		}
 		if err := saveJSON(ctx, q, requestKey(task.ID), input, s.deps.Now()); err != nil {
 			return nil, err
+		}
+		if kind == apply.GreetTask {
+			if err := saveJSON(ctx, q, resultKey(task.ID), taskResult{Result: Result{TaskID: task.ID}}, s.deps.Now()); err != nil {
+				return nil, err
+			}
 		}
 		return []store.Change{{Table: "tasks", ID: task.ID}, {Table: "settings"}}, nil
 	})
@@ -326,11 +365,11 @@ func (s *Service) validateVersion(ctx context.Context, in Recipient, version int
 
 func (s *Service) chat(ctx context.Context, p browser.Page, t *boss.Thread, job sqlitegen.OutreachJobRow) (boss.Chat, error) {
 	if t == nil || (t.JobKey != "" && t.JobKey != job.ExternalID) {
-		return boss.Chat{}, errors.New("BOSS 会话和岗位不符")
+		return boss.Chat{}, boss.ErrWrongThread
 	}
 	c, err := s.deps.Boss.Read(ctx, p, t.Key)
 	if err == nil && (c.ThreadKey != t.Key || (c.JobKey != "" && c.JobKey != job.ExternalID)) {
-		err = errors.New("BOSS 会话和岗位不符")
+		err = boss.ErrWrongThread
 	}
 	return c, err
 }

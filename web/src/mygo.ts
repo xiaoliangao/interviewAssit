@@ -103,6 +103,12 @@ export interface AccountInput {
   auth_code: string;
 }
 
+export interface Actions {
+  site?: boolean;
+  agenda?: boolean;
+  rules?: boolean;
+}
+
 export interface AddInput {
   url?: string;
   jd?: string;
@@ -466,9 +472,16 @@ export interface CloseoutResult {
   items: CloseoutItemResult[];
 }
 
+export interface CollectScheduleInput {
+  enabled: boolean;
+  time: string;
+}
+
 export interface CollectSettings {
+  schedule_enabled: boolean;
+  schedule_time: string;
   schedule: Schedule;
-  daily_pages: number;
+  daily_jobs: number;
   queries: Query[];
 }
 
@@ -659,6 +672,28 @@ export interface Distribution {
   bins: ScoreBin[];
 }
 
+export interface Draft {
+  id: string;
+  application_id?: number;
+  job_id: number;
+  target_id: number;
+  thread?: Thread;
+  from_job?: boolean;
+  claim_codes?: string[];
+  resume_version_id?: number;
+  attach_image?: boolean;
+  score?: GreetingScore;
+  alternatives?: GreetingAlternative[];
+  reason?: string;
+  text: string;
+  findings?: Finding[];
+  status: string;
+  action_id?: number;
+  image_action_id?: number;
+  image_state?: string;
+  updated_at: number;
+}
+
 export interface DraftClaim {
   ref: string;
   label: string;
@@ -842,11 +877,47 @@ export interface ExternalBlock {
   proposal_id?: number;
 }
 
+export interface Facet {
+  field: string;
+  value: string;
+  count: number;
+}
+
 export interface Feedback {
   closed: number;
   interviewed: Distribution;
   no_reply: Distribution;
   suggested_threshold?: number;
+}
+
+export interface FeedsFilter {
+  keyword?: string;
+  job_type?: string;
+  cohort?: string;
+  degree?: string;
+  ownership?: string;
+  industry?: string;
+  location?: string;
+  only_relevant?: boolean;
+  state?: string;
+  source_id?: number;
+  date_from?: string;
+  date_to?: string;
+  offset?: number;
+  limit?: number;
+}
+
+export interface FeedsSource {
+  id: number;
+  kind: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+  checked_at: number;
+  version: string;
+  etag: string;
+  last_modified: string;
+  last_error: string;
 }
 
 export interface Field {
@@ -876,6 +947,8 @@ export interface FileDragSlot {
 }
 
 export interface Filter {
+  reply_state?: string;
+  archived?: boolean;
   status?: string;
   starred?: boolean;
   query?: string;
@@ -1016,6 +1089,34 @@ export interface GradeHistoryEntry {
   refs: ReferenceView[];
 }
 
+export interface GreetingAlternative {
+  text: string;
+  claim_codes: string[];
+  score: GreetingScore;
+}
+
+export interface GreetingResult {
+  task_id: number;
+  drafts?: Draft[];
+  proposal_id?: number;
+  draft_card_id?: number;
+  hold_card_id?: number;
+  quota?: Quota;
+  resume?: OutreachSendResult;
+}
+
+export interface GreetingScore {
+  hook: number;
+  result: number;
+  duty: number;
+  cliche: number;
+  tech: number;
+  length: number;
+  greeting_request: number;
+  total: number;
+  soft_flags?: string[];
+}
+
 export interface Group {
   key: string;
   count: number;
@@ -1127,6 +1228,7 @@ export interface JDFields {
   cities?: string[];
   salary?: Range;
   daily_pay?: Range;
+  salary_raw?: string;
   skills?: string[];
   tags?: string[];
   vague?: string[];
@@ -1145,6 +1247,10 @@ export interface JevStatus {
 }
 
 export interface Job {
+  reply_state: string;
+  greeted_at: number | null;
+  replied_at: number | null;
+  archive_reason: string;
   id: number;
   platform: string;
   external_id: string;
@@ -1178,6 +1284,10 @@ export interface Job {
 
 /** JobDetail 是岗位详情：岗位库的 JobView 加上打分的维度名和引用要点的标题。 */
 export interface JobDetail {
+  reply_state: string;
+  greeted_at: number | null;
+  replied_at: number | null;
+  archive_reason: string;
   id: number;
   platform: string;
   external_id: string;
@@ -1415,6 +1525,12 @@ export interface OriginalDimension {
   reason?: string;
 }
 
+export interface OutreachSendResult {
+  status: string;
+  action_id?: number;
+  application_id?: number;
+}
+
 export interface PDFFont {
   name: string;
   embedded: boolean;
@@ -1475,6 +1591,11 @@ export interface PDFVerdict {
   issues: PDFIssue[];
 }
 
+export interface Page {
+  items: Post[];
+  has_more: boolean;
+}
+
 export interface PageSize {
   width: number;
   height: number;
@@ -1499,6 +1620,38 @@ export interface PlatformStatus {
   kind: string;
   started_at: number;
   tasks: TaskStatus[];
+}
+
+export interface Post {
+  source?: string;
+  external_id: string;
+  company: string;
+  position: string;
+  job_type: string;
+  cohort: string;
+  degree: string;
+  ownership: string;
+  industry: string;
+  location: string;
+  update_date: string;
+  deadline: string;
+  deadline_raw: string;
+  apply_url: string;
+  email: string;
+  announcement_url: string;
+  notes: string;
+  title: string;
+  link: string;
+  published_at: number;
+  id: number;
+  source_id: number;
+  first_seen_at: number;
+  changed_at: number;
+  content_hash: string;
+  state: string;
+  relevance: string;
+  reason: string;
+  updated_at: number;
 }
 
 export interface PracticeResult {
@@ -2318,6 +2471,15 @@ export interface ThemePoint {
   color: string;
 }
 
+export interface Thread {
+  key: string;
+  url: string;
+  job_key?: string;
+  label?: string;
+  unread?: number;
+  last_message_id?: string;
+}
+
 export type Tier = string;
 
 export interface Timing {
@@ -2643,6 +2805,7 @@ export const Intake = {
   /** List 还没处理完的导入（切分中、待确认、失败），最新在前。 */
   list: bind<[], Import[]>("Intake.List", () => []),
   paste: bind<[string], Import>("Intake.Paste", (text: string) => [text]),
+  retry: bind<[number], void>("Intake.Retry", (id: number) => [id]),
   /** Update 勾选、改参与程度，只改草稿。 */
   update: bind<[number, IntakeEdit[]], void>("Intake.Update", (id: number, edits: IntakeEdit[]) => [id, edits]),
 } as const;
@@ -2660,6 +2823,7 @@ export const Jobs = {
   addSite: bind<[CareerSite], void>("Jobs.AddSite", (site: CareerSite) => [site]),
   collectNow: bind<[], number>("Jobs.CollectNow", () => []),
   collectSettings: bind<[], CollectSettings>("Jobs.CollectSettings", () => []),
+  dailyJobs: bind<[], number>("Jobs.DailyJobs", () => []),
   dismiss: bind<[number], void>("Jobs.Dismiss", (id: number) => [id]),
   get: bind<[number], JobDetail>("Jobs.Get", (id: number) => [id]),
   /** ImportCSV 选一个 CSV 导入岗位（JOB-19）；取消选择时返回空结果。 */
@@ -2675,8 +2839,9 @@ export const Jobs = {
   restore: bind<[number], void>("Jobs.Restore", (id: number) => [id]),
   /** SaveCurrentPage 读当前页的岗位并收进岗位库（只读页面，不点任何按钮），返回岗位编号。新加的会自动打分。 */
   saveCurrentPage: bind<[], number>("Jobs.SaveCurrentPage", () => []),
+  setCollectSchedule: bind<[CollectScheduleInput], void>("Jobs.SetCollectSchedule", (input: CollectScheduleInput) => [input]),
   setCollectTime: bind<[string], void>("Jobs.SetCollectTime", (at: string) => [at]),
-  setDailyPages: bind<[number], void>("Jobs.SetDailyPages", (pages: number) => [pages]),
+  setDailyJobs: bind<[number], void>("Jobs.SetDailyJobs", (n: number) => [n]),
   setQueries: bind<[Query[]], void>("Jobs.SetQueries", (queries: Query[]) => [queries]),
   setWeights: bind<[Weights], void>("Jobs.SetWeights", (weights: Weights) => [weights]),
   /** ShowJob 在主窗口打开这个岗位（浏览器窗口里点「已收进」时用）。 */
@@ -2688,6 +2853,24 @@ export const Jobs = {
   unstar: bind<[number], void>("Jobs.Unstar", (id: number) => [id]),
   unstarCompany: bind<[number], void>("Jobs.UnstarCompany", (id: number) => [id]),
   weights: bind<[], WeightSettings>("Jobs.Weights", () => []),
+} as const;
+
+export const Outreach = {
+  greet: bind<[number[]], number>("Outreach.Greet", (jobIDs: number[]) => [jobIDs]),
+  result: bind<[number], GreetingResult>("Outreach.Result", (taskID: number) => [taskID]),
+} as const;
+
+export const Feeds = {
+  addSource: bind<[string], FeedsSource>("Feeds.AddSource", (url: string) => [url]),
+  checkNow: bind<[], number>("Feeds.CheckNow", () => []),
+  dismiss: bind<[number], void>("Feeds.Dismiss", (id: number) => [id]),
+  facets: bind<[], Facet[]>("Feeds.Facets", () => []),
+  handle: bind<[number, Actions], void>("Feeds.Handle", (id: number, actions: Actions) => [id, actions]),
+  post: bind<[number], Post>("Feeds.Post", (id: number) => [id]),
+  posts: bind<[FeedsFilter], Page>("Feeds.Posts", (filter: FeedsFilter) => [filter]),
+  removeSource: bind<[number], void>("Feeds.RemoveSource", (id: number) => [id]),
+  setEnabled: bind<[number, boolean], void>("Feeds.SetEnabled", (id: number, on: boolean) => [id, on]),
+  sources: bind<[], FeedsSource[]>("Feeds.Sources", () => []),
 } as const;
 
 /** WebBinding 给设置 · 模型里的「搜索」和助手回答里的引用用（第 8 步 W；11-30 从「联网与工具」挪进模型）。 */

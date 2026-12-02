@@ -281,13 +281,24 @@ type ManualAgenda struct {
 }
 
 func (s *Service) AddAgenda(ctx context.Context, item ManualAgenda) (int64, error) {
+	var id int64
+	err := s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+		var err error
+		id, err = s.AddAgendaTx(ctx, tx, item)
+		return []store.Change{{Table: "agenda_items", ID: id}}, err
+	})
+	return id, err
+}
+
+func (s *Service) AddAgendaTx(ctx context.Context, tx *sql.Tx, item ManualAgenda) (int64, error) {
 	if item.RemindBeforeS < 0 || item.RemindBeforeS > maxReminderSeconds {
 		return 0, errors.New("提醒提前时间无效")
 	}
-	return s.Put(ctx, followup.AgendaInput{
+	row, err := s.putAgenda(ctx, sqlitegen.New(tx), followup.AgendaInput{
 		Kind: followup.AgendaCustom, Title: item.Title, StartsAt: item.StartsAt, EndsAt: item.EndsAt, AllDay: item.AllDay,
 		RemindBefore: time.Duration(item.RemindBeforeS) * time.Second,
-	})
+	}, s.deps.Now().UnixMilli())
+	return row.ID, err
 }
 
 func (s *Service) MoveAgenda(ctx context.Context, id, startsAt int64, endsAt *int64) error {

@@ -35,6 +35,8 @@ func (b IntakeBinding) ContinueWithName(ctx context.Context, id int64, name stri
 	return b.s.ContinueWithName(ctx, id, name)
 }
 
+func (b IntakeBinding) Retry(ctx context.Context, id int64) error { return b.s.Retry(ctx, id) }
+
 // List 还没处理完的导入（切分中、待确认、失败），最新在前。
 func (b IntakeBinding) List(ctx context.Context) ([]intake.Import, error) { return b.s.Imports(ctx) }
 

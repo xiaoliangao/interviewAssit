@@ -19,15 +19,18 @@ function walk(parent, depth) {
     for (const el of parent.children) {
         const tag = tags.has(el.localName) ? el.localName : "element";
         const role = roleOf(el);
-        const key = tag + " " + role;
+        const layoutClass = args.classes?.find(name => el.classList.contains(name));
+        const key = tag + " " + role + " " + (layoutClass ?? "");
         const group = groups.get(key);
         if (group) group.count++;
-        else groups.set(key, {el, tag, role, count: 1});
+        else groups.set(key, {el, tag, role, layoutClass, count: 1});
     }
     for (const group of groups.values()) {
         if (outline.length >= 72) break;
-        const {el, tag, role, count} = group;
-        outline.push({tag, role, count: Math.min(count, 1000000), depth});
+        const {el, tag, role, layoutClass, count} = group;
+        const node = {tag, role, count: Math.min(count, 1000000), depth};
+        if (layoutClass) node.class = layoutClass;
+        outline.push(node);
         walk(el, depth + 1);
     }
 }

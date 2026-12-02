@@ -114,9 +114,11 @@ func (b JobsBinding) ImportCSV(ctx context.Context) (*jobs.ImportResult, error) 
 // ---- 设置 ·「岗位与打分」----
 
 type CollectSettings struct {
-	Schedule   jobs.Schedule `json:"schedule"`
-	DailyPages int           `json:"daily_pages"`
-	Queries    []boss.Query  `json:"queries"`
+	ScheduleEnabled bool          `json:"schedule_enabled"`
+	ScheduleTime    string        `json:"schedule_time"`
+	Schedule        jobs.Schedule `json:"schedule"`
+	DailyJobs       int           `json:"daily_jobs"`
+	Queries         []boss.Query  `json:"queries"`
 }
 
 func (b JobsBinding) CollectSettings(ctx context.Context) (CollectSettings, error) {
@@ -125,19 +127,26 @@ func (b JobsBinding) CollectSettings(ctx context.Context) (CollectSettings, erro
 	if out.Schedule, err = b.c.Jobs.CollectSchedule(ctx); err != nil {
 		return out, err
 	}
-	if out.DailyPages, err = b.c.Collect.DailyPages(ctx); err != nil {
+	out.ScheduleEnabled, out.ScheduleTime = out.Schedule.Enabled, out.Schedule.Time
+	if out.DailyJobs, err = b.c.Collect.DailyJobs(ctx); err != nil {
 		return out, err
 	}
 	out.Queries, err = b.c.Collect.Queries(ctx)
 	return out, err
 }
 
+func (b JobsBinding) SetCollectSchedule(ctx context.Context, input jobs.CollectScheduleInput) error {
+	return b.c.Jobs.SetCollectSchedule(ctx, input)
+}
+
 func (b JobsBinding) SetCollectTime(ctx context.Context, at string) error {
 	return b.c.Jobs.SetCollectTime(ctx, at)
 }
 
-func (b JobsBinding) SetDailyPages(ctx context.Context, pages int) error {
-	return b.c.Collect.SetDailyPages(ctx, pages)
+func (b JobsBinding) DailyJobs(ctx context.Context) (int, error) { return b.c.Collect.DailyJobs(ctx) }
+
+func (b JobsBinding) SetDailyJobs(ctx context.Context, n int) error {
+	return b.c.Collect.SetDailyJobs(ctx, n)
 }
 
 func (b JobsBinding) SetQueries(ctx context.Context, queries []boss.Query) error {

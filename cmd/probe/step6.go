@@ -25,11 +25,18 @@ func runStep6(mode string) error {
 	done := make(chan error, 1)
 	mygo.App.WhenReady(func() {
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			budget := 3 * time.Minute
+			if mode == "hidden-perf" {
+				budget = 5 * time.Minute
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), budget)
 			defer cancel()
-			if mode == "pagetools" {
+			switch mode {
+			case "pagetools":
 				done <- pageToolsProbe(ctx)
-			} else {
+			case "hidden-perf":
+				done <- hiddenPerfProbe(ctx)
+			default:
 				done <- hostProbe(ctx)
 			}
 			mygo.App.Quit()

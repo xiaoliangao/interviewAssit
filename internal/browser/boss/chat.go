@@ -17,11 +17,24 @@ import (
 )
 
 var (
-	ErrChatChanged      = errors.New("聊天有新消息，请更新草稿")
-	ErrWrongThread      = errors.New("当前 BOSS 聊天和所选对象不符")
-	ErrComposerOccupied = errors.New("输入框已有内容，请先处理")
-	ErrImageLocked      = errors.New("对方回复后才能发送图片")
+	ErrChatChanged          = errors.New("聊天有新消息，请更新草稿")
+	ErrWrongThread          = errors.New("当前 BOSS 聊天和所选对象不符")
+	ErrComposerOccupied     = errors.New("输入框已有内容，请先处理")
+	ErrGreetingUnrecognized = errors.New("未能核对 BOSS 沟通窗口或发送控件")
+	ErrPriorMessages        = errors.New("已经和这位招聘者沟通过")
+	ErrImageLocked          = errors.New("对方回复后才能发送图片")
 )
+
+// 只接受由页面脚本白名单给出的控件名称，便于现场定位是哪一步失配。
+type GreetingControlError struct {
+	Control    string
+	Candidates int
+}
+
+func (e *GreetingControlError) Error() string {
+	return fmt.Sprintf("未能核对%s（候选 %d 个）", e.Control, e.Candidates)
+}
+func (e *GreetingControlError) Unwrap() error { return ErrGreetingUnrecognized }
 
 type Thread struct {
 	Key           string `json:"key"`
@@ -60,7 +73,16 @@ const (
 	ChatImage  = "image"
 )
 
+type GreetingJob struct {
+	Key     string
+	URL     string
+	Company string
+	Title   string
+}
+
 type Content struct {
+	Greeting  bool
+	Job       *GreetingJob
 	Kind      string
 	Text      string
 	VersionID int64
@@ -84,7 +106,7 @@ func (c *Client) validChatURL(address string) bool {
 		(u.Path == "/web/geek/chat" || strings.HasPrefix(u.Path, "/web/geek/chat/"))
 }
 
-// OpenChat 不计入采集页面额度。它只加载已知聊天地址，不点击岗位详情的沟通入口。
+// OpenChat 也占用一次页面读取额度。
 func (c *Client) OpenChat(ctx context.Context, address string) (browser.Page, func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
@@ -94,6 +116,11 @@ func (c *Client) OpenChat(ctx context.Context, address string) (browser.Page, fu
 	}
 	if err := c.gatePage(ctx); err != nil {
 		return nil, nil, err
+	}
+	if c.db != nil {
+		if err := c.reservePage(ctx, nil); err != nil {
+			return nil, nil, err
+		}
 	}
 	p, release, err := c.open(ctx, browser.SessionBoss, address, c.testMode)
 	if err != nil {
@@ -148,6 +175,11 @@ func (c *Client) chatPage(ctx context.Context, p browser.Page) error {
 }
 
 type chatRequest struct {
+	Address  string    `json:"address,omitempty"`
+	Greeting bool      `json:"greeting,omitempty"`
+	JobKey   string    `json:"job_key,omitempty"`
+	Company  string    `json:"company,omitempty"`
+	Title    string    `json:"title,omitempty"`
 	Op       string    `json:"op"`
 	Thread   string    `json:"thread,omitempty"`
 	Before   []Message `json:"before"`
@@ -161,6 +193,11 @@ type chatRequest struct {
 }
 
 type chatResult struct {
+	Replied     *bool                    `json:"replied"`
+	RepliedAt   int64                    `json:"replied_at"`
+	Reason      string                   `json:"reason"`
+	Candidates  int                      `json:"candidates"`
+	ChatURL     string                   `json:"chat_url"`
 	Status      string                   `json:"status"`
 	Block       string                   `json:"block"`
 	JobKey      string                   `json:"job_key"`
@@ -177,10 +214,17 @@ func (c *Client) chatEval(ctx context.Context, p browser.Page, in chatRequest) (
 		return out, err
 	}
 	switch out.Status {
-	case "ok", "clicked":
+	case "ok", "clicked", "automatic", "close_popup", "continue_job":
 		return out, nil
 	case "changed":
 		return out, ErrChatChanged
+	case "unrecognized":
+		if out.Reason != "" {
+			return out, &GreetingControlError{out.Reason, out.Candidates}
+		}
+		return out, ErrGreetingUnrecognized
+	case "prior_messages":
+		return out, ErrPriorMessages
 	case "occupied":
 		return out, ErrComposerOccupied
 	case "image_locked":
@@ -188,6 +232,9 @@ func (c *Client) chatEval(ctx context.Context, p browser.Page, in chatRequest) (
 	case "not_clicked":
 		return out, browser.ErrNotClicked
 	case "blocked":
+		if out.Block == "login" {
+			return out, ErrLoginRequired
+		}
 		return out, &browser.BlockedError{Platform: "boss", Kind: out.Block, Detail: "BOSS 聊天页提示"}
 	case "wrong_thread":
 		return out, ErrWrongThread
@@ -228,10 +275,11 @@ func (c *Client) SelectThread(ctx context.Context, p browser.Page, key string) e
 	if err := c.gatePage(ctx); err != nil {
 		return err
 	}
-	if _, err := c.chatEval(ctx, p, chatRequest{Op: "select", Thread: key}); err != nil {
+	step, err := c.chatEval(ctx, p, chatRequest{Op: "select", Thread: key})
+	if err != nil {
 		return err
 	}
-	if err := p.WaitIdle(ctx, 350*time.Millisecond); err != nil {
+	if err := c.finishThreadSwitch(ctx, p, step); err != nil {
 		return err
 	}
 	_, err = c.Read(ctx, p, key)
@@ -272,6 +320,10 @@ func (c *Client) writeChat(ctx context.Context, p browser.Page, before Chat, con
 	ctx, cancel := context.WithTimeout(ctx, pageTimeout)
 	defer cancel()
 	input := chatRequest{Thread: before.ThreadKey, Before: before.Messages, Kind: content.Kind, Text: content.Text}
+	input.Greeting = content.Greeting
+	if j := content.Job; j != nil {
+		input.JobKey, input.Company, input.Title = j.Key, j.Company, j.Title
+	}
 	if !threadKey.MatchString(input.Thread) || input.Before == nil {
 		return errors.Join(browser.ErrNotClicked, ErrChatChanged)
 	}
@@ -332,6 +384,9 @@ func (c *Client) finalChatStep(ctx context.Context, p browser.Page, input chatRe
 	if err != nil {
 		// 浏览器执行失败时，缺少没有点击的证据。
 		if out.Status != "" {
+			if input.JobKey != "" && out.Status == "not_clicked" {
+				err = ErrGreetingUnrecognized
+			}
 			return errors.Join(browser.ErrNotClicked, err)
 		}
 		return err

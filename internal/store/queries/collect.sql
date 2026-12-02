@@ -18,3 +18,28 @@ RETURNING id;
 INSERT INTO settings (key, value, updated_at)
 VALUES (?, ?, ?)
 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;
+
+-- name: CollectKnownBOSSJobs :many
+SELECT external_id, CASE WHEN detail = 'full' AND trim(coalesce(jd_text, ''), char(9,10,13,32)) <> ''
+    THEN 1 ELSE 0 END AS has_full
+FROM jobs
+WHERE platform = 'boss' AND external_id IN (SELECT value FROM json_each(sqlc.arg(search_ids)));
+
+-- name: CollectBOSSBackfill :many
+SELECT id, external_id, url, city, job_type, page_fields, deadline, category
+FROM jobs
+WHERE platform = 'boss' AND detail = 'summary' AND status = 'open'
+    AND NOT EXISTS (SELECT 1 FROM job_marks m WHERE m.platform = jobs.platform AND m.external_id = jobs.external_id)
+    AND (deadline IS NULL OR deadline > sqlc.arg(now_ms))
+    AND coalesce(url, '') <> ''
+    AND external_id NOT IN (SELECT value FROM json_each(sqlc.arg(search_ids)))
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg(max_rows);
+
+
+-- name: CollectMarkedIDs :many
+SELECT DISTINCT external_id FROM job_marks WHERE platform = 'boss'
+    AND external_id IN (SELECT value FROM json_each(sqlc.arg(search_ids)));
+
+-- name: CollectIsMarked :one
+SELECT EXISTS(SELECT 1 FROM job_marks WHERE platform = 'boss' AND external_id = ?);

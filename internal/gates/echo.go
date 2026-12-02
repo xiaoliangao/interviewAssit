@@ -10,14 +10,20 @@ import (
 
 var jdTone = strings.Fields("你将 我们需要 我们希望 加入我们 我们期待 期待你 等你来 优先考虑 优先录用 优先聘用 优先选用 优先入职 有相关经验者优先 有经验者优先 经验者优先 者优先 加分项 任职要求 岗位职责 薪资面议 提供具有竞争力的薪酬")
 
-func checkEcho(d document, sources []source, jd string, fields []contact, tech []techTerm) []apply.Finding {
+func checkEcho(d document, sources []source, jd string, fields []contact, tech []techTerm, kind apply.TextKind) []apply.Finding {
 	if jd == "" {
 		return nil
 	}
 	jdDoc := newDocument(jd, true)
 	var findings []apply.Finding
 	var highlighted []span
-	for _, word := range jdTone {
+	minimum := 5
+	tone := jdTone
+	greeting := kind == apply.TextGreeting
+	if greeting {
+		minimum, tone = 10, nil
+	}
+	for _, word := range tone {
 		if !strings.Contains(jdDoc.text, word) {
 			continue
 		}
@@ -35,26 +41,29 @@ func checkEcho(d document, sources []source, jd string, fields []contact, tech [
 		}
 	}
 
-	const minimum = 5
 	jdFields := findContacts(jdDoc.text)
-	inputRuns := echoRuns(d, fields, tech)
-	jdRuns := echoRuns(jdDoc, jdFields, findTech(jdDoc.text, jdFields))
+	inputRuns := echoRuns(d, fields, tech, greeting)
+	jdRuns := echoRuns(jdDoc, jdFields, findTech(jdDoc.text, jdFields), greeting)
 	index := make(map[string][][]rune)
 	for _, run := range jdRuns {
-		runes := foldedRunes(jdDoc.text[run.start:run.end])
+		runes := run.letters
 		for i := 0; i+minimum <= len(runes); i++ {
 			key := string(runes[i : i+minimum])
 			index[key] = append(index[key], runes[i:])
 		}
 	}
-	for _, run := range inputRuns {
-		original := d.text[run.start:run.end]
-		runes := foldedRunes(original)
-		offsets := make([]int, 0, len(runes)+1)
-		for at := range original {
-			offsets = append(offsets, run.start+at)
+	var sourceRuns []string
+	for _, src := range sources {
+		if greeting {
+			for _, run := range echoRuns(newDocument(src.text, false), src.fields, src.tech, true) {
+				sourceRuns = append(sourceRuns, string(run.letters))
+			}
+		} else {
+			sourceRuns = append(sourceRuns, strings.ToLower(src.text))
 		}
-		offsets = append(offsets, run.end)
+	}
+	for _, run := range inputRuns {
+		runes := run.letters
 		for i := 0; i+minimum <= len(runes); i++ {
 			matches := index[string(runes[i:i+minimum])]
 			longest := 0
@@ -71,10 +80,10 @@ func checkEcho(d document, sources []source, jd string, fields []contact, tech [
 			if longest == 0 {
 				continue
 			}
-			s := span{offsets[i], offsets[i+longest]}
-			token := strings.ToLower(d.text[s.start:s.end])
-			if !slices.ContainsFunc(highlighted, s.overlaps) && !slices.ContainsFunc(sources, func(src source) bool {
-				return strings.Contains(strings.ToLower(src.text), token)
+			s := span{run.positions[i].start, run.positions[i+longest-1].end}
+			token := string(runes[i : i+longest])
+			if !slices.ContainsFunc(highlighted, s.overlaps) && !slices.ContainsFunc(sourceRuns, func(src string) bool {
+				return strings.Contains(src, token)
 			}) {
 				findings = append(findings, d.finding(s, apply.GateEcho, "这段连续文字与岗位描述相同，请用自己的话表述。"))
 				highlighted = append(highlighted, s)
@@ -85,32 +94,33 @@ func checkEcho(d document, sources []source, jd string, fields []contact, tech [
 	return findings
 }
 
-func foldedRunes(text string) []rune {
-	runes := []rune(text)
-	for i, r := range runes {
-		runes[i] = unicode.ToLower(r)
-	}
-	return runes
+type echoRun struct {
+	letters   []rune
+	positions []span
 }
 
-func echoRuns(d document, fields []contact, tech []techTerm) []span {
-	var runs []span
-	start := 0
+func echoRuns(d document, fields []contact, tech []techTerm, greeting bool) []echoRun {
+	var runs []echoRun
+	var run echoRun
 	for i, r := range d.raw {
-		pos := d.offsets[i]
-		s := span{pos, d.offsets[i+1]}
-		if isHan(r) || unicode.IsLetter(r) || unicode.IsDigit(r) {
-			if !fieldOverlaps(fields, s) && !slices.ContainsFunc(tech, func(t techTerm) bool { return t.overlaps(s) }) {
-				continue
-			}
+		s := span{d.offsets[i], d.offsets[i+1]}
+		isTech := slices.ContainsFunc(tech, func(t techTerm) bool {
+			return t.overlaps(s) && (!greeting || techNames[t.key] || techAliases[t.key] != "")
+		})
+		if greeting && (unicode.IsSpace(r) || isTech) {
+			continue
 		}
-		if start < pos {
-			runs = append(runs, span{start, pos})
+		if !isTech && !fieldOverlaps(fields, s) && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
+			folded, _ := nextRune(d.text[s.start:s.end])
+			run.letters = append(run.letters, unicode.ToLower(folded))
+			run.positions = append(run.positions, s)
+		} else if len(run.letters) != 0 {
+			runs = append(runs, run)
+			run = echoRun{}
 		}
-		start = s.end
 	}
-	if start < len(d.text) {
-		runs = append(runs, span{start, len(d.text)})
+	if len(run.letters) != 0 {
+		runs = append(runs, run)
 	}
 	return runs
 }

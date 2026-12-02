@@ -27,10 +27,13 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprintln(os.Stderr, "用法：llmcheck {anthropic-cache|stream-tool} -provider 服务商 -model 模型 [-secrets 路径]")
+		fmt.Fprintln(os.Stderr, "用法：llmcheck {anthropic-cache|stream-tool} -provider 服务商 -model 模型 [-secrets 路径]；llmcheck greet-eval [--real] [--data-dir 目录] [--target 方向编号] 岗位编号...")
 		return nil
 	}
 	mode := args[0]
+	if mode == "greet-eval" {
+		return greetEval(ctx, args[1:])
+	}
 	if mode != "anthropic-cache" && mode != "stream-tool" {
 		return fmt.Errorf("不支持的检查命令 %q", mode)
 	}

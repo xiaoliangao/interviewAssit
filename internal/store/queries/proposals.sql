@@ -44,6 +44,7 @@ SELECT updated_at FROM (
   UNION ALL SELECT updated_at FROM claims WHERE sqlc.arg(target_table) = 'claims' AND claims.id = CAST(sqlc.arg(target_key) AS TEXT)
   UNION ALL SELECT updated_at FROM companies WHERE sqlc.arg(target_table) = 'companies' AND companies.id = CAST(sqlc.arg(target_key) AS TEXT)
   UNION ALL SELECT updated_at FROM experiences WHERE sqlc.arg(target_table) = 'experiences' AND experiences.id = CAST(sqlc.arg(target_key) AS TEXT)
+  UNION ALL SELECT updated_at FROM feed_posts WHERE sqlc.arg(target_table) = 'feed_posts' AND feed_posts.id = CAST(sqlc.arg(target_key) AS TEXT)
   UNION ALL SELECT updated_at FROM interviews WHERE sqlc.arg(target_table) = 'interviews' AND interviews.id = CAST(sqlc.arg(target_key) AS TEXT)
   UNION ALL SELECT updated_at FROM jobs WHERE sqlc.arg(target_table) = 'jobs' AND jobs.id = CAST(sqlc.arg(target_key) AS TEXT)
   UNION ALL SELECT updated_at FROM memories WHERE sqlc.arg(target_table) = 'memories' AND memories.id = CAST(sqlc.arg(target_key) AS TEXT)

@@ -7,6 +7,7 @@
     <a data-chat-thread data-thread-key="fixture-thread" data-job-key="fixture-job" href="">示例招聘方</a>
   </nav>
   <article data-boss-chat data-thread-key="fixture-thread" data-job-key="fixture-job">
+    <header><span data-chat-company>示例云</span><span data-chat-job>平台开发工程师</span></header>
     <section aria-label="聊天记录"></section>
     <div role="alert" data-chat-notice hidden></div>
     <div data-image-lock hidden>对方回复后可以发送图片</div>
@@ -29,6 +30,11 @@
   const cases = new URLSearchParams(location.search);
   const mode = cases.get("case");
   const history = document.querySelector("[aria-label=聊天记录]");
+  if (cases.get("job") === "alpha100") {
+    document.querySelector("[data-boss-chat]").dataset.jobKey = "alpha100";
+    document.querySelector("[data-chat-thread]").dataset.jobKey = "alpha100";
+  }
+  if (mode === "wrong") document.querySelector("[data-chat-company]").textContent = "其他公司";
   const input = document.querySelector("textarea");
   const link = document.querySelector("nav a");
   link.href = location.href;
@@ -50,6 +56,19 @@
     body.textContent = text;
     row.append(body);
     history.append(row);
+  }
+  if (mode?.startsWith("tracked_")) {
+    append("in", "text", "招呼之前的消息");
+    append("out", "text", "您好，期待进一步交流。");
+    if (mode === "tracked_reply") append("in", "text", "请问方便发简历吗？");
+    if (mode === "tracked_system") {
+      append("system", "text", "您正在与Boss招聘方沟通");
+      append("in", "auto_reply", "自动回复");
+      append("in", "text", "自动回复：您好。");
+      append("in", "interview_card", "系统卡片");
+    }
+    if (mode === "tracked_unknown") history.insertAdjacentHTML("beforeend", "<div>无法分类的新节点</div>");
+    link.insertAdjacentHTML("beforeend", "<p>招聘方已在列表留下预览</p>");
   }
   document.querySelector("#send-text").onclick = () => {
     if (mode !== "zero") append("out", "text", input.value);

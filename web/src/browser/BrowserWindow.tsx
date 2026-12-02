@@ -230,6 +230,7 @@ export function BrowserWindow() {
   );
 }
 
+// 12-02：非固定站点（BOSS 和常规浏览以外）悬停时右边出现 ×，只移除入口和标签页；登录存在会话里，不受影响
 function SiteRow({
   site,
   active,
@@ -239,7 +240,9 @@ function SiteRow({
   active: boolean;
   rail: boolean;
 }) {
-  return (
+  const client = useQueryClient();
+  const closable = !site.fixed && !rail;
+  const row = (
     <button
       type="button"
       aria-current={active ? "page" : undefined}
@@ -248,8 +251,8 @@ function SiteRow({
       onClick={() => Browser.open(site.id)}
       className={cn(
         "no-drag flex h-9 w-full items-center gap-2 rounded-md text-left outline-none transition-colors duration-120 ease-ui focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-t1",
-        rail ? "justify-center" : "px-1.5",
-        active ? "bg-sel font-medium" : "hover:bg-hover",
+        rail ? "justify-center" : closable ? "pr-8 pl-1.5" : "px-1.5",
+        active ? "bg-sel font-medium" : "hover:bg-hover group-hover:bg-hover",
       )}
     >
       {site.session === "normal" ? (
@@ -264,6 +267,25 @@ function SiteRow({
       )}
       {!rail && <span className="min-w-0 truncate">{site.title}</span>}
     </button>
+  );
+  if (!closable) return row;
+  return (
+    <div className="group relative">
+      {row}
+      <button
+        type="button"
+        aria-label={`关闭${site.title}`}
+        title="关闭入口（登录状态保留）"
+        onClick={() =>
+          void Browser.removeSite(site.id).then(() =>
+            client.invalidateQueries({ queryKey: ["browser", "sites"] }),
+          )
+        }
+        className="no-drag absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-md text-t2 opacity-0 outline-none transition-opacity duration-120 ease-ui group-hover:opacity-100 hover:bg-hover hover:text-t1 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-t1"
+      >
+        <X className="size-3.5" />
+      </button>
+    </div>
   );
 }
 

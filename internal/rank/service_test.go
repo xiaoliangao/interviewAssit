@@ -222,9 +222,15 @@ func readExternal(t *testing.T, req llmcall.Request) string {
 func TestTagsKeepScoresAndJDRefreshes(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	f.addJob(t, 1, jobs.Full, "熟练 Go", &jobs.JDFields{Cities: []string{"上海"}}, "open")
+	const salaryRaw = "\uE032\uE036-\uE033\uE036K"
+	f.addJob(t, 1, jobs.Full, "熟练 Go", &jobs.JDFields{Cities: []string{"上海"}, SalaryRaw: salaryRaw}, "open")
 	var sent []string
 	f.model.respond = func(req llmcall.Request) (string, error) {
+		payload, err := json.Marshal(req.Call.Messages)
+		must(t, err)
+		if strings.Contains(string(payload), salaryRaw) || strings.Contains(string(payload), "salary_raw") {
+			t.Fatal("模型消息含薪资诊断字段")
+		}
 		jd := readExternal(t, req)
 		if req.Call.Task == llm.TaskParseJob {
 			return `{"skills":{"value":["Go"],"quote":"熟练 Go"}}`, nil

@@ -1,6 +1,14 @@
 {
   "type": "object",
   "properties": {
+    "font_files": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "maxItems": 10
+    },
     "state": {
       "type": "object",
       "properties": {
@@ -65,6 +73,14 @@
             "type": "string",
             "maxLength": 300
           },
+          "salary_raw": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "salary_font": {
+            "type": "string",
+            "maxLength": 120
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -80,6 +96,8 @@
           "company",
           "city",
           "salary",
+          "salary_raw",
+          "salary_font",
           "tags"
         ],
         "additionalProperties": false
@@ -109,6 +127,14 @@
           "type": "string",
           "maxLength": 300
         },
+        "salary_raw": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "salary_font": {
+          "type": "string",
+          "maxLength": 120
+        },
         "tags": {
           "type": "array",
           "items": {
@@ -128,6 +154,8 @@
         "company",
         "city",
         "salary",
+        "salary_raw",
+        "salary_font",
         "tags",
         "jd"
       ],
@@ -135,6 +163,7 @@
     }
   },
   "required": [
+    "font_files",
     "state",
     "cards",
     "detail"

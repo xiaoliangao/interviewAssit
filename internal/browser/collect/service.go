@@ -29,6 +29,7 @@ type TargetSource interface {
 }
 
 type Deps struct {
+	AfterManual   func(context.Context) error
 	DB            *store.DB
 	Store         jobs.Store
 	Targets       TargetSource
@@ -62,6 +63,9 @@ type readGate struct{}
 func (readGate) Wait(ctx context.Context, _ string) error { return ctx.Err() }
 
 func New(deps Deps) *Service {
+	if deps.Log == nil {
+		deps.Log = slog.Default()
+	}
 	if deps.Now == nil {
 		deps.Now = time.Now
 	}
@@ -79,7 +83,7 @@ func New(deps Deps) *Service {
 	}
 	s := &Service{deps: deps, tools: page.New(page.Deps{Gate: readGate{}})}
 	s.boss = boss.New(boss.Deps{
-		DB: deps.DB, Open: deps.Open, Gate: deps.Gate, Now: deps.Now,
+		DB: deps.DB, Log: deps.Log, Open: deps.Open, Gate: deps.Gate, Now: deps.Now,
 		TestMode: deps.TestMode, SearchURL: deps.BOSSSearchURL, Pause: deps.Pause,
 	})
 	if deps.Queue != nil {
@@ -149,6 +153,9 @@ func (s *Service) withPage(ctx context.Context, kind browser.SessionKind, raw st
 	if err := s.validate(raw); err != nil {
 		return err
 	}
+	if kind == browser.SessionBoss {
+		return s.boss.WithPage(ctx, raw, read)
+	}
 	ctx, cancel := context.WithTimeout(ctx, pageTimeout)
 	defer cancel()
 	p, closePage, err := s.open(ctx, kind, raw)
@@ -160,9 +167,6 @@ func (s *Service) withPage(ctx context.Context, kind browser.SessionKind, raw st
 }
 
 func (s *Service) open(ctx context.Context, kind browser.SessionKind, raw string) (browser.Page, func(), error) {
-	if kind == browser.SessionBoss {
-		return s.boss.Open(ctx, raw)
-	}
 	platform := platformKey(raw)
 	if err := s.gate(ctx, platform); err != nil {
 		return nil, nil, err

@@ -79,6 +79,58 @@
         "original": "排查服务日志"
       },
       "want": "Ｒｅｄｉｓ"
+    },
+    {
+      "name": "智能体缺少来源",
+      "input": {
+        "text": "尝试智能体",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "整理业务流程"
+          }
+        ]
+      },
+      "want": "智能体"
+    },
+    {
+      "name": "Embedding缺少来源",
+      "input": {
+        "text": "尝试Embedding",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "整理业务流程"
+          }
+        ]
+      },
+      "want": "Embedding"
+    },
+    {
+      "name": "精排缺少来源",
+      "input": {
+        "text": "尝试精排",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "整理业务流程"
+          }
+        ]
+      },
+      "want": "精排"
+    },
+    {
+      "name": "提示词缺少来源",
+      "input": {
+        "text": "尝试提示词",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "整理业务流程"
+          }
+        ]
+      },
+      "want": "提示词"
     }
   ],
   "allow": [
@@ -149,6 +201,150 @@
       "name": "技术名称只出现在完整网址",
       "input": {
         "text": "项目主页是 https://github.com/username/kafka"
+      }
+    },
+    {
+      "name": "检索增强的缩写",
+      "input": {
+        "text": "用RAG做过验证",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "使用检索增强验证方案"
+          }
+        ]
+      }
+    },
+    {
+      "name": "检索增强生成的全称",
+      "input": {
+        "text": "用检索增强生成做过验证",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "使用RAG验证方案"
+          }
+        ]
+      }
+    },
+    {
+      "name": "大语言模型",
+      "input": {
+        "text": "用LLM做过验证",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "使用大语言模型验证方案"
+          }
+        ]
+      }
+    },
+    {
+      "name": "大模型",
+      "input": {
+        "text": "用大模型做过验证",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "使用LLM验证方案"
+          }
+        ]
+      }
+    },
+    {
+      "name": "智能体",
+      "input": {
+        "text": "用Agent做过验证",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "使用智能体验证方案"
+          }
+        ]
+      }
+    },
+    {
+      "name": "向量化",
+      "input": {
+        "text": "用向量化做过验证",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "使用Embedding验证方案"
+          }
+        ]
+      }
+    },
+    {
+      "name": "向量数据库名称",
+      "input": {
+        "text": "用PGVector做过验证",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "使用向量数据库验证方案"
+          }
+        ]
+      }
+    },
+    {
+      "name": "向量库",
+      "input": {
+        "text": "用向量库做过验证",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "使用Milvus验证方案"
+          }
+        ]
+      }
+    },
+    {
+      "name": "索引工具",
+      "input": {
+        "text": "用向量数据库做过验证",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "使用FAISS验证方案"
+          }
+        ]
+      }
+    },
+    {
+      "name": "重排",
+      "input": {
+        "text": "用Rerank做过验证",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "使用重排验证方案"
+          }
+        ]
+      }
+    },
+    {
+      "name": "精排",
+      "input": {
+        "text": "用精排做过验证",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "使用Reranker验证方案"
+          }
+        ]
+      }
+    },
+    {
+      "name": "提示词",
+      "input": {
+        "text": "用Prompt做过验证",
+        "claims": [
+          {
+            "code": "E01",
+            "text": "使用提示词验证方案"
+          }
+        ]
       }
     }
   ]

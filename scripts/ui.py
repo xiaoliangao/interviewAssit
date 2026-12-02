@@ -11,6 +11,8 @@
     has 文字                          页面上现在有没有这段文字
     eval '脚本'                       在页面里执行脚本，可 await，return 的值打印出来
     shot /绝对路径.png                主窗口截图
+    site-outline                      读取前台站点浮层和聊天区的结构
+    memory [--heap]                   查看 Go 内存和页面进程，可另存 heap.pprof 到临时目录
     close                             关掉主窗口，App 留在菜单栏
 """
 
@@ -110,6 +112,10 @@ return false""")
         result = run(rest[0])
     elif command == "shot":
         result = call("ui.shot", {"path": rest[0]})
+    elif command == "site-outline":
+        result = call("ui.site_outline", {})
+    elif command == "memory":
+        result = call("ui.memory", {"heap": "--heap" in rest})
     elif command == "close":
         result = call("ui.close", {})
     else:

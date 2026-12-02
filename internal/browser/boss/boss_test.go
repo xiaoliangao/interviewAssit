@@ -1,14 +1,76 @@
 package boss
 
 import (
-	"database/sql"
+	"bytes"
+	"encoding/json"
+	"log/slog"
 	"net/url"
 	"reflect"
 	"testing"
-	"time"
 
+	"cv/internal/jobs"
 	"cv/internal/profile"
 )
+
+func TestSalaryCodepoints(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"15-25K", "1 5 - 2 5 K"},
+		{"\uE032\uE036-\uE033\uE036K", "U+E032 U+E036 - U+E033 U+E036 K"},
+		{"", ""},
+	} {
+		if got := salaryCodepoints(tc.raw); got != tc.want {
+			t.Errorf("%q: got %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestSalaryDiagnostics(t *testing.T) {
+	const raw = "\uE032\uE036-\uE033\uE036K"
+	for _, tc := range []struct {
+		salary  string
+		raw     string
+		wantRaw string
+		logs    int
+	}{
+		{"15-25K", "15-25K", "", 0},
+		{raw, raw, raw, 1},
+		{"", "", "", 0},
+	} {
+		var buf bytes.Buffer
+		fonts := []string{"https://example.test/pay.woff2?v=1"}
+		d := salaryDiagnostics{log: slog.New(slog.NewJSONHandler(&buf, nil)), fontFiles: fonts}
+		for range 10 {
+			fields := d.fields(t.Context(), "fixture-job", card{Salary: tc.salary, SalaryRaw: tc.raw, SalaryFont: "FixtureSalary"})
+			if fields.SalaryRaw != tc.wantRaw || tc.salary == "15-25K" && (fields.Salary == nil || *fields.Salary != (jobs.Range{Min: 15, Max: 25})) {
+				t.Fatalf("薪资 %q，页面字段 %+v", tc.salary, fields)
+			}
+		}
+		decoder := json.NewDecoder(&buf)
+		count := 0
+		for decoder.More() {
+			var row struct {
+				Level   string   `json:"level"`
+				Message string   `json:"msg"`
+				ID      string   `json:"external_id"`
+				Raw     string   `json:"salary_raw"`
+				Font    string   `json:"salary_font"`
+				Files   []string `json:"font_files"`
+			}
+			if err := decoder.Decode(&row); err != nil {
+				t.Fatal(err)
+			}
+			if row.Message != "薪资未识别" || row.Level != "INFO" || row.ID != "fixture-job" ||
+				row.Font != "FixtureSalary" || row.Raw != salaryCodepoints(tc.wantRaw) ||
+				(count == 0 && !reflect.DeepEqual(row.Files, fonts)) || (count > 0 && row.Files != nil) {
+				t.Fatalf("日志字段 %+v", row)
+			}
+			count++
+		}
+		if count != tc.logs {
+			t.Fatalf("薪资 %q：记了 %d 条，期望 %d 条", tc.salary, count, tc.logs)
+		}
+	}
+}
 
 func TestLoginStates(t *testing.T) {
 	for _, test := range []struct {
@@ -32,31 +94,6 @@ func TestLoginStates(t *testing.T) {
 				t.Fatalf("state=%s blocked=%+v", state, err)
 			}
 		})
-	}
-}
-
-func TestDailyUsage(t *testing.T) {
-	if got, err := dailyPages("", sql.ErrNoRows); got != 10 || err != nil {
-		t.Fatalf("默认限制：%d %v", got, err)
-	}
-	zone := time.FixedZone("Local", -6*60*60)
-	now := time.Date(2027, 3, 2, 23, 58, 0, 0, zone)
-	var got usage
-	for _, test := range []struct {
-		clock        time.Time
-		limit, pages int
-		allowed      bool
-	}{
-		{now, 2, 1, true},
-		{now.Add(time.Minute), 2, 2, true},
-		{now.Add(time.Minute), 2, 2, false},
-		{now.Add(2 * time.Minute), 2, 1, true},
-		{now.Add(3 * time.Minute), 1, 1, false},
-		{now.Add(24*time.Hour + 2*time.Minute), 0, 0, false},
-	} {
-		if allowed := got.reserve(test.clock, test.limit); allowed != test.allowed || got.Pages != test.pages {
-			t.Errorf("%v 限制 %d：allowed=%t usage=%+v", test.clock, test.limit, allowed, got)
-		}
 	}
 }
 

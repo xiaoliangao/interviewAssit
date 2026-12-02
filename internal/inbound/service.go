@@ -25,7 +25,7 @@ const (
 	bossTask       = "inbound.boss"
 	defaultBossURL = "https://www.zhipin.com/web/geek/chat"
 	MailInterval   = 15 * time.Minute
-	BossInterval   = 5 * time.Minute
+	BossInterval   = 30 * time.Minute
 )
 
 type BossReader interface {
@@ -51,6 +51,7 @@ type Deps struct {
 }
 
 type Service struct {
+	startedAt  int64
 	deps       Deps
 	accountsMu sync.Mutex
 }
@@ -65,7 +66,7 @@ func New(deps Deps) *Service {
 	if deps.Dial == nil && !deps.TestMode {
 		deps.Dial = dialTLS
 	}
-	s := &Service{deps: deps}
+	s := &Service{deps: deps, startedAt: deps.Now().UnixMilli()}
 	if deps.Queue != nil {
 		opts := tasks.TaskOptions{Network: !deps.TestMode}
 		deps.Queue.RegisterWith(mailTask, s.runMail, opts)
@@ -102,6 +103,14 @@ func (s *Service) Run(ctx context.Context) error {
 }
 
 func (s *Service) schedule(ctx context.Context, kind, platform string) error {
+	return s.schedulePoll(ctx, kind, platform, false)
+}
+
+func (s *Service) QueueBossCheck(ctx context.Context) error {
+	return s.schedulePoll(ctx, bossTask, "boss", true)
+}
+
+func (s *Service) schedulePoll(ctx context.Context, kind, platform string, force bool) error {
 	if s.deps.Queue == nil {
 		return errors.New("收信任务队列未配置")
 	}
@@ -120,11 +129,36 @@ func (s *Service) schedule(ctx context.Context, kind, platform string) error {
 		if err != nil || !due {
 			return nil, err
 		}
-		if _, err := q.InboundScheduledTask(ctx, kind); !errors.Is(err, sql.ErrNoRows) {
+		if force {
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM jobs j WHERE `+pendingReplies+`)`, noReplyReason).Scan(&due); err != nil || !due {
+				return nil, err
+			}
+		}
+		id, err := q.InboundScheduledTask(ctx, kind)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
+		params := json.RawMessage(`{"periodic":true}`)
+		if force {
+			params = json.RawMessage(`{"periodic":true,"check_replies":true}`)
+			if id != 0 {
+				row, err := q.TaskByID(ctx, id)
+				if err != nil {
+					return nil, err
+				}
+				switch row.State {
+				case "queued":
+					_, err = tx.ExecContext(ctx, "UPDATE tasks SET params=? WHERE id=?", string(params), id)
+					return nil, err
+				case "waiting_user":
+					return nil, nil
+				}
+			}
+		} else if id != 0 {
+			return nil, nil
+		}
 		task, err := s.deps.Queue.EnqueueTx(ctx, tx, tasks.Spec{
-			Kind: kind, Platform: platform, Params: json.RawMessage(`{"periodic":true}`),
+			Kind: kind, Platform: platform, Params: params,
 		})
 		return []store.Change{{Table: "tasks", ID: task.ID}}, err
 	})

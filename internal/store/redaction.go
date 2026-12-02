@@ -116,6 +116,32 @@ func (r *Registry) ValuesTx(ctx context.Context, tx *sql.Tx) (map[string]string,
 	return values, nil
 }
 
+// EducationTx 在同一份快照中读取用于求职的教育资料。
+func (r *Registry) EducationTx(ctx context.Context, tx *sql.Tx) (map[string]string, error) {
+	// 登记支持十个教育槽位。只读招呼语会使用的字段，避免解密无关身份信息。
+	rows, err := tx.QueryContext(ctx, `SELECT key, value, encrypted FROM registry_fields
+		WHERE key GLOB 'edu[[][0-9]].degree' OR key GLOB 'edu[[][0-9]].major' OR key GLOB 'edu[[][0-9]].end'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	values := make(map[string]string)
+	for rows.Next() {
+		var key string
+		var value []byte
+		var encrypted int64
+		if err := rows.Scan(&key, &value, &encrypted); err != nil {
+			return nil, err
+		}
+		plain, err := r.open(key, value, encrypted)
+		if err != nil {
+			return nil, err
+		}
+		values[key] = string(plain)
+	}
+	return values, rows.Err()
+}
+
 // PutTx 同 Put（一律加密），但在给定的事务里写。
 func (r *Registry) PutTx(ctx context.Context, tx *sql.Tx, key, value, source string) error {
 	if r.sealer == nil {

@@ -58,6 +58,7 @@ type Posting struct {
 	JobType    profile.JobType `json:"job_type,omitempty"`
 	JD         string          `json:"jd,omitempty"`
 	Fields     *JDFields       `json:"fields,omitempty"` // 页面上本来就有结构的（网申系统的字段）可以直接给，J 存进 jobs.page_fields；R 合并解析后写 jobs.jd_fields
+	SalaryFont *string         `json:"-"`                // BOSS 列表原文字体，只写入 page_fields；旧记录没有此键。
 	Detail     Detail          `json:"detail"`
 	Deadline   int64           `json:"deadline,omitempty"` // 网申截止，毫秒
 	Category   string          `json:"category,omitempty"`
@@ -67,9 +68,10 @@ type Posting struct {
 
 // UpsertResult：新加的、内容有变的（标题、JD、城市、截止）、没变的。新加和有变的由 Upsert 排打分任务。
 type UpsertResult struct {
-	Added     []int64 `json:"added"`
-	Updated   []int64 `json:"updated"`
-	Unchanged []int64 `json:"unchanged"`
+	SkippedMarked int     `json:"skipped_marked,omitempty"`
+	Added         []int64 `json:"added"`
+	Updated       []int64 `json:"updated"`
+	Unchanged     []int64 `json:"unchanged"`
 }
 
 // Store 是岗位库的入库口（J 实现），S、W 和主持人调用。同一批在一个事务里写。
@@ -87,8 +89,9 @@ type JDFields struct {
 	InternMonths int      `json:"intern_months,omitempty"` // 至少实习几个月
 	DaysPerWeek  int      `json:"days_per_week,omitempty"` // 每周至少几天
 	Cities       []string `json:"cities,omitempty"`
-	Salary       *Range   `json:"salary,omitempty"`    // k/月
-	DailyPay     *Range   `json:"daily_pay,omitempty"` // 元/天
+	Salary       *Range   `json:"salary,omitempty"`     // k/月
+	DailyPay     *Range   `json:"daily_pay,omitempty"`  // 元/天
+	SalaryRaw    string   `json:"salary_raw,omitempty"` // 仅供本机补算，保存在 page_fields。
 	Skills       []string `json:"skills,omitempty"`
 	Tags         []string `json:"tags,omitempty"`  // 大小周、抗压、出差……只打标签，不扣分
 	Vague        []string `json:"vague,omitempty"` // 写得含糊的门槛键：degree、majors、graduation……
@@ -237,7 +240,7 @@ type Checker interface {
 
 // ---- 采集（S 注册任务，J 建定时）----
 
-// CollectTask 是采集任务的种类（默认每天 8:00，也能手动；JOB-08）。
+// CollectTask 是采集任务的种类（默认手动，可设置每日时间；JOB-08）。
 const CollectTask = "jobs.collect"
 
 // CollectParams：TargetID 为 0 表示当前方向；Platforms 为空表示全部（BOSS + 收藏和清单里的官网）。

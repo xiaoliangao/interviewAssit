@@ -1,14 +1,13 @@
 -- name: InboundHasMailAccounts :one
 SELECT EXISTS (SELECT 1 FROM mail_accounts);
 
--- name: InboundHasBossHistory :one
+-- name: InboundHasRecentBossChat :one
 SELECT EXISTS (
-    SELECT 1 FROM applications WHERE channel = 'boss'
-    UNION ALL
-    SELECT 1 FROM messages WHERE channel = 'boss' AND json_type(parsed, '$.boss_key') = 'text'
-    UNION ALL
-    SELECT 1 FROM settings WHERE key GLOB 'outreach.draft:*'
-        AND json_extract(value, '$.thread.key') <> ''
+    SELECT 1 FROM jobs j WHERE j.platform = 'boss' AND j.status <> 'archived'
+      AND (j.greeted_at >= CAST(sqlc.arg(since_ms) AS INTEGER) OR EXISTS (
+        SELECT 1 FROM applications a JOIN messages m ON m.application_id=a.id
+        WHERE a.job_id=j.id AND a.channel='boss' AND m.channel='boss' AND m.received_at >= CAST(sqlc.arg(since_ms) AS INTEGER)
+      ))
 );
 
 -- name: InboundAccounts :many
