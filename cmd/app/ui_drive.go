@@ -12,11 +12,12 @@ import (
 	"cv/internal/ipc"
 )
 
-// 界面驱动（12-01 加，测试用）：App 以 CV_UI_DRIVE=1 启动时，本机通道多两个方法——
-// ui.eval 在主窗口里执行一段脚本（可以 await，return 的值原样带回），ui.shot 把主窗口截图写到指定的绝对路径。
+// 界面驱动（12-01 加，测试用）：App 以 CV_UI_DRIVE=1 启动时，本机通道多三个方法——
+// ui.eval 在主窗口里执行一段脚本（可以 await，return 的值原样带回），ui.shot 把主窗口截图写到指定的绝对路径，
+// ui.close 关掉主窗口、App 留在菜单栏（REL-08 量常驻托盘时的空闲 CPU）。
 // 用 scripts/ui.py 调，你在窗口里看得到每一步。平时不注册；本机通道本来只有本机这个账户能连（0600）。
 // 不进命令行 cv：cv 的命令和助手的工具表一一对应（AGT-23）。
-func uiDriveMethods() map[string]ipc.Handler {
+func (s *appShell) uiDriveMethods() map[string]ipc.Handler {
 	if os.Getenv("CV_UI_DRIVE") != "1" {
 		return nil
 	}
@@ -28,7 +29,7 @@ func uiDriveMethods() map[string]ipc.Handler {
 			if json.Unmarshal(raw, &request) != nil || request.Script == "" {
 				return nil, ipc.ErrInvalidParams
 			}
-			win, err := drivenWindow()
+			win, err := s.drivenWindow()
 			if err != nil {
 				return nil, err
 			}
@@ -41,7 +42,7 @@ func uiDriveMethods() map[string]ipc.Handler {
 			if json.Unmarshal(raw, &request) != nil || !filepath.IsAbs(request.Path) || filepath.Ext(request.Path) != ".png" {
 				return nil, ipc.ErrInvalidParams
 			}
-			win, err := drivenWindow()
+			win, err := s.drivenWindow()
 			if err != nil {
 				return nil, err
 			}
@@ -54,13 +55,19 @@ func uiDriveMethods() map[string]ipc.Handler {
 			}
 			return map[string]any{"path": request.Path, "bytes": len(png)}, nil
 		},
+		"ui.close": func(context.Context, json.RawMessage) (any, error) {
+			win, err := s.drivenWindow()
+			if err != nil {
+				return nil, err
+			}
+			win.Close()
+			return true, nil
+		},
 	}
 }
 
-func drivenWindow() (*mygo.Window, error) {
-	mainWindow.Lock()
-	win := mainWindow.win
-	mainWindow.Unlock()
+func (s *appShell) drivenWindow() (*mygo.Window, error) {
+	win := s.mainWindow()
 	if win == nil || win.IsDestroyed() {
 		return nil, errors.New("主窗口没有打开")
 	}

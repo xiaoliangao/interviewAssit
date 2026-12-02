@@ -449,7 +449,7 @@ function SkillDetail({
                 })
               }
             />
-            {d && d.eval_epoch > 0 && it.grade && (
+            {d && d.eval_epoch > 0 && (it.grade || correctionRefs(d).length > 0) && (
               <Button
                 variant="secondary"
                 disabled={busy}
@@ -496,7 +496,7 @@ function SkillDetail({
                       onPractice={() => void startPractice(s)}
                       onAssistant={() =>
                         shell.ask(
-                          `把「${it.name}」的练习项目拆成步骤：${s.deliverable ?? s.title}${s.verification ? `。验证方式：${s.verification}` : ""}`,
+                          `把「${it.name}」的练习项目拆成步骤：${trimEnd(s.deliverable ?? s.title)}${s.verification ? `。验证方式：${trimEnd(s.verification)}` : ""}。`,
                         )
                       }
                       onDocument={() =>
@@ -537,6 +537,9 @@ function SkillDetail({
     </div>
   );
 }
+
+// 后端的产物和验证文字自带句末标点，拼句前去掉，免得出现「。。」
+const trimEnd = (t: string) => t.replace(/[。．.；;，,\s]+$/u, "");
 
 function suggestionTitle(s: Suggestion) {
   if (s.kind === "practice" && s.questions?.length)
@@ -702,6 +705,20 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+// 纠正可引用的依据：先用当前档仍有效的引用；当前没有档位（例如已纠正为「无」）时，退回最近一条记录里仍有效的引用，
+// 这样纠正错了还能改回来。缺项类引用（*_gap）只能解释不足，后端不收
+function correctionRefs(d: DetailResult) {
+  const usable = (refs: ReferenceView[]) =>
+    refs.filter((r) => r.can_open && !r.kind.endsWith("_gap"));
+  const current = usable(d.current_refs);
+  if (current.length > 0) return current;
+  for (const h of d.history) {
+    const refs = usable(h.refs);
+    if (refs.length > 0) return refs;
+  }
+  return [];
+}
+
 // 纠正档位：选一档（或「无」），可加入评测集。依据沿用当前档仍有效的引用（后端要求 1～4 条，A、B 须有强证据）；
 // 改成「无」时不带依据
 function CorrectGrade({
@@ -732,8 +749,7 @@ function CorrectGrade({
         refs:
           grade === "none"
             ? []
-            : d.current_refs
-                .filter((r) => r.can_open)
+            : correctionRefs(d)
                 .slice(0, 4)
                 .map(({ can_open: _c, label: _l, ...ref }) => ref),
         add_to_eval: addToEval,

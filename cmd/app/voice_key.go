@@ -20,8 +20,8 @@ type VoiceKeyStatus struct {
 	KeyHint    string `json:"key_hint"`
 }
 
-func (Voice) KeyStatus(context.Context) (VoiceKeyStatus, error) {
-	fields, err := appCore.Secrets.Read()
+func (v Voice) KeyStatus(context.Context) (VoiceKeyStatus, error) {
+	fields, err := v.secrets.Read()
 	if err != nil {
 		return VoiceKeyStatus{}, errors.New("读不到本机密钥文件")
 	}
@@ -45,7 +45,7 @@ func (v Voice) SaveKey(ctx context.Context, apiKey, workspaceID string) (VoiceKe
 	if err := voice.CheckBailian(apiKey, workspaceID); err != nil {
 		return VoiceKeyStatus{}, err
 	}
-	if err := appCore.Secrets.Update(func(fields map[string]json.RawMessage) error {
+	if err := v.secrets.Update(func(fields map[string]json.RawMessage) error {
 		// 保留这一节里别的字段（第 1 步测延迟时写过的配置）
 		section := map[string]json.RawMessage{}
 		if raw := fields[bailianSection]; len(raw) != 0 && json.Unmarshal(raw, &section) != nil {
@@ -62,8 +62,8 @@ func (v Voice) SaveKey(ctx context.Context, apiKey, workspaceID string) (VoiceKe
 	return v.KeyStatus(ctx)
 }
 
-func (Voice) RemoveKey(context.Context) error {
-	if err := appCore.Secrets.Update(func(fields map[string]json.RawMessage) error {
+func (v Voice) RemoveKey(context.Context) error {
+	if err := v.secrets.Update(func(fields map[string]json.RawMessage) error {
 		delete(fields, bailianSection)
 		return nil
 	}); err != nil {

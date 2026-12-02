@@ -3,6 +3,7 @@ package interview
 import (
 	"context"
 
+	"cv/internal/store"
 	"cv/internal/store/sqlitegen"
 )
 
@@ -28,8 +29,8 @@ func (s *Service) Mocks(ctx context.Context) ([]MockRecord, error) {
 		}
 		for _, row := range rows {
 			result = append(result, MockRecord{
-				ID: row.ID, ApplicationID: valuePtr(row.ApplicationID), Company: row.Company, JobTitle: row.JobTitle,
-				Mode: row.Mode, StartedAt: row.StartedAt, EndedAt: valuePtr(row.EndedAt),
+				ID: row.ID, ApplicationID: store.Int64Ptr(row.ApplicationID), Company: row.Company, JobTitle: row.JobTitle,
+				Mode: row.Mode, StartedAt: row.StartedAt, EndedAt: store.Int64Ptr(row.EndedAt),
 				Questions: int(row.Questions), Practice: row.Practice != 0,
 			})
 		}

@@ -149,7 +149,7 @@ func (s *Service) analyze(ctx context.Context, task tasks.Task, app sqlitegen.Li
 	if err != nil {
 		return extraction{}, llm.ModelRef{}, err
 	}
-	page, err := external("面经正文", limitRunes(body, maxNoteRunes))
+	page, err := external("面经正文", body)
 	if err != nil {
 		return extraction{}, llm.ModelRef{}, err
 	}
@@ -205,6 +205,10 @@ func (s *Service) ImportPersonal(ctx context.Context, applicationID int64, raw s
 	if body == "" || limitRunes(body, maxNoteRunes) != body {
 		return 0, errors.New("请填写个人面经，最多 24000 个字符")
 	}
+	return s.importPersonal(ctx, tasks.Task{}, applicationID, body, "")
+}
+
+func (s *Service) importPersonal(ctx context.Context, task tasks.Task, applicationID int64, body, key string) (int64, error) {
 	var app sqlitegen.LibraryApplicationRow
 	if err := s.read(ctx, func(q *sqlitegen.Queries) error {
 		var err error
@@ -214,20 +218,26 @@ func (s *Service) ImportPersonal(ctx context.Context, applicationID int64, raw s
 		return 0, err
 	}
 	body = redact.MaskForLog(removeNames(body, fallbackNames(body)))
-	part, err := external("个人面经正文", body)
-	if err != nil {
-		return 0, err
+	// 前段做过自我介绍的面试官，后文可能只出现姓名；各段识别出的姓名要在整篇替换。
+	var allNames []string
+	for _, chunk := range splitNote(body, maxNoteRunes) {
+		part, err := external("个人面经正文", chunk)
+		if err != nil {
+			return 0, err
+		}
+		var names struct {
+			Names []string `json:"names"`
+		}
+		if _, err := s.model(ctx, task, namesPrompt, namesVersion, namesSchema, []llm.Part{part}, &names); err != nil {
+			return 0, err
+		}
+		allNames = append(allNames, names.Names...)
 	}
-	var names struct {
-		Names []string `json:"names"`
+	body = redact.MaskForLog(removeNames(body, append(allNames, fallbackNames(body)...)))
+	if key == "" {
+		key = fmt.Sprintf("personal:%d:%x", applicationID, sha256.Sum256([]byte(body)))
 	}
-	if _, err := s.model(ctx, tasks.Task{}, namesPrompt, namesVersion, namesSchema, []llm.Part{part}, &names); err != nil {
-		return 0, err
-	}
-	body = redact.MaskForLog(removeNames(body, append(names.Names, fallbackNames(body)...)))
-	// 只以清理后的文本去重，原文从未写入任务参数。
-	key := fmt.Sprintf("personal:%d:%x", applicationID, sha256.Sum256([]byte(body)))
-	id, _, err := s.processNote(ctx, tasks.Task{}, app, note{url: key, site: "个人面经", body: body, personal: true}, true)
+	id, _, err := s.processNote(ctx, task, app, note{url: key, site: "个人面经", body: body, personal: true}, true)
 	return id, err
 }
 
@@ -297,7 +307,7 @@ func (s *Service) processNote(ctx context.Context, task tasks.Task, app sqlitege
 	if n.linkOnly {
 		out.Summary = "该站点仅提供链接。"
 	} else {
-		out, model, err = s.analyze(ctx, task, app, n.body, sameRole, claims)
+		out, model, err = s.analyzeParts(ctx, task, app, n, sameRole, claims)
 		if err != nil {
 			return 0, false, err
 		}
@@ -345,8 +355,14 @@ func (s *Service) processNote(ctx context.Context, task tasks.Task, app sqlitege
 		}
 		if task.ID != 0 {
 			current, err := q.TaskByID(ctx, task.ID)
-			if err != nil || current.State != "running" || current.LeaseUntil.Int64 <= now.UnixMilli() {
+			if err != nil {
 				return nil, err
+			}
+			if current.State != "running" || current.LeaseUntil.Int64 <= now.UnixMilli() {
+				if task.Kind == RecordingTask {
+					return nil, errors.New("录音导入任务的租约已失效")
+				}
+				return nil, nil
 			}
 		}
 		id, err = insertNote(ctx, q, app, n, out, now)

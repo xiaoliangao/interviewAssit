@@ -170,7 +170,7 @@ func (f *fixture) message(t *testing.T, channel, direction, thread, body, flags,
 		return nil, tx.QueryRowContext(t.Context(), `
 			INSERT INTO messages (channel, direction, thread_key, application_id, body, flags, parsed, sender, received_at, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, 'name@example.com', ?, ?) RETURNING id`,
-			channel, direction, thread, optionalID(appID), body, flags, optionalText(parsed), f.now.UnixMilli(), f.now.UnixMilli()).Scan(&id)
+			channel, direction, thread, store.NullID(appID), body, flags, store.NullString(parsed), f.now.UnixMilli(), f.now.UnixMilli()).Scan(&id)
 	}))
 	return id
 }

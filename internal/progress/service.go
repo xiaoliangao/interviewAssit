@@ -4,7 +4,6 @@ package progress
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"strconv"
@@ -96,6 +95,12 @@ func New(deps Deps) *Service {
 	return s
 }
 
+// Offer 收尾要读进度日程，队列启动前把抽取 Offer 的入口接回来。
+func (s *Service) SetOffers(offers followup.Offers) { s.deps.Offers = offers }
+
+// 通知要查询面试护盾，队列启动前接好通知服务。
+func (s *Service) SetNotifier(notifier followup.Notifier) { s.deps.Notifier = notifier }
+
 func (s *Service) EnsureSchedules(ctx context.Context) error {
 	now := s.deps.Now()
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
@@ -128,50 +133,6 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 }
 
-func intValue(n int64) sql.NullInt64 { return sql.NullInt64{Int64: n, Valid: true} }
-
-func nullableInt(n *int64) sql.NullInt64 {
-	if n == nil {
-		return sql.NullInt64{}
-	}
-	return intValue(*n)
-}
-
-func optionalID(n int64) sql.NullInt64 {
-	return sql.NullInt64{Int64: n, Valid: n > 0}
-}
-
-func intPtr(n sql.NullInt64) *int64 {
-	if !n.Valid {
-		return nil
-	}
-	return &n.Int64
-}
-
-func optionalText(text string) sql.NullString {
-	return sql.NullString{String: text, Valid: text != ""}
-}
-
 func keyFor(prefix string, id int64) string {
 	return prefix + strconv.FormatInt(id, 10)
-}
-
-func readSetting(ctx context.Context, q *sqlitegen.Queries, key string, dest any) error {
-	value, err := q.GetSetting(ctx, key)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal([]byte(value), dest)
-}
-
-func saveSetting(ctx context.Context, q *sqlitegen.Queries, key string, value any, now int64) error {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	_, err = q.PutSetting(ctx, sqlitegen.PutSettingParams{Key: key, Value: string(raw), UpdatedAt: now})
-	return err
 }

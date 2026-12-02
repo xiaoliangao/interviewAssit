@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,7 @@ var (
 )
 
 type Deps struct {
+	Log     *slog.Logger
 	DB      *store.DB
 	Queue   *tasks.Queue
 	Now     func() time.Time
@@ -31,6 +33,7 @@ type Deps struct {
 }
 
 type Service struct {
+	log     *slog.Logger
 	db      *store.DB
 	queue   *tasks.Queue
 	now     func() time.Time
@@ -47,10 +50,13 @@ func New(deps Deps) *Service {
 		deps.Now = time.Now
 	}
 	return &Service{
-		db: deps.DB, queue: deps.Queue, now: deps.Now, decided: deps.Decided,
+		log: deps.Log, db: deps.DB, queue: deps.Queue, now: deps.Now, decided: deps.Decided,
 		handlers: make(map[string]Handler),
 	}
 }
+
+// 助手要先有卡片服务才能提议，队列启动前接回决策结果。
+func (s *Service) SetDecided(decided DecidedFunc) { s.decided = decided }
 
 type Proposal struct {
 	ID        int64  `json:"id"`

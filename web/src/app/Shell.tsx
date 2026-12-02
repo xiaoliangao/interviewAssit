@@ -4,6 +4,7 @@ import { useTargets } from "@/pages/profile/Target";
 import { Outlet, useNavigate } from "react-router";
 import { shortcutPages } from "./nav";
 import { AssistantPanel } from "@/assistant/AssistantPanel";
+import { CommandPalette } from "./CommandPalette";
 import { Launcher } from "@/assistant/Launcher";
 import { RAIL_WIDTH, ShellProvider, useShell } from "./shell-state";
 import { Onboarding, useOnboarding } from "./Onboarding";
@@ -15,6 +16,7 @@ function Frame() {
   const navigate = useNavigate();
   const { togglePanel, openPanel } = shell;
   const shielded = useShieldState()?.on ?? false;
+  const [palette, setPalette] = useState(false);
 
   // 菜单栏里点「待处理」「询问助手」：主窗口开着时由后端发 shell:open 过来
   useEffect(
@@ -40,10 +42,15 @@ function Frame() {
     return () => window.removeEventListener("keydown", onKey);
   }, [targets]);
 
-  // ⌘1–⌘9 切页面，⌘, 打开设置
+  // ⌘1–⌘9 切页面，⌘, 打开设置，⌘K 命令面板
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || e.altKey || e.ctrlKey) return;
+      if (e.key === "k") {
+        e.preventDefault();
+        setPalette((v) => !v);
+        return;
+      }
       if (e.key === "j") {
         e.preventDefault();
         togglePanel();
@@ -97,6 +104,7 @@ function Frame() {
       {!shielded && <AssistantPanel open={shell.panelOpen} />}
       {!shielded && <Launcher />}
       <ShieldLayer />
+      {palette && <CommandPalette shielded={shielded} onClose={() => setPalette(false)} />}
     </div>
   );
 }

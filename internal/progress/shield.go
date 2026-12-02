@@ -128,7 +128,7 @@ func reconcileShield(saved *persistedShield, rows []sqlitegen.ProgressShieldAgen
 		saved.AgendaID, saved.AgendaEnd = row.ID, row.EndsAt.Int64
 		saved.State = followup.ShieldState{
 			On: true, Title: row.Title, StartsAt: row.StartsAt, Until: row.EndsAt.Int64,
-			InterviewID: intPtr(row.InterviewID), Real: row.InterviewKind.String == "real",
+			InterviewID: store.Int64Ptr(row.InterviewID), Real: row.InterviewKind.String == "real",
 		}
 		return
 	}
@@ -142,22 +142,25 @@ func (saved *persistedShield) clear() {
 
 func sameShield(a, b followup.ShieldState) bool {
 	return a.On == b.On && a.Manual == b.Manual && a.Title == b.Title && a.StartsAt == b.StartsAt && a.Until == b.Until &&
-		a.Real == b.Real && nullableInt(a.InterviewID) == nullableInt(b.InterviewID)
+		a.Real == b.Real && store.NullInt64(a.InterviewID) == store.NullInt64(b.InterviewID)
 }
 
 func (s *Service) updateShield(ctx context.Context, action shieldAction) (followup.ShieldState, error) {
 	s.shieldMu.Lock()
 	var before, after persistedShield
-	err := s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+	var changed bool
+	evaluate := func(tx *sql.Tx) error {
+		after = persistedShield{}
+		changed = false
 		q := sqlitegen.New(tx)
-		if err := readSetting(ctx, q, shieldKey, &after); err != nil {
-			return nil, err
+		if err := store.ReadSetting(ctx, q, shieldKey, &after); err != nil {
+			return err
 		}
 		before = after
 		now := s.deps.Now().UnixMilli()
-		rows, err := q.ProgressShieldAgenda(ctx, intValue(now))
+		rows, err := q.ProgressShieldAgenda(ctx, store.Int64Value(now))
 		if err != nil {
-			return nil, err
+			return err
 		}
 		suppressChanged := false
 		for key, expires := range after.Suppressed {
@@ -181,16 +184,16 @@ func (s *Service) updateShield(ctx context.Context, action shieldAction) (follow
 			if after.State.On && !after.State.Manual && after.Extended && now >= after.AgendaEnd && now < after.State.Until {
 				row, err := q.ProgressAgendaItem(ctx, after.AgendaID)
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
-					return nil, err
+					return err
 				}
 				if err == nil && !row.DoneAt.Valid && row.StartsAt == after.State.StartsAt {
 					extendedEligible, err = agendaShieldEligible(ctx, q, row)
 					if err != nil {
-						return nil, err
+						return err
 					}
 					if extendedEligible {
-						if err := readSetting(ctx, q, keyFor(agendaShieldPrefix, row.ID), &extendedEligible); err != nil {
-							return nil, err
+						if err := store.ReadSetting(ctx, q, keyFor(agendaShieldPrefix, row.ID), &extendedEligible); err != nil {
+							return err
 						}
 					}
 				}
@@ -201,7 +204,7 @@ func (s *Service) updateShield(ctx context.Context, action shieldAction) (follow
 		if !action.start.IsZero() {
 			until := action.start.UnixMilli()
 			if until <= now {
-				return nil, errors.New("护盾结束时间须晚于当前时间")
+				return errors.New("护盾结束时间须晚于当前时间")
 			}
 			if !after.State.On {
 				after.State = followup.ShieldState{On: true, Title: "面试护盾", StartsAt: now}
@@ -210,22 +213,35 @@ func (s *Service) updateShield(ctx context.Context, action shieldAction) (follow
 		}
 		if action.extra != 0 {
 			if !after.State.On {
-				return nil, errors.New("护盾尚未开启")
+				return errors.New("护盾尚未开启")
 			}
 			extra := action.extra.Milliseconds()
 			if extra == 0 || after.State.Until+extra < after.State.Until {
-				return nil, errors.New("护盾延长时长无效")
+				return errors.New("护盾延长时长无效")
 			}
 			after.State.Until += extra
 			after.Extended = true
 		}
 		if !suppressChanged && sameShield(before.State, after.State) && before.AgendaID == after.AgendaID &&
 			before.AgendaEnd == after.AgendaEnd && before.Extended == after.Extended {
-			return nil, nil
+			return nil
 		}
-		// 回调在释放事务与锁后执行，宿主可以在回调中查询当前状态。
-		return nil, saveSetting(ctx, q, shieldKey, after, now)
-	})
+		changed = true
+		return nil
+	}
+	var err error
+	if action == (shieldAction{}) {
+		err = s.deps.DB.ReadTx(ctx, evaluate)
+	}
+	if err == nil && (action != (shieldAction{}) || changed) {
+		// 在写事务里重读，避免把其他事务刚改过的面试日程覆盖。
+		err = s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+			if err := evaluate(tx); err != nil || !changed {
+				return nil, err
+			}
+			return nil, store.WriteSetting(ctx, sqlitegen.New(tx), shieldKey, after, s.deps.Now().UnixMilli())
+		})
+	}
 	if err != nil {
 		s.shieldMu.Unlock()
 		return followup.ShieldState{}, err

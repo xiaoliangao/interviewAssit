@@ -53,5 +53,5 @@ func agentCommand(args []string) (string, json.RawMessage, error) {
 			return name, raw, err
 		}
 	}
-	return "", nil, fmt.Errorf("用法：cv status、cv jobs list --json、cv agent show <对话编号> 或 cv <工具类别> <命令> [JSON] [--conversation <对话编号>]\n工具：%s", strings.Join(names, "、"))
+	return "", nil, fmt.Errorf("用法：cv status、cv export [--out 文件]、cv backup、cv gates test、cv rank <岗位编号>、cv logs --task <编号>、cv jobs import-csv <文件>、cv jobs list --json、cv agent show <对话编号> 或 cv <工具类别> <命令> [JSON] [--conversation <对话编号>]\n工具：%s", strings.Join(names, "、"))
 }

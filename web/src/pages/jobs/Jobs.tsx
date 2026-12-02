@@ -8,6 +8,7 @@ import { Avatar, Empty, ListDetail } from "@/components/layout";
 import { SearchBox } from "@/components/layout";
 import { ScoreRing } from "@/components/score-ring";
 import { Segmented } from "@/components/segmented";
+import { VirtualRows } from "@/components/virtual-rows";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -19,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { jobTypeLabel, message } from "@/pages/profile/catalog";
 import { Applications, type Job, type JobDetail, type JobsGroup as Group, Jobs as jobsApi } from "@/mygo";
 import { applicationStatusLabel, platformLabel, starred } from "./api";
+import { ApplyRules } from "./ApplyRules";
 import { CorrectScore } from "./CorrectScore";
 import { Scores } from "./Scores";
 
@@ -86,15 +88,19 @@ export function Jobs() {
                 : "没有岗位"}
           </Empty>
         ) : (
-          groups.map((g) => (
-            <JobRow
-              key={g.head.id}
-              group={g}
-              selected={g.head.id === selected}
-              onOpen={() => open(g.head.id)}
-              onDismiss={() => dismiss(g.head.id)}
-            />
-          ))
+          // 岗位可能上万条，长列表只渲染看得见的行（REL-08）
+          <VirtualRows
+            items={groups}
+            render={(g) => (
+              <JobRow
+                key={g.head.id}
+                group={g}
+                selected={g.head.id === selected}
+                onOpen={() => open(g.head.id)}
+                onDismiss={() => dismiss(g.head.id)}
+              />
+            )}
+          />
         )
       }
       detail={
@@ -245,6 +251,12 @@ function DetailActions({ id }: { id: number }) {
           <DropdownMenuItem onSelect={() => navigate(`/jobs/${id}?correct=1`)}>
             纠正分数…
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => navigate(`/jobs/${id}?edit=referral`)}>
+            填写内推码…
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => navigate(`/jobs/${id}?edit=rules`)}>
+            从公告提取校招规则…
+          </DropdownMenuItem>
           {job.status === "open" ? (
             <DropdownMenuItem
               onSelect={() =>
@@ -343,6 +355,7 @@ function JobBody({
         />
       </div>
       <Notices job={job} />
+      <ApplyRules job={job} />
       <CorrectScore job={job} />
       <Scores job={job} />
       {job.jd ? <JD text={job.jd} /> : null}

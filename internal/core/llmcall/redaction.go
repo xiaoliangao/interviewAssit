@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strings"
 
 	"cv/internal/llm"
 	"cv/internal/llm/redact"
@@ -46,6 +47,14 @@ func maskRequest(ctx context.Context, session *redact.Session, call *llm.CallReq
 			if err != nil {
 				return err
 			}
+			if part.ToolCall != nil {
+				tool := *part.ToolCall
+				tool.Arguments, err = maskArguments(ctx, session, tool.Arguments)
+				if err != nil {
+					return err
+				}
+				part.ToolCall = &tool
+			}
 			if part.ToolResult != nil {
 				tool := *part.ToolResult
 				tool.Text, err = session.Mask(ctx, tool.Text)
@@ -61,6 +70,40 @@ func maskRequest(ctx context.Context, session *redact.Session, call *llm.CallReq
 }
 
 var jsonString = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
+// 解码后的值才参与脱敏；保留键名、数字精度和截断的工具调用片段。
+func maskArguments(ctx context.Context, session *redact.Session, raw string) (string, error) {
+	if !json.Valid([]byte(raw)) {
+		return raw, nil
+	}
+	var b strings.Builder
+	last := 0
+	for _, bounds := range jsonString.FindAllStringIndex(raw, -1) {
+		start, end := bounds[0], bounds[1]
+		if strings.HasPrefix(strings.TrimLeft(raw[end:], " \t\r\n"), ":") {
+			continue
+		}
+		var value string
+		if err := json.Unmarshal([]byte(raw[start:end]), &value); err != nil {
+			return "", err
+		}
+		masked, err := session.Mask(ctx, value)
+		if err != nil {
+			return "", err
+		}
+		if masked != value {
+			encoded, _ := json.Marshal(masked)
+			b.WriteString(raw[last:start])
+			b.Write(encoded)
+			last = end
+		}
+	}
+	if last == 0 {
+		return raw, nil
+	}
+	b.WriteString(raw[last:])
+	return b.String(), nil
+}
 
 func restoreJSON(session *redact.Session, raw json.RawMessage) (json.RawMessage, error) {
 	var restoreErr error

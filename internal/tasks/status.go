@@ -254,7 +254,8 @@ func (q *Queue) finishPlatformIssue(ctx context.Context, task Task, platform str
 		return err
 	}
 	q.wakeGate()
-	return q.checkCompletions(ctx)
+	q.checkCompletions(ctx)
+	return nil
 }
 
 func (q *Queue) Status(ctx context.Context) (Status, error) {
@@ -427,5 +428,6 @@ func (q *Queue) ReportPlatformIssue(ctx context.Context, taskID int64, issue err
 		return err
 	}
 	q.wakeGate()
-	return q.checkCompletions(ctx)
+	q.checkCompletions(ctx)
+	return nil
 }

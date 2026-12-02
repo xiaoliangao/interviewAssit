@@ -41,5 +41,16 @@ func (a *Agent) IPCMethods() map[string]ipc.Handler {
 			return result, err
 		}
 	}
+	for name, handler := range methods {
+		if name == "usage.summary" || name == "tasks.list" {
+			continue
+		}
+		methods[name] = func(ctx context.Context, raw json.RawMessage) (any, error) {
+			if err := a.checkShield(ctx); err != nil {
+				return nil, err
+			}
+			return handler(ctx, raw)
+		}
+	}
 	return methods
 }

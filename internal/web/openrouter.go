@@ -3,7 +3,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,14 +28,15 @@ const (
 // Fallback 读设置里搜索的备用，没设过是 DeepSeek。
 func (s *Service) Fallback(ctx context.Context) (string, error) {
 	via := DeepSeek
-	raw, err := s.deps.DB.GetSetting(ctx, FallbackSetting)
-	if errors.Is(err, sql.ErrNoRows) {
-		return via, nil
-	}
-	if err != nil {
+	if err := s.deps.DB.ReadSetting(ctx, FallbackSetting, &via); err != nil {
+		var syntax *json.SyntaxError
+		var wrongType *json.UnmarshalTypeError
+		if errors.As(err, &syntax) || errors.As(err, &wrongType) {
+			return "", errors.New("搜索的备用设置无效")
+		}
 		return "", err
 	}
-	if json.Unmarshal(raw, &via) != nil || via != DeepSeek && via != OpenRouter {
+	if via != DeepSeek && via != OpenRouter {
 		return "", errors.New("搜索的备用设置无效")
 	}
 	return via, nil
@@ -46,8 +46,7 @@ func (s *Service) SetFallback(ctx context.Context, via string) error {
 	if via != DeepSeek && via != OpenRouter {
 		return errors.New("搜索的备用只能是 DeepSeek 或 OpenRouter")
 	}
-	raw, _ := json.Marshal(via)
-	if err := s.deps.DB.PutSetting(ctx, FallbackSetting, raw); err != nil {
+	if err := s.deps.DB.WriteSetting(ctx, FallbackSetting, via); err != nil {
 		return err
 	}
 	s.setProviderError(via, false)

@@ -16,6 +16,10 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// 仅供 demo-check 和 lab-check 驱动访问本轮宿主。
+var checkCore *core
+
+// 仅在 demo-check 时设置。
 var demoCheckDir, demoModelURL string
 
 func runDemoCheck(win *mygo.Window) {
@@ -85,7 +89,7 @@ return true`); err != nil {
 	only := os.Getenv("CV_DEMO_ONLY")
 	abilityOnly := strings.TrimSpace(only) == "ability"
 	if abilityOnly {
-		if err := appCore.Profile.DismissOnboarding(ctx); err != nil {
+		if err := checkCore.Profile.DismissOnboarding(ctx); err != nil {
 			note("能力自检无法进入无方向状态：%v", err)
 			return
 		}

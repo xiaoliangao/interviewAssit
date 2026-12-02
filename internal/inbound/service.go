@@ -76,32 +76,39 @@ func New(deps Deps) *Service {
 
 // Run 由宿主和任务队列一起启动。定时器只排任务，具体收取仍受队列管控。
 func (s *Service) Run(ctx context.Context) error {
+	var pollers sync.WaitGroup
+	for _, timer := range []struct {
+		kind, platform string
+		interval       time.Duration
+	}{{mailTask, "imap", MailInterval}, {bossTask, "boss", BossInterval}} {
+		pollers.Go(func() {
+			var delay tasks.RetryDelay
+			for ctx.Err() == nil {
+				if err := s.schedule(ctx, timer.kind, timer.platform); err != nil {
+					delay.Wait(ctx, s.deps.Log, "收信任务排程失败", err)
+					continue
+				}
+				delay = 0
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(timer.interval):
+				}
+			}
+		})
+	}
+	pollers.Wait()
+	return ctx.Err()
+}
+
+func (s *Service) schedule(ctx context.Context, kind, platform string) error {
 	if s.deps.Queue == nil {
 		return errors.New("收信任务队列未配置")
 	}
-	mail := time.NewTicker(MailInterval)
-	defer mail.Stop()
-	chats := time.NewTicker(BossInterval)
-	defer chats.Stop()
-	s.schedule(ctx, mailTask, "imap")
-	s.schedule(ctx, bossTask, "boss")
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-mail.C:
-			s.schedule(ctx, mailTask, "imap")
-		case <-chats.C:
-			s.schedule(ctx, bossTask, "boss")
-		}
-	}
-}
-
-func (s *Service) schedule(ctx context.Context, kind, platform string) {
 	if (kind == mailTask && s.deps.Dial == nil) || (kind == bossTask && !s.canPollBoss()) {
-		return
+		return nil
 	}
-	err := s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+	return s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
 		q := sqlitegen.New(tx)
 		var due bool
 		var err error
@@ -121,9 +128,6 @@ func (s *Service) schedule(ctx context.Context, kind, platform string) {
 		})
 		return []store.Change{{Table: "tasks", ID: task.ID}}, err
 	})
-	if err != nil && ctx.Err() == nil && s.deps.Log != nil {
-		s.deps.Log.Warn("无法排收信任务", "kind", kind)
-	}
 }
 
 var errSignal = errors.New("消息已保存，识别会在下次收取时重试")

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -117,8 +118,8 @@ func TestSearchRedactionAndSettings(t *testing.T) {
 	anyURL, deepURL, stop := websim.Start(websim.Config{
 		AnyRequest: func(query string, _ int, auth string) {
 			requests.Add(1)
-			if query != "⟦ORG_1⟧ 校招公告" || auth != "" {
-				t.Errorf("公开类别应保留脱敏，匿名请求不应带有鉴权头：%q %q", query, auth)
+			if query != "示例公司 示例大学 校招公告" || auth != "" {
+				t.Errorf("公开类别应还原，匿名请求不应带有鉴权头：%q %q", query, auth)
 			}
 		},
 		DeepSeekRequest: func(string, int, string) { requests.Add(1) },
@@ -126,6 +127,7 @@ func TestSearchRedactionAndSettings(t *testing.T) {
 	defer stop()
 	s := setupWeb(t, func(d *Deps, f *fakeCaller) {
 		d.Options = Options{AnySearchURL: anyURL, DeepSeekURL: deepURL}
+		f.options = redact.Options{Organizations: []string{"示例公司"}, Schools: []string{"示例大学"}}
 		if err := d.DB.Registry(f.sealer).Put(t.Context(), "profile.name", "金丝雀甲", "test"); err != nil {
 			t.Fatal(err)
 		}
@@ -153,7 +155,20 @@ func TestSearchRedactionAndSettings(t *testing.T) {
 	if err != nil || len(fields[AnySearchKey]) != 0 {
 		t.Fatalf("AnySearch 密钥仍存在：%v", err)
 	}
-	if got, err := s.Search(t.Context(), "⟦ORG_1⟧ 校招公告", SearchOptions{}); err != nil || got.Provider != AnySearch || requests.Load() != 1 {
-		t.Fatalf("匿名搜索失败：%+v，%v，请求 %d", got, err, requests.Load())
+	for i, query := range []string{"示例公司 示例大学 校招公告", "⟦ORG_1⟧ ⟦SCHOOL_1⟧ 校招公告", "示例公司 ⟦SCHOOL_1⟧ 校招公告"} {
+		if got, err := s.Search(t.Context(), query, SearchOptions{}); err != nil || got.Provider != AnySearch || requests.Load() != int64(i+1) {
+			t.Fatalf("匿名搜索 %q：%+v，%v，请求 %d", query, got, err, requests.Load())
+		}
 	}
+	// 同一工具范围的 URL，路径和查询参数都按解码后的内容检查。
+	link := "https://xhslink.com/⟦ORG_1⟧?school=" + url.QueryEscape("⟦SCHOOL_1⟧") + "&next=a%2Fb"
+	page, err := s.Fetch(t.Context(), link)
+	wantURL := "https://xhslink.com/" + url.PathEscape("示例公司") + "?school=" + url.QueryEscape("示例大学") + "&next=a%2Fb"
+	if !errors.Is(err, ErrLinkOnly) || page.URL != wantURL {
+		t.Fatalf("公开链接：%s，%v", page.URL, err)
+	}
+	if _, err := s.Ask(t.Context(), AskInput{URL: link, Question: "查找 ⟦NAME_1⟧"}); !errors.Is(err, redact.ErrExternalIdentity) {
+		t.Fatalf("读网页的问题含有身份代号：%v", err)
+	}
+
 }

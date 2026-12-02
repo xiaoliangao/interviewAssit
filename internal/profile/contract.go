@@ -59,9 +59,9 @@ const ClaimCode = "E%02d"
 type PrefField struct {
 	Key      string    `json:"key"`
 	Label    string    `json:"label"`
-	Kind     string    `json:"kind"`               // text、number、date、month、bool、choice、range（数字区间）、list（多个文字）
-	Unit     string    `json:"unit,omitempty"`     // k/月、天、个月、年
-	Options  []string  `json:"options,omitempty"`  // choice 的选项
+	Kind     string    `json:"kind"`                // text、number、date、month、bool、choice、range（数字区间）、list（多个文字）
+	Unit     string    `json:"unit,omitempty"`      // k/月、天、个月、年
+	Options  []string  `json:"options,omitempty"`   // choice 的选项
 	JobTypes []JobType `json:"job_types,omitempty"` // 空表示三种求职类型都有
 }
 

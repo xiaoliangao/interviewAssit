@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,7 +29,7 @@ type RecommendationReader interface {
 func abilityGetTool(id map[string]any) tool {
 	return tool{
 		definition: definition(agentapi.AbilityGet,
-			"用户问能力档位、标准、评估依据或提升建议时，读取已有能力记录。默认当前求职方向和全部分组，每页 12 条，offset 从 0 开始。"+
+			"用户问能力档位、标准、评估依据或提升建议时，读取已有能力记录。省略 target_id 即当前求职方向，只填其他工具返回过的方向编号，不要猜；默认全部分组，每页 12 条，offset 从 0 开始。"+
 				"指定 skill_id 时只读该方向的一项，不同时传 group、limit 或 offset。只读，不启动起草、评估或练习。",
 			map[string]any{
 				"target_id": id,
@@ -46,7 +47,7 @@ func abilityGetTool(id map[string]any) tool {
 func targetsRecommendTool(id map[string]any) tool {
 	return tool{
 		definition: definition(agentapi.TargetsRecommend,
-			"用户问相近或可考虑的求职方向时，读取与目标页同一份相关方向推荐，默认当前方向。只读，模型结果未就绪时使用本机结果。"+
+			"用户问相近或可考虑的求职方向时，读取与目标页同一份相关方向推荐。省略 target_id 即当前方向，只填其他工具返回过的方向编号，不要猜。只读，模型结果未就绪时使用本机结果。"+
 				"用户选中推荐项并要求新建时，改用 propose.change 提出 create.target 确认卡片，name 和 job_type 取所选推荐项。",
 			map[string]any{"target_id": id}, nil),
 		parallel: true, rerun: true,
@@ -107,6 +108,15 @@ func abilityGet(ctx context.Context, a *Agent, call invocation) (toolOutput, err
 		return toolOutput{}, &invalidToolArguments{errors.New("指定能力项时不能同时指定分组或分页")}
 	}
 	list, err := a.deps.Ability.List(ctx, args.TargetID)
+	// 模型常自己猜方向编号（12-01 实测在没有方向时传了 1）：编号不存在就按当前方向再读一次，
+	// 一个方向都没有时和 targets.recommend 一样回 no_target，否则让模型省略编号
+	if err != nil && args.TargetID != 0 {
+		if current, currentErr := a.deps.Ability.List(ctx, 0); currentErr == nil && current.State == "no_target" {
+			return dataOutput(abilityToolResult{State: "no_target", Items: []abilityToolItem{}})
+		} else if currentErr == nil {
+			return toolOutput{}, &invalidToolArguments{fmt.Errorf("没有编号为 %d 的求职方向；省略 target_id 即读取当前方向", args.TargetID)}
+		}
+	}
 	if err != nil {
 		return toolOutput{}, err
 	}

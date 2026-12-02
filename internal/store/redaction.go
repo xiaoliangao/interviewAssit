@@ -38,7 +38,7 @@ func (db *DB) Save(ctx context.Context, scope redact.Scope, entry redact.Entry) 
 	}
 	id, err := db.write.InsertPlaceholder(ctx, sqlitegen.InsertPlaceholderParams{
 		ScopeKind: string(scope.Kind), ScopeID: scope.ID, Token: entry.Token, Category: entry.Category,
-		Plain: nullable(entry.Plain), RegistryKey: nullable(entry.RegistryKey), Sealed: sealed,
+		Plain: NullString(entry.Plain), RegistryKey: NullString(entry.RegistryKey), Sealed: sealed,
 		CreatedAt: time.Now().UnixMilli(),
 	})
 	if err == nil {
@@ -88,7 +88,7 @@ func (r *Registry) Put(ctx context.Context, key, value, source string) error {
 		return err
 	}
 	_, err = r.db.write.PutRegistryField(ctx, sqlitegen.PutRegistryFieldParams{
-		Key: key, Value: sealed, Encrypted: 1, Source: nullable(source), UpdatedAt: time.Now().UnixMilli(),
+		Key: key, Value: sealed, Encrypted: 1, Source: NullString(source), UpdatedAt: time.Now().UnixMilli(),
 	})
 	if err == nil {
 		r.db.publish(Change{Table: "registry_fields"})
@@ -126,7 +126,7 @@ func (r *Registry) PutTx(ctx context.Context, tx *sql.Tx, key, value, source str
 		return err
 	}
 	_, err = sqlitegen.New(tx).PutRegistryField(ctx, sqlitegen.PutRegistryFieldParams{
-		Key: key, Value: sealed, Encrypted: 1, Source: nullable(source), UpdatedAt: time.Now().UnixMilli(),
+		Key: key, Value: sealed, Encrypted: 1, Source: NullString(source), UpdatedAt: time.Now().UnixMilli(),
 	})
 	return err
 }

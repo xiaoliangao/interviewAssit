@@ -26,7 +26,7 @@ func (db *DB) TaskByID(ctx context.Context, id int64) (sqlitegen.Task, error) {
 }
 
 func (db *DB) TaskByKey(ctx context.Context, key string) (sqlitegen.Task, error) {
-	return db.read.TaskByKey(ctx, nullable(key))
+	return db.read.TaskByKey(ctx, NullString(key))
 }
 
 func (db *DB) RecoverExpiredTasks(ctx context.Context, now int64) error {
@@ -63,7 +63,7 @@ func (db *DB) RenewTask(ctx context.Context, prev sqlitegen.Task, now, deadline 
 func (db *DB) FinishTask(ctx context.Context, prev sqlitegen.Task, now, next int64, state, diagnostic string) error {
 	row, err := db.write.FinishTask(ctx, sqlitegen.FinishTaskParams{
 		ID: prev.ID, PreviousDeadline: prev.LeaseUntil, NowMs: now,
-		State: state, NextRunAt: next, LastError: nullable(diagnostic),
+		State: state, NextRunAt: next, LastError: NullString(diagnostic),
 	})
 	db.taskChanged(row, err)
 	return err

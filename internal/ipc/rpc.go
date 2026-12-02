@@ -76,7 +76,7 @@ func StartWithMethods(ctx context.Context, dataDir string, jobsList func(context
 	}
 	handlers := make(map[string]Handler, len(extra))
 	for name, handler := range extra {
-		if name == "" || name == "status" || name == "jobs.list" || handler == nil {
+		if name == "" || name == "jobs.list" || handler == nil {
 			return nil, errors.New("本机通道方法名或处理函数无效")
 		}
 		handlers[name] = handler
@@ -196,7 +196,7 @@ func serveRequest(parent context.Context, conn net.Conn, jobsList func(context.C
 			response.ID = request.ID
 		}
 		limit := timeout
-		if extra[request.Method] != nil {
+		if request.Method != "status" && extra[request.Method] != nil {
 			limit = methodTimeout
 		}
 		ctx, cancel := context.WithTimeout(parent, limit)
@@ -220,6 +220,14 @@ func validID(id json.RawMessage) bool {
 }
 
 func call(ctx context.Context, request rpcRequest, jobsList func(context.Context) (any, error), extra map[string]Handler) (json.RawMessage, *rpcError) {
+	if len(request.Params) > 0 && (request.Method == "status" || extra[request.Method] == nil) {
+		var array []json.RawMessage
+		var object map[string]json.RawMessage
+		if (json.Unmarshal(request.Params, &array) != nil || len(array) != 0) &&
+			(json.Unmarshal(request.Params, &object) != nil || len(object) != 0) {
+			return nil, &rpcError{-32602, "该方法不接受参数"}
+		}
+	}
 	if handler := extra[request.Method]; handler != nil {
 		result, err := handler(ctx, request.Params)
 		if errors.Is(err, ErrInvalidParams) {
@@ -236,14 +244,7 @@ func call(ctx context.Context, request rpcRequest, jobsList func(context.Context
 		}
 		return encodeResult(result)
 	}
-	if len(request.Params) > 0 {
-		var array []json.RawMessage
-		var object map[string]json.RawMessage
-		if (json.Unmarshal(request.Params, &array) != nil || len(array) != 0) &&
-			(json.Unmarshal(request.Params, &object) != nil || len(object) != 0) {
-			return nil, &rpcError{-32602, "该方法不接受参数"}
-		}
-	}
+
 	var result any
 	switch request.Method {
 	case "status":

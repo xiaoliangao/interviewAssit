@@ -22,6 +22,9 @@ import (
 	"syscall"
 	"time"
 
+	"cv/internal/browser"
+	"cv/internal/llm/redact"
+
 	trafilatura "github.com/markusmobius/go-trafilatura"
 	"golang.org/x/net/html/charset"
 	"golang.org/x/net/idna"
@@ -35,7 +38,7 @@ const (
 )
 
 var (
-	ErrAddress  = errors.New("仅允许访问公网 HTTP 或 HTTPS 网页")
+	ErrAddress  = browser.ErrPublicAddress
 	ErrLinkOnly = errors.New("小红书页面只存链接")
 	ErrPageSize = errors.New("网页超过 5 MB")
 )
@@ -112,75 +115,11 @@ func linkOnly(host string) bool {
 
 func isNowcoder(host string) bool { return domainIs(host, "nowcoder.com") }
 
-var nonPublic = []netip.Prefix{
-	netip.MustParsePrefix("100.64.0.0/10"), // 运营商共享地址
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("64:ff9b::/96"), // 转换和隧道地址可能转发到不可访问的 IPv4
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("2002::/16"),
-	netip.MustParsePrefix("2001::/32"),
-	netip.MustParsePrefix("::/96"),
-	netip.MustParsePrefix("::ffff:0:0:0/96"),
-}
-
-// fakeIP 是代理软件 fake-ip 模式发给域名的假地址段（12-01 定）。本机开了 TUN 加 fake-ip 时，所有域名都解析到这一段，
-// 真实连接由代理按域名去建，App 看不到真实地址。所以只对 https 放行：证书按域名校验，
-// 有人把域名指向内网设备时，那台设备拿不出这个域名的证书，握手就断。网址里直接写的 IP 不走这里，仍按 allowedIP。
-var fakeIP = netip.MustParsePrefix("198.18.0.0/15")
-
-// ErrFakeIPPlain：解析到 fake-ip 地址但网址是 http。算作 ErrAddress 的一种，调用方按 ErrAddress 处理。
-var ErrFakeIPPlain error = fakeIPPlainError{}
-
-type fakeIPPlainError struct{}
-
-func (fakeIPPlainError) Error() string {
-	return "本机代理使用 fake-ip 模式，只能打开 HTTPS 网页"
-}
-func (fakeIPPlainError) Is(target error) bool { return target == ErrAddress }
-
-// checkTarget 检查域名解析出来、真正要连的地址。
-func checkTarget(ip netip.Addr, https bool) error {
-	if allowedIP(ip) {
-		return nil
-	}
-	if fakeIP.Contains(ip.Unmap()) {
-		if https {
-			return nil
-		}
-		return ErrFakeIPPlain
-	}
-	return ErrAddress
-}
-
-func allowedIP(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() {
-		return false
-	}
-	for _, prefix := range nonPublic {
-		if prefix.Contains(ip) {
-			return false
-		}
-	}
-	return true
-}
+// 网页抓取和内置浏览器共用公网地址策略。
+var ErrFakeIPPlain = browser.ErrFakeIPPlain
 
 func (s *Service) checkHost(u *url.URL) error {
-	host := u.Hostname()
-	if ip, err := netip.ParseAddr(host); err == nil {
-		if !allowedIP(ip) && !(s.deps.Options.TestMode && host == "127.0.0.1") {
-			return ErrAddress
-		}
-		return nil
-	}
-	if domainIs(host, "localhost") || domainIs(host, "local") {
-		if !(s.deps.Options.TestMode && host == "localhost") {
-			return ErrAddress
-		}
-	}
-	return nil
+	return browser.CheckHostLiteral(u.Hostname(), s.deps.Options.TestMode)
 }
 
 type linkRedirect struct{ url *url.URL }
@@ -203,7 +142,7 @@ func (s *Service) newTransport(https bool) *http.Transport {
 		if err != nil {
 			return ErrAddress
 		}
-		return checkTarget(ip, https)
+		return browser.CheckResolvedIP(ip, https)
 	}}
 	return &http.Transport{
 		// 公网检查必须发生在实际连接的目标地址上。
@@ -311,8 +250,89 @@ func (s *Service) waitHost(ctx context.Context, host string) error {
 	return err
 }
 
+// 分段还原 URL 中的公开占位符，保留路径分隔、重复查询参数和原有转义。
+func externalURL(ctx context.Context, session *redact.Session, raw string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.User != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, ErrAddress
+	}
+	query, err := url.QueryUnescape(u.RawQuery)
+	if err != nil {
+		return nil, ErrAddress
+	}
+	// 先看完整的解码地址，账号等规则需要主机和路径一同判断。
+	if _, err = publicText(ctx, session, u.Scheme+"://"+u.Host+u.Path+"?"+query+"#"+u.Fragment); err != nil {
+		return nil, err
+	}
+	if !strings.Contains(u.Host+u.Path+query, "⟦") {
+		return normalizeURL(raw)
+	}
+	host, err := publicText(ctx, session, u.Hostname())
+	if err != nil {
+		return nil, err
+	}
+	if host != u.Hostname() {
+		if strings.ContainsAny(host, "/?#@:%[]") {
+			return nil, ErrAddress
+		}
+		port := u.Port()
+		u.Host = host
+		if port != "" {
+			u.Host = net.JoinHostPort(host, port)
+		}
+	}
+	segments := strings.Split(u.EscapedPath(), "/")
+	for i, segment := range segments {
+		segments[i], err = restoreURLPart(session, segment, url.PathUnescape, url.PathEscape)
+		if err != nil {
+			return nil, err
+		}
+	}
+	u.RawPath = strings.Join(segments, "/")
+	u.Path, err = url.PathUnescape(u.RawPath)
+	if err != nil {
+		return nil, ErrAddress
+	}
+	fields := strings.Split(u.RawQuery, "&")
+	for i, field := range fields {
+		pair := strings.SplitN(field, "=", 2)
+		for j, part := range pair {
+			pair[j], err = restoreURLPart(session, part, url.QueryUnescape, url.QueryEscape)
+			if err != nil {
+				return nil, err
+			}
+		}
+		fields[i] = strings.Join(pair, "=")
+	}
+	u.RawQuery = strings.Join(fields, "&")
+	return normalizeURL(u.String())
+}
+
+func restoreURLPart(session *redact.Session, raw string, unescape func(string) (string, error), escape func(string) string) (string, error) {
+	plain, err := unescape(raw)
+	if err != nil {
+		return "", ErrAddress
+	}
+	if !strings.Contains(plain, "⟦") {
+		return raw, nil
+	}
+	value, err := session.Restore(plain)
+	if err != nil {
+		return "", err
+	}
+	return escape(value), nil
+}
+
 func (s *Service) Fetch(ctx context.Context, raw string) (Page, error) {
-	u, err := normalizeURL(raw)
+	session, err := s.deps.Redactor.Session(ctx, meta(ctx).scope())
+	if err != nil {
+		return Page{}, err
+	}
+	return s.fetch(ctx, session, raw)
+}
+
+func (s *Service) fetch(ctx context.Context, session *redact.Session, raw string) (Page, error) {
+	u, err := externalURL(ctx, session, raw)
 	if err != nil {
 		return Page{}, err
 	}
@@ -418,7 +438,7 @@ func (s *Service) readArticle(ctx context.Context, u *url.URL) (Page, error) {
 	if s.deps.Articles == nil {
 		return Page{}, errors.New("牛客正文读取尚未连接内置浏览器")
 	}
-	if err := s.checkBrowserHost(ctx, u); err != nil {
+	if err := browser.CheckBrowserHost(ctx, u, s.deps.Options.TestMode); err != nil {
 		return Page{}, err
 	}
 	articles, err := s.deps.Articles.ReadArticles(ctx, []string{u.String()})

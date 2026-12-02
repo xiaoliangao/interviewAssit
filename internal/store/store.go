@@ -18,6 +18,7 @@ import (
 	"cv/internal/store/sqlitegen"
 
 	"github.com/pressly/goose/v3"
+	"modernc.org/sqlite"
 )
 
 //go:embed migrations/*.sql
@@ -42,7 +43,12 @@ type Change struct {
 	ID    int64  `json:"id"`
 }
 
-func Open(ctx context.Context, dataDir string) (_ *DB, err error) {
+func Open(ctx context.Context, dataDir string) (*DB, error) {
+	return OpenWithFault(ctx, dataDir, "", nil)
+}
+
+// OpenWithFault 仅在自检指定 SQLite 故障点时装一个写连接观察器。
+func OpenWithFault(ctx context.Context, dataDir, point string, hit func(string) error) (_ *DB, err error) {
 	layout, err := PrepareLayout(dataDir)
 	if err != nil {
 		return nil, err
@@ -104,7 +110,7 @@ func Open(ctx context.Context, dataDir string) (_ *DB, err error) {
 	}()
 	writer.SetMaxOpenConns(1)
 	writer.SetMaxIdleConns(1)
-	if err = upgrade(ctx, writer, layout, existing); err != nil {
+	if err = upgrade(ctx, writer, layout, existing, point, hit); err != nil {
 		return nil, err
 	}
 
@@ -118,16 +124,18 @@ func Open(ctx context.Context, dataDir string) (_ *DB, err error) {
 		reader.Close()
 		return nil, err
 	}
-	return &DB{
+	db := &DB{
 		Layout: layout, writer: writer, reader: reader,
 		write: sqlitegen.New(writer), read: sqlitegen.New(reader),
 		listeners: make(map[uint64]func(Change)),
-	}, nil
+	}
+	db.cleanBackupStage(ctx)
+	return db, nil
 }
 
 const latestMigration = 6
 
-func upgrade(ctx context.Context, writer *sql.DB, layout Layout, existing bool) error {
+func upgrade(ctx context.Context, writer *sql.DB, layout Layout, existing bool, point string, hit func(string) error) error {
 	source, err := fs.Sub(migrations, "migrations")
 	if err != nil {
 		return err
@@ -158,6 +166,43 @@ func upgrade(ctx context.Context, writer *sql.DB, layout Layout, existing bool) 
 			if err := migrationBackup(ctx, writer, layout, time.Now()); err != nil {
 				return fmt.Errorf("迁移前备份失败：%w", err)
 			}
+		}
+	}
+	if hit != nil && (point == "migration.mid" || point == "backup.mid") {
+		// 写池只有一条物理连接。迁移在第二条 DDL、备份在 VACUUM 开始复制用户表时中断。
+		conn, err := writer.Conn(ctx)
+		if err != nil {
+			return err
+		}
+		schemaOps := 0
+		err = conn.Raw(func(driverConn any) error {
+			return driverConn.(sqlite.AuthorizerRegisterer).RegisterAuthorizer(func(op sqlite.AuthorizerActionCode, a, b, dbName, source string) sqlite.AuthorizerReturnCode {
+				switch point {
+				case "migration.mid":
+					if op != sqlite.AuthCreateTable && op != sqlite.AuthAlterTable && op != sqlite.AuthCreateIndex {
+						return sqlite.AuthorizerOK
+					}
+					if a == "goose_db_version" {
+						return sqlite.AuthorizerOK
+					}
+					schemaOps++
+					if schemaOps != 2 {
+						return sqlite.AuthorizerOK
+					}
+				case "backup.mid":
+					if op != sqlite.AuthInsert || dbName == "" || dbName == "main" || dbName == "temp" || strings.HasPrefix(a, "sqlite_") {
+						return sqlite.AuthorizerOK
+					}
+				}
+				if hit(point) != nil {
+					return sqlite.AuthorizerDeny
+				}
+				return sqlite.AuthorizerOK
+			})
+		})
+		conn.Close()
+		if err != nil {
+			return err
 		}
 	}
 	if _, err := provider.Up(ctx); err != nil {
@@ -252,8 +297,4 @@ func (db *DB) publish(changes ...Change) {
 			fn(change)
 		}
 	}
-}
-
-func nullable(s string) sql.NullString {
-	return sql.NullString{String: s, Valid: s != ""}
 }

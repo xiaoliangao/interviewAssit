@@ -1,8 +1,11 @@
 package applog
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -90,4 +93,52 @@ func (l *Logger) rotate(now time.Time) error {
 	}
 	l.day = day
 	return nil
+}
+
+// ByTrace 只从本地已打码的日志读取，按日期顺序返回该任务的记录。
+func (l *Logger) ByTrace(ctx context.Context, trace string) ([]json.RawMessage, error) {
+	entries, err := os.ReadDir(l.dir)
+	if err != nil {
+		return nil, err
+	}
+	trace = l.mask(trace)
+	records := []json.RawMessage{}
+	for _, entry := range entries {
+		day, ok := strings.CutSuffix(entry.Name(), ".jsonl")
+		if !entry.Type().IsRegular() || !ok {
+			continue
+		}
+		if _, err := time.Parse(dayFormat, day); err != nil {
+			continue
+		}
+		f, err := os.Open(filepath.Join(l.dir, entry.Name()))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		reader := bufio.NewReader(f)
+		for ctx.Err() == nil {
+			line, err := reader.ReadBytes('\n')
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				f.Close()
+				return nil, err
+			}
+			var row struct {
+				TraceID string `json:"trace_id"`
+			}
+			if json.Unmarshal(line, &row) == nil && row.TraceID == trace {
+				records = append(records, json.RawMessage(line))
+			}
+		}
+		f.Close()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return records, nil
 }

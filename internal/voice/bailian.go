@@ -12,12 +12,12 @@ import (
 
 var workspacePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$`)
 
-type bailianConfig struct {
+type BailianConfig struct {
 	APIKey      string `json:"api_key"`
 	WorkspaceID string `json:"workspace_id"`
 }
 
-func (s *Service) bailian() (bailianConfig, error) {
+func (s *Service) bailian() (BailianConfig, error) {
 	reader := s.deps.Secrets
 	if reader == nil {
 		path := s.config.SecretsPath
@@ -26,15 +26,24 @@ func (s *Service) bailian() (bailianConfig, error) {
 		}
 		reader = secretPath(path)
 	}
+	return readBailian(reader)
+}
+
+// LoadBailian 供录音导入和命令行共用实时语音的密钥校验。
+func LoadBailian(path string) (BailianConfig, error) {
+	return readBailian(secretPath(path))
+}
+
+func readBailian(reader SecretReader) (BailianConfig, error) {
 	all, err := reader.Read()
 	if err != nil {
-		return bailianConfig{}, errors.New("无法读取百炼语音密钥")
+		return BailianConfig{}, errors.New("无法读取百炼语音密钥")
 	}
-	var config bailianConfig
+	var config BailianConfig
 	if json.Unmarshal(all["bailian"], &config) != nil ||
 		strings.TrimSpace(config.APIKey) == "" || strings.ContainsAny(config.APIKey, "\r\n") ||
 		!workspacePattern.MatchString(config.WorkspaceID) {
-		return bailianConfig{}, errors.New("百炼语音密钥或业务空间无效")
+		return BailianConfig{}, errors.New("百炼语音密钥或业务空间无效")
 	}
 	return config, nil
 }

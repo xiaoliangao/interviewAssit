@@ -18,6 +18,13 @@ type Sessions struct {
 
 func NewSessions() Sessions { return sessions("cv") }
 
+// EphemeralSessions 的三个会话只在内存里，App 退出即丢：换了数据目录（CV_DATA_DIR、自检、生成绑定）时用，
+// 不读写正式数据目录的登录态，也不在本机留下浏览数据。
+// 12-01 补：会话按名字存在 App 级别，换数据目录隔不开；临时数据目录的 App 曾用正式的 BOSS 会话补跑了当天的采集。
+func EphemeralSessions() Sessions {
+	return Sessions{Boss: mygo.NewEphemeralSession(), Jobs: mygo.NewEphemeralSession(), Normal: mygo.NewEphemeralSession()}
+}
+
 // ProbeSessions 将夹具的 Cookie 与实际账号隔开，name 在两次启动间保持一致。
 func ProbeSessions(name string) Sessions { return sessions("cv-step1-" + name) }
 

@@ -81,10 +81,11 @@ func (j demoJob) page() string {
 		html.EscapeString(j.city+" · 校园招聘 · "+j.id) + `</p>` + body.String() + `</main></body></html>`
 }
 
+// 岗位自检用此地址匹配本轮夹具的链接。
 var demoJobsURL string
 
-// startDemoWeb 在 openCore 之前起好招聘页和假搜索服务，把地址填进 demoSearch（openCore 按它接 web.Options）。
-func startDemoWeb() (stop func()) {
+// 自检只搜索本机夹具，正式搜索服务使用默认地址。
+func startDemoWeb() (web.Options, func()) {
 	mux := http.NewServeMux()
 	for _, j := range demoJobs {
 		page := j.page()
@@ -106,14 +107,13 @@ func startDemoWeb() (stop func()) {
 	}
 	raw, _ := json.Marshal(map[string]any{"results": results})
 	anysearch, deepseek, stopSearch := websim.Start(websim.Config{AnyJSON: raw, DeepSeekJSON: raw})
-	demoSearch.anysearch, demoSearch.deepseek = anysearch, deepseek
-	return func() { stopSearch(); pages.Close() }
+	return web.Options{TestMode: true, AnySearchURL: anysearch, DeepSeekURL: deepseek}, func() { stopSearch(); pages.Close() }
 }
 
 func runJobsDemo(ctx context.Context, win *mygo.Window, t demoTools) {
 	// 按第一次打开时建的「后端开发 · 校招」打分
-	if targets, err := appCore.Profile.Targets(ctx); err == nil && len(targets) > 0 {
-		_ = appCore.Profile.SetCurrentTarget(ctx, targets[0].ID)
+	if targets, err := checkCore.Profile.Targets(ctx); err == nil && len(targets) > 0 {
+		_ = checkCore.Profile.SetCurrentTarget(ctx, targets[0].ID)
 	}
 	_, _ = t.eval(`location.hash = "#/jobs"; await new Promise((r) => setTimeout(r, 600)); return true`)
 	_, _ = t.eval(`if (!document.querySelector('textarea[placeholder="消息"]')) document.querySelector('[aria-label="打开助手"]')?.click();
@@ -135,7 +135,7 @@ return true`)
 
 	var added, fromSearch, scored, excluded int
 	var refs []string
-	_ = appCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
+	_ = checkCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
 		_ = tx.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE source = 'search' AND source_ref LIKE 'http%') FROM jobs`).Scan(&added, &fromSearch)
 		_ = tx.QueryRowContext(ctx, `SELECT count(DISTINCT job_id) FROM job_scores`).Scan(&scored)
 		_ = tx.QueryRowContext(ctx, `SELECT count(DISTINCT job_id) FROM job_scores WHERE json_array_length(detail, '$.excluded') > 0`).Scan(&excluded)
@@ -153,17 +153,17 @@ return true`)
 	t.note("## 联网搜岗位（第 8 步，原型 r8-agent-jobs）\n步骤出现：%v；回答出现：%v；定时卡片出现：%v\n入库 %d 个，来源记为联网搜索且带链接 %d 个（%s）；打过分 %d 个，其中被硬门槛排除 %d 个",
 		steps, reply, card, added, fromSearch, strings.Join(refs, "、"), scored, excluded)
 	var searches int
-	_ = appCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
+	_ = checkCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `SELECT count(*) FROM usage WHERE kind = 'search'`).Scan(&searches)
 	})
 	t.note("搜索记账 %d 次", searches)
 
 	// 再搜一次同样的东西：不应重复入库
-	if _, err := appCore.Web.JobSearch(ctx, webJobSearch()); err != nil {
+	if _, err := checkCore.Web.JobSearch(ctx, webJobSearch()); err != nil {
 		t.note("第二次联网搜岗位失败：%v", err)
 	}
 	var again int
-	_ = appCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
+	_ = checkCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `SELECT count(*) FROM jobs`).Scan(&again)
 	})
 	t.note("同样的搜索再跑一次，岗位数 %d → %d（不重复）", added, again)
@@ -185,7 +185,7 @@ await new Promise((r) => setTimeout(r, 600)); return true`)
 
 	// 被排除的那条：详情里写明原因
 	var excludedID int64
-	_ = appCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
+	_ = checkCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `SELECT job_id FROM job_scores WHERE json_array_length(detail, '$.excluded') > 0 LIMIT 1`).Scan(&excludedID)
 	})
 	if excludedID != 0 {
@@ -203,19 +203,19 @@ await new Promise((r) => setTimeout(r, 600)); return true`)
 	t.note("## 设置\n模型 · 搜索：%v；岗位与打分：%v", webOK, jobsOK)
 
 	// 浏览器窗口：打开一个不在库里的岗位页，地址栏旁出现「收进岗位库」，点了入库
-	if appCore.Browser == nil || appCore.Browser.Show() != nil {
+	if checkCore.Browser == nil || checkCore.Browser.Show() != nil {
 		t.note("浏览器窗口打不开")
 		return
 	}
 	address := demoJobsURL + demoJobs[3].path
-	if err := appCore.Browser.OpenURL(browser.SessionJobs, address); err != nil {
+	if err := checkCore.Browser.OpenURL(browser.SessionJobs, address); err != nil {
 		t.note("打开岗位页失败：%v", err)
 		return
 	}
 	var chrome *mygo.WebView
 	for range 100 {
-		chrome, _, _ = appCore.Browser.DebugViews()
-		if s := appCore.Browser.State(); chrome != nil && !s.Loading && s.URL == address {
+		chrome, _, _ = checkCore.Browser.DebugViews()
+		if s := checkCore.Browser.State(); chrome != nil && !s.Loading && s.URL == address {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -246,7 +246,7 @@ await new Promise((r) => setTimeout(r, 600)); return true`)
 	}
 	shootBrowser(t, "30-browser-saved")
 	var source string
-	_ = appCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
+	_ = checkCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `SELECT source FROM jobs WHERE external_id = ?`, demoJobs[3].id).Scan(&source)
 	})
 	t.note("## 收进岗位库（JOB-20）\n按钮出现：%v；点了显示「已收进」：%v；库里来源：%s", button, saved, source)

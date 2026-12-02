@@ -199,7 +199,7 @@ func (s *Service) history(ctx context.Context, appID, exclude, before int64) ([]
 	}
 	err := s.read(ctx, func(q *sqlitegen.Queries) error {
 		rows, err := q.InterviewHistory(ctx, sqlitegen.InterviewHistoryParams{
-			ApplicationID: intValue(&appID), ExceptID: exclude, BeforeMs: before,
+			ApplicationID: store.Int64Value(appID), ExceptID: exclude, BeforeMs: before,
 		})
 		if err != nil {
 			return err

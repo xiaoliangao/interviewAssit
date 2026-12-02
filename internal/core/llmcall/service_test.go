@@ -189,6 +189,19 @@ func TestCallOrderRedactionAndAccounting(t *testing.T) {
 		}
 	}
 
+	history, err := app.s.SentLog().Recent(10)
+	must(t, err)
+	if len(history) != len(requests) {
+		t.Fatalf("发出了 %d 次，发送记录 %d 条", len(requests), len(history))
+	}
+	for i, record := range history {
+		actual := requests[len(requests)-i-1]
+		if record.Model != actual.Model.Model || record.Provider != actual.Model.Provider || record.Replacements != 7 ||
+			record.InputTokens == nil || *record.InputTokens != usage.InputTokens || record.OutputTokens == nil || *record.OutputTokens != usage.OutputTokens ||
+			len(record.Parts) == 0 || record.Parts[0].Role != "system" || record.Parts[0].Text != actual.SystemPrompt+"\n\n"+actual.AboutYou {
+			t.Fatalf("发送记录与该次请求不符：%+v", record)
+		}
+	}
 	file := filepath.Join(app.db.Layout.Logs, app.now.Format("2006-01-02")+".jsonl")
 	logs, err := os.ReadFile(file)
 	must(t, err)
@@ -494,5 +507,25 @@ func TestCanceledRequestKeepsUsageAndOldSettings(t *testing.T) {
 	must(t, err)
 	if answer.Model != spareModel || answer.Usage.InputTokens != 100 {
 		t.Fatalf("下一次调用未采用修改后的档位 %+v", answer)
+	}
+}
+
+func TestMaskToolArguments(t *testing.T) {
+	app := newTestApp(t, nil)
+	ctx := t.Context()
+	must(t, app.db.Registry(app.s.deps.Sealer).Put(ctx, "name", canaryName, "test"))
+	session, err := app.s.Session(ctx, redact.Scope{Kind: redact.ScopeTask, ID: 1})
+	must(t, err)
+	for _, tc := range []struct{ input, want string }{
+		{`{"金丝雀甲" : ["\u91d1丝雀甲", {"name":"金丝雀甲"}], "id":9007199254740993}`, `{"金丝雀甲" : ["⟦NAME_1⟧", {"name":"⟦NAME_1⟧"}], "id":9007199254740993}`},
+		{`{"name":"金丝雀甲"`, `{"name":"金丝雀甲"`},
+		{`{"n":1e+12,"ok":true}`, `{"n":1e+12,"ok":true}`},
+	} {
+		original := &llm.ToolCall{Arguments: tc.input}
+		req := llm.CallRequest{Messages: []llm.Message{{Role: llm.RoleAssistant, Parts: []llm.Part{{ToolCall: original}}}}}
+		must(t, maskRequest(ctx, session, &req))
+		if got := req.Messages[0].Parts[0].ToolCall.Arguments; got != tc.want || original.Arguments != tc.input {
+			t.Errorf("%s 改为 %s，原值 %s", tc.input, got, original.Arguments)
+		}
 	}
 }

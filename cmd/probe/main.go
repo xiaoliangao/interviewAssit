@@ -19,6 +19,12 @@ import (
 var files embed.FS
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "transcribe" {
+		if err := probeTranscribe(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	mode := flag.String("mode", "browser", "browser, seed, restart, sqlite, pagetools, host, collect, apply 或 greet")
 	run := flag.String("run", "manual", "两次启动之间共用的夹具会话名")
 	flag.Parse()

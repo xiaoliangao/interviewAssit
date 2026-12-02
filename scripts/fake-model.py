@@ -192,6 +192,9 @@ class H(BaseHTTPRequestHandler):
             # 第 5 步：你说「记住……」，助手调 memory.commit，原话片段取自你这条消息
             call = {"index": 0, "id": "call_m", "type": "function",
                     "function": {"name": "memory_commit", "arguments": json.dumps({"action": "remember", "quote": "以后只约线上面试", "attr": "pref.interview", "content": "只约线上面试", "send_form": "面试只约线上"}, ensure_ascii=False)}}
+        elif text_of(last).endswith("自检：读取做法") and "guide_read" in tools:
+            call = {"index": 0, "id": "call_read", "type": "function",
+                    "function": {"name": "guide_read", "arguments": json.dumps({"name": "proposals"})}}
         elif "定时" in text_of(last) and any("schedule" in t for t in tools):
             name = next(t for t in tools if "schedule" in t)
             call = {"index": 0, "id": "call_1", "type": "function",
@@ -242,4 +245,7 @@ class H(BaseHTTPRequestHandler):
         send({**base, "choices": [], "usage": {"prompt_tokens": 1200, "completion_tokens": 30, "total_tokens": 1230}})
         self.wfile.write(b"data: [DONE]\n\n")
 
-ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+server = ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H)
+if len(sys.argv) == 4:
+    pathlib.Path(sys.argv[3]).write_text(str(server.server_port))
+server.serve_forever()

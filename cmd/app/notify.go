@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"cv/internal/followup"
+	"cv/internal/store"
 )
 
 //go:embed tray-dot-light.png
@@ -30,19 +31,22 @@ var trayDotDark []byte
 const settingShowBody = "notify.show_body"
 
 type notifier struct {
-	c *core
-	// shielded 由面试护盾接线时填：护盾开着就静音
-	shielded func(context.Context) bool
+	db     *store.DB
+	shell  *appShell
+	shield followup.Shield
 
 	mu     sync.Mutex
 	unread bool
 	sent   []followup.Notice // 自检模式只记下来，不弹系统通知
 }
 
-var notices = &notifier{}
+func (n *notifier) shielded(ctx context.Context) bool {
+	state, err := n.shield.State(ctx)
+	return err == nil && state.On
+}
 
 func (n *notifier) showBody(ctx context.Context) bool {
-	raw, err := n.c.DB.GetSetting(ctx, settingShowBody)
+	raw, err := n.db.GetSetting(ctx, settingShowBody)
 	if err != nil || len(raw) == 0 {
 		return false
 	}
@@ -57,7 +61,7 @@ var noticeKinds = []string{"hr_reply", "contact_request", "reminder"}
 const settingTrayDot = "notify.tray_dot"
 
 func (n *notifier) enabled(ctx context.Context, key string) bool {
-	raw, err := n.c.DB.GetSetting(ctx, key)
+	raw, err := n.db.GetSetting(ctx, key)
 	if err != nil || len(raw) == 0 {
 		return true
 	}
@@ -66,7 +70,7 @@ func (n *notifier) enabled(ctx context.Context, key string) bool {
 }
 
 func (n *notifier) Notify(ctx context.Context, x followup.Notice) {
-	if n.shielded != nil && n.shielded(ctx) {
+	if n.shielded(ctx) {
 		return
 	}
 	if !n.enabled(ctx, "notify."+x.Kind) {
@@ -135,22 +139,22 @@ func (n *notifier) setUnread(on bool) {
 	n.unread = on
 	n.mu.Unlock()
 	if changed {
-		paintTrayIcon()
+		n.paintTrayIcon()
 	}
 }
 
 // paintTrayIcon 按「有没有没看的回复」换托盘图标：平时是模板图，亮点时按菜单栏深浅选非模板图。
-func paintTrayIcon() {
-	tray.Lock()
-	t := tray.tray
-	tray.Unlock()
+func (n *notifier) paintTrayIcon() {
+	n.shell.tray.Lock()
+	t := n.shell.tray.handle
+	n.shell.tray.Unlock()
 	if t == nil {
 		return
 	}
-	notices.mu.Lock()
-	unread := notices.unread
-	notices.mu.Unlock()
-	if unread && (notices.shielded == nil || !notices.shielded(context.Background())) {
+	n.mu.Lock()
+	unread := n.unread
+	n.mu.Unlock()
+	if unread && !n.shielded(context.Background()) {
 		icon := trayDotLight
 		if t.Dark() {
 			icon = trayDotDark
@@ -164,9 +168,9 @@ func paintTrayIcon() {
 // NoticesBinding 给页面：看过「待处理」时熄灭红点；隐私设置里的「通知中显示 HR 消息原文」。
 type NoticesBinding struct{ c *core }
 
-func (b NoticesBinding) Seen() { notices.setUnread(false) }
+func (b NoticesBinding) Seen() { b.c.notices.setUnread(false) }
 
-func (b NoticesBinding) ShowBody(ctx context.Context) bool { return notices.showBody(ctx) }
+func (b NoticesBinding) ShowBody(ctx context.Context) bool { return b.c.notices.showBody(ctx) }
 
 func (b NoticesBinding) SetShowBody(ctx context.Context, on bool) error {
 	raw, _ := json.Marshal(on)
@@ -183,10 +187,10 @@ type NoticeSettings struct {
 
 func (b NoticesBinding) Settings(ctx context.Context) NoticeSettings {
 	return NoticeSettings{
-		HRReply:        notices.enabled(ctx, "notify.hr_reply"),
-		ContactRequest: notices.enabled(ctx, "notify.contact_request"),
-		Reminder:       notices.enabled(ctx, "notify.reminder"),
-		TrayDot:        notices.enabled(ctx, settingTrayDot),
+		HRReply:        b.c.notices.enabled(ctx, "notify.hr_reply"),
+		ContactRequest: b.c.notices.enabled(ctx, "notify.contact_request"),
+		Reminder:       b.c.notices.enabled(ctx, "notify.reminder"),
+		TrayDot:        b.c.notices.enabled(ctx, settingTrayDot),
 	}
 }
 
@@ -208,7 +212,7 @@ func (b NoticesBinding) SetEnabled(ctx context.Context, kind string, on bool) er
 		return err
 	}
 	if kind == "tray_dot" && !on {
-		notices.setUnread(false)
+		b.c.notices.setUnread(false)
 	}
 	return nil
 }

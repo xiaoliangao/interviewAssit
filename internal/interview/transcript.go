@@ -268,10 +268,10 @@ func (s *Service) End(ctx context.Context, id int64, reason string) error {
 		if state.StartsAt != 0 {
 			duration = max(0, now-state.StartsAt) / 1000
 		}
-		if err := q.InterviewSaveMeta(ctx, sqlitegen.InterviewSaveMetaParams{ID: id, Meta: jsonText(raw), NowMs: now}); err != nil {
+		if err := q.InterviewSaveMeta(ctx, sqlitegen.InterviewSaveMetaParams{ID: id, Meta: store.NullString(string(raw)), NowMs: now}); err != nil {
 			return nil, err
 		}
-		if err := q.InterviewEndMock(ctx, sqlitegen.InterviewEndMockParams{ID: id, NowMs: intValue(&now), DurationS: intValue(&duration)}); err != nil {
+		if err := q.InterviewEndMock(ctx, sqlitegen.InterviewEndMockParams{ID: id, NowMs: store.Int64Value(now), DurationS: store.Int64Value(duration)}); err != nil {
 			return nil, err
 		}
 		job, err := s.deps.Queue.EnqueueTx(ctx, tx, tasks.Spec{Kind: TaskDebrief, Params: params,

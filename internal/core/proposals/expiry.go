@@ -10,6 +10,7 @@ import (
 
 	"cv/internal/store"
 	"cv/internal/store/sqlitegen"
+	"cv/internal/tasks"
 )
 
 func (s *Service) expiration(d Draft, now time.Time) sql.NullInt64 {
@@ -114,16 +115,18 @@ func (s *Service) SweepExpired(ctx context.Context) (int, error) {
 }
 
 func (s *Service) Run(ctx context.Context) error {
-	ticker := time.NewTicker(time.Hour)
-	defer ticker.Stop()
-	for {
+	var delay tasks.RetryDelay
+	for ctx.Err() == nil {
 		if _, err := s.SweepExpired(ctx); err != nil {
-			return err
+			delay.Wait(ctx, s.log, "卡片过期扫描失败", err)
+			continue
 		}
+		delay = 0
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-ticker.C:
+		case <-time.After(time.Hour):
 		}
 	}
+	return ctx.Err()
 }

@@ -215,6 +215,7 @@ func (settings *Settings) SaveProvider(ctx context.Context, input ProviderInput)
 	}
 	if changed {
 		s.providerEpoch[name]++
+		delete(s.catalogs, name)
 	}
 	if !keyChanged {
 		return nil
@@ -240,6 +241,7 @@ func (settings *Settings) DeleteProvider(ctx context.Context, name string) error
 	})
 	if err == nil {
 		s.providerEpoch[name]++
+		delete(s.catalogs, name)
 	}
 	return err
 }
@@ -395,8 +397,9 @@ func (settings *Settings) TestProvider(ctx context.Context, name string) (Provid
 	listCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	start := time.Now()
-	models, err := llm.ListModels(listCtx, name, config, nil)
-	result := ProviderTest{LatencyMs: time.Since(start).Milliseconds(), Models: models}
+	catalog, err := s.modelCatalog(listCtx, name, config, true)
+	models := catalog.IDs
+	result := ProviderTest{LatencyMs: time.Since(start).Milliseconds(), Models: slices.Clone(models)}
 	var providerErr *llm.ProviderError
 	unlisted := errors.As(err, &providerErr) && (providerErr.Status == 404 || providerErr.Status == 405)
 	if err != nil && !unlisted {
@@ -453,5 +456,6 @@ func (settings *Settings) ProviderModels(ctx context.Context, name string) ([]st
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	return llm.ListModels(ctx, name, config, nil)
+	catalog, err := settings.service.modelCatalog(ctx, name, config, false)
+	return slices.Clone(catalog.IDs), err
 }

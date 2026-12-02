@@ -22,7 +22,7 @@ const demoGitHubToken = "github_pat_fake_step12_fixture"
 func runGitHubDemo(ctx context.Context, win *mygo.Window, t demoTools) {
 	num := func(query string, args ...any) int64 {
 		var n sql.NullInt64
-		_ = appCore.DB.ReadTx(ctx, func(tx *sql.Tx) error { return tx.QueryRowContext(ctx, query, args...).Scan(&n) })
+		_ = checkCore.DB.ReadTx(ctx, func(tx *sql.Tx) error { return tx.QueryRowContext(ctx, query, args...).Scan(&n) })
 		return n.Int64
 	}
 	until := func(within time.Duration, ok func() bool) bool {
@@ -69,7 +69,7 @@ i.dispatchEvent(new Event("input", { bubbles: true })); return true`)
 	connected := t.waitText("已连接", 10*time.Second) && t.waitText("username", 2*time.Second)
 	// 令牌只在 0600 的密钥文件里：不进数据库
 	inSecrets := false
-	if values, err := appCore.Secrets.Read(); err == nil {
+	if values, err := checkCore.Secrets.Read(); err == nil {
 		_, inSecrets = values["github.token"]
 	}
 	inDB := num(`SELECT (SELECT count(*) FROM settings WHERE value LIKE ?) + (SELECT count(*) FROM github_repos WHERE meta LIKE ?)`,
@@ -111,7 +111,7 @@ i.dispatchEvent(new Event("input", { bubbles: true })); return true`)
 	started := click("main", "提取要点")
 	direct := !has("预计花费")
 	drafted := until(90*time.Second, func() bool {
-		d, err := appCore.GitHub.Draft(ctx, campus)
+		d, err := checkCore.GitHub.Draft(ctx, campus)
 		return err == nil && d != nil
 	})
 	shown := t.waitText("提取的要点", 10*time.Second) && t.waitText("与资料核对", 2*time.Second)

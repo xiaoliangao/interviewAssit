@@ -27,7 +27,7 @@ func TestTestProvider(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"zeta","object":"model"},{"id":"alpha","object":"model"},{"id":"alpha","object":"model"}]}`))
+		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"zeta","object":"model"},{"id":"alpha","object":"model","context_length":123456},{"id":"alpha","object":"model"}]}`))
 	}))
 	defer server.Close()
 
@@ -42,7 +42,12 @@ func TestTestProvider(t *testing.T) {
 		t.Fatalf("列表成功：%+v", got)
 	}
 
+	must(t, app.s.Settings().SetTask(ctx, llm.TaskAssistant, llm.TaskRoute{Model: llm.ModelRef{Provider: providerName, Model: "alpha"}}))
 	status = http.StatusUnauthorized
+	window, err := app.s.ContextWindow(ctx)
+	if err != nil || window != 123456 {
+		t.Fatalf("助手应读取此型号的缓存窗口：%d %v", window, err)
+	}
 	got, err = app.s.Settings().TestProvider(ctx, providerName)
 	must(t, err)
 	if got.OK || got.Message == "" {

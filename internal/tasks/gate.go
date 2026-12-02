@@ -76,6 +76,7 @@ func (q *Queue) SetPlatformInterval(platform string, interval time.Duration) {
 }
 
 func (q *Queue) signalGateLocked() {
+	q.wakeScheduler()
 	close(q.gateChanged)
 	q.gateChanged = make(chan struct{})
 }

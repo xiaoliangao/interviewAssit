@@ -44,6 +44,9 @@ func New(deps Deps) *Service {
 	}
 }
 
+// 采集要先有岗位库才能入库，队列启动前把过期检查接回采集。
+func (s *Service) SetChecker(checker Checker) { s.checker = checker }
+
 // Register 安装岗位库自己的处理器。采集和打分分别由 S、R 注册。
 func (s *Service) Register() error {
 	if s.queue == nil || s.proposals == nil {

@@ -36,7 +36,7 @@ const demoPDF = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<<
 func runBrowserDemo(ctx context.Context, main *mygo.Window, t demoTools) {
 	t.note("## 浏览器层")
 	// 登记库（金丝雀资料）和一份简历附件
-	reg := appCore.DB.Registry(appCore.Sealer)
+	reg := checkCore.DB.Registry(checkCore.Sealer)
 	for key, value := range map[string]string{
 		"profile.name": "金丝雀甲", "profile.phone": "199 0000 0001", "profile.email": "canary@example.invalid",
 		"edu[0].school": "示例大学", "edu[0].major": "计算机科学与技术", "edu[0].end": "2027-06",
@@ -46,13 +46,13 @@ func runBrowserDemo(ctx context.Context, main *mygo.Window, t demoTools) {
 			return
 		}
 	}
-	pdfPath := filepath.Join(appCore.DB.Layout.Attachments, "resume-demo.pdf")
+	pdfPath := filepath.Join(checkCore.DB.Layout.Attachments, "resume-demo.pdf")
 	if err := os.WriteFile(pdfPath, []byte(demoPDF), 0o600); err != nil {
 		t.note("写附件失败：%v", err)
 		return
 	}
 	sum := sha256.Sum256([]byte(demoPDF))
-	_ = appCore.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
+	_ = checkCore.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
 		_, err := tx.ExecContext(ctx, `INSERT INTO attachments (kind, title, path, sha256, size, created_at) VALUES ('resume', ?, ?, ?, ?, ?)`,
 			"简历_后端开发.pdf", pdfPath, fmt.Sprintf("%x", sum), len(demoPDF), time.Now().UnixMilli())
 		return []store.Change{{Table: "attachments"}}, err
@@ -62,18 +62,18 @@ func runBrowserDemo(ctx context.Context, main *mygo.Window, t demoTools) {
 	site := testsite.New()
 	defer site.Close()
 	_, _ = t.eval(`localStorage.setItem("cv.browser.panel", "1"); return true`)
-	if err := appCore.Browser.Show(); err != nil {
+	if err := checkCore.Browser.Show(); err != nil {
 		t.note("打开浏览器窗口失败：%v", err)
 		return
 	}
-	if err := appCore.Browser.OpenURL(browser.SessionJobs, site.URL+"/form.html"); err != nil {
+	if err := checkCore.Browser.OpenURL(browser.SessionJobs, site.URL+"/form.html"); err != nil {
 		t.note("打开假招聘网站失败：%v", err)
 		return
 	}
 	var chrome *mygo.WebView
 	for range 100 {
-		chrome, _, _ = appCore.Browser.DebugViews()
-		if s := appCore.Browser.State(); chrome != nil && !s.Loading && strings.HasPrefix(s.URL, site.URL) {
+		chrome, _, _ = checkCore.Browser.DebugViews()
+		if s := checkCore.Browser.State(); chrome != nil && !s.Loading && strings.HasPrefix(s.URL, site.URL) {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -104,7 +104,7 @@ func runBrowserDemo(ctx context.Context, main *mygo.Window, t demoTools) {
 
 	// 滚动条：滚动时才出现的细条不占布局宽度；一直显示的粗条占 15 左右
 	scrollbar := "读不到"
-	if p := appCore.Browser.ActivePage(); p != nil {
+	if p := checkCore.Browser.ActivePage(); p != nil {
 		if frames, err := p.Frames(ctx); err == nil {
 			for _, f := range frames {
 				if !strings.HasPrefix(f.URL, site.URL+"/form.html") {
@@ -123,7 +123,7 @@ return w;`, nil)
 		}
 	}
 	t.note("站点页面的滚动条宽度：%s（0 表示滚动时才出现）", scrollbar)
-	if _, siteView, slot := appCore.Browser.DebugViews(); siteView != nil {
+	if _, siteView, slot := checkCore.Browser.DebugViews(); siteView != nil {
 		t.note("站点区域宽 %.0f，页面缩放 %.2f（按区域宽 ÷ 1280 等比缩小，放不下再按实际宽度缩，最小 0.5）", slot.Width, siteView.Page().ZoomFactor())
 	}
 
@@ -146,7 +146,7 @@ input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }
 return true`)
 	navigated := false
 	for range 50 {
-		if s := appCore.Browser.State(); !s.Loading && strings.HasSuffix(s.URL, "/steps.html") {
+		if s := checkCore.Browser.State(); !s.Loading && strings.HasSuffix(s.URL, "/steps.html") {
 			navigated = true
 			break
 		}
@@ -166,12 +166,12 @@ return true`)
 
 	// 3. 设置 · 浏览器
 	_, _ = t.eval(`location.hash = "#/settings/browser"; return true`)
-	t.note("设置 · 浏览器：默认 DuckDuckGo：%v", t.waitText("DuckDuckGo", 3*time.Second) && appCore.Browser.SearchEngine() == "duckduckgo")
+	t.note("设置 · 浏览器：默认 DuckDuckGo：%v", t.waitText("DuckDuckGo", 3*time.Second) && checkCore.Browser.SearchEngine() == "duckduckgo")
 	t.shoot("14-settings-browser")
 
 	// 4. 平台验证：BOSS 的任务遇到滑块，平台暂停、出卡片；点「已完成验证」恢复（OUT-10，原型 r5-blocked）
 	blockedOnce := false
-	appCore.Queue.Register("demo.boss", func(ctx context.Context, _ tasks.Task) error {
+	checkCore.Queue.Register("demo.boss", func(ctx context.Context, _ tasks.Task) error {
 		tasks.SetProgress(ctx, "第 6 页")
 		if blockedOnce {
 			return nil // 你在窗口里过了验证，恢复后接着跑完
@@ -179,13 +179,13 @@ return true`)
 		blockedOnce = true
 		return &browser.BlockedError{Platform: "boss", Kind: "slider", Detail: "拖动滑块完成验证"}
 	})
-	if _, err := appCore.Queue.Enqueue(ctx, tasks.Spec{Kind: "demo.boss", Platform: "boss", Params: json.RawMessage(`{}`)}); err != nil {
+	if _, err := checkCore.Queue.Enqueue(ctx, tasks.Spec{Kind: "demo.boss", Platform: "boss", Params: json.RawMessage(`{}`)}); err != nil {
 		t.note("排任务失败：%v", err)
 		return
 	}
 	card := waitCard(ctx, outward.CardBlocked)
 	paused := false
-	if status, err := appCore.Queue.Status(ctx); err == nil {
+	if status, err := checkCore.Queue.Status(ctx); err == nil {
 		_, paused = status.PausedPlatforms["boss"]
 	}
 	if card != 0 {
@@ -197,22 +197,22 @@ return true`)
 		time.Sleep(1500 * time.Millisecond)
 	}
 	resumed := false
-	if status, err := appCore.Queue.Status(ctx); err == nil {
+	if status, err := checkCore.Queue.Status(ctx); err == nil {
 		_, still := status.PausedPlatforms["boss"]
 		resumed = !still
 	}
 	t.note("BOSS 出现滑块：平台暂停 %v，出了卡片 #%d；点「已完成验证」后恢复：%v", paused, card, resumed)
 
 	// 5. 提交结果不明：投递点了之后回执对不上，记 unknown、出卡片；点「确认没发出」→ 已取消，可以再发（OUT-01～05）
-	action, err := appCore.Outward.Reserve(ctx, outward.Intent{Kind: outward.Apply, TargetRef: "jobs/9001", DedupeKey: "jobs/9001",
+	action, err := checkCore.Outward.Reserve(ctx, outward.Intent{Kind: outward.Apply, TargetRef: "jobs/9001", DedupeKey: "jobs/9001",
 		Payload: json.RawMessage(`{"job":9001}`), TraceID: "demo-apply"})
 	if err != nil {
 		t.note("登记投递意图失败：%v", err)
 		return
 	}
 	clicks := 0
-	appCore.Queue.Register("demo.apply", func(ctx context.Context, task tasks.Task) error {
-		_, err := appCore.Outward.Run(ctx, action.ID, task, func(context.Context, outward.Action) error {
+	checkCore.Queue.Register("demo.apply", func(ctx context.Context, task tasks.Task) error {
+		_, err := checkCore.Outward.Run(ctx, action.ID, task, func(context.Context, outward.Action) error {
 			clicks++
 			return nil
 		}, func(context.Context, outward.Action) (json.RawMessage, bool, error) {
@@ -220,7 +220,7 @@ return true`)
 		})
 		return err
 	})
-	if _, err := appCore.Queue.Enqueue(ctx, tasks.Spec{Kind: "demo.apply", Platform: "local", Params: json.RawMessage(`{}`)}); err != nil {
+	if _, err := checkCore.Queue.Enqueue(ctx, tasks.Spec{Kind: "demo.apply", Platform: "local", Params: json.RawMessage(`{}`)}); err != nil {
 		t.note("排任务失败：%v", err)
 		return
 	}
@@ -233,14 +233,14 @@ return true`)
 		_, _ = t.eval(`[...document.querySelectorAll("button")].find((b) => b.textContent === "确认没发出").click(); return true`)
 		time.Sleep(1500 * time.Millisecond)
 	}
-	after, _ := appCore.Outward.Get(ctx, action.ID)
-	_, again := appCore.Outward.Reserve(ctx, outward.Intent{Kind: outward.Apply, TargetRef: "jobs/9001", DedupeKey: "jobs/9001",
+	after, _ := checkCore.Outward.Get(ctx, action.ID)
+	_, again := checkCore.Outward.Reserve(ctx, outward.Intent{Kind: outward.Apply, TargetRef: "jobs/9001", DedupeKey: "jobs/9001",
 		Payload: json.RawMessage(`{"job":9001}`), TraceID: "demo-apply-2"})
 	t.note("投递回执对不上：只点了 %d 次，出了卡片 #%d；点「确认没发出」后记为 %s，同一岗位能再登记：%v", clicks, card, after.State, again == nil)
 
 	// 6. 离线：联网任务遇到网络错误，侧栏底部出「离线」（BRW-08，原型 r8-errors）
-	appCore.Queue.RegisterWith("demo.net", func(context.Context, tasks.Task) error { return browser.ErrOffline }, tasks.TaskOptions{Network: true})
-	_, _ = appCore.Queue.Enqueue(ctx, tasks.Spec{Kind: "demo.net", Platform: "search", Params: json.RawMessage(`{}`)})
+	checkCore.Queue.RegisterWith("demo.net", func(context.Context, tasks.Task) error { return browser.ErrOffline }, tasks.TaskOptions{Network: true})
+	_, _ = checkCore.Queue.Enqueue(ctx, tasks.Spec{Kind: "demo.net", Platform: "search", Params: json.RawMessage(`{}`)})
 	_, _ = t.eval(`location.hash = "#/inbox"; return true`)
 	offline := t.waitText("离线", 5*time.Second)
 	t.shoot("17-offline")
@@ -258,7 +258,7 @@ return true`)
 // waitCard 等某种卡片出现，返回编号；10 秒没等到返回 0。
 func waitCard(ctx context.Context, kind string) int64 {
 	for range 100 {
-		cards, err := appCore.Cards.ListPending(ctx)
+		cards, err := checkCore.Cards.ListPending(ctx)
 		if err == nil {
 			for _, c := range cards {
 				if c.Kind == kind {
@@ -274,7 +274,7 @@ func waitCard(ctx context.Context, kind string) int64 {
 // shootBrowser 把浏览器界面和当前站点视图分别截下来，按站点区域拼成一张（窗口截图不含网页视图）。
 func shootBrowser(t demoTools, name string) {
 	err := func() error {
-		chrome, site, slot := appCore.Browser.DebugViews()
+		chrome, site, slot := checkCore.Browser.DebugViews()
 		if chrome == nil {
 			return errors.New("浏览器窗口未打开")
 		}

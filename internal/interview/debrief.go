@@ -94,7 +94,7 @@ func (s *Service) Practice(ctx context.Context, id int64, index int, opts follow
 	}
 	for _, q := range review.Questions {
 		if q.Index == index {
-			opts.ApplicationID = valuePtr(row.ApplicationID)
+			opts.ApplicationID = store.Int64Ptr(row.ApplicationID)
 			return s.prepare(ctx, opts, 0, &practiceQuestion{Text: q.Question, ExperienceID: q.ExperienceID, ClaimCode: q.ClaimCode, LibraryID: q.LibraryID})
 		}
 	}
@@ -293,7 +293,7 @@ func (s *Service) runDebrief(ctx context.Context, task tasks.Task) error {
 	}
 	return s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
 		err := sqlitegen.New(tx).InterviewSaveReview(ctx, sqlitegen.InterviewSaveReviewParams{
-			ID: row.ID, Review: jsonText(raw), NowMs: s.deps.Now().UnixMilli(),
+			ID: row.ID, Review: store.NullString(string(raw)), NowMs: s.deps.Now().UnixMilli(),
 		})
 		return []store.Change{{Table: "interviews", ID: row.ID}}, err
 	})

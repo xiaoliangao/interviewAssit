@@ -133,6 +133,7 @@ func buildToolTable(withLibrary bool) []tool {
 		cardTool(agentapi.ProposeChange, "提出新建求职方向或修改资料、目标、经历、记忆、规则的确认卡片。"+
 			"新建方向用 create.target，payload 为 {name, job_type, prefs}：name 只写岗位方向（如「后端开发」），不含城市和求职类型；"+
 			"job_type 为 campus（校招）、intern（实习）或 social（社招）；prefs 可省略，只放目标字段，城市用 cities 文字数组，如 {\"cities\":[\"上海\"]}，岗位和职级不放 prefs；"+
+			"用户还没说出岗位方向或求职类型时先问用户，不提卡片，不填「请指定」之类的占位文字。"+
 			"省略 target 和 target_updated_at。修改现有方向的目标用 change.target，payload 为 {target_id, prefs}，prefs 字段同上。"+
 			"其他字段先读 proposals 做法说明。", change, "title", "kind", "items"),
 		cardTool(agentapi.ProposeApplication, "提出添加投递的确认卡片。", props, "title", "items"),

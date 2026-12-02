@@ -80,7 +80,7 @@ func practiceSuggestions(skill Skill, plan PracticePlan, grade, requirement stri
 	}
 	out = append(out, Suggestion{ID: "project", Kind: "project", Title: "编写练习项目", Grade: grade,
 		Criterion: criterion, Action: "assistant", Deliverable: project,
-		Verification: "提交可复现的检查步骤、预期结果和实际结果，用来验证「" + criterion + "」。"})
+		Verification: "提交可复现的检查步骤、预期结果和实际结果，用来验证「" + strings.TrimRight(criterion, "。.；; ") + "」。"})
 	doc := Suggestion{ID: "document", Kind: "document", Title: "阅读主题：" + clean(skill.Name, 80),
 		Grade: grade, Criterion: criterion, Verification: "阅读后找一个可运行的示例，核对它怎样满足该档标准。"}
 	if entry, found := LookupDocument(plan.DocKey); found {

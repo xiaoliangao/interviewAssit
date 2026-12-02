@@ -149,26 +149,18 @@ func (s *Service) usageWithModel(ctx context.Context, kind, task, provider, mode
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	_, err := s.deps.DB.InsertUsage(ctx, sqlitegen.InsertUsageParams{
-		Kind: kind, Task: task, Provider: provider, Model: nullableText(model),
+		Kind: kind, Task: task, Provider: provider, Model: store.NullString(model),
 		InputTokens:      sql.NullInt64{Int64: usage.InputTokens, Valid: usage.Reported},
 		OutputTokens:     sql.NullInt64{Int64: usage.OutputTokens, Valid: usage.Reported},
 		CacheReadTokens:  sql.NullInt64{Int64: usage.CacheReadTokens, Valid: usage.Reported},
 		CacheWriteTokens: sql.NullInt64{Int64: usage.CacheWriteTokens, Valid: usage.Reported},
-		Units:            nullableID(1), ConversationID: nullableID(m.conversationID),
-		TaskID: nullableID(m.taskID), TraceID: m.traceID, CreatedAt: s.deps.Now().UnixMilli(),
+		Units:            store.NullID(1), ConversationID: store.NullID(m.conversationID),
+		TaskID: store.NullID(m.taskID), TraceID: m.traceID, CreatedAt: s.deps.Now().UnixMilli(),
 	})
 	if err != nil && s.deps.Log != nil {
 		_ = s.deps.Log(ctx, m.traceID, slog.LevelWarn, "保存联网用量失败")
 	}
 	return err
-}
-
-func nullableID(id int64) sql.NullInt64 {
-	return sql.NullInt64{Int64: id, Valid: id > 0}
-}
-
-func nullableText(text string) sql.NullString {
-	return sql.NullString{String: text, Valid: text != ""}
 }
 
 func idPointer(id int64) *int64 {

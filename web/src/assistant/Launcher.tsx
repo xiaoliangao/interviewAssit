@@ -125,6 +125,43 @@ export function Launcher() {
 const PUFF =
   "M24.04 12.29A9 9 0 0 1 39.96 12.29A9 9 0 0 1 51.21 23.54A9 9 0 0 1 51.21 39.46A9 9 0 0 1 39.96 50.71A9 9 0 0 1 24.04 50.71A9 9 0 0 1 12.79 39.46A9 9 0 0 1 12.79 23.54A9 9 0 0 1 24.04 12.29Z";
 
+// 窗口不在最前面、或一分钟没有鼠标键盘滚动时，Xy 的待机动画停下（12-01 加，REL-08）：
+// SVG 动画每帧都要重绘，一直播放时 App 空闲也占 3～4% CPU。一有操作或回到窗口就接着播，位置不跳。
+function useResting() {
+  const [resting, setResting] = useState(false);
+  useEffect(() => {
+    let timer = 0;
+    let armed = 0;
+    const rest = () => {
+      window.clearTimeout(timer);
+      setResting(true);
+    };
+    const wake = () => {
+      if (document.hidden || !document.hasFocus()) return rest();
+      setResting(false);
+      // 鼠标一直在动时不用每次都重设计时器
+      if (Date.now() - armed < 1000) return;
+      armed = Date.now();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(rest, 60_000);
+    };
+    const input = ["pointermove", "pointerdown", "keydown", "wheel"] as const;
+    wake();
+    for (const name of input) window.addEventListener(name, wake, { passive: true });
+    window.addEventListener("focus", wake);
+    window.addEventListener("blur", rest);
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      window.clearTimeout(timer);
+      for (const name of input) window.removeEventListener(name, wake);
+      window.removeEventListener("focus", wake);
+      window.removeEventListener("blur", rest);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, []);
+  return resting;
+}
+
 export function Mascot({
   thinking,
   className,
@@ -133,11 +170,13 @@ export function Mascot({
   className?: string;
 }) {
   const shade = `puff-${useId().replace(/:/g, "")}`;
+  const resting = useResting();
   return (
     <svg
       viewBox="0 0 64 64"
       className={cn("mascot size-16", className)}
       data-thinking={thinking || undefined}
+      data-resting={(resting && !thinking) || undefined}
       aria-hidden
     >
       <defs>

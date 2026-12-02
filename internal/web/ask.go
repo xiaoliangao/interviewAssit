@@ -66,7 +66,15 @@ func (s *Service) Ask(ctx context.Context, input AskInput) (Answer, error) {
 	ctx = withMeta(ctx, callMeta{
 		conversationID: input.ConversationID, taskID: input.TaskID, traceID: input.TraceID, background: input.Background,
 	})
-	page, err := s.Fetch(ctx, input.URL)
+	session, err := s.deps.Redactor.Session(ctx, meta(ctx).scope())
+	if err != nil {
+		return Answer{}, err
+	}
+	question, err = publicText(ctx, session, question)
+	if err != nil {
+		return Answer{}, err
+	}
+	page, err := s.fetch(ctx, session, input.URL)
 	if errors.Is(err, ErrLinkOnly) {
 		return Answer{Answer: ErrLinkOnly.Error(), URL: page.FinalURL, Citations: []int64{}}, nil
 	}
@@ -96,8 +104,8 @@ func (s *Service) Ask(ctx context.Context, input AskInput) (Answer, error) {
 		changes := make([]store.Change, 0, len(quotes))
 		for _, quote := range quotes {
 			id, err := queries.WebInsertCitation(ctx, sqlitegen.WebInsertCitationParams{
-				Url: result.URL, Title: nullableText(result.Title), Excerpt: quote, CreatedAt: now,
-				ConversationID: nullableID(input.ConversationID), TaskID: nullableID(input.TaskID),
+				Url: result.URL, Title: store.NullString(result.Title), Excerpt: quote, CreatedAt: now,
+				ConversationID: store.NullID(input.ConversationID), TaskID: store.NullID(input.TaskID),
 			})
 			if err != nil {
 				return nil, err

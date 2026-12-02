@@ -52,8 +52,8 @@ func (db *DB) SaveSnapshot(ctx context.Context, in SnapshotInput) (sqlitegen.Sna
 	}
 	row, err := db.write.InsertSnapshot(ctx, sqlitegen.InsertSnapshotParams{
 		ApplicationID: in.ApplicationID, Kind: in.Kind, Origin: in.Origin, Sha256: hash, Path: path,
-		TextPath: nullable(textPath), SourcePath: nullable(sourcePath),
-		TemplateVersion: nullable(in.TemplateVersion), EngineVersion: nullable(in.EngineVersion),
+		TextPath: NullString(textPath), SourcePath: NullString(sourcePath),
+		TemplateVersion: NullString(in.TemplateVersion), EngineVersion: NullString(in.EngineVersion),
 		CreatedAt: time.Now().UnixMilli(),
 	})
 	if err == nil {

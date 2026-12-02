@@ -31,7 +31,7 @@ func (s *Service) StartDaily(ctx context.Context) (func(), error) {
 			return
 		}
 		if err := s.ensureSchedules(ctx); err != nil && s.deps.Log != nil {
-			_ = s.deps.Log.Log(ctx, "", slog.LevelWarn, "无法登记面经采集日程")
+			_ = s.deps.Log.Log(ctx, "library", slog.LevelWarn, "无法登记面经采集日程")
 		}
 	})
 	if err := s.ensureSchedules(ctx); err != nil {

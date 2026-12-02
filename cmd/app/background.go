@@ -31,40 +31,13 @@ func (b Background) SetPausedAll(ctx context.Context, paused bool) error {
 }
 
 // watchBackground 把队列状态的变化转成界面事件，并刷新菜单栏；菜单栏最上面列在跑和被暂停的任务。
-func watchBackground(queue *tasks.Queue) (off func()) {
-	trayLines = func(ctx context.Context) []string {
-		status, err := queue.Status(ctx)
-		if err != nil {
-			return nil
-		}
-		var lines []string
-		for _, t := range status.Running {
-			lines = append(lines, taskLine(t))
-		}
-		for _, p := range status.PausedPlatforms {
-			for _, t := range p.Tasks {
-				lines = append(lines, taskLine(t)+" · 已暂停")
-			}
-		}
-		if status.Offline {
-			lines = append(lines, "离线，联网任务已暂停")
-		}
-		return lines
-	}
-	trayPause = func(ctx context.Context) (bool, func()) {
-		status, _ := queue.Status(ctx)
-		return status.PausedAll, func() {
-			if err := queue.SetPausedAll(context.Background(), !status.PausedAll); err != nil {
-				logf("暂停全部后台任务：%v", err)
-			}
-		}
-	}
-	return queue.OnStatus(func() {
-		status, err := queue.Status(context.Background())
+func (c *core) watchBackground() (off func()) {
+	return c.Queue.OnStatus(func() {
+		status, err := c.Queue.Status(context.Background())
 		if err == nil {
 			_ = backgroundStatus.Broadcast(status)
 		}
-		scheduleTrayRefresh()
+		c.scheduleTrayRefresh()
 	})
 }
 
@@ -73,4 +46,33 @@ func taskLine(t tasks.TaskStatus) string {
 		return t.KindLabel
 	}
 	return fmt.Sprintf("%s · %s", t.KindLabel, t.Progress)
+}
+
+func (c *core) trayLines(ctx context.Context) []string {
+	status, err := c.Queue.Status(ctx)
+	if err != nil {
+		return nil
+	}
+	var lines []string
+	for _, t := range status.Running {
+		lines = append(lines, taskLine(t))
+	}
+	for _, p := range status.PausedPlatforms {
+		for _, t := range p.Tasks {
+			lines = append(lines, taskLine(t)+" · 已暂停")
+		}
+	}
+	if status.Offline {
+		lines = append(lines, "离线，联网任务已暂停")
+	}
+	return lines
+}
+
+func (c *core) trayPause(ctx context.Context) (bool, func()) {
+	status, _ := c.Queue.Status(ctx)
+	return status.PausedAll, func() {
+		if err := c.Queue.SetPausedAll(context.Background(), !status.PausedAll); err != nil {
+			logf("暂停全部后台任务：%v", err)
+		}
+	}
 }

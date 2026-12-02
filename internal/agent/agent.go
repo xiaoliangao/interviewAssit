@@ -37,6 +37,7 @@ const (
 )
 
 type Deps struct {
+	Shielded  func(context.Context) bool
 	DB        *store.DB
 	Queue     *tasks.Queue
 	Caller    llmcall.Caller
@@ -198,8 +199,8 @@ type mutation struct {
 }
 
 func (a *Agent) read(ctx context.Context, fn func(*sqlitegen.Queries) error) error {
-	return a.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
-		return nil, fn(sqlitegen.New(tx))
+	return a.deps.DB.ReadTx(ctx, func(tx *sql.Tx) error {
+		return fn(sqlitegen.New(tx))
 	})
 }
 
@@ -423,6 +424,9 @@ func (a *Agent) Show(ctx context.Context, id int64) (ConversationView, error) {
 }
 
 func (a *Agent) Send(ctx context.Context, id int64, input SendRequest) (SendResult, error) {
+	if err := a.checkShield(ctx); err != nil {
+		return SendResult{}, err
+	}
 	input.ClientID = strings.TrimSpace(input.ClientID)
 	if input.ClientID == "" || strings.HasPrefix(input.ClientID, "agent:") || len(input.ClientID) > 200 {
 		return SendResult{}, errors.New("发送编号无效")
@@ -555,4 +559,17 @@ func (a *Agent) appendEvent(ctx context.Context, id int64, text, key string, det
 		}
 		return nil
 	})
+}
+
+var ErrShielded error = shieldError{}
+
+type shieldError struct{}
+
+func (shieldError) Error() string        { return "面试护盾开启中，助手暂停" }
+func (e shieldError) TaskReason() string { return e.Error() }
+func (a *Agent) checkShield(ctx context.Context) error {
+	if a.deps.Shielded != nil && a.deps.Shielded(ctx) {
+		return ErrShielded
+	}
+	return nil
 }

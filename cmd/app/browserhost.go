@@ -25,7 +25,7 @@ func (b BrowserBinding) OSWarning(context.Context) (string, error) { return b.os
 // openBrowserHost 建浏览器宿主并绑定给界面；队列在你操作站点窗口时让出（BRW-06）。
 func openBrowserHost(c *core, testMode bool) (BrowserBinding, func()) {
 	h := host.New(host.Deps{
-		Sessions: browser.NewSessions(), Yielder: c.Queue, DB: c.DB, Registry: c.DB.Registry(c.Sealer),
+		Sessions: c.shell.sessions, Yielder: c.Queue, DB: c.DB, Registry: c.DB.Registry(c.Sealer),
 		TestMode: testMode, Log: logf,
 	})
 	c.Browser = h

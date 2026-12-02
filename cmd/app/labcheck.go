@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// 仅在命令行自检时设置输出目录。
 var labCheckDir string
 
 // 点一下，等排版结束（状态清空、没有半透明的旧页），返回右栏结果。
@@ -231,7 +232,7 @@ return "field-sizing=" + CSS.supports("field-sizing", "content") + " 一行 " + 
 	shoot("5-resume")
 	// DATA-09 的后半：后端写一条设置，页面要收到 data:changed。
 	_, _ = win.Page().EvalContext(ctx, `globalThis.__seen = []; globalThis.mygo.on("data:changed", (c) => globalThis.__seen.push(c)); return true`)
-	if err := appCore.DB.PutSetting(ctx, "labcheck.ping", json.RawMessage(strconv.Quote(time.Now().Format(time.RFC3339)))); err != nil {
+	if err := checkCore.DB.PutSetting(ctx, "labcheck.ping", json.RawMessage(strconv.Quote(time.Now().Format(time.RFC3339)))); err != nil {
 		logf("lab-check 写设置：%v", err)
 	}
 	var seen any

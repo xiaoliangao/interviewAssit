@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,7 @@ type Task = sqlitegen.Task
 type Handler func(context.Context, Task) error
 
 type Options struct {
+	Log   *slog.Logger
 	Now   func() time.Time
 	Fault func(point string, task Task) error
 	Probe func(context.Context) bool
@@ -50,6 +52,8 @@ type Spec struct {
 }
 
 type Queue struct {
+	wake      chan struct{}
+	log       *slog.Logger
 	db        *store.DB
 	now       func() time.Time
 	startedAt time.Time
@@ -80,7 +84,11 @@ func New(db *store.DB, opts Options) *Queue {
 	if opts.Probe == nil {
 		opts.Probe = probeNetwork
 	}
+	if opts.Log == nil {
+		opts.Log = slog.Default()
+	}
 	return &Queue{
+		wake: make(chan struct{}, 1), log: opts.Log,
 		db: db, now: opts.Now, startedAt: opts.Now(), fault: opts.Fault, probe: opts.Probe,
 		handlers:  make(map[string]registration),
 		intervals: make(map[string]time.Duration), lastAction: make(map[string]time.Time),
@@ -107,15 +115,16 @@ func (q *Queue) ObserveCompletion(observer func(context.Context) error) {
 	q.observers = append(q.observers, observer)
 }
 
-func (q *Queue) checkCompletions(ctx context.Context) error {
+func (q *Queue) checkCompletions(ctx context.Context) {
 	q.mu.Lock()
 	observers := append([]func(context.Context) error(nil), q.observers...)
 	q.mu.Unlock()
-	var result error
 	for _, observe := range observers {
-		result = errors.Join(result, observe(ctx))
+		if err := observe(ctx); err != nil && ctx.Err() == nil {
+			q.log.WarnContext(ctx, "任务完成观察者检查失败", "error", err)
+		}
 	}
-	return result
+
 }
 
 func platformName(s string) string {
@@ -200,9 +209,7 @@ func (q *Queue) Tick(ctx context.Context) error {
 	if err := q.db.RecoverExpiredTasks(ctx, now.UnixMilli()); err != nil {
 		return err
 	}
-	if err := q.checkCompletions(ctx); err != nil {
-		return err
-	}
+	q.checkCompletions(ctx)
 	if err := q.ensurePlatformIntervals(ctx); err != nil {
 		return err
 	}
@@ -269,36 +276,51 @@ func (q *Queue) Run(ctx context.Context) error {
 		cancel()
 		workers.Wait()
 	}()
-	ticker := time.NewTicker(time.Second)
+	off := q.db.Subscribe(func(change store.Change) {
+		if change.Table == "tasks" || change.Table == "schedules" {
+			q.wakeScheduler()
+		}
+	})
+	defer off()
+	var delay RetryDelay
+	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	results := make(chan error, maxRunning)
 	running := 0
-	for {
-		if err := q.Tick(ctx); err != nil {
-			return err
-		}
-		for running < maxRunning {
-			task, err := q.lease(ctx)
-			if errors.Is(err, sql.ErrNoRows) {
+	for ctx.Err() == nil {
+		err := q.Tick(ctx)
+		for err == nil && running < maxRunning {
+			task, leaseErr := q.lease(ctx)
+			if errors.Is(leaseErr, sql.ErrNoRows) {
 				break
 			}
-			if err != nil {
-				return err
+			if leaseErr != nil {
+				err = leaseErr
+				break
 			}
 			running++
 			workers.Go(func() { results <- q.execute(ctx, task) })
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case err := <-results:
-			running--
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
+		if err == nil {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case err = <-results:
+				running--
+				if errors.Is(err, sql.ErrNoRows) {
+					err = nil
+				}
+			case <-q.wake:
+			case <-ticker.C:
 			}
-		case <-ticker.C:
+		}
+		if err != nil {
+			delay.Wait(ctx, q.log, "任务调度失败", err)
+		} else {
+			delay = 0
 		}
 	}
+	return ctx.Err()
 }
 
 func (q *Queue) execute(ctx context.Context, task Task) error {
@@ -416,7 +438,7 @@ func (q *Queue) finish(ctx context.Context, task Task, result error) error {
 		return err
 	}
 	if state == "done" {
-		return q.checkCompletions(ctx)
+		q.checkCompletions(ctx)
 	}
 	return nil
 }
@@ -446,5 +468,12 @@ func classify(err error) (string, bool) {
 		return reason.TaskReason(), false
 	default:
 		return "任务执行失败", false
+	}
+}
+
+func (q *Queue) wakeScheduler() {
+	select {
+	case q.wake <- struct{}{}:
+	default:
 	}
 }

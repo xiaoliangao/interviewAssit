@@ -15,7 +15,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 )
 
-var vision struct {
+type textRecognizer struct {
 	once  sync.Once
 	err   error
 	image func(data uintptr, options uintptr) uintptr // CGImageSourceCreateWithData
@@ -23,7 +23,7 @@ var vision struct {
 	free  func(ref uintptr) // CFRelease
 }
 
-func loadVision() error {
+func (vision *textRecognizer) loadVision() error {
 	vision.once.Do(func() {
 		const flags = purego.RTLD_NOW | purego.RTLD_GLOBAL
 		if _, err := purego.Dlopen("/System/Library/Frameworks/Vision.framework/Vision", flags); err != nil {
@@ -70,11 +70,11 @@ func goString(s objc.ID) string {
 }
 
 // recognizeText 识别一张 PNG / JPEG 里的中英文，按行返回。
-func recognizeText(image []byte) (string, error) {
+func (vision *textRecognizer) recognizeText(image []byte) (string, error) {
 	if len(image) == 0 {
 		return "", errors.New("图片为空")
 	}
-	if err := loadVision(); err != nil {
+	if err := vision.loadVision(); err != nil {
 		return "", err
 	}
 	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))

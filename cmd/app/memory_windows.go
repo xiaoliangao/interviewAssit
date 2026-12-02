@@ -21,6 +21,7 @@ import (
 //go:embed step1-background.html
 var windowsMemoryPage embed.FS
 
+// 仅在命令行自检时设置输出目录。
 var memoryCheckDir string
 
 var getProcessMemoryInfo = windows.NewLazySystemDLL("psapi.dll").NewProc("GetProcessMemoryInfo")

@@ -1,6 +1,27 @@
 package main
 
-import "github.com/egoist/mygo"
+import (
+	"sync"
+
+	"github.com/egoist/mygo"
+
+	"cv/internal/browser"
+)
+
+// 窗口、托盘和站点会话随本次宿主运行共用。
+type appShell struct {
+	windowMu sync.Mutex
+	win      *mygo.Window
+	tray     trayState
+	sessions browser.Sessions
+	ocr      textRecognizer
+}
+
+func (s *appShell) mainWindow() *mygo.Window {
+	s.windowMu.Lock()
+	defer s.windowMu.Unlock()
+	return s.win
+}
 
 // shellOpen 让主窗口的页面去某处：路由（如 "/inbox"）或 "assistant"（打开助手浮窗）。托盘菜单用。
 var shellOpen = mygo.NewEvent[string]("shell:open")
@@ -9,10 +30,8 @@ var shellOpen = mygo.NewEvent[string]("shell:open")
 // 开着就拿到前面、发事件；关掉了就重新建，target 放进地址（新页面还没挂上事件监听）。
 // 主窗口关掉时整个窗口连同网页一起销毁，App 留在菜单栏继续跑后台任务（BRW-12、14）。
 // 在主线程调（WhenReady、菜单点击、OnActivate）。
-func openMainWindow(target string) *mygo.Window {
-	mainWindow.Lock()
-	win := mainWindow.win
-	mainWindow.Unlock()
+func (s *appShell) openMainWindow(target string) *mygo.Window {
+	win := s.mainWindow()
 	if win != nil && !win.IsDestroyed() {
 		win.Show()
 		win.Focus()
@@ -45,13 +64,15 @@ func openMainWindow(target string) *mygo.Window {
 		StateKey: "main",
 		URL:      address,
 	})
-	setMainWindow(win)
+	s.windowMu.Lock()
+	s.win = win
+	s.windowMu.Unlock()
 	win.OnClosed(func() {
-		mainWindow.Lock()
-		if mainWindow.win == win {
-			mainWindow.win = nil
+		s.windowMu.Lock()
+		if s.win == win {
+			s.win = nil
 		}
-		mainWindow.Unlock()
+		s.windowMu.Unlock()
 	})
 	return win
 }

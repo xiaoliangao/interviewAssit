@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"cv/internal/applications"
+	"cv/internal/store"
 	"cv/internal/store/sqlitegen"
 )
 
@@ -45,7 +46,7 @@ func (s *Service) compare(ctx context.Context, current material) ([]Difference, 
 	err := s.read(ctx, func(q *sqlitegen.Queries) error {
 		var err error
 		previous, err = q.InterviewPreviousApplications(ctx, sqlitegen.InterviewPreviousApplicationsParams{
-			CompanyID: current.Job.CompanyID, ApplicationID: current.App.ID, BeforeMs: intValue(&before),
+			CompanyID: current.Job.CompanyID, ApplicationID: current.App.ID, BeforeMs: store.Int64Value(before),
 		})
 		return err
 	})

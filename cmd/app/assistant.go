@@ -18,10 +18,8 @@ var (
 )
 
 // publishAgent 把助手的事件转给主窗口；事件可能来自队列的工作线程。
-func publishAgent(name string, payload any) {
-	mainWindow.Lock()
-	win := mainWindow.win
-	mainWindow.Unlock()
+func (s *appShell) publishAgent(name string, payload any) {
+	win := s.mainWindow()
 	if win == nil {
 		return
 	}

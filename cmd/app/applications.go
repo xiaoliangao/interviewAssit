@@ -258,6 +258,42 @@ func (b ApplicationsBinding) SetQuota(ctx context.Context, kind string, limit in
 	return s.SetQuota(ctx, kind, limit)
 }
 
+func (b ApplicationsBinding) QueueCompanyRules(ctx context.Context, companyID int64, sourceURL, text string) (int64, error) {
+	s, err := b.svc()
+	if err != nil {
+		return 0, err
+	}
+	return s.QueueCompanyRules(ctx, applications.RuleInput{CompanyID: companyID, SourceURL: sourceURL, Text: text})
+}
+
+func (b ApplicationsBinding) CompanyRules(ctx context.Context, companyID int64) (*applications.CompanyRules, error) {
+	s, err := b.svc()
+	if err != nil {
+		return nil, err
+	}
+	return s.CompanyRules(ctx, companyID)
+}
+
+// 清除时三个值都应为空，避免输入未填完就误删旧记录。
+func (b ApplicationsBinding) SetReferral(ctx context.Context, companyID int64, code, source string, expiresAt int64) error {
+	s, err := b.svc()
+	if err != nil {
+		return err
+	}
+	if code == "" && source == "" && expiresAt == 0 {
+		return s.SetReferral(ctx, companyID, nil)
+	}
+	return s.SetReferral(ctx, companyID, &applications.Referral{Code: code, Source: source, ExpiresAt: expiresAt})
+}
+
+func (b ApplicationsBinding) GetReferral(ctx context.Context, companyID int64) (*applications.Referral, error) {
+	s, err := b.svc()
+	if err != nil {
+		return nil, err
+	}
+	return s.GetReferral(ctx, companyID)
+}
+
 // BeforeApply 是投之前的提醒（限投、锁定其他岗位、内推码快过期）。
 func (b ApplicationsBinding) BeforeApply(ctx context.Context, jobID int64) ([]apply.Reminder, error) {
 	s, err := b.svc()

@@ -62,3 +62,14 @@ func replaceTokens(text string, replace func(string) (string, error)) (string, e
 	out.WriteString(text[last:])
 	return out.String(), firstErr
 }
+
+// CountPlaceholders 按发送正文中的出现次数统计，同一代号在历史中重复出现也分别计数。
+func CountPlaceholders(text string) int {
+	count := 0
+	for _, span := range tokenSpans(text) {
+		if tokenPattern.MatchString(text[span.start:span.end]) {
+			count++
+		}
+	}
+	return count
+}

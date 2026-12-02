@@ -69,23 +69,24 @@ func (s *Service) Search(ctx context.Context, query string, opts SearchOptions) 
 	if query == "" {
 		return Results{}, errors.New("请输入搜索词")
 	}
-	site, err := searchSite(opts.Site)
+	session, err := s.deps.Redactor.Session(ctx, m.scope())
+	if err != nil {
+		return Results{}, err
+	}
+	site, err := publicText(ctx, session, opts.Site)
+	if err != nil {
+		return Results{}, err
+	}
+	site, err = searchSite(site)
 	if err != nil {
 		return Results{}, err
 	}
 	if site != "" {
 		query += " site:" + site
 	}
-	session, err := s.deps.Redactor.Session(ctx, m.scope())
+	query, err = publicText(ctx, session, query)
 	if err != nil {
 		return Results{}, err
-	}
-	query, err = session.Mask(ctx, query)
-	if err != nil {
-		return Results{}, err
-	}
-	if strings.Contains(publicPlaceholder.ReplaceAllString(query, ""), "⟦") {
-		return Results{}, redact.ErrExternalIdentity
 	}
 	limit := opts.Limit
 	if limit <= 0 {
@@ -173,6 +174,17 @@ func (s *Service) searchViaOpenRouter(ctx context.Context, fields map[string]jso
 		return Results{}, errors.New("AnySearch 和 OpenRouter 暂时都无法搜索，请稍后重试")
 	}
 	return Results{Provider: OpenRouter, Items: s.cleanItems(items, limit, site)}, nil
+}
+
+func publicText(ctx context.Context, session *redact.Session, text string) (string, error) {
+	masked, err := session.Mask(ctx, text)
+	if err != nil {
+		return "", err
+	}
+	if strings.ContainsAny(publicPlaceholder.ReplaceAllString(masked, ""), "⟦⟧") {
+		return "", redact.ErrExternalIdentity
+	}
+	return session.Restore(masked)
 }
 
 func searchSite(raw string) (string, error) {

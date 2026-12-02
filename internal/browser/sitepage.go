@@ -23,7 +23,7 @@ func ValidateURL(rawURL string, testMode bool) error {
 		return errNavigation
 	}
 	if u.Scheme == "https" {
-		return nil
+		return CheckHostLiteral(u.Hostname(), false)
 	}
 	if testMode && u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || strings.EqualFold(u.Hostname(), "localhost")) {
 		return nil

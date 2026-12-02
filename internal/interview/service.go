@@ -184,20 +184,6 @@ func (s *Service) row(ctx context.Context, id int64) (row sqlitegen.Interview, e
 	return row, err
 }
 
-func intValue(value *int64) sql.NullInt64 {
-	if value == nil {
-		return sql.NullInt64{}
-	}
-	return sql.NullInt64{Int64: *value, Valid: true}
-}
-
-func valuePtr(value sql.NullInt64) *int64 {
-	if value.Valid {
-		return &value.Int64
-	}
-	return nil
-}
-
 func lockFor(s *Service, id int64) *sync.Mutex {
 	return &s.locks[uint64(id)%uint64(len(s.locks))]
 }
@@ -220,9 +206,9 @@ func (s *Service) Upcoming(ctx context.Context, fromMs, untilMs int64) ([]Schedu
 	}
 	items := []ScheduleItem{}
 	err := s.read(ctx, func(q *sqlitegen.Queries) error {
-		rows, err := q.InterviewUpcoming(ctx, sqlitegen.InterviewUpcomingParams{FromMs: intValue(&fromMs), UntilMs: intValue(&untilMs)})
+		rows, err := q.InterviewUpcoming(ctx, sqlitegen.InterviewUpcomingParams{FromMs: store.Int64Value(fromMs), UntilMs: store.Int64Value(untilMs)})
 		for _, r := range rows {
-			item := ScheduleItem{ID: r.ID, ApplicationID: valuePtr(r.ApplicationID), Kind: r.Kind, Round: r.Round.String, Format: r.Format,
+			item := ScheduleItem{ID: r.ID, ApplicationID: store.Int64Ptr(r.ApplicationID), Kind: r.Kind, Round: r.Round.String, Format: r.Format,
 				Company: r.Company, JobTitle: r.JobTitle, StartsAt: r.ScheduledAt.Int64}
 			if r.DurationS.Int64 > 0 {
 				end := item.StartsAt + r.DurationS.Int64*1000
@@ -256,7 +242,7 @@ func (s *Service) SaveRecap(ctx context.Context, id int64, recap followup.Recap)
 	}
 	return s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
 		count, err := sqlitegen.New(tx).InterviewSaveRecap(ctx, sqlitegen.InterviewSaveRecapParams{
-			ID: id, Recap: jsonText(raw), NowMs: s.deps.Now().UnixMilli(),
+			ID: id, Recap: store.NullString(string(raw)), NowMs: s.deps.Now().UnixMilli(),
 		})
 		if err == nil && count == 0 {
 			err = sql.ErrNoRows
@@ -279,10 +265,6 @@ func decodeRecap(raw string) (*followup.Recap, error) {
 		return nil, err
 	}
 	return &recap, nil
-}
-
-func jsonText(raw []byte) sql.NullString {
-	return sql.NullString{String: string(raw), Valid: len(raw) > 0}
 }
 
 func taskTrace(id int64) string { return fmt.Sprintf("interview-%d", id) }

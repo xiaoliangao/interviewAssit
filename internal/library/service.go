@@ -74,6 +74,7 @@ func New(deps Deps) *Service {
 	if deps.Queue != nil {
 		deps.Queue.RegisterWith(CollectTask, s.collect, tasks.TaskOptions{Network: !deps.TestMode})
 		deps.Queue.Register(DailyTask, s.daily)
+		deps.Queue.RegisterWith(RecordingTask, s.recording, tasks.TaskOptions{Network: true})
 	}
 	return s
 }

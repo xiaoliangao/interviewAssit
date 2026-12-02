@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// serveTestCore 只为浏览器验收提供一个绑定调用，共用实际 Greeter。
+// serveTestCore 只为浏览器验收提供一个绑定调用，沿用验收页面的问候格式。
 func serveTestCore(dir string) error {
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -43,7 +43,11 @@ func serveTestCore(dir string) error {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(Greeter{}.Greet(request.Args[0]))
+		name := request.Args[0]
+		if name == "" {
+			name = "stranger"
+		}
+		_ = json.NewEncoder(w).Encode("Hello, " + name + "! This message comes from Go.")
 	})
 	server := http.Server{
 		ReadHeaderTimeout: 3 * time.Second,

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"cv/internal/browser"
 	"cv/internal/core/llmcall"
 	"cv/internal/llm"
 	"cv/internal/llm/redact"
@@ -23,13 +24,14 @@ import (
 )
 
 type fakeCaller struct {
-	db     *store.DB
-	sealer *secrets.Sealer
-	reply  func(llmcall.Request) (json.RawMessage, error)
+	options redact.Options
+	db      *store.DB
+	sealer  *secrets.Sealer
+	reply   func(llmcall.Request) (json.RawMessage, error)
 }
 
 func (f *fakeCaller) Session(ctx context.Context, scope redact.Scope) (*redact.Session, error) {
-	return redact.Open(ctx, scope, f.db, f.db.Registry(f.sealer), f.sealer, redact.Options{})
+	return redact.Open(ctx, scope, f.db, f.db.Registry(f.sealer), f.sealer, f.options)
 }
 
 func (f *fakeCaller) Call(_ context.Context, in llmcall.Request) (llmcall.Result, error) {
@@ -100,7 +102,7 @@ func TestFakeIPTarget(t *testing.T) {
 		{"198.18.0.23", false, ErrFakeIPPlain}, {"192.168.1.1", true, ErrAddress}, {"127.0.0.1", true, ErrAddress},
 		{"198.20.0.1", true, nil}, {"8.8.8.8", false, nil},
 	} {
-		if err := checkTarget(netip.MustParseAddr(tc.ip), tc.https); err != tc.want {
+		if err := browser.CheckResolvedIP(netip.MustParseAddr(tc.ip), tc.https); err != tc.want {
 			t.Errorf("%s https=%v：%v，期望 %v", tc.ip, tc.https, err, tc.want)
 		}
 	}
@@ -127,7 +129,7 @@ func TestPublicAddressFiltering(t *testing.T) {
 		{"64:ff9b::a00:1", false}, {"8.8.8.8", true}, {"::ffff:8.8.8.8", true}, {"2606:4700:4700::1111", true},
 	} {
 		t.Run(tc.ip, func(t *testing.T) {
-			if got := allowedIP(netip.MustParseAddr(tc.ip)); got != tc.want {
+			if got := browser.AllowedIP(netip.MustParseAddr(tc.ip)); got != tc.want {
 				t.Errorf("地址 %s 放行 = %v，期望 %v", tc.ip, got, tc.want)
 			}
 		})
@@ -339,9 +341,15 @@ func TestFetchShortcutsAndCitationBoundary(t *testing.T) {
 
 func TestDialPreservesTestAllowlist(t *testing.T) {
 	s := setupWeb(t, func(d *Deps, _ *fakeCaller) { d.Options.TestMode = true })
-	for _, raw := range []string{"http://127.0.0.2", "http://[::ffff:127.0.0.1]", "http://[::1]", "http://foo.localhost", "http://100.64.4.1", "https://example.org/?q=%E2%9F%A6NAME_1%E2%9F%A7", "https://example.org/⟦NAME_1⟧"} {
-		if _, err := s.Fetch(t.Context(), raw); !errors.Is(err, ErrAddress) {
-			t.Errorf("测试模式结果 %s：%v", raw, err)
+	for _, tc := range []struct {
+		raw  string
+		want error
+	}{
+		{"http://127.0.0.2", ErrAddress}, {"http://[::ffff:127.0.0.1]", ErrAddress}, {"http://[::1]", ErrAddress}, {"http://foo.localhost", ErrAddress}, {"http://100.64.4.1", ErrAddress},
+		{"https://example.org/?q=%E2%9F%A6NAME_1%E2%9F%A7", redact.ErrExternalIdentity}, {"https://example.org/⟦NAME_1⟧", redact.ErrExternalIdentity},
+	} {
+		if _, err := s.Fetch(t.Context(), tc.raw); !errors.Is(err, tc.want) {
+			t.Errorf("测试模式结果 %s：%v", tc.raw, err)
 		}
 	}
 }

@@ -271,7 +271,7 @@ func checkNewTarget(ctx context.Context, q *sqlitegen.Queries, name string, jobT
 		return nil, errors.New("请输入方向名称")
 	}
 	if !validJobType(jobType) {
-		return nil, errors.New("请选择求职类型（campus、intern 或 social）")
+		return nil, errors.New("请选择求职类型：campus（校招）、intern（实习）或 social（社招）")
 	}
 	if prefs == nil {
 		prefs = map[string]any{}

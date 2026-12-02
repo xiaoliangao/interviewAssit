@@ -166,7 +166,10 @@ type compactionResult struct {
 	snapshot memorySnapshot
 }
 
-func (m *mutation) insertCompaction(result compactionResult) error {
+func (t *turn) insertCompaction(m *mutation, result compactionResult) error {
+	if err := t.fault("compaction.before_write"); err != nil {
+		return err
+	}
 	if _, err := m.insert("compaction", result.summary, nil, "", "", ""); err != nil {
 		return err
 	}
@@ -189,7 +192,7 @@ func (a *Agent) scheduleFinishedExtractions(ctx context.Context) error {
 	for _, item := range pending {
 		if err := a.deps.Extractor.Schedule(ctx, item.ConversationID, time.UnixMilli(item.ExtractAt)); err != nil {
 			if a.deps.Log != nil {
-				_ = a.deps.Log(ctx, "", slog.LevelWarn, "暂时无法安排记忆抽取，将重试。")
+				_ = a.deps.Log(ctx, "agent", slog.LevelWarn, "暂时无法安排记忆抽取，将重试。")
 			}
 			continue
 		}

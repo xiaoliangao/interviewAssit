@@ -20,7 +20,7 @@ import (
 func runFollowupDemo(ctx context.Context, win *mygo.Window, t demoTools) {
 	num := func(query string, args ...any) int64 {
 		var n sql.NullInt64
-		_ = appCore.DB.ReadTx(ctx, func(tx *sql.Tx) error { return tx.QueryRowContext(ctx, query, args...).Scan(&n) })
+		_ = checkCore.DB.ReadTx(ctx, func(tx *sql.Tx) error { return tx.QueryRowContext(ctx, query, args...).Scan(&n) })
 		return n.Int64
 	}
 	until := func(within time.Duration, ok func() bool) bool {
@@ -50,7 +50,7 @@ WHERE c.name = '字节跳动' ORDER BY a.id DESC LIMIT 1`)
 		t.note("没有字节跳动的投递，跳过第 10、11 步")
 		return
 	}
-	if err := appCore.Applications.UpdateStatus(ctx, app, apply.StatusApplied, "", time.Now().Add(-72*time.Hour).UnixMilli()); err != nil {
+	if err := checkCore.Applications.UpdateStatus(ctx, app, apply.StatusApplied, "", time.Now().Add(-72*time.Hour).UnixMilli()); err != nil {
 		t.note("把字节跳动的投递改成已投递失败：%v", err)
 	}
 	conversation := num(`SELECT max(id) FROM conversations`)
@@ -62,13 +62,13 @@ WHERE c.name = '字节跳动' ORDER BY a.id DESC LIMIT 1`)
 	t.shoot("40-settings-mail")
 	// 本机截图识别：识别这一页的截图（PRG-16，只在本机，不记识别出的文字）
 	shot, _ := win.CapturePage()
-	recognized, ocrErr := recognizeText(shot)
+	recognized, ocrErr := checkCore.shell.ocr.recognizeText(shot)
 	t.note("设置 · 隐私：邮箱表单 %v、授权码是密码框 %v；本机识别这一页截图：%v（含「授权码」%v）",
 		form, password, ocrErr == nil, strings.Contains(recognized, "授权码"))
 
 	// 截图识别出的面试邀请 → 待处理卡片 → 确认
 	invite := "字节跳动 后端开发工程师 一面邀请：12 月 3 日 14:00 视频面试，时长 1 小时，链接将于面试前一天发送。"
-	card, err := appCore.Progress.FromText(ctx, invite, conversation)
+	card, err := checkCore.Progress.FromText(ctx, invite, conversation)
 	if err != nil || card == 0 {
 		t.note("截图文字识别成面试邀请失败：卡片 %d，%v", card, err)
 		return
@@ -83,7 +83,7 @@ WHERE c.name = '字节跳动' ORDER BY a.id DESC LIMIT 1`)
 	agenda := num(`SELECT id FROM agenda_items WHERE kind = 'interview' AND application_id = ? ORDER BY id DESC LIMIT 1`, app)
 	real := num(`SELECT id FROM interviews WHERE kind = 'real' AND application_id = ? ORDER BY id DESC LIMIT 1`, app)
 	var status string
-	_ = appCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
+	_ = checkCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `SELECT status FROM applications WHERE id = ?`, app).Scan(&status)
 	})
 	t.note("面试邀请卡片：字段显示 %v；点「确认」%v → 进日程 %v（日程 #%d、面试 #%d），投递状态 %s", shown, confirmed, scheduled, agenda, real, status)
@@ -97,10 +97,10 @@ WHERE c.name = '字节跳动' ORDER BY a.id DESC LIMIT 1`)
 	t.note("日程：详情出现面试护盾开关 %v", detail)
 
 	// 备面简报：为这一轮生成
-	if _, err := appCore.Interview.EnqueueBrief(ctx, app, &real); err != nil {
+	if _, err := checkCore.Interview.EnqueueBrief(ctx, app, &real); err != nil {
 		t.note("排备面简报失败：%v", err)
 	}
-	briefed := until(90*time.Second, func() bool { b, err := appCore.Interview.Brief(ctx, app); return err == nil && b != nil })
+	briefed := until(90*time.Second, func() bool { b, err := checkCore.Interview.Brief(ctx, app); return err == nil && b != nil })
 	visit("#/interviews/brief/" + id(app) + "?interview=" + id(real))
 	deep := t.waitText("最可能深挖", 10*time.Second)
 	t.shoot("44-brief")
@@ -109,17 +109,17 @@ WHERE c.name = '字节跳动' ORDER BY a.id DESC LIMIT 1`)
 	// 面试护盾：把这场面试挪到现在，护盾打开；结束后弹 3 分钟速记
 	now := time.Now()
 	end := now.Add(time.Minute).UnixMilli()
-	if err := appCore.Progress.MoveAgenda(ctx, agenda, now.Add(-time.Second).UnixMilli(), &end); err != nil {
+	if err := checkCore.Progress.MoveAgenda(ctx, agenda, now.Add(-time.Second).UnixMilli(), &end); err != nil {
 		t.note("改面试时间失败：%v", err)
 	}
-	_ = appCore.Progress.TickShield(ctx)
+	_ = checkCore.Progress.TickShield(ctx)
 	covered := t.waitText("面试护盾已开启", 10*time.Second)
 	noAssistant, _ := t.eval(`return !document.querySelector('textarea[placeholder="消息"]')`)
-	paused := until(3*time.Second, func() bool { s, _ := appCore.Queue.Status(ctx); return s.PausedAll })
+	paused := until(3*time.Second, func() bool { s, _ := checkCore.Queue.Status(ctx); return s.PausedAll })
 	t.shoot("45-shield")
-	_ = appCore.Progress.End(ctx)
+	_ = checkCore.Progress.End(ctx)
 	recap := t.waitText("被问到的问题", 10*time.Second)
-	resumed := until(3*time.Second, func() bool { s, _ := appCore.Queue.Status(ctx); return !s.PausedAll })
+	resumed := until(3*time.Second, func() bool { s, _ := checkCore.Queue.Status(ctx); return !s.PausedAll })
 	t.shoot("46-recap")
 	_, _ = t.eval(`const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
 const ta = document.querySelectorAll('[role="dialog"] textarea');
@@ -128,14 +128,14 @@ set.call(ta[2], "下一轮是交叉面"); ta[2].dispatchEvent(new Event("input",
 await new Promise((r) => setTimeout(r, 200)); return true`)
 	click(`[role="dialog"]`, "保存")
 	saved := until(5*time.Second, func() bool {
-		r, err := appCore.Interview.Recap(ctx, real)
+		r, err := checkCore.Interview.Recap(ctx, real)
 		return err == nil && r != nil && len(r.Asked) == 2
 	})
 	t.note("## 面试护盾与速记（PRG-14、INT-17）\n护盾打开盖住窗口 %v、助手不出现 %v、后台暂停 %v；结束后弹速记 %v、后台恢复 %v、速记存进这场面试 %v",
 		covered, noAssistant, paused, recap, resumed, saved)
 
 	t.note("## 面经（第 11 步，原型 library-r4、library-q-r4）")
-	if _, err := appCore.Library.Refresh(ctx, app); err != nil {
+	if _, err := checkCore.Library.Refresh(ctx, app); err != nil {
 		t.note("收集面经失败：%v", err)
 	}
 	collected := until(90*time.Second, func() bool {
@@ -155,7 +155,7 @@ await new Promise((r) => setTimeout(r, 200)); return true`)
 	visit("#/interviews")
 	listed := t.waitText("近期安排", 8*time.Second)
 	t.shoot("49-interviews")
-	mock, err := appCore.Interview.Prepare(ctx, followup.MockOptions{ApplicationID: &app, Mode: "text"})
+	mock, err := checkCore.Interview.Prepare(ctx, followup.MockOptions{ApplicationID: &app, Mode: "text"})
 	if err != nil {
 		t.note("准备模拟面试失败：%v", err)
 	} else {
@@ -190,7 +190,7 @@ await new Promise((r) => setTimeout(r, 150)); document.querySelector('button[ari
 		click("", "结束")
 		time.Sleep(300 * time.Millisecond)
 		click("", "确认结束")
-		reviewed := until(90*time.Second, func() bool { r, err := appCore.Interview.Review(ctx, mock); return err == nil && r != nil })
+		reviewed := until(90*time.Second, func() bool { r, err := checkCore.Interview.Review(ctx, mock); return err == nil && r != nil })
 		visit("#/interviews/review/" + id(mock))
 		graded := t.waitText("回答", 10*time.Second)
 		t.shoot("51-review")
@@ -208,7 +208,7 @@ await new Promise((r) => setTimeout(r, 150)); document.querySelector('button[ari
 
 	t.note("## Offer（PRG-18～21，原型 r7-offer、r7-offer-accept）")
 	offerText := "字节跳动 后端开发工程师 Offer：月薪 26k × 15，签字费 3 万，公积金 12%，试用期 3 个月，请于 12 月 22 日前答复。"
-	offerCard, err := appCore.Progress.FromText(ctx, offerText, conversation)
+	offerCard, err := checkCore.Progress.FromText(ctx, offerText, conversation)
 	if err != nil || offerCard == 0 {
 		t.note("截图文字识别成 Offer 失败：卡片 %d，%v", offerCard, err)
 	} else {

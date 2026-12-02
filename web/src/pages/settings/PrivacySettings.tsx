@@ -1,5 +1,5 @@
 // 设置 · 隐私（原型 r5/privacy）：连上的账号（邮箱、GitHub，11-30 从「连接」挪来）、发给模型和 Jev 的内容，
-// 通知里显示不显示 HR 消息原文（PRG-14，默认不显示）。
+// 通知里显示不显示 HR 消息原文（PRG-14，默认不显示），最近发送记录（PRIV-09）。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Title } from "@/components/layout";
@@ -8,6 +8,7 @@ import { Switch } from "@/components/switch";
 import { Notices } from "@/mygo";
 import { message } from "@/pages/profile/catalog";
 import { GitHubConnection, MailAccounts, SentLists } from "./Accounts";
+import { SentLog } from "./SentLog";
 
 export function PrivacySettings() {
   const client = useQueryClient();
@@ -46,6 +47,7 @@ export function PrivacySettings() {
           />
         </div>
       </Section>
+      <SentLog />
     </div>
   );
 }

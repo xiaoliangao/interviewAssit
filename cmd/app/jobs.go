@@ -278,6 +278,6 @@ func (b JobsBinding) SaveCurrentPage(ctx context.Context) (int64, error) {
 
 // ShowJob 在主窗口打开这个岗位（浏览器窗口里点「已收进」时用）。
 func (b JobsBinding) ShowJob(_ context.Context, id int64) error {
-	mygo.RunOnMain(func() { openMainWindow("/jobs/" + strconv.FormatInt(id, 10)) })
+	mygo.RunOnMain(func() { b.c.shell.openMainWindow("/jobs/" + strconv.FormatInt(id, 10)) })
 	return nil
 }

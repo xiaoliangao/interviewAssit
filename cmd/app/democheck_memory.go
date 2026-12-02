@@ -26,7 +26,7 @@ type demoTools struct {
 }
 
 func runMemoryDemo(ctx context.Context, win *mygo.Window, t demoTools) {
-	store := appCore.Memory
+	store := checkCore.Memory
 	now := time.Now()
 	day := func(d int) time.Time { return now.AddDate(0, 0, d) }
 	md := func(at time.Time) string { return fmt.Sprintf("%d-%d", at.Month(), at.Day()) }

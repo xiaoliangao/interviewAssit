@@ -7,8 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"maps"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,7 +28,6 @@ import (
 	"cv/internal/core/llmcall"
 	"cv/internal/core/proposals"
 	"cv/internal/dashboard"
-	"cv/internal/followup"
 	"cv/internal/github"
 	"cv/internal/inbound"
 	"cv/internal/intake"
@@ -36,7 +37,6 @@ import (
 	"cv/internal/jobs"
 	"cv/internal/library"
 	"cv/internal/llm"
-	"cv/internal/llm/redact"
 	"cv/internal/memory"
 	"cv/internal/memory/ability"
 	"cv/internal/memory/extract"
@@ -59,6 +59,8 @@ import (
 var dataChanged = mygo.NewEvent[store.Change]("data:changed")
 
 type core struct {
+	shell   *appShell
+	notices *notifier
 	DB      *store.DB
 	Secrets *secrets.File
 	Sealer  *secrets.Sealer
@@ -89,13 +91,10 @@ type core struct {
 	Outreach     *outreach.Service     // 第 9 步：BOSS 打招呼、发简历
 	Applier      *applier.Service      // 第 9 步：网申助手（填到提交前）
 	applyPages   applyPages            // 浏览器窗口里哪一页属于哪份网申
-	// 第 10、11 步：收信（E）、进度识别（P，接上前收进来的消息留着下次补）、面经与题库（K）
+	// 第 10、11 步：收信（E）、进度识别（P）、面经与题库（K）
 	Inbound  *inbound.Service
-	Signals  followup.Signals
 	Library  *library.Service
 	Progress *progress.Service
-	Offers   followup.Offers // 给 P 的 Offer 抽取口（offersRef 经它转给 OfferService）
-	Prep     followup.Prep   // 给 P 的备面口（同上，指向 Interview）
 	// O：Offer 对比与收尾、进度页；I：备面简报、模拟面试、复盘
 	OfferService *offers.Service
 	Dashboard    *dashboard.Service
@@ -106,19 +105,19 @@ type core struct {
 	// 第 12 步：GitHub 仓库切要点、给数字找出处；自检时接假 GitHub 接口
 	GitHub    *github.Service
 	offGitHub func()
-	// decided 由助手接上：对话出的卡片处理完，把结果作为事件写回那段对话
-	decided proposals.DecidedFunc
 
-	cancel      context.CancelFunc
-	cardsDone   chan struct{}
-	queueDone   chan struct{}
-	server      *ipc.Server
-	unsubscribe func()
+	ctx           context.Context
+	workers       sync.WaitGroup
+	closeDemoSite func()
+	cancel        context.CancelFunc
+	server        *ipc.Server
+	unsubscribe   func()
+	offLog        func()
 }
 
-func openCore(dataDir string) (_ *core, err error) {
+func openCore(dataDir string, shell *appShell, search web.Options) (_ *core, err error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &core{cancel: cancel, queueDone: make(chan struct{}), cardsDone: make(chan struct{})}
+	c := &core{ctx: ctx, cancel: cancel, shell: shell}
 	defer func() {
 		if err != nil {
 			c.Close()
@@ -137,37 +136,30 @@ func openCore(dataDir string) (_ *core, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if c.DB, err = store.Open(ctx, dataDir); err != nil {
+	fault := faultFromEnv(checkMode())
+	if c.DB, err = store.OpenWithFault(ctx, dataDir, string(fault), fault.hook()); err != nil {
 		return nil, err
 	}
 
-	// 日志打码：登记库里的姓名、拼音也遮上；登记库读不出来时退回只认常见格式的打码。
+	// 首次引导和设置变更后，后续日志同步使用新的打码规则。
 	registry := c.DB.Registry(c.Sealer)
-	mask, err := redact.NewLogMasker(ctx, registry, redact.Options{})
+	c.Log, c.offLog, err = openLog(ctx, c.DB, registry)
 	if err != nil {
-		mask = redact.MaskForLog
-	}
-	if c.Log, err = applog.New(c.DB.Layout.Logs, mask, time.Now); err != nil {
 		return nil, err
 	}
 
-	queue := tasks.New(c.DB, tasks.Options{Now: time.Now})
+	queue := tasks.New(c.DB, tasks.Options{Now: time.Now, Log: slog.New(appLogHandler{log: c.Log, module: "tasks"}), Fault: fault.taskHook()})
 	if err = queue.RegisterBackup(ctx); err != nil {
 		return nil, err
 	}
-	c.Queue = queue // 有了它 Close 才等队列停下
+	c.Queue = queue
 	c.Cards = proposals.New(proposals.Deps{
+		Log:   slog.New(appLogHandler{log: c.Log, module: "proposals"}),
 		DB:    c.DB,
 		Queue: queue,
-		Decided: func(ctx context.Context, d proposals.Decision) error {
-			if c.decided == nil {
-				return nil
-			}
-			return c.decided(ctx, d)
-		},
 	})
 	// 记忆库：注册删除后的清理、每天的有效期检查，和记忆冲突卡片（同意时只能选一项）
-	c.Memory = memory.New(memory.Deps{DB: c.DB, Queue: queue, Proposals: c.Cards, Now: time.Now, Log: c.Log.Log})
+	c.Memory = memory.New(memory.Deps{Fault: fault.taskHook(), DB: c.DB, Queue: queue, Proposals: c.Cards, Now: time.Now, Log: c.Log.Log})
 	if err = c.Memory.RegisterTasks(ctx); err != nil {
 		return nil, err
 	}
@@ -177,14 +169,14 @@ func openCore(dataDir string) (_ *core, err error) {
 		}
 	}
 	// 对外动作记账（第 6 步）：结果不明、平台验证、页面结构不符三种卡片；启动和每轮队列都会恢复没结果的动作
-	c.Outward = outward.New(outward.Deps{DB: c.DB, Queue: queue, Proposals: c.Cards, Log: c.Log.Log})
+	c.Outward = outward.New(outward.Deps{Fault: fault.hook(), DB: c.DB, Queue: queue, Proposals: c.Cards, Log: c.Log.Log})
 	for kind, handler := range c.Outward.CardHandlers() {
 		if err = c.Cards.Register(kind, handler); err != nil {
 			return nil, err
 		}
 	}
 	// 资料库（第 7 步 R）：经历、目标、登记、附件；助手提的改求职目标卡片（change.target）
-	c.Profile = profile.New(profile.Deps{DB: c.DB, Registry: c.DB.Registry(c.Sealer), Now: time.Now})
+	c.Profile = profile.New(profile.Deps{DB: c.DB, Registry: registry, Now: time.Now})
 	for kind, handler := range c.Profile.CardHandlers() {
 		if err = c.Cards.Register(kind, handler); err != nil {
 			return nil, err
@@ -198,20 +190,18 @@ func openCore(dataDir string) (_ *core, err error) {
 	}
 	// 建档（第 7 步 I）：导入旧简历、贴文字 → 后台切分 → 草稿；原文件经资料库存进附件
 	c.Intake = intake.New(intake.Deps{
-		DB: c.DB, Registry: c.DB.Registry(c.Sealer), Queue: queue, Caller: c.Models, ReadPDF: c.readPDF,
+		DB: c.DB, Registry: registry, Queue: queue, Caller: c.Models, ReadPDF: c.readPDF,
 		SaveAttachment: func(ctx context.Context, path, kind, title string) (int64, error) {
 			a, err := c.Profile.ImportAttachment(ctx, path, kind, title)
 			return a.ID, err
 		},
 		Now: time.Now, Log: c.Log.Log,
 	})
-	// 第 8 步。顺序：打分 → 岗位库（过期检查交给采集，采集稍后建，用 checkLater 转一手）→ 采集 → 联网。
-	// 都要在队列开跑前注册好任务；采集开后台页面时浏览器宿主已经建好（main 在 MyGo 起来后接上 c.Browser）。
 	c.Rank = rank.New(rank.Deps{
 		DB: c.DB, Queue: queue, Caller: c.Models, Profile: c.Profile, Memory: c.Memory,
 		Evals: c.DB.Layout.Evals, Now: time.Now, Log: c.Log,
 	})
-	c.Jobs = jobs.New(jobs.Deps{DB: c.DB, Queue: queue, Proposals: c.Cards, Checker: checkLater{c}, Now: time.Now, Log: c.Log})
+	c.Jobs = jobs.New(jobs.Deps{DB: c.DB, Queue: queue, Proposals: c.Cards, Now: time.Now, Log: c.Log})
 	if err = c.Jobs.Register(); err != nil {
 		return nil, err
 	}
@@ -226,13 +216,13 @@ func openCore(dataDir string) (_ *core, err error) {
 	}
 	c.Collect = collect.New(collect.Deps{
 		DB: c.DB, Store: c.Jobs, Targets: c.Profile, Queue: queue, Caller: c.Models,
-		Sessions: browser.NewSessions(), Open: c.openHidden, TestMode: checkMode(),
-		BOSSSearchURL: demoBOSSSearchURL(),
+		Sessions: shell.sessions, Open: c.openHidden, TestMode: checkMode(),
 	})
+	c.Jobs.SetChecker(c.Collect)
 	if c.Web, err = web.New(web.Deps{
 		DB: c.DB, Layout: c.DB.Layout, Secrets: c.Secrets, Caller: c.Models, Redactor: c.Models,
 		Articles: c.Collect, Postings: c.Collect, Store: c.Jobs, Scorer: c.Rank,
-		CurrentTarget: c.Profile.CurrentTarget, Now: time.Now, Log: c.Log.Log, Options: webOptions(),
+		CurrentTarget: c.Profile.CurrentTarget, Now: time.Now, Log: c.Log.Log, Options: search,
 	}); err != nil {
 		return nil, err
 	}
@@ -240,8 +230,7 @@ func openCore(dataDir string) (_ *core, err error) {
 	if err = c.openApply(ctx, queue); err != nil {
 		return nil, err
 	}
-	startFollowup, err := c.openFollowup(ctx, queue)
-	if err != nil {
+	if err = c.openFollowup(ctx, queue); err != nil {
 		return nil, err
 	}
 	if c.Ability, err = ability.New(ability.Deps{
@@ -271,10 +260,11 @@ func openCore(dataDir string) (_ *core, err error) {
 	extractor.Register()
 	// 助手要在队列开跑之前建好：它往队列里注册 agent_turn 和任务完成的回调
 	if c.Assistant, err = agent.New(agent.Deps{
+		Fault: fault.taskHook(), Shielded: c.shielded,
 		DB: c.DB, Queue: queue, Caller: c.Models,
 		Compactor:            compact.New(c.Models, compact.Options{}),
 		Proposals:            c.Cards,
-		Publish:              publishAgent,
+		Publish:              shell.publishAgent,
 		Log:                  c.Log.Log,
 		Memory:               c.Memory,
 		Extractor:            extractor,
@@ -288,64 +278,67 @@ func openCore(dataDir string) (_ *core, err error) {
 		Ability:              c.Ability,
 		Recommendations:      c.Recommend,
 		Registry:             registry,
-		ContextWindow:        func(context.Context) (int, error) { return 0, nil }, // 未知就按软上限压缩
+		ContextWindow:        c.Models.ContextWindow, // 服务商没报窗口时返回 0，按软上限压缩
 		Direction:            c.direction,
 	}); err != nil {
 		return nil, err
 	}
-	c.decided = c.Assistant.ProposalDecided
+	c.Cards.SetDecided(c.Assistant.ProposalDecided)
 
-	go func() {
-		defer close(c.cardsDone)
-		if err := c.Cards.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			logf("卡片过期扫描停了：%v", err)
-		}
-	}()
+	return c, nil
+}
 
-	go func() {
-		defer close(c.queueDone)
-		if err := c.Queue.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			logf("任务队列停了：%v", err)
-		}
-	}()
-	startFollowup()
+func (c *core) start() error {
+	ctx := c.ctx
+	if c.Browser == nil {
+		return errors.New("后台服务需要浏览器宿主")
+	}
+	if c.pdfReader.Load() == nil {
+		// 只影响导入 PDF（readPDF 会提示尚未就绪），其余功能照常启动
+		logf("读 PDF 的隐藏页面没建成，导入简历暂不可用")
+	}
+	c.unsubscribe = c.DB.Subscribe(func(change store.Change) { _ = dataChanged.Broadcast(change) })
+	c.workers.Go(func() { _ = c.Queue.Run(ctx) })
+	c.workers.Go(func() { _ = c.Cards.Run(ctx) })
+	c.workers.Go(func() { _ = c.Progress.Run(ctx) })
+	c.workers.Go(func() { _ = c.Inbound.Run(ctx) })
+	var err error
+	if c.offLibrary, err = c.Library.StartDaily(ctx); err != nil {
+		return err
+	}
 
 	methods := c.Assistant.IPCMethods()
-	maps.Copy(methods, uiDriveMethods()) // 只在 CV_UI_DRIVE=1 时有
+	maps.Copy(methods, c.cliMethods())
+	maps.Copy(methods, c.shell.uiDriveMethods()) // 只在 CV_UI_DRIVE=1 时有
 	if c.server, err = ipc.StartWithMethods(ctx, c.DB.Layout.Root, func(ctx context.Context) (any, error) {
 		return c.DB.ListJobs(ctx)
 	}, methods); err != nil {
-		return nil, err
+		return err
 	}
-
-	// 发给所有 App 自己的页面（主窗口、浏览器窗口左右两栏），站点页面收不到
-	c.unsubscribe = c.DB.Subscribe(func(change store.Change) { _ = dataChanged.Broadcast(change) })
-	return c, nil
+	return nil
 }
 
 // Close 先停队列和本机通道，再关数据库。
 func (c *core) Close() {
+	if c.offLog != nil {
+		defer c.offLog()
+	}
 	if c.unsubscribe != nil {
 		c.unsubscribe()
 	}
 	if c.offLibrary != nil {
 		c.offLibrary()
 	}
-	if c.offGitHub != nil {
-		c.offGitHub()
-	}
 	c.cancel()
 	if c.server != nil {
 		c.server.Close()
 	}
-	if c.Queue != nil {
-		for _, done := range []chan struct{}{c.queueDone, c.cardsDone} {
-			select {
-			case <-done:
-			case <-time.After(5 * time.Second):
-				logf("后台服务 5 秒内没停下")
-			}
-		}
+	c.workers.Wait()
+	if c.offGitHub != nil {
+		c.offGitHub()
+	}
+	if c.closeDemoSite != nil {
+		c.closeDemoSite()
 	}
 	if c.Interview != nil {
 		c.Interview.Close() // 等模拟面试的补搜、评证记完账

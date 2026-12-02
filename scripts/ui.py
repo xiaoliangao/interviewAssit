@@ -11,6 +11,7 @@
     has 文字                          页面上现在有没有这段文字
     eval '脚本'                       在页面里执行脚本，可 await，return 的值打印出来
     shot /绝对路径.png                主窗口截图
+    close                             关掉主窗口，App 留在菜单栏
 """
 
 import json
@@ -109,6 +110,8 @@ return false""")
         result = run(rest[0])
     elif command == "shot":
         result = call("ui.shot", {"path": rest[0]})
+    elif command == "close":
+        result = call("ui.close", {})
     else:
         sys.exit(__doc__)
     print(json.dumps(result, ensure_ascii=False))

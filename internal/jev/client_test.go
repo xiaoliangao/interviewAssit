@@ -4,14 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"cv/internal/llm"
 	"cv/internal/llm/redact"
+	"cv/internal/llm/sentlog"
 	"cv/internal/secrets"
 	"cv/internal/store"
 )
@@ -62,8 +65,19 @@ func TestDecideViaOpenRouter(t *testing.T) {
 	f := &fixture{db: db, sealer: sealer, fields: map[string]json.RawMessage{
 		"jev": json.RawMessage(`{"api_key":"official-key"}`),
 	}}
-	client := New(Config{BaseURL: server.URL + "/official", Secrets: f, DB: db, Redactor: f})
-	request := Request{Task: "test", Scope: redact.Scope{Kind: redact.ScopeTask, ID: 1}, State: map[string]string{"page": "提交前"},
+	if err := db.Registry(sealer).Put(ctx, "profile.name", "金丝雀甲", "test"); err != nil {
+		t.Fatal(err)
+	}
+	history, err := sentlog.Open(db.Layout.Root, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs []string
+	client := New(Config{BaseURL: server.URL + "/official", Secrets: f, DB: db, Redactor: f, SentLog: history, Log: func(_ context.Context, _ string, _ slog.Level, text string) error {
+		logs = append(logs, text)
+		return nil
+	}})
+	request := Request{Task: "test", Scope: redact.Scope{Kind: redact.ScopeTask, ID: 1}, State: map[string]string{"page": "提交前 金丝雀甲"},
 		Questions: map[string]Question{"ready": {Type: "noul", Instructions: "可以提交吗"}}}
 
 	if err := db.PutSetting(ctx, ViaSetting, json.RawMessage(`"openrouter"`)); err != nil {
@@ -95,6 +109,16 @@ func TestDecideViaOpenRouter(t *testing.T) {
 	if gotPath != "/official/v1/systemone" || gotAuth != "Bearer official-key" || gotModel != DefaultModel {
 		t.Fatalf("官方：路径 %s 鉴权 %s 型号 %s", gotPath, gotAuth, gotModel)
 	}
+	records, err := history.Recent(10)
+	if err != nil || len(records) != 2 || records[0].Provider != "typesafe" || records[1].Provider != "or" ||
+		records[0].Replacements != 1 || records[0].InputTokens == nil || *records[0].InputTokens != 100 ||
+		records[0].Parts[1].Text != `{"page":"提交前 ⟦NAME_1⟧"}` {
+		t.Fatalf("Jev 发送记录：%+v，%v", records, err)
+	}
+	if messages := strings.Join(logs, "\n"); len(logs) != 2 || strings.Contains(messages, "提交前") || strings.Contains(messages, "可以提交吗") || !strings.Contains(messages, "status=200") {
+		t.Fatalf("诊断日志：%v", logs)
+	}
+
 }
 
 // OpenRouter 回的型号可能带 typesafe/ 前缀、~ 别名或发布日期（12-01 实测 typesafe/jev-1.14-20261014）

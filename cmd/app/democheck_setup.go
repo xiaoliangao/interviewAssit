@@ -56,13 +56,13 @@ func runSetupDemo(ctx context.Context, t demoTools) bool {
 		t.note("排旧简历 PDF 失败：%v", err)
 		return false
 	}
-	im, err := appCore.Intake.ImportFile(ctx, pdf)
+	im, err := checkCore.Intake.ImportFile(ctx, pdf)
 	if err != nil {
 		t.note("导入失败：%v", err)
 		return false
 	}
 	review := t.waitText("从简历中提取", 60*time.Second)
-	view, _ := appCore.Intake.Get(ctx, im.ID)
+	view, _ := checkCore.Intake.Get(ctx, im.ID)
 	claims := 0
 	for _, x := range view.Draft.Experiences {
 		claims += len(x.Claims)
@@ -83,7 +83,7 @@ return mark ? mark.textContent : ""`)
 	label, _ := t.eval(`return [...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("确认"))?.textContent ?? ""`)
 	_, _ = t.eval(`[...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("确认")).click(); return true`)
 	onTarget := t.waitText("求职类型", 10*time.Second)
-	exps, _ := appCore.Profile.Experiences(ctx)
+	exps, _ := checkCore.Profile.Experiences(ctx)
 	kept, kafka := 0, false
 	for _, x := range exps {
 		for _, c := range x.Claims {
@@ -91,7 +91,7 @@ return mark ? mark.textContent : ""`)
 			kafka = kafka || strings.Contains(c.Text, "Kafka")
 		}
 	}
-	reg, _ := appCore.Profile.RegistryFields(ctx)
+	reg, _ := checkCore.Profile.RegistryFields(ctx)
 	var regSet []string
 	for _, e := range reg {
 		if e.Set {
@@ -131,7 +131,7 @@ return true`)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	targets, _ := appCore.Profile.Targets(ctx)
+	targets, _ := checkCore.Profile.Targets(ctx)
 	if len(targets) > 0 {
 		t.note("目标页：%v；完成后进 App：%v；方向「%s」%s，字段 %v，简历母版 #%d", onTarget, inApp, targets[0].Name, targets[0].JobType, targets[0].Prefs, targets[0].MasterID)
 	} else {
@@ -140,10 +140,10 @@ return true`)
 	return inApp
 }
 
-// runProfileDemo 在资料页截四个分页，和原型 r4-profile、r8-profile-target 对照；再建一个实习方向，用 ⌃2 切过去。
+// runProfileDemo 在资料页截四个分页，和原型 r4-profile、r8-profile-target 对照；再建一个实习方向，用 ⌃N（它的创建序号）切过去。
 func runProfileDemo(ctx context.Context, t demoTools) {
 	t.note("## 资料（第 7 步）")
-	exps, _ := appCore.Profile.Experiences(ctx)
+	exps, _ := checkCore.Profile.Experiences(ctx)
 	var press int64
 	for _, x := range exps {
 		for _, c := range x.Claims {
@@ -157,7 +157,7 @@ func runProfileDemo(ctx context.Context, t demoTools) {
 	t.note("经历：压测那条数字没有出处，详情里出朱红提示：%v", ok)
 	t.shoot("19-profile-experience")
 
-	intern, err := appCore.Profile.CreateTarget(ctx, "算法工程师", "intern")
+	intern, err := checkCore.Profile.CreateTarget(ctx, "算法工程师", "intern")
 	if err != nil {
 		t.note("建实习方向失败：%v", err)
 	}
@@ -167,11 +167,20 @@ func runProfileDemo(ctx context.Context, t demoTools) {
 b?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }));
 await new Promise((r) => setTimeout(r, 400)); return true`)
 	t.shoot("20-profile-target")
+	// ⌃N 按创建顺序切方向（SET-06）；前面的能力场景也会建方向，所以按实习方向的实际位置按键（12-01 改）
+	key := 0
+	if all, err := checkCore.Profile.Targets(ctx); err == nil {
+		for i, x := range all {
+			if x.ID == intern.ID {
+				key = i + 1
+			}
+		}
+	}
 	_, _ = t.eval(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await new Promise((r) => setTimeout(r, 200));
-window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", ctrlKey: true })); await new Promise((r) => setTimeout(r, 600)); return true`)
-	cur, _ := appCore.Profile.CurrentTarget(ctx)
+window.dispatchEvent(new KeyboardEvent("keydown", { key: "` + strconv.Itoa(key) + `", ctrlKey: true })); await new Promise((r) => setTimeout(r, 600)); return true`)
+	cur, _ := checkCore.Profile.CurrentTarget(ctx)
 	switched := t.waitText("算法工程师", 2*time.Second)
-	t.note("目标：⌃2 切到实习方向 %v（当前 #%d，实习方向 #%d）；实习方向有自己的母版 #%d", cur == intern.ID && switched, cur, intern.ID, intern.MasterID)
+	t.note("目标：⌃%d 切到实习方向 %v（当前 #%d，实习方向 #%d）；实习方向有自己的母版 #%d", key, cur == intern.ID && switched && key > 0, cur, intern.ID, intern.MasterID)
 
 	_, _ = t.eval(`location.hash = "#/profile/registry"; return true`)
 	masked := t.waitText("199 **** 0001", 5*time.Second)

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"slices"
 	"strings"
@@ -290,7 +289,7 @@ func (s *Service) readPostings(ctx context.Context, u *url.URL, query string) ([
 	} else {
 		ctx, cancel := context.WithTimeout(ctx, s.deps.Options.fetchTimeout)
 		defer cancel()
-		if err := s.checkBrowserHost(ctx, u); err != nil {
+		if err := browser.CheckBrowserHost(ctx, u, s.deps.Options.TestMode); err != nil {
 			return nil, false, err
 		}
 		found, err = s.deps.Postings.ReadPostings(ctx, u.String(), 5)
@@ -364,26 +363,6 @@ func (s *Service) readPostings(ctx context.Context, u *url.URL, query string) ([
 func textContains(normalizedBody, value string) bool {
 	value = collapseSpace(value)
 	return value != "" && strings.Contains(normalizedBody, value)
-}
-
-func (s *Service) checkBrowserHost(ctx context.Context, u *url.URL) error {
-	host := u.Hostname()
-	if s.deps.Options.TestMode && (host == "localhost" || host == "127.0.0.1") {
-		return nil
-	}
-	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil {
-		return fmt.Errorf("无法解析网页地址：%w", err)
-	}
-	if len(addresses) == 0 {
-		return ErrAddress
-	}
-	for _, ip := range addresses {
-		if err := checkTarget(ip, u.Scheme == "https"); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func atsPlatform(host string) string {

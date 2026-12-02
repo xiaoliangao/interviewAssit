@@ -211,6 +211,7 @@ func webKitProcesses() (map[int32]string, error) {
 
 // --memory-check <目录>（BRW-15）：真 App（核心、菜单栏图标、绑定都在）用一次性数据目录启动，
 // 主窗口打开且没有后台任务时量一次，关掉主窗口只剩菜单栏时再量一次。和活动监视器一样，算上 App 名下的 WebKit 进程。
+// 仅在命令行自检时设置输出目录。
 var memoryCheckDir string
 
 // startMemoryCheck 在 App 起来之前记下已有的 WebKit 进程（终端等别的 App 的），之后只算新出来的。

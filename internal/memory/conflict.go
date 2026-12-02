@@ -91,7 +91,7 @@ func (s *Service) createConflictCard(ctx context.Context, origin Origin, origina
 func (s *Service) logConflictFailure(ctx context.Context, factID int64) {
 	if s.deps.Log != nil {
 		message := fmt.Sprintf("记忆冲突卡片创建失败（事实 %d）", factID)
-		_ = s.deps.Log(context.WithoutCancel(ctx), "", slog.LevelWarn, message)
+		_ = s.deps.Log(context.WithoutCancel(ctx), "memory", slog.LevelWarn, message)
 	}
 }
 

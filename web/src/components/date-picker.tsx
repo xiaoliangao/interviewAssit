@@ -51,6 +51,7 @@ export function DateField({
   className,
   "aria-label": label,
   id,
+  placeholder = "—",
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -58,6 +59,7 @@ export function DateField({
   className?: string;
   "aria-label"?: string;
   id?: string;
+  placeholder?: string;
 }) {
   const [open, setOpen] = useState(false);
   const selected = parse(value);
@@ -81,7 +83,7 @@ export function DateField({
               <span className="ml-2 text-t2">{weekdayNames[selected.getDay()]}</span>
             </span>
           ) : (
-            <span className="text-t2">—</span>
+            <span className="text-t2">{placeholder}</span>
           )}
         </button>
       </Popover.Trigger>

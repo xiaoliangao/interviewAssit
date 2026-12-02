@@ -74,18 +74,18 @@ func reminderSeconds(in followup.AgendaInput) sql.NullInt64 {
 		return sql.NullInt64{}
 	}
 	if in.RemindBefore > 0 {
-		return intValue(int64((in.RemindBefore + time.Second - 1) / time.Second))
+		return store.Int64Value(int64((in.RemindBefore + time.Second - 1) / time.Second))
 	}
 	switch in.Kind {
 	case followup.AgendaInterview:
-		return intValue(3600)
+		return store.Int64Value(3600)
 	case followup.AgendaAssessment:
 		if in.EndsAt != nil {
-			return intValue(3600)
+			return store.Int64Value(3600)
 		}
-		return intValue(86400)
+		return store.Int64Value(86400)
 	case followup.AgendaDeadline, followup.AgendaOfferReply:
-		return intValue(86400)
+		return store.Int64Value(86400)
 	default:
 		return sql.NullInt64{}
 	}
@@ -130,7 +130,7 @@ func (s *Service) putAgenda(ctx context.Context, q *sqlitegen.Queries, in follow
 	existing := sqlitegen.AgendaItem{}
 	if origin.Identity != "" {
 		existing, err = q.ProgressAgendaBySource(ctx, sqlitegen.ProgressAgendaBySourceParams{
-			Kind: in.Kind, ApplicationID: nullableInt(in.ApplicationID), Identity: origin.Identity,
+			Kind: in.Kind, ApplicationID: store.NullInt64(in.ApplicationID), Identity: origin.Identity,
 		})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return sqlitegen.AgendaItem{}, err
@@ -144,21 +144,21 @@ func (s *Service) putAgenda(ctx context.Context, q *sqlitegen.Queries, in follow
 	}
 	if existing.ID == 0 {
 		row, err = q.ProgressAgendaInsert(ctx, sqlitegen.ProgressAgendaInsertParams{
-			Kind: in.Kind, Title: in.Title, StartsAt: in.StartsAt, EndsAt: nullableInt(in.EndsAt), AllDay: allDay,
-			ApplicationID: nullableInt(in.ApplicationID), JobID: nullableInt(in.JobID), InterviewID: nullableInt(in.InterviewID),
-			SourceEventID: optionalID(origin.Source.EventID), RemindBeforeS: reminderSeconds(in), NowMs: now,
+			Kind: in.Kind, Title: in.Title, StartsAt: in.StartsAt, EndsAt: store.NullInt64(in.EndsAt), AllDay: allDay,
+			ApplicationID: store.NullInt64(in.ApplicationID), JobID: store.NullInt64(in.JobID), InterviewID: store.NullInt64(in.InterviewID),
+			SourceEventID: store.NullID(origin.Source.EventID), RemindBeforeS: reminderSeconds(in), NowMs: now,
 		})
 	} else {
 		row, err = q.ProgressAgendaUpdate(ctx, sqlitegen.ProgressAgendaUpdateParams{
-			ID: existing.ID, Title: in.Title, StartsAt: in.StartsAt, EndsAt: nullableInt(in.EndsAt), AllDay: allDay,
-			JobID: nullableInt(in.JobID), InterviewID: nullableInt(in.InterviewID),
-			SourceEventID: optionalID(origin.Source.EventID), RemindBeforeS: reminderSeconds(in), NowMs: now,
+			ID: existing.ID, Title: in.Title, StartsAt: in.StartsAt, EndsAt: store.NullInt64(in.EndsAt), AllDay: allDay,
+			JobID: store.NullInt64(in.JobID), InterviewID: store.NullInt64(in.InterviewID),
+			SourceEventID: store.NullID(origin.Source.EventID), RemindBeforeS: reminderSeconds(in), NowMs: now,
 		})
 	}
 	if err != nil {
 		return sqlitegen.AgendaItem{}, err
 	}
-	err = saveSetting(ctx, q, keyFor(agendaSourcePrefix, row.ID), origin, now)
+	err = store.WriteSetting(ctx, q, keyFor(agendaSourcePrefix, row.ID), origin, now)
 	return row, err
 }
 
@@ -184,7 +184,7 @@ func agendaShieldEligible(ctx context.Context, q *sqlitegen.Queries, row sqliteg
 
 func (s *Service) agendaView(ctx context.Context, q *sqlitegen.Queries, row sqlitegen.AgendaItem) (AgendaItem, error) {
 	var origin agendaOrigin
-	if err := readSetting(ctx, q, keyFor(agendaSourcePrefix, row.ID), &origin); err != nil {
+	if err := store.ReadSetting(ctx, q, keyFor(agendaSourcePrefix, row.ID), &origin); err != nil {
 		return AgendaItem{}, err
 	}
 	if origin.Source.Kind == "" {
@@ -207,18 +207,18 @@ func (s *Service) agendaView(ctx context.Context, q *sqlitegen.Queries, row sqli
 	}
 	enabled := allowed
 	if allowed {
-		if err := readSetting(ctx, q, keyFor(agendaShieldPrefix, row.ID), &enabled); err != nil {
+		if err := store.ReadSetting(ctx, q, keyFor(agendaShieldPrefix, row.ID), &enabled); err != nil {
 			return AgendaItem{}, err
 		}
 	}
 	return AgendaItem{
 		AgendaInput: followup.AgendaInput{
-			Kind: row.Kind, Title: row.Title, StartsAt: row.StartsAt, EndsAt: intPtr(row.EndsAt),
-			AllDay: boolInt(row.AllDay), ApplicationID: intPtr(row.ApplicationID), JobID: intPtr(row.JobID),
-			InterviewID: intPtr(row.InterviewID), Source: &origin.Source,
+			Kind: row.Kind, Title: row.Title, StartsAt: row.StartsAt, EndsAt: store.Int64Ptr(row.EndsAt),
+			AllDay: boolInt(row.AllDay), ApplicationID: store.Int64Ptr(row.ApplicationID), JobID: store.Int64Ptr(row.JobID),
+			InterviewID: store.Int64Ptr(row.InterviewID), Source: &origin.Source,
 		},
-		ID: row.ID, RemindBeforeS: row.RemindBeforeS.Int64, DoneAt: intPtr(row.DoneAt),
-		RemindedAt: intPtr(row.RemindedAt), UpdatedAt: row.UpdatedAt, ShieldAllowed: allowed, ShieldEnabled: enabled,
+		ID: row.ID, RemindBeforeS: row.RemindBeforeS.Int64, DoneAt: store.Int64Ptr(row.DoneAt),
+		RemindedAt: store.Int64Ptr(row.RemindedAt), UpdatedAt: row.UpdatedAt, ShieldAllowed: allowed, ShieldEnabled: enabled,
 	}, nil
 }
 
@@ -305,7 +305,7 @@ func (s *Service) MoveAgenda(ctx context.Context, id, startsAt int64, endsAt *in
 		}
 		now := s.deps.Now().UnixMilli()
 		_, err = q.ProgressAgendaUpdate(ctx, sqlitegen.ProgressAgendaUpdateParams{
-			ID: id, Title: row.Title, StartsAt: startsAt, EndsAt: nullableInt(endsAt), AllDay: row.AllDay,
+			ID: id, Title: row.Title, StartsAt: startsAt, EndsAt: store.NullInt64(endsAt), AllDay: row.AllDay,
 			JobID: row.JobID, InterviewID: row.InterviewID, SourceEventID: row.SourceEventID,
 			RemindBeforeS: row.RemindBeforeS, NowMs: now,
 		})
@@ -315,7 +315,7 @@ func (s *Service) MoveAgenda(ctx context.Context, id, startsAt int64, endsAt *in
 		changes := []store.Change{{Table: "agenda_items", ID: id}}
 		if row.InterviewID.Valid {
 			err = q.ProgressUpdateInterviewTime(ctx, sqlitegen.ProgressUpdateInterviewTimeParams{
-				ID: row.InterviewID.Int64, StartsAt: intValue(startsAt), DurationS: durationSeconds(startsAt, endsAt), NowMs: now,
+				ID: row.InterviewID.Int64, StartsAt: store.Int64Value(startsAt), DurationS: durationSeconds(startsAt, endsAt), NowMs: now,
 			})
 			changes = append(changes, store.Change{Table: "interviews", ID: row.InterviewID.Int64})
 		}
@@ -325,7 +325,7 @@ func (s *Service) MoveAgenda(ctx context.Context, id, startsAt int64, endsAt *in
 
 func editableAgenda(ctx context.Context, q *sqlitegen.Queries, row sqlitegen.AgendaItem) error {
 	var source agendaOrigin
-	if err := readSetting(ctx, q, keyFor(agendaSourcePrefix, row.ID), &source); err != nil {
+	if err := store.ReadSetting(ctx, q, keyFor(agendaSourcePrefix, row.ID), &source); err != nil {
 		return err
 	}
 	if row.Kind == followup.AgendaDeadline && source.Source.Kind == "job" {
@@ -368,7 +368,7 @@ func (s *Service) SetAgendaDone(ctx context.Context, id int64, done bool) error 
 		now := s.deps.Now().UnixMilli()
 		marked := sql.NullInt64{}
 		if done {
-			marked = intValue(now)
+			marked = store.Int64Value(now)
 		}
 		n, err := q.ProgressAgendaDone(ctx, sqlitegen.ProgressAgendaDoneParams{ID: id, DoneAt: marked, NowMs: now})
 		if n == 0 || err != nil {
@@ -392,7 +392,7 @@ func (s *Service) SetAgendaShield(ctx context.Context, id int64, enabled bool) e
 		if !allowed {
 			return nil, errors.New("这项日程没有可自动开启护盾的时段")
 		}
-		return []store.Change{{Table: "agenda_items", ID: id}}, saveSetting(ctx, q, keyFor(agendaShieldPrefix, id), enabled, s.deps.Now().UnixMilli())
+		return []store.Change{{Table: "agenda_items", ID: id}}, store.WriteSetting(ctx, q, keyFor(agendaShieldPrefix, id), enabled, s.deps.Now().UnixMilli())
 	})
 	if err != nil {
 		return err
@@ -453,7 +453,7 @@ func (s *Service) RunReminders(ctx context.Context) error {
 	var notices []followup.Notice
 	err := s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
 		q := sqlitegen.New(tx)
-		now := intValue(s.deps.Now().UnixMilli())
+		now := store.Int64Value(s.deps.Now().UnixMilli())
 		rows, err := q.ProgressDueReminders(ctx, now.Int64)
 		if err != nil {
 			return nil, err

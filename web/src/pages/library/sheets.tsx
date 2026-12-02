@@ -6,7 +6,7 @@ import { Segmented } from "@/components/segmented";
 import { Sheet } from "@/components/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Library, type PersonalNote, type QuestionDetail } from "@/mygo";
+import { events, Library, type PersonalNote, type QuestionDetail } from "@/mygo";
 import { message } from "@/pages/profile/catalog";
 import { day, kindOptions, type QuestionKind } from "./shared";
 
@@ -30,13 +30,44 @@ export function ImportSheet({
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // 录音导入（R12）：选文件后在后台转写、提炼，这里只跟着任务状态显示一行
+  const [recording, setRecording] = useState<number>();
 
   useEffect(() => {
     if (open) {
       setText("");
       setError(undefined);
+      setRecording(undefined);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!recording) return;
+    const check = async () => {
+      const st = await Library.recordingStatus(recording);
+      if (st.state === "done") {
+        await client.invalidateQueries({ queryKey: ["library"] });
+        onOpenChange(false);
+      } else if (st.state === "waiting_user" || st.state === "failed") {
+        setRecording(undefined);
+        setError(st.error || "录音导入未完成");
+      }
+    };
+    void check().catch((e) => setError(message(e)));
+    return events.dataChanged.on((c) => {
+      if (c.table === "tasks" && c.id === recording) void check().catch((e) => setError(message(e)));
+    });
+  }, [recording, client, onOpenChange]);
+
+  const chooseRecording = async () => {
+    setError(undefined);
+    try {
+      const task = await Library.importRecording(applicationId);
+      if (task) setRecording(task);
+    } catch (e) {
+      setError(message(e));
+    }
+  };
 
   const save = async () => {
     setBusy(true);
@@ -59,6 +90,9 @@ export function ImportSheet({
       title="导入个人面经"
       actions={
         <>
+          <Button variant="text" className="mr-auto -ml-4" disabled={busy || !!recording} onClick={chooseRecording}>
+            导入录音…
+          </Button>
           <Button onClick={() => onOpenChange(false)}>取消</Button>
           <Button variant="primary" disabled={busy || text.trim() === ""} onClick={save}>
             {busy ? "导入中" : "导入"}
@@ -74,6 +108,7 @@ export function ImportSheet({
         onChange={(e) => setText(e.target.value)}
         className={area}
       />
+      {recording && <p className="mt-3 mb-0 text-t2">正在转写录音，完成后自动导入，可以关闭此窗口</p>}
       {error && <p className="mt-3 mb-0 text-seal">{error}</p>}
     </Sheet>
   );

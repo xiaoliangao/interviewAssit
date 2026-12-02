@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -20,23 +21,9 @@ func (db *DB) Backup(ctx context.Context, at time.Time) (string, error) {
 	db.backupMu.Lock()
 	defer db.backupMu.Unlock()
 
-	dir := db.Layout.Backups
-	setting, err := db.GetSetting(ctx, "backup_dir")
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-	case err != nil:
+	dir, err := db.backupDir(ctx)
+	if err != nil {
 		return "", err
-	default:
-		var configured string
-		if err := json.Unmarshal(setting, &configured); err != nil {
-			return "", errors.New("backup_dir 必须是路径字符串")
-		}
-		if configured != "" {
-			if !filepath.IsAbs(configured) {
-				return "", errors.New("backup_dir 必须是绝对路径")
-			}
-			dir = configured
-		}
 	}
 
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -70,7 +57,7 @@ func (db *DB) Backup(ctx context.Context, at time.Time) (string, error) {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	stage, err := backupStage(dir, ".cv-daily-work-")
+	stage, err := backupStage(dir, db.stagePrefix())
 	if err != nil {
 		return "", err
 	}
@@ -112,18 +99,38 @@ func migrationBackup(ctx context.Context, writer *sql.DB, layout Layout, at time
 }
 
 func backupStage(dir, prefix string) (string, error) {
+	if err := cleanStages(dir, prefix); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(dir, prefix)
+}
+
+// 自选的备份目录可能被多个隔离数据目录共用，只清理本库留下的暂存目录。
+func (db *DB) stagePrefix() string {
+	hash := sha256.Sum256([]byte(db.Layout.Root))
+	return fmt.Sprintf(".cv-daily-work-%x-", hash[:12])
+}
+func (db *DB) cleanBackupStage(ctx context.Context) {
+	dir, err := db.backupDir(ctx)
+	if err == nil {
+		// 外置盘可能不在线，下一次备份还会重试。
+		_ = cleanStages(dir, db.stagePrefix())
+	}
+}
+
+func cleanStages(dir, prefix string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return "", err
+		return err
 	}
 	for _, entry := range entries {
 		if entry.IsDir() && strings.HasPrefix(entry.Name(), prefix) {
 			if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
-				return "", err
+				return err
 			}
 		}
 	}
-	return os.MkdirTemp(dir, prefix)
+	return nil
 }
 
 func vacuumInto(ctx context.Context, writer *sql.DB, path string) error {
@@ -197,4 +204,27 @@ func retainBackups(dir, prefix string, count int) error {
 		}
 	}
 	return nil
+}
+
+func (db *DB) backupDir(ctx context.Context) (string, error) {
+	dir := db.Layout.Backups
+	setting, err := db.GetSetting(ctx, "backup_dir")
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return "", err
+	default:
+		var configured string
+		if err := json.Unmarshal(setting, &configured); err != nil {
+			return "", errors.New("backup_dir 必须是路径字符串")
+		}
+		if configured != "" {
+			if !filepath.IsAbs(configured) {
+				return "", errors.New("backup_dir 必须是绝对路径")
+			}
+			dir = configured
+		}
+	}
+
+	return dir, nil
 }

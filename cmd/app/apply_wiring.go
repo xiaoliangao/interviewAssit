@@ -5,19 +5,16 @@ package main
 
 import (
 	"context"
-	"cv/internal/core/proposals"
-	"cv/internal/store"
-	"database/sql"
 	"errors"
 	"log"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 
 	"cv/internal/agent"
 	"cv/internal/applications"
 	"cv/internal/applier"
-	"cv/internal/applog"
 	"cv/internal/browser"
 	"cv/internal/browser/boss"
 	"cv/internal/browser/page"
@@ -52,13 +49,6 @@ func (c *core) openApply(ctx context.Context, queue *tasks.Queue) error {
 		DB: c.DB, Queue: queue, Proposals: c.Cards, Caller: c.Models, Jobs: c.Jobs, Profile: c.Profile,
 		Postings: c.Collect, Fetch: c.Web, Intake: c.Intake, ReadPDF: c.readPDF, Resumes: c.Tailor,
 		Now: time.Now, Log: c.Log.Log,
-		// 助手进度卡片确认后：面试安排落表、排备面简报（第 10 步 P，同一个事务）
-		ProgressConfirmed: func(ctx context.Context, tx *sql.Tx, card applications.ProgressCard, item proposals.Item, eventID int64) ([]store.Change, error) {
-			if c.Progress == nil {
-				return nil, nil
-			}
-			return c.Progress.ConfirmAssistantProgress(ctx, tx, card, item, eventID)
-		},
 	})
 	for kind, handler := range c.Applications.CardHandlers() {
 		if err := c.Cards.Register(kind, handler); err != nil {
@@ -70,7 +60,7 @@ func (c *core) openApply(ctx context.Context, queue *tasks.Queue) error {
 	c.Outreach = outreach.New(outreach.Deps{
 		DB: c.DB, Queue: queue, Caller: c.Models, Boss: c.Boss, Open: c.Boss.OpenChat,
 		Apps: c.Applications, Resumes: c.Tailor, Policy: c.Applications, Gate: gate,
-		Proposals: c.Cards, Outward: c.Outward, Log: slog.New(appLogHandler{c.Log}),
+		Proposals: c.Cards, Outward: c.Outward, Log: slog.New(appLogHandler{log: c.Log, module: "outreach"}),
 	})
 	for kind, handler := range c.Outreach.CardHandlers() {
 		if err := c.Cards.Register(kind, handler); err != nil {
@@ -85,7 +75,7 @@ func (c *core) openApply(ctx context.Context, queue *tasks.Queue) error {
 	if demoModelURL != "" {
 		jevBase = strings.TrimSuffix(strings.TrimRight(demoModelURL, "/"), "/v1")
 	}
-	c.Jev = jev.New(jev.Config{BaseURL: jevBase, Secrets: c.Secrets, DB: c.DB, Redactor: c.Models, Log: c.Log.Log})
+	c.Jev = jev.New(jev.Config{BaseURL: jevBase, Secrets: c.Secrets, DB: c.DB, Redactor: c.Models, Log: c.Log.Log, SentLog: c.Models.SentLog()})
 	c.Applier = applier.New(applier.Deps{
 		DB: c.DB, Queue: queue, Caller: c.Models, Jev: c.Jev, Memory: c.Memory,
 		Tools: page.New(page.Deps{Gate: queue, Values: page.RegistryValues(registry), Files: page.AttachmentFiles(c.DB, c.DB.Layout.Root)}),
@@ -93,7 +83,7 @@ func (c *core) openApply(ctx context.Context, queue *tasks.Queue) error {
 		Policy: c.Applications, Windows: c.Applications, Rules: c.Applications, Presets: c.Applications,
 		Gate: gate, Values: page.RegistryValues(registry), Jobs: c.Jobs, Experiences: c.Profile,
 		Sites: c.Collect, Search: c.Web, Proposals: c.Cards, Outward: c.Outward,
-		Log: slog.New(appLogHandler{c.Log}), TestMode: checkMode(),
+		Log: slog.New(appLogHandler{log: c.Log, module: "applier"}), TestMode: checkMode(),
 	})
 	for kind, handler := range c.Applier.CardHandlers() {
 		if err := c.Cards.Register(kind, handler); err != nil {
@@ -114,9 +104,19 @@ func (c *core) openApplyPage(ctx context.Context, applicationID int64, address s
 			// 导航回调在界面线程：等页面稳定后在后台读
 			time.Sleep(800 * time.Millisecond)
 			if _, err := c.Applier.ObserveSubmission(context.WithoutCancel(ctx), applicationID, p); err != nil {
-				_ = c.Log.Log(context.Background(), "", slog.LevelWarn, "网申提交检测失败："+err.Error())
+				_ = c.Log.Log(context.Background(), "applier", slog.LevelWarn, "网申提交检测失败："+err.Error())
 			}
 		}()
+	}
+	u, err := url.Parse(address)
+	if err != nil {
+		return nil, nil, errors.New("网申网址无效")
+	}
+	lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
+	err = browser.CheckBrowserHost(lookup, u, checkMode())
+	cancel()
+	if err != nil {
+		return nil, nil, err
 	}
 	p, release, err := c.Browser.OpenGuarded(browser.SessionJobs, address, permit, observe)
 	if err != nil {
@@ -129,16 +129,6 @@ func (c *core) openApplyPage(ctx context.Context, applicationID int64, address s
 		c.applyPages.drop(p)
 	}, nil
 }
-
-// appLogHandler 把 slog 的记录写进 App 日志（日志自己会遮登记值）；只留消息，不带属性。
-type appLogHandler struct{ l *applog.Logger }
-
-func (h appLogHandler) Enabled(context.Context, slog.Level) bool { return true }
-func (h appLogHandler) Handle(ctx context.Context, r slog.Record) error {
-	return h.l.Log(ctx, "", r.Level, r.Message)
-}
-func (h appLogHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
-func (h appLogHandler) WithGroup(string) slog.Handler      { return h }
 
 // greetingDraft 是助手「起草招呼语」：只起草不发（不带会话），按助手给的幂等键排一次。
 func (c *core) greetingDraft(ctx context.Context, r agent.GreetingRequest, key string) (int64, error) {

@@ -14,6 +14,7 @@ import (
 	"cv/internal/core/proposals"
 	"cv/internal/llm"
 	"cv/internal/llm/redact"
+	"cv/internal/llm/sentlog"
 	"cv/internal/secrets"
 	"cv/internal/store"
 )
@@ -43,9 +44,12 @@ type Deps struct {
 }
 
 type Service struct {
+	sentLog       *sentlog.Log
+	httpProviders bool
 	deps          Deps
 	mu            sync.Mutex
 	providerEpoch map[string]uint64
+	catalogs      map[string]cachedCatalog
 
 	wake        chan struct{}
 	cancel      context.CancelFunc
@@ -73,14 +77,20 @@ func New(deps Deps) (*Service, error) {
 			return nil, err
 		}
 	}
-	if deps.Providers == nil {
+	history, err := sentlog.Open(deps.DB.Layout.Root, deps.Now)
+	if err != nil {
+		return nil, err
+	}
+	httpProviders := deps.Providers == nil
+	if httpProviders {
 		deps.Providers = func(name string, config llm.ProviderConfig) (llm.Provider, error) {
 			return llm.NewProvider(name, config, nil)
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		deps: deps, providerEpoch: make(map[string]uint64),
+		sentLog: history, httpProviders: httpProviders,
+		deps: deps, providerEpoch: make(map[string]uint64), catalogs: make(map[string]cachedCatalog),
 		wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{}),
 	}
 	s.unsubscribe = deps.DB.Subscribe(func(change store.Change) {
@@ -128,6 +138,8 @@ func (s *Service) Close() {
 	<-s.done
 }
 
+func (s *Service) SentLog() *sentlog.Log { return s.sentLog }
+
 func (s *Service) Settings() *Settings { return &Settings{service: s} }
 
 func (s *Service) Session(ctx context.Context, scope redact.Scope) (*redact.Session, error) {
@@ -156,7 +168,11 @@ func (s *Service) call(ctx context.Context, req Request, probe llm.ModelRef) (Re
 	if strings.TrimSpace(call.TraceID) == "" {
 		call.TraceID = "llm-" + rand.Text()
 	}
-	logMask, err := redact.NewLogMasker(context.WithoutCancel(ctx), s.deps.Registry, redact.Options{})
+	options, err := s.redactOptions(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	logMask, err := redact.NewLogMasker(ctx, s.deps.Registry, options)
 	if err != nil {
 		return Result{}, err
 	}
@@ -180,7 +196,7 @@ func (s *Service) call(ctx context.Context, req Request, probe llm.ModelRef) (Re
 	if err := trace("脱敏"); err != nil {
 		return Result{}, err
 	}
-	session, err := s.Session(ctx, req.Scope)
+	session, err := redact.Open(ctx, req.Scope, s.deps.DB, s.deps.Registry, s.deps.Sealer, options)
 	if err != nil {
 		return Result{}, err
 	}
@@ -189,7 +205,8 @@ func (s *Service) call(ctx context.Context, req Request, probe llm.ModelRef) (Re
 	}
 	call.Restorer = session
 
-	var sent, sentLogged bool
+	var sentLogged bool
+	var attempt *sentlog.Attempt
 	var probeErr error
 	var providerErr *llm.ProviderError
 	gateway := llm.Gateway{
@@ -197,11 +214,16 @@ func (s *Service) call(ctx context.Context, req Request, probe llm.ModelRef) (Re
 		Providers: make(map[string]llm.Provider), RetryBase: s.deps.RetryBase,
 		Record: func(ctx context.Context, record llm.UsageRecord) error {
 			// 网关把适配器提前拒绝也视为一次尝试，用量只记录真正发出的请求。
-			if !sent {
+			if attempt == nil {
 				return nil
 			}
-			sent = false
-			return s.recordUsage(ctx, record)
+			var input, output *int64
+			if record.Reported {
+				input, output = &record.InputTokens, &record.OutputTokens
+			}
+			err := errors.Join(s.recordUsage(ctx, record), attempt.Finish(input, output))
+			attempt = nil
+			return err
 		},
 	}
 	for _, model := range []llm.ModelRef{primary, fallback} {
@@ -241,7 +263,17 @@ func (s *Service) call(ctx context.Context, req Request, probe llm.ModelRef) (Re
 			if err := ctx.Err(); err != nil {
 				return llm.ProviderResponse{}, err
 			}
-			sent = true
+			parts, err := llm.SentParts(providerConfig.Kind, in)
+			if err != nil {
+				return llm.ProviderResponse{}, err
+			}
+			attempt = s.sentLog.Track(sentlog.SentRecord{Task: string(call.Task), Provider: in.Model.Provider, Model: in.Model.Model, Parts: parts})
+			if s.httpProviders {
+				ctx = attempt.Trace(ctx)
+			} else {
+				// 注入的进程内服务商在 Generate 收到入参时就已交付。
+				attempt.Start()
+			}
 			response, err := backend.Generate(ctx, in, emit)
 			errors.As(err, &providerErr)
 			if probing && err != nil {

@@ -102,6 +102,11 @@ func New(deps Deps) *Service {
 	return s
 }
 
+// 进度服务依赖投递记录；队列启动前接回它的处理函数，让进度卡和面试日程在同一事务中确认。
+func (s *Service) SetProgressConfirmed(confirm func(context.Context, *sql.Tx, ProgressCard, proposals.Item, int64) ([]store.Change, error)) {
+	s.deps.ProgressConfirmed = confirm
+}
+
 func (s *Service) Ensure(ctx context.Context, jobID, targetID int64, channel string) (apply.Application, error) {
 	channel = strings.TrimSpace(channel)
 	if jobID <= 0 || targetID <= 0 || channel == "" {

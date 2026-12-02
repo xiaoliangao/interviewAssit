@@ -153,22 +153,8 @@ var (
 	voiceExamine    = mygo.NewEvent[voice.ExamineEvent]("voice:examine")
 )
 
-// mainWindow 是语音事件发往的窗口；语音会话都由主窗口里的页面发起。
-var mainWindow struct {
-	sync.Mutex
-	win *mygo.Window
-}
-
-func setMainWindow(win *mygo.Window) {
-	mainWindow.Lock()
-	mainWindow.win = win
-	mainWindow.Unlock()
-}
-
-func publishVoice(name string, payload any) {
-	mainWindow.Lock()
-	win := mainWindow.win
-	mainWindow.Unlock()
+func (s *appShell) publishVoice(name string, payload any) {
+	win := s.mainWindow()
 	if win == nil {
 		return
 	}

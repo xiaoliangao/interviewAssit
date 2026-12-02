@@ -20,6 +20,7 @@ import (
 
 	"cv/internal/llm"
 	"cv/internal/llm/redact"
+	"cv/internal/llm/sentlog"
 	"cv/internal/store/sqlitegen"
 )
 
@@ -38,6 +39,7 @@ var (
 )
 
 type Config struct {
+	SentLog *sentlog.Log
 	BaseURL string
 	Secrets interface {
 		Read() (map[string]json.RawMessage, error)
@@ -114,7 +116,7 @@ func (c *Client) Via(ctx context.Context) (string, error) {
 
 // target 是这次调用的地址根和 key：官方是 TypeSafe，OpenRouter 是服务商里 OpenRouter 的地址（去掉 /v1）和它的 key。
 type target struct {
-	via, base, key string
+	provider, via, base, key string
 }
 
 func (c *Client) target(ctx context.Context) (target, error) {
@@ -124,7 +126,7 @@ func (c *Client) target(ctx context.Context) (target, error) {
 	}
 	if via == ViaOfficial {
 		key, err := c.key()
-		return target{via: via, base: c.config.BaseURL, key: key}, err
+		return target{provider: "typesafe", via: via, base: c.config.BaseURL, key: key}, err
 	}
 	if c.config.Secrets == nil {
 		return target{}, ErrUnconfigured
@@ -137,7 +139,7 @@ func (c *Client) target(ctx context.Context) (target, error) {
 	if err != nil {
 		return target{}, err
 	}
-	return target{via: via, base: account.APIRoot(), key: account.APIKey}, nil
+	return target{provider: account.Provider, via: via, base: account.APIRoot(), key: account.APIKey}, nil
 }
 
 // Configured：按当前的调用方式，有没有能用的 key（官方看 jev 一节，OpenRouter 看服务商）。
@@ -186,7 +188,6 @@ func (c *Client) Decide(ctx context.Context, request Request) (Answers, error) {
 	if err != nil {
 		return empty, err
 	}
-	key := to.key
 	if c.config.DB == nil || c.config.Redactor == nil {
 		return empty, errors.New("Jev 需要用量记录与脱敏配置")
 	}
@@ -221,55 +222,55 @@ func (c *Client) Decide(ctx context.Context, request Request) (Answers, error) {
 		address.Scheme != "https" && !(address.Scheme == "http" && (address.Hostname() == "127.0.0.1" || address.Hostname() == "::1" || address.Hostname() == "localhost")) {
 		return empty, errors.New("Jev 服务地址无效")
 	}
+	var masked struct {
+		State     json.RawMessage
+		Questions json.RawMessage
+	}
+	if err := json.Unmarshal(payload, &masked); err != nil {
+		return empty, err
+	}
+	state := string(masked.State)
+	if len(masked.State) > 0 && masked.State[0] == '"' {
+		if err := json.Unmarshal(masked.State, &state); err != nil {
+			return empty, err
+		}
+	}
+	sent := sentlog.SentRecord{
+		Task: request.Task, Provider: to.provider, Model: model,
+		Parts: []sentlog.Part{{Role: "system", Text: string(masked.Questions)}, {Role: "user", Text: state}},
+	}
 	for attempt := 0; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, address.String(), bytes.NewReader(payload))
 		if err != nil {
 			return empty, errors.New("无法创建 Jev 请求")
 		}
-		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Authorization", "Bearer "+to.key)
 		req.Header.Set("Content-Type", "application/json")
 		if err := ctx.Err(); err != nil {
 			return empty, err
 		}
-		c.log(ctx, request, "Jev 请求 "+strings.ReplaceAll(string(payload), key, "[密钥]"))
-		response, err := c.config.HTTP.Do(req)
-		if err != nil {
-			usageErr := c.recordUsage(ctx, request, model, nil)
-			c.log(ctx, request, "Jev 请求未得到响应")
-			if ctx.Err() != nil {
-				return empty, errors.Join(ctx.Err(), usageErr)
-			}
-			return empty, errors.Join(errors.New("无法连接 Jev"), usageErr)
+		dispatch := c.config.SentLog.Track(sent)
+		start := c.config.Now()
+		answers, status, retryAfter, requestErr := c.send(req.WithContext(dispatch.Trace(ctx)), model, request.Questions)
+		if status != 0 {
+			dispatch.Start()
+		} // 自定义 HTTP Transport 也可以直接返回响应。
+		c.log(ctx, request, fmt.Sprintf("Jev task=%s bytes=%d elapsed_ms=%d status=%d", request.Task, len(payload), c.config.Now().Sub(start).Milliseconds(), status))
+		var input, output *int64
+		if answers.Usage != nil {
+			input, output = &answers.Usage.InputTokens, &answers.Usage.OutputTokens
 		}
-		if response.StatusCode == http.StatusOK {
-			body, readErr := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
-			response.Body.Close()
-			if readErr != nil || len(body) > maxBody {
-				return empty, errors.Join(errors.New("无法读取 Jev 响应"), c.recordUsage(ctx, request, model, nil))
-			}
-			answers, parseErr := parseAnswers(body, model, request.Questions)
-			usageErr := c.recordUsage(ctx, request, model, answers.Usage)
-			if answers.Usage == nil {
-				c.log(ctx, request, "Jev 响应未提供有效用量")
-				return empty, errors.Join(parseErr, usageErr)
-			}
-			c.log(ctx, request, fmt.Sprintf("Jev 响应 input_tokens=%d output_tokens=%d 决策数=%d 有效=%t",
-				answers.Usage.InputTokens, answers.Usage.OutputTokens, len(answers.Answers), parseErr == nil))
-			return answers, errors.Join(usageErr, parseErr)
-		}
-		response.Body.Close()
-		status := response.StatusCode
-		c.log(ctx, request, fmt.Sprintf("Jev 响应 HTTP %d", status))
-		if err := c.recordUsage(ctx, request, model, nil); err != nil {
-			return empty, err
+		usageErr := errors.Join(c.recordUsage(ctx, request, model, answers.Usage), dispatch.Finish(input, output))
+		if requestErr != nil || usageErr != nil || status == http.StatusOK {
+			return answers, errors.Join(requestErr, usageErr)
 		}
 		if attempt == 2 || status != http.StatusTooManyRequests && status != 529 {
 			return empty, fmt.Errorf("Jev 请求失败（HTTP %d）", status)
 		}
 		delay := time.Duration(1<<attempt) * 250 * time.Millisecond
-		if retry, err := strconv.ParseInt(response.Header.Get("Retry-After"), 10, 32); err == nil && retry >= 0 {
+		if retry, err := strconv.ParseInt(retryAfter, 10, 32); err == nil && retry >= 0 {
 			delay = max(delay, time.Duration(retry)*time.Second)
-		} else if at, err := http.ParseTime(response.Header.Get("Retry-After")); err == nil {
+		} else if at, err := http.ParseTime(retryAfter); err == nil {
 			delay = max(delay, at.Sub(c.config.Now()))
 		}
 		if delay > 30*time.Second {
@@ -283,6 +284,30 @@ func (c *Client) Decide(ctx context.Context, request Request) (Answers, error) {
 			return empty, ctx.Err()
 		}
 	}
+}
+
+func (c *Client) send(req *http.Request, model string, questions map[string]Question) (Answers, int, string, error) {
+	response, err := c.config.HTTP.Do(req)
+	if err != nil {
+		if req.Context().Err() != nil {
+			return Answers{}, 0, "", req.Context().Err()
+		}
+		return Answers{}, 0, "", errors.New("无法连接 Jev")
+	}
+	defer response.Body.Close()
+	status := response.StatusCode
+	if status != http.StatusOK {
+		return Answers{}, status, response.Header.Get("Retry-After"), nil
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
+	if err != nil || len(body) > maxBody {
+		return Answers{}, status, "", errors.New("无法读取 Jev 响应")
+	}
+	answers, err := parseAnswers(body, model, questions)
+	if answers.Usage == nil {
+		return Answers{}, status, "", err
+	}
+	return answers, status, "", err
 }
 
 func (c *Client) log(ctx context.Context, req Request, message string) {

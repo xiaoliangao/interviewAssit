@@ -83,7 +83,7 @@ func (db *DB) RecordExternal(ctx context.Context, conversationID int64, parentID
 	}
 	id, err := db.write.InsertExternalItem(ctx, sqlitegen.InsertExternalItemParams{
 		ConversationID: conversationID, ParentID: nullID(parentID), Content: string(parsed),
-		Details: nullable(string(details)), CreatedAt: time.Now().UnixMilli(),
+		Details: NullString(string(details)), CreatedAt: time.Now().UnixMilli(),
 	})
 	if err == nil {
 		db.publish(Change{Table: "conversation_items", ID: id})

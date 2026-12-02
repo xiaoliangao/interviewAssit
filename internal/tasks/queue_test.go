@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -294,5 +295,46 @@ func TestLeaseSurvivesSIGKILL(t *testing.T) {
 	requeued, err := reopened.TaskByID(ctx, task.ID)
 	if err != nil || requeued.State != "queued" || requeued.LeaseUntil.Valid {
 		t.Fatalf("过期租约恢复失败：%+v, %v", requeued, err)
+	}
+}
+
+// 单个租约失败与观察者故障均不能阻断后续任务。
+func TestRunContinuesAfterFailure(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	backoff := make(chan struct{}, 1)
+	logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+		if a.Key == "retry_in" {
+			backoff <- struct{}{}
+		}
+		return a
+	}}))
+	_, q := openQueue(t, Options{Log: logger, Fault: func(_ string, task Task) error {
+		if task.Kind == "bad" {
+			return errors.New("诊断故障")
+		}
+		return nil
+	}})
+	q.ObserveCompletion(func(context.Context) error { return errors.New("观察者故障") })
+	ran := make(chan struct{})
+	q.Register("good", func(context.Context, Task) error { close(ran); return nil })
+	if _, err := q.Enqueue(ctx, Spec{Kind: "bad"}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- q.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-backoff:
+	case <-ctx.Done():
+		t.Fatal("未触发租约故障")
+	}
+	if _, err := q.Enqueue(ctx, Spec{Kind: "good"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ran:
+	case <-ctx.Done():
+		t.Fatal("没有继续调度")
 	}
 }

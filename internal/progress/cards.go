@@ -147,7 +147,7 @@ func (s *Service) AddForCard(ctx context.Context, proposalID int64, in BackfillI
 	}
 	app := *out.Application
 	err = s.deps.DB.Write(ctx, func(tx *sql.Tx) ([]store.Change, error) {
-		return nil, saveSetting(ctx, sqlitegen.New(tx), keyFor("progress.backfill.", proposalID), app.ID, s.deps.Now().UnixMilli())
+		return nil, store.WriteSetting(ctx, sqlitegen.New(tx), keyFor("progress.backfill.", proposalID), app.ID, s.deps.Now().UnixMilli())
 	})
 	return app, err
 }
@@ -173,7 +173,7 @@ func (s *Service) confirmSignal(ctx context.Context, tx *sql.Tx, item proposals.
 		}
 	}
 	var backfillID int64
-	if err := readSetting(ctx, q, keyFor("progress.backfill.", proposalID), &backfillID); err != nil {
+	if err := store.ReadSetting(ctx, q, keyFor("progress.backfill.", proposalID), &backfillID); err != nil {
 		return proposals.Execution{}, err
 	}
 	steps := stepsFor(app, card.Signal, backfillID)
@@ -206,8 +206,8 @@ func (s *Service) confirmSignal(ctx context.Context, tx *sql.Tx, item proposals.
 	}
 	if eventID == 0 {
 		eventID, err = q.ProgressAppendEvent(ctx, sqlitegen.ProgressAppendEventParams{
-			ApplicationID: app.ID, FromStatus: optionalText(app.Status), ToStatus: app.Status,
-			Basis: string(basis), MessageID: optionalID(messageID), Quote: optionalText(card.Quote), NowMs: now,
+			ApplicationID: app.ID, FromStatus: store.NullString(app.Status), ToStatus: app.Status,
+			Basis: string(basis), MessageID: store.NullID(messageID), Quote: store.NullString(card.Quote), NowMs: now,
 		})
 		if err != nil {
 			return proposals.Execution{}, err
@@ -215,7 +215,7 @@ func (s *Service) confirmSignal(ctx context.Context, tx *sql.Tx, item proposals.
 		changes = append(changes, store.Change{Table: "app_events", ID: eventID})
 	}
 	if messageID > 0 {
-		err := q.ProgressAttachMessage(ctx, sqlitegen.ProgressAttachMessageParams{ID: messageID, ApplicationID: intValue(app.ID)})
+		err := q.ProgressAttachMessage(ctx, sqlitegen.ProgressAttachMessageParams{ID: messageID, ApplicationID: store.Int64Value(app.ID)})
 		if err != nil {
 			return proposals.Execution{}, err
 		}
@@ -293,7 +293,7 @@ func durationSeconds(start int64, end *int64) sql.NullInt64 {
 	if end == nil {
 		return sql.NullInt64{}
 	}
-	return intValue((*end - start + 999) / 1000)
+	return store.Int64Value((*end - start + 999) / 1000)
 }
 
 func (s *Service) saveMeeting(ctx context.Context, q *sqlitegen.Queries, input meetingInput, now int64) (int64, []store.Change, error) {
@@ -314,8 +314,8 @@ func (s *Service) saveMeeting(ctx context.Context, q *sqlitegen.Queries, input m
 		return 0, nil, err
 	}
 	id, err := q.ProgressInsertInterview(ctx, sqlitegen.ProgressInsertInterviewParams{
-		ApplicationID: intValue(input.row.ID), Kind: kind, Round: optionalText(input.signal.Round),
-		ScheduledAt: optionalID(input.signal.StartsAt), DurationS: durationSeconds(start, end), Meta: optionalText(string(meta)), NowMs: now,
+		ApplicationID: store.Int64Value(input.row.ID), Kind: kind, Round: store.NullString(input.signal.Round),
+		ScheduledAt: store.NullID(input.signal.StartsAt), DurationS: durationSeconds(start, end), Meta: store.NullString(string(meta)), NowMs: now,
 	})
 	if err != nil {
 		return 0, nil, err
@@ -439,7 +439,7 @@ type StaleCard struct {
 }
 
 func (s *Service) staleCutoff() sql.NullInt64 {
-	return intValue(s.deps.Now().AddDate(0, 0, -30).UnixMilli())
+	return store.Int64Value(s.deps.Now().AddDate(0, 0, -30).UnixMilli())
 }
 
 func (s *Service) RunStale(ctx context.Context, taskID int64) error {

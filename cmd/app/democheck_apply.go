@@ -19,13 +19,13 @@ import (
 
 func runResumeDemo(ctx context.Context, win *mygo.Window, t demoTools) {
 	t.note("## 定制简历（第 9 步，原型 r11/resume、resume-format）")
-	if appCore.Tailor == nil {
+	if checkCore.Tailor == nil {
 		t.note("简历服务没有就绪")
 		return
 	}
-	target, _ := appCore.Profile.CurrentTarget(ctx)
+	target, _ := checkCore.Profile.CurrentTarget(ctx)
 	var jobID int64
-	if groups, err := appCore.Jobs.List(ctx, jobs.Filter{}); err == nil {
+	if groups, err := checkCore.Jobs.List(ctx, jobs.Filter{}); err == nil {
 		for _, g := range groups {
 			if g.Head.Company == "字节跳动" {
 				jobID = g.Head.ID
@@ -36,7 +36,7 @@ func runResumeDemo(ctx context.Context, win *mygo.Window, t demoTools) {
 		t.note("没有找到字节跳动的岗位，跳过")
 		return
 	}
-	task, err := appCore.Tailor.EnqueueDraft(ctx, tailorDraft(jobID, target))
+	task, err := checkCore.Tailor.EnqueueDraft(ctx, tailorDraft(jobID, target))
 	if err != nil {
 		t.note("排定制任务失败：%v", err)
 		return
@@ -44,7 +44,7 @@ func runResumeDemo(ctx context.Context, win *mygo.Window, t demoTools) {
 	var version int64
 	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
-		if version, err = appCore.Tailor.DraftResult(ctx, task); err == nil || !errors.Is(err, sql.ErrNoRows) {
+		if version, err = checkCore.Tailor.DraftResult(ctx, task); err == nil || !errors.Is(err, sql.ErrNoRows) {
 			break
 		}
 		time.Sleep(500 * time.Millisecond)
@@ -54,7 +54,7 @@ func runResumeDemo(ctx context.Context, win *mygo.Window, t demoTools) {
 		return
 	}
 	marks := 0
-	if v, err := appCore.Tailor.Get(ctx, version); err == nil {
+	if v, err := checkCore.Tailor.Get(ctx, version); err == nil {
 		marks = openMarks(v.Content)
 	}
 	t.note("定制任务 %d → 版本 %d，未处理的标记 %d 处", task, version, marks)
@@ -116,7 +116,7 @@ await new Promise((r) => setTimeout(r, 400)); return true`)
 	t.shoot("36-application")
 	detail, _ := t.eval(`return document.querySelector("main")?.innerText.replace(/\s+/g, " ").slice(0, 200) ?? ""`)
 	var apps, jobsN, snaps int
-	_ = appCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
+	_ = checkCore.DB.ReadTx(ctx, func(tx *sql.Tx) error {
 		_ = tx.QueryRowContext(ctx, `SELECT count(*) FROM applications`).Scan(&apps)
 		_ = tx.QueryRowContext(ctx, `SELECT count(*) FROM jobs`).Scan(&jobsN)
 		_ = tx.QueryRowContext(ctx, `SELECT count(*) FROM snapshots`).Scan(&snaps)
@@ -126,7 +126,7 @@ await new Promise((r) => setTimeout(r, 400)); return true`)
 
 	// 岗位页「投递」：建一份草稿投递并按 JD 排定制简历，跳到投递详情（有「网申」）
 	var bytedance int64
-	if groups, err := appCore.Jobs.List(ctx, jobs.Filter{}); err == nil {
+	if groups, err := checkCore.Jobs.List(ctx, jobs.Filter{}); err == nil {
 		for _, g := range groups {
 			if g.Head.Company == "字节跳动" {
 				bytedance = g.Head.ID

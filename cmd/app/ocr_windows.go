@@ -54,7 +54,9 @@ $result = Await ($engine.RecognizeAsync($bitmap)) $resultType
 foreach ($line in $result.Lines) { [Console]::WriteLine($line.Text) }
 `
 
-func recognizeText(image []byte) (string, error) {
+type textRecognizer struct{}
+
+func (*textRecognizer) recognizeText(image []byte) (string, error) {
 	if len(image) == 0 {
 		return "", errors.New("图片为空")
 	}

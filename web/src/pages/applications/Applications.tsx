@@ -256,38 +256,67 @@ function Timeline({ d }: { d: ApplicationsDetail }) {
   );
 }
 
+// 快照分版本（APP-12）：一行一类文件，点名字打开当前选中的那一版；有多版时点「第 N 版」切换，备面跟着用选中的版本
 function Files({ d }: { d: ApplicationsDetail }) {
+  const client = useQueryClient();
   const [error, setError] = useState<string>();
-  const items = d.versions.flatMap((v) => {
+  const rows = d.versions.flatMap((v) => {
     const pick = v.items.find((it) => it.id === v.selected_id) ?? v.items[0];
-    return pick ? [{ ...pick, count: v.items.length }] : [];
+    return pick ? [{ pick, all: v.items }] : [];
   });
-  if (items.length === 0) return null;
+  if (rows.length === 0) return null;
+  const run = async (fn: () => Promise<unknown>) => {
+    setError(undefined);
+    try {
+      await fn();
+    } catch (e) {
+      setError(message(e));
+    }
+  };
   return (
     <div className="mt-8 flex flex-col gap-1 pt-5 shadow-[inset_0_var(--hair)_0_var(--edge)]">
-      {items.map((s) => (
-        <button
-          key={s.id}
-          type="button"
-          onClick={async () => {
-            setError(undefined);
-            try {
-              await appsApi.openSnapshot(d.id, s.id, s.kind);
-            } catch (e) {
-              setError(message(e));
-            }
-          }}
-          className="-mx-2 grid h-9 grid-cols-[48px_18px_1fr_auto] items-center gap-x-3 rounded-lg px-2 text-left outline-none transition-colors duration-120 ease-ui hover:bg-hover focus-visible:outline-2 focus-visible:outline-t1"
-        >
-          <span className="num font-mono text-xs text-t2">{day(s.created_at)}</span>
-          {s.kind === "greeting" ? (
-            <MessageSquare className="size-[18px] stroke-[1.5] text-t2" />
-          ) : (
-            <FileText className="size-[18px] stroke-[1.5] text-t2" />
+      {rows.map(({ pick: s, all }) => (
+        <div key={s.kind} className="-mx-2 grid h-9 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-2 transition-colors duration-120 ease-ui hover:bg-hover">
+          <button
+            type="button"
+            onClick={() => run(() => appsApi.openSnapshot(d.id, s.id, s.kind))}
+            className="grid h-9 grid-cols-[48px_18px_1fr] items-center gap-x-3 text-left outline-none focus-visible:outline-2 focus-visible:outline-t1"
+          >
+            <span className="num font-mono text-xs text-t2">{day(s.created_at)}</span>
+            {s.kind === "greeting" ? (
+              <MessageSquare className="size-[18px] stroke-[1.5] text-t2" />
+            ) : (
+              <FileText className="size-[18px] stroke-[1.5] text-t2" />
+            )}
+            <span className="truncate">{snapshotName[s.kind] ?? s.kind}</span>
+          </button>
+          {all.length > 1 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger className="num rounded-md px-1 font-mono text-xs leading-5 text-t2 outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-t1">
+                第 {s.version} 版 / 共 {all.length} 版
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {[...all]
+                  .sort((a, b) => b.version - a.version)
+                  .map((v) => (
+                    <DropdownMenuItem
+                      key={v.id}
+                      disabled={v.id === s.id}
+                      onSelect={() =>
+                        run(async () => {
+                          await appsApi.selectSnapshot(d.id, v.kind, v.id);
+                          await client.invalidateQueries({ queryKey: ["application", d.id] });
+                        })
+                      }
+                    >
+                      <span className="num font-mono text-xs">第 {v.version} 版</span>
+                      <span className="ml-auto pl-4 text-t2">{day(v.created_at)}</span>
+                    </DropdownMenuItem>
+                  ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
-          <span className="truncate">{snapshotName[s.kind] ?? s.kind}</span>
-          <span className="num font-mono text-xs text-t2">{s.count > 1 ? `第 ${s.version} 版 / 共 ${s.count} 版` : ""}</span>
-        </button>
+        </div>
       ))}
       {error && <div className="mt-2 text-t2">{error}</div>}
     </div>

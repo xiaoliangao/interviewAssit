@@ -70,14 +70,16 @@ var extraTaskLabels = map[string]string{
 	string(llm.TaskExaminer):        "主考官",
 	string(llm.TaskApplierPrecheck): "提交前检查",
 	"voice.realtime":                "实时语音面试",
+	"library.transcribe":            "录音转写",
 	"web.search":                    "联网搜索",
 	"web.fetch":                     "读网页",
 }
 
 // internal/applier 调 Jev 时传的任务名。
 var jevTaskLabels = map[string]string{
-	"applier.step":   "网申小决定",
-	"applier.submit": "提交闸门",
+	"applier.step":    "网申小决定",
+	"applier.submit":  "提交闸门",
+	"progress.triage": "邮件分拣",
 }
 
 func usageKind(kind, provider string) string {

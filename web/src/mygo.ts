@@ -472,6 +472,12 @@ export interface CollectSettings {
   queries: Query[];
 }
 
+export interface CompanyRules {
+  source_url: string;
+  confirmed_at: number;
+  rules: Rule[];
+}
+
 export interface Comparison {
   columns: Offer[];
   rows: ComparisonRow[];
@@ -1475,8 +1481,8 @@ export interface PageSize {
 }
 
 export interface Part {
+  role: string;
   text: string;
-  claimId: string;
 }
 
 export type Period = string;
@@ -1775,6 +1781,11 @@ export interface RecommendationsGetInput {
   source_target_id: number;
 }
 
+export interface RecordingStatus {
+  state: string;
+  error: string;
+}
+
 export interface Rect {
   page: number;
   rect: number[];
@@ -1796,6 +1807,12 @@ export interface ReferenceView {
   claim_id?: number;
   can_open: boolean;
   label?: string;
+}
+
+export interface Referral {
+  code: string;
+  source: string;
+  expires_at: number;
 }
 
 export interface RegistryEntry {
@@ -1907,7 +1924,7 @@ export interface ResumeChoice {
 
 export interface ResumeItem {
   id: string;
-  parts: Part[];
+  parts: ResumePart[];
 }
 
 export interface ResumeList {
@@ -1919,6 +1936,11 @@ export interface ResumeMaster {
   id: number;
   pages: number;
   updated_at: number;
+}
+
+export interface ResumePart {
+  text: string;
+  claimId: string;
 }
 
 /** ResumeRow 是列表里的一份定制版：岗位和投递状态跟着版本一起给。 */
@@ -1958,6 +1980,12 @@ export interface Review {
 
 export interface RevisionResult {
   revision: number;
+}
+
+export interface Rule {
+  kind: string;
+  max?: number;
+  evidence: string;
 }
 
 export interface RuneRange {
@@ -2016,6 +2044,20 @@ export interface SendRequest {
 export interface SendResult {
   task_id?: number;
   duplicate: boolean;
+}
+
+/** SentRow 是一条发送记录加上界面要显示的中文任务名和服务商名。 */
+export interface SentRow {
+  at: number;
+  task: string;
+  task_label: string;
+  provider: string;
+  provider_label: string;
+  model: string;
+  replacements: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  parts: Part[];
 }
 
 export interface SentenceEvent {
@@ -2198,13 +2240,6 @@ export interface Summary {
   company: string;
   url?: string;
   platform: string;
-}
-
-/** SystemInfo describes the machine the app runs on. */
-export interface SystemInfo {
-  os: string;
-  arch: string;
-  goVersion: string;
 }
 
 export interface Target {
@@ -2445,17 +2480,6 @@ export interface WeightSettings {
 export type Weights = Record<string, number>;
 
 // ---- Services ----
-
-/**
- * Greeter is callable from the frontend: `mygo generate` turns its methods
- * into typed TypeScript functions in src/mygo.ts.
- */
-export const Greeter = {
-  /** Greet returns a greeting for name. */
-  greet: bind<[string], string>("Greeter.Greet", (name: string) => [name]),
-  /** Info returns information about the system. */
-  info: bind<[], SystemInfo>("Greeter.Info", () => []),
-} as const;
 
 export const ModelSettings = {
   deleteProvider: bind<[string], void>("ModelSettings.DeleteProvider", (name: string) => [name]),
@@ -2702,12 +2726,15 @@ export const Applications = {
   beforeApply: bind<[number], Reminder[]>("Applications.BeforeApply", (jobID: number) => [jobID]),
   /** ChoosePDF 选一份已经投出去的简历 PDF（补录时用）；取消返回空串。 */
   choosePDF: bind<[], string>("Applications.ChoosePDF", () => []),
+  companyRules: bind<[number], CompanyRules | null>("Applications.CompanyRules", (companyID: number) => [companyID]),
   detail: bind<[number], ApplicationsDetail>("Applications.Detail", (id: number) => [id]),
+  getReferral: bind<[number], Referral | null>("Applications.GetReferral", (companyID: number) => [companyID]),
   jevStatus: bind<[], JevStatus>("Applications.JevStatus", () => []),
   /** List 是当前方向的全部投递，新的在前（页面按状态分组）。 */
   list: bind<[], Summary[]>("Applications.List", () => []),
   /** OpenSnapshot 用系统默认的程序打开一份快照（PDF 用预览，JD 和表单用文本）。 */
   openSnapshot: bind<[number, number, string], void>("Applications.OpenSnapshot", (id: number, snapshotID: number, kind: string) => [id, snapshotID, kind]),
+  queueCompanyRules: bind<[number, string, string], number>("Applications.QueueCompanyRules", (companyID: number, sourceURL: string, text: string) => [companyID, sourceURL, text]),
   quota: bind<[string], Quota>("Applications.Quota", (kind: string) => [kind]),
   /** RemoveJevKey 删掉本机的官方 key；Jev 因此用不了时，网申级别 3 降回 1。 */
   removeJevKey: bind<[], void>("Applications.RemoveJevKey", () => []),
@@ -2718,6 +2745,8 @@ export const Applications = {
   /** SetJevVia 选 Jev 走 TypeSafe 官方还是 OpenRouter；选完不能用时，网申级别 3 降回 1。 */
   setJevVia: bind<[string], JevStatus>("Applications.SetJevVia", (via: string) => [via]),
   setQuota: bind<[string, number], void>("Applications.SetQuota", (kind: string, limit: number) => [kind, limit]),
+  /** 清除时三个值都应为空，避免输入未填完就误删旧记录。 */
+  setReferral: bind<[number, string, string, number], void>("Applications.SetReferral", (companyID: number, code: string, source: string, expiresAt: number) => [companyID, code, source, expiresAt]),
   /** StartApply 是投递详情的「网申」：你点了就排一份网申任务（级别 1：填到提交前停下，由你点提交）。 */
   startApply: bind<[number], void>("Applications.StartApply", (id: number) => [id]),
   updateStatus: bind<[number, ApplyStatus, string, number], void>("Applications.UpdateStatus", (id: number, status: ApplyStatus, quote: string, appliedAt: number) => [id, status, quote, appliedAt]),
@@ -2750,6 +2779,11 @@ export const Mail = {
   collectNow: bind<[number], number>("Mail.CollectNow", (id: number) => [id]),
   delete: bind<[number], void>("Mail.Delete", (id: number) => [id]),
   list: bind<[], Account[]>("Mail.List", () => []),
+} as const;
+
+/** PrivacyBinding 给「设置 · 隐私」的最近发送记录（PRIV-09）。 */
+export const Privacy = {
+  sentLog: bind<[number], SentRow[]>("Privacy.SentLog", (limit: number) => [limit]),
 } as const;
 
 export const Agenda = {
@@ -2825,10 +2859,13 @@ export const Library = {
   deleteQuestion: bind<[number], void>("Library.DeleteQuestion", (id: number) => [id]),
   groups: bind<[], QuestionGroup[]>("Library.Groups", () => []),
   importPersonal: bind<[number, string], number>("Library.ImportPersonal", (applicationID: number, raw: string) => [applicationID, raw]),
+  /** ImportRecording 在用户选定文件后返回任务编号，关闭文件框返回零。 */
+  importRecording: bind<[number], number>("Library.ImportRecording", (applicationID: number) => [applicationID]),
   markWeak: bind<[number[]], void>("Library.MarkWeak", (ids: number[]) => [ids]),
   personalNotes: bind<[number], PersonalNote[]>("Library.PersonalNotes", (applicationID: number) => [applicationID]),
   question: bind<[number], QuestionDetail>("Library.Question", (id: number) => [id]),
   questions: bind<[QuestionFilter], QuestionDetail[]>("Library.Questions", (filter: QuestionFilter) => [filter]),
+  recordingStatus: bind<[number], RecordingStatus>("Library.RecordingStatus", (taskID: number) => [taskID]),
   refresh: bind<[number], number>("Library.Refresh", (applicationID: number) => [applicationID]),
   updateQuestion: bind<[number, QuestionInput], void>("Library.UpdateQuestion", (id: number, input: QuestionInput) => [id, input]),
 } as const;

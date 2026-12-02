@@ -24,7 +24,7 @@ const demoJevKey = "jev_fake_step13_fixture"
 func runAdjustDemo(ctx context.Context, win *mygo.Window, t demoTools) {
 	num := func(query string, args ...any) int64 {
 		var n sql.NullInt64
-		_ = appCore.DB.ReadTx(ctx, func(tx *sql.Tx) error { return tx.QueryRowContext(ctx, query, args...).Scan(&n) })
+		_ = checkCore.DB.ReadTx(ctx, func(tx *sql.Tx) error { return tx.QueryRowContext(ctx, query, args...).Scan(&n) })
 		return n.Int64
 	}
 	visit := func(hash string) {
@@ -139,7 +139,7 @@ await new Promise((r) => setTimeout(r, 100));
 [...i.form.querySelectorAll("button")].find((b) => b.innerText.trim() === "保存")?.click(); return true`)
 	saved := t.waitText("已配置", 5*time.Second) && has("••••ture")
 	inSecrets := false
-	if values, err := appCore.Secrets.Read(); err == nil {
+	if values, err := checkCore.Secrets.Read(); err == nil {
 		_, inSecrets = values["jev"]
 	}
 	inDB := num(`SELECT count(*) FROM settings WHERE value LIKE ?`, "%"+demoJevKey+"%")
@@ -153,7 +153,7 @@ await new Promise((r) => setTimeout(r, 100));
 	_, _ = t.eval(`[...document.querySelectorAll('[role="radio"]')].find((b) => b.innerText.trim() === "有把握时提交" && !b.disabled)?.click(); return true`)
 	level3 := false
 	for range 20 {
-		if levels, err := appCore.Applications.Automation(ctx); err == nil && levels.Apply == 3 {
+		if levels, err := checkCore.Applications.Automation(ctx); err == nil && levels.Apply == 3 {
 			level3 = true
 			break
 		}
@@ -161,9 +161,9 @@ await new Promise((r) => setTimeout(r, 100));
 	}
 	t.shoot("67-settings-automation")
 	// 恢复级别 1，后面的网申自检按停在提交前走
-	if levels, err := appCore.Applications.Automation(ctx); err == nil && levels.Apply == 3 {
+	if levels, err := checkCore.Applications.Automation(ctx); err == nil && levels.Apply == 3 {
 		levels.Apply = 1
-		_ = appCore.Applications.SetAutomation(ctx, levels)
+		_ = checkCore.Applications.SetAutomation(ctx, levels)
 	}
 	t.note("设置 · 自动化：网申选「有把握时提交」后级别为 3 %v（之后恢复为 1）", level3)
 
@@ -174,7 +174,7 @@ await new Promise((r) => setTimeout(r, 100));
 [...(s?.querySelectorAll('[role="radio"]') ?? [])].find((b) => b.innerText.trim() === ` + strconv.Quote(option) + `)?.click(); return true`)
 	}
 	pickVia("Jev", "OpenRouter")
-	jevRouter := t.waitText("使用服务商 fake 的 key", 5*time.Second) && appCore.Jev.Configured(ctx)
+	jevRouter := t.waitText("使用服务商 fake 的 key", 5*time.Second) && checkCore.Jev.Configured(ctx)
 	pickVia("搜索", "OpenRouter")
 	searchRouter := t.waitText("OpenRouter 搜索", 5*time.Second)
 	_, _ = t.eval(`[...document.querySelectorAll("h4")].find((h) => h.innerText.startsWith("Jev"))?.scrollIntoView({ block: "start" }); await new Promise((r) => setTimeout(r, 300)); return true`)
